@@ -200,6 +200,8 @@ cargo run -- path/to/source.lisp
 ```
 CML benötigt stable Rust **1.88 oder neuer**; diese Mindestversion ist in `Cargo.toml` festgelegt und wird im Haupt-CI geprüft.
 
-## Ліцензія
+## Ліцензія та походження
 
-Цей твір поширюється під [ВОЛЬНІСТЮ](LICENSE) — простим словом про свободу творити, пам'ятаючи про волю іншого.
+Оригінальні авторські матеріали CML поширюються під [ВОЛЬНІСТЮ](LICENSE). Це не змінює ліцензій Cargo-залежностей, upstream-коду чи інших сторонніх матеріалів: кожен зберігає власні copyright, LICENSE та NOTICE. Межі зафіксовано в [THIRD-PARTY-NOTICES.md](docs/THIRD-PARTY-NOTICES.md).
+
+Агенти зобов'язані перевіряти походження кожного запозиченого компонента, не переносити сторонній код під «ВОЛЬНІСТЬ» і блокувати матеріал із невідомим статусом. Канонічна [Політика ліцензування «ВОЛЬНІСТЬ»](https://github.com/juv4uk/pravda/blob/master/docs/LICENSING-POLICY.md) є обов'язковою для всіх змін.
