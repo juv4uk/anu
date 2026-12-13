@@ -193,6 +193,16 @@ siblings that don't touch this repo). If you're an agent (Codex, Claude
 Code, or otherwise) picking up work here, read this first — it saves you
 from re-deriving context another agent already has.
 
+## Обов'язкова політика ліцензування — ВОЛЬНІСТЬ
+
+Оригінальна робота CML, створена нами, поширюється під ВОЛЬНІСТЮ згідно з кореневим `LICENSE`. Сторонні бібліотеки, upstream-код, форки, vendored-компоненти та залежності зберігають власні ліцензії, copyright notices і NOTICE. Кореневий LICENSE не переліцензовує їх.
+
+Перед перенесенням коду з іншого репозиторію перевіряйте provenance та точну ліцензію джерела. Наше — ВОЛЬНІСТЬ; чуже — його власна ліцензія; змішане — розділити й позначити; невідоме — `NOT_VERIFIED` і BLOCK. Не визначайте авторство лише за GitHub owner або фактом локальної присутності.
+
+Не змінюйте сторонні LICENSE/NOTICE та не додавайте сторонню ліцензію до нашого авторського коду лише через те, що CML використовує бібліотеку з такою ліцензією. Не застосовуйте custom `LicenseRef-Volnist` до чужих файлів. Канонічний текст ВОЛЬНОСТІ не редагувати без прямого рішення власника.
+
+ВОЛЬНІСТЬ цінує користування, вивчення, зміну й творення нового; взаємність автора й наступних учасників; свободу без домінування; спадщину з більшими можливостями й меншою залежністю. Не приписуйте їй незафіксовані умови — патентний grant, OSI approval, GPL/MIT-сумісність, copyleft, субліцензування, гарантії або спеціальні заборони. Деталі: [матриця ліцензування](https://github.com/juv4uk/ecosystem/blob/master/docs/policy/LICENSE-MATRIX.md).
+
 ## Session start — join the swarm
 
 Coordination lives on `swarm-node` (a separate binary from `:9999`), a P2P
