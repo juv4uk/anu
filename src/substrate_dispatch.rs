@@ -4,7 +4,7 @@
 //! placement policy to the heterogeneous executor and returns the placement
 //! provenance together with the physical result.
 
-use crate::compute::{BulkOperation, analyze};
+use crate::compute::{AdmissionBlocker, BulkOperation, analyze};
 use crate::execution::{
     BufferId, ExecutionGraph, ExecutionOperation, ExecutionTarget, FpgaProgramNodeExecutor,
     GraphExecutionError, GraphValue, HeterogeneousGraphExecutor, NodeExecutor, NodeId,
@@ -32,6 +32,7 @@ pub enum DispatchError {
     Placement(PlacementRejection),
     Execution(GraphExecutionError),
     NotNumericBufferMap,
+    MechanismNotAdmitted(Vec<AdmissionBlocker>),
     FpgaNumericMapNotAdmitted { device: String },
     MissingNumericOutput,
     MissingFpgaOutput,
@@ -148,6 +149,14 @@ impl SubstrateDispatcher {
             .as_ref()
             .filter(|region| region.operation == BulkOperation::Map)
             .ok_or(DispatchError::NotNumericBufferMap)?;
+        if analysis
+            .gpu_blockers
+            .contains(&AdmissionBlocker::MechanismNotAdmitted)
+        {
+            return Err(DispatchError::MechanismNotAdmitted(
+                analysis.gpu_blockers,
+            ));
+        }
         let input = match &region.input {
             Ir::Buffer(buffer) => buffer.clone(),
             _ => return Err(DispatchError::NotNumericBufferMap),
@@ -272,37 +281,28 @@ mod tests {
         }
     }
 
-    #[test]
-    fn small_admitted_map_routes_to_cpu() {
-        let mut dispatcher = SubstrateDispatcher::new(PlacementConfig::default(), 4);
-        let outcome = dispatcher
-            .execute_numeric_map(&add_map(16, 1), None)
-            .unwrap();
-        assert_eq!(outcome.value, BufferLiteral::I32((1..=16).collect()));
+    fn assert_mechanism_not_admitted(dispatcher: &mut SubstrateDispatcher, map: &Ir) {
         assert!(matches!(
-            outcome.decision.unwrap().target,
-            ExecutionTarget::Cpu
+            dispatcher.execute_numeric_map(map, None),
+            Err(DispatchError::MechanismNotAdmitted(blockers))
+                if blockers.contains(&AdmissionBlocker::MechanismNotAdmitted)
         ));
     }
 
     #[test]
-    fn large_map_registers_and_executes_parallel_cpu_lane() {
+    fn small_legacy_map_is_blocked_before_cpu_placement() {
         let mut dispatcher = SubstrateDispatcher::new(PlacementConfig::default(), 4);
-        let outcome = dispatcher
-            .execute_numeric_map(&add_map(5_000, 1), None)
-            .unwrap();
-        assert_eq!(
-            outcome.value,
-            BufferLiteral::I32((1..=5_000).collect::<Vec<i32>>())
-        );
-        assert!(matches!(
-            outcome.decision.unwrap().target,
-            ExecutionTarget::Gpu { ref backend } if backend == "cpu-parallel-4"
-        ));
+        assert_mechanism_not_admitted(&mut dispatcher, &add_map(16, 1));
     }
 
     #[test]
-    fn calibrated_gpu_choice_uses_registered_executor() {
+    fn large_legacy_map_is_blocked_before_parallel_cpu_placement() {
+        let mut dispatcher = SubstrateDispatcher::new(PlacementConfig::default(), 4);
+        assert_mechanism_not_admitted(&mut dispatcher, &add_map(5_000, 1));
+    }
+
+    #[test]
+    fn calibrated_gpu_cannot_bypass_missing_mechanism_admission() {
         let config = PlacementConfig {
             multicore_element_threshold: 4_096,
             cost_profile: PlacementCostProfile {
@@ -320,21 +320,11 @@ mod tests {
             .with_accelerator_evidence(vec![AcceleratorCapabilityEvidence::proven_gpu("test-gpu")]);
         dispatcher.register_gpu("test-gpu", ParallelCpuNodeExecutor::new(1));
 
-        let outcome = dispatcher
-            .execute_numeric_map(&add_map(128, 2), None)
-            .unwrap();
-        assert_eq!(
-            outcome.value,
-            BufferLiteral::I32((2..130).collect::<Vec<i32>>())
-        );
-        assert!(matches!(
-            outcome.decision.unwrap().target,
-            ExecutionTarget::Gpu { ref backend } if backend == "test-gpu"
-        ));
+        assert_mechanism_not_admitted(&mut dispatcher, &add_map(128, 2));
     }
 
     #[test]
-    fn selected_but_unregistered_gpu_fails_closed() {
+    fn unregistered_gpu_is_not_consulted_before_mechanism_admission() {
         let config = PlacementConfig {
             multicore_element_threshold: 4_096,
             cost_profile: PlacementCostProfile {
@@ -351,16 +341,7 @@ mod tests {
         let mut dispatcher = SubstrateDispatcher::new(config, 4).with_accelerator_evidence(vec![
             AcceleratorCapabilityEvidence::proven_gpu("missing-gpu"),
         ]);
-        let error = dispatcher
-            .execute_numeric_map(&add_map(128, 1), None)
-            .unwrap_err();
-        assert!(matches!(
-            error,
-            DispatchError::Execution(GraphExecutionError::TargetUnavailable {
-                target: ExecutionTarget::Gpu { ref backend },
-                ..
-            }) if backend == "missing-gpu"
-        ));
+        assert_mechanism_not_admitted(&mut dispatcher, &add_map(128, 1));
     }
 
     struct FakeFpga;
@@ -394,7 +375,7 @@ mod tests {
     }
 
     #[test]
-    fn numeric_map_to_fpga_is_named_fail_closed_until_lowering_exists() {
+    fn numeric_map_to_fpga_is_blocked_before_target_selection() {
         let mut dispatcher = SubstrateDispatcher::new(PlacementConfig::default(), 4)
             .with_accelerator_evidence(vec![AcceleratorCapabilityEvidence::live_fpga("fpga-test")]);
         let error = dispatcher
@@ -405,11 +386,10 @@ mod tests {
                 }),
             )
             .unwrap_err();
-        assert_eq!(
+        assert!(matches!(
             error,
-            DispatchError::FpgaNumericMapNotAdmitted {
-                device: "fpga-test".into()
-            }
-        );
+            DispatchError::MechanismNotAdmitted(blockers)
+                if blockers.contains(&AdmissionBlocker::MechanismNotAdmitted)
+        ));
     }
 }

@@ -61,52 +61,17 @@ impl fmt::Display for CompileError {
 
 impl std::error::Error for CompileError {}
 
-/// SID8, які fpga-lisp бекенд справді вміє емітувати.
-///
-/// Список мусить збігатися з гілками compile_sid_call. Якщо вони розійдуться,
-/// validate_ir пропустить SID, на якому compile_sid_call зробить panic!.
-///
-/// Чому ця перевірка не може зламати жодного зеленого тесту: до неї validate_ir
-/// пропускав SID-функцію без перевірки, і будь-який SID поза цим списком
-/// доходив до panic! у compile_sid_call. Тобто все, що ця перевірка тепер
-/// відхиляє, раніше валило процес — а на паніці не тримається жоден прохідний
-/// тест.
-fn validate_callable_sid(sid: &sens::DomainIdentity) -> Result<(), CompileError> {
-    // Порівняння тим самим способом, що й у compile_sid_call: через
-    // `sens::DomainIdentity` з явними доменними словами, бо DomainIdentity — тип із зовнішнього крейта, і його внутрішнє
-    // подання тут не є частиною контракту.
-    let callable = [
-        sens::DomainIdentity::D3(sens::Bija3::from_word(sens::Bit3::new(0b010).unwrap())),
-        sens::DomainIdentity::D3(sens::Bija3::from_word(sens::Bit3::new(0b101).unwrap())),
-        sens::DomainIdentity::D3(sens::Bija3::from_word(sens::Bit3::new(0b111).unwrap())),
-        sens::DomainIdentity::D3(sens::Bija3::from_word(sens::Bit3::new(0b100).unwrap())),
-        sens::DomainIdentity::D3(sens::Bija3::from_word(sens::Bit3::new(0b011).unwrap())),
-        sens::DomainIdentity::D5(sens::CoreD5::from_word(sens::Bit5::new(0b01010).unwrap())),
-        sens::DomainIdentity::D5(sens::CoreD5::from_word(sens::Bit5::new(0b01011).unwrap())),
-        sens::DomainIdentity::D9(sens::CoreD9::from_word(
-            sens::Bit9::new(0b110100101).unwrap(),
-        )),
-        sens::DomainIdentity::D8(sens::CoreD8::from_word(
-            sens::Bit8::new(0b11110111).unwrap(),
-        )),
-        sens::DomainIdentity::D4(sens::CoreD4::from_word(sens::Bit4::new(0b1110).unwrap())),
-        sens::DomainIdentity::D4(sens::CoreD4::from_word(sens::Bit4::new(0b1000).unwrap())),
-        sens::DomainIdentity::D4(sens::CoreD4::from_word(sens::Bit4::new(0b1001).unwrap())),
-        sens::DomainIdentity::D4(sens::CoreD4::from_word(sens::Bit4::new(0b0111).unwrap())),
-        sens::DomainIdentity::D6(sens::CoreD6::from_word(sens::Bit6::new(0b100111).unwrap())),
-    ];
-    if callable.iter().any(|c| c == sid) {
-        Ok(())
-    } else {
-        Err(CompileError::UnsupportedVariant(
-            "SID8 callable not emitted by fpga-lisp",
-        ))
-    }
+fn validate_callable_sid(_sid: &sens::DomainIdentity) -> Result<(), CompileError> {
+    Err(CompileError::UnsupportedVariant(
+        "legacy identity call has no Contract 12 mechanism admission",
+    ))
 }
 
 fn validate_ir(ir: &Ir) -> Result<(), CompileError> {
     match ir {
-        Ir::Sid(_) => Err(CompileError::UnsupportedVariant("standalone SID8 value")),
+        Ir::Sid(_) => Err(CompileError::UnsupportedVariant(
+            "legacy identity value retired by SENS Contract 12",
+        )),
         Ir::Int(n) => validate_int(*n),
         Ir::Float(_) => Err(CompileError::UnsupportedVariant("Float")),
         Ir::Rational(_, _) => Err(CompileError::UnsupportedVariant("Rational")),
@@ -124,9 +89,6 @@ fn validate_ir(ir: &Ir) -> Result<(), CompileError> {
                     max: MAX_CALL_ARGS,
                 });
             }
-            // SID-виклик НЕ можна пропускати без перевірки: compile_sid_call
-            // диспетчеризує лише 14 механізмів, а на решті робить panic!.
-            // Panic — не названа відмова, тож перевіряємо тут, де є Result.
             if let Ir::Sid(sid) = func.as_ref() {
                 validate_callable_sid(sid)?;
             } else {
@@ -134,15 +96,12 @@ fn validate_ir(ir: &Ir) -> Result<(), CompileError> {
             }
             args.iter().try_for_each(validate_ir)
         }
-        Ir::Cond { branches } => branches.iter().try_for_each(|(test, body)| {
-            validate_ir(test)?;
-            validate_ir(body)
-        }),
-        Ir::CondMatch { branches } => branches.iter().try_for_each(|(query, expected, body)| {
-            validate_ir(query)?;
-            validate_quoted(expected)?;
-            validate_ir(body)
-        }),
+        Ir::Cond { .. } => Err(CompileError::UnsupportedVariant(
+            "FPGA D1 conditional mechanism not admitted",
+        )),
+        Ir::CondMatch { .. } => Err(CompileError::UnsupportedVariant(
+            "three-part COND retired by SENS Contract 12",
+        )),
         Ir::Let { bindings, body } => {
             bindings
                 .iter()
@@ -366,8 +325,8 @@ impl Compiler {
                 }
             }
             Ir::App { func, args } => self.compile_generic_call(func, args, target_reg),
-            Ir::Cond { branches } => self.compile_cond(branches, target_reg),
-            Ir::CondMatch { branches } => self.compile_cond_match(branches, target_reg),
+            Ir::Cond { .. } => unreachable!("unadmitted conditional rejected by validate_ir"),
+            Ir::CondMatch { .. } => unreachable!("retired COND rejected by validate_ir"),
             Ir::Let { bindings, body } => self.compile_let(bindings, body, target_reg),
             Ir::Def { name, value } => self.compile_def(name, value, target_reg),
             Ir::Prim { .. } => unreachable!("Prim rejected by validate_ir"),
@@ -539,8 +498,8 @@ impl Compiler {
             self.compile_eq_mechanism(args, target_reg);
         } else if sid
             == sens::DomainIdentity::D9(sens::CoreD9::from_word(
-                sens::Bit9::new(0b110100101).unwrap(),
-            ))
+            sens::Bit9::new(0b110100101).unwrap(),
+        ))
         {
             // `equalp?` — ЧИСЛОВА рівність (`D9:110100101`, «числовий-рівність»),
             // а не структурна `equal?`. Раніше обидві тотожності збігалися з
@@ -549,8 +508,8 @@ impl Compiler {
             self.compile_numeric_eq_mechanism(args, target_reg);
         } else if sid
             == sens::DomainIdentity::D8(sens::CoreD8::from_word(
-                sens::Bit8::new(0b11110111).unwrap(),
-            ))
+            sens::Bit8::new(0b11110111).unwrap(),
+        ))
         {
             self.compile_equal_mechanism(args, target_reg);
         } else if sid
@@ -756,57 +715,6 @@ impl Compiler {
         }
     }
 
-    fn compile_cond(&mut self, branches: &[(Ir, Ir)], target_reg: &str) {
-        let end_label = self.next_label("cond_end");
-
-        for (test, body) in branches {
-            let next_label = self.next_label("cond_next");
-
-            self.compile_expr(test, "R1");
-
-            // fpga-lisp's JF treats 0 as falsy, but my-lisp requires 0 to be truthy.
-            // We generate a strict NIL check by creating NIL and comparing against it twice.
-            // R9 is scratch here, not R4: R4 is the ENV register, and this NIL-check
-            // runs unconditionally for every branch (even ones not taken), so clobbering
-            // R4 here destroyed the environment before a taken branch's body could look
-            // up any variable or recursive call in it -- the actual cause of self-recursive
-            // `def` failing with RESULT_ERROR:Type (env lookups saw an empty/NIL env).
-            self.emit("LOADI R2 0");
-            self.emit("LOADI R3 1");
-            self.emit("EQ R9 R2 R3"); // R9 = NIL
-
-            self.emit("EQ R2 R1 R9"); // R2 = TRUE if R1 was NIL, else NIL
-            self.emit("EQ R3 R2 R9"); // R3 = TRUE if R1 was NOT NIL, else NIL
-
-            self.emit(&format!("JF R3 {}", next_label));
-
-            self.compile_expr(body, target_reg);
-            self.emit(&format!("JMP {}", end_label));
-
-            self.emit(&format!("{}:", next_label));
-        }
-        self.emit(&format!("{}:", end_label));
-    }
-
-    fn compile_cond_match(&mut self, branches: &[(Ir, Quoted, Ir)], target_reg: &str) {
-        let end_label = self.next_label("cond_match_end");
-
-        for (query, expected, body) in branches {
-            let next_label = self.next_label("cond_match_next");
-            self.compile_expr(query, "R1");
-            self.preserve_across("R1", |c| c.compile_quoted(expected, "R2"));
-            self.used_equal = true;
-            self.call_subroutine("cml_equal");
-            self.emit(&format!("JF R15 {}", next_label));
-            self.compile_expr(body, target_reg);
-            self.emit(&format!("JMP {}", end_label));
-            self.emit(&format!("{}:", next_label));
-        }
-        // Canonical control law: if no explicit query/result pair matches,
-        // the value is Canon 0 (). Matched bodies jump over this fallthrough.
-        self.compile_expr(&Ir::Nil, target_reg);
-        self.emit(&format!("{}:", end_label));
-    }
 
     fn compile_lambda(&mut self, params: &Params, body: &Ir, target_reg: &str) {
         let lambda_label = self.next_label("lambda_body");

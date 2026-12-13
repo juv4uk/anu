@@ -2,7 +2,7 @@ use std::fs;
 use std::process::{Command, Output};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use cml::c_backend::{CBackend, CConditionalMechanism};
+use cml::c_backend::{CBackend, CompileError};
 use cml::ir::{Ir, Params};
 
 fn gcc_command() -> Command {
@@ -64,7 +64,7 @@ fn runtime_and_functions_with_main(program: &[Ir], main_body: &str) -> String {
         .find(marker)
         .expect("generated C must contain a main function");
     format!(
-        "{}\nint main(void) {{\n    bootstrap_builtins();\n{}\n}}\n",
+        "{}\nint main(void) {{\n{}\n}}\n",
         &source[..end],
         main_body
     )
@@ -101,9 +101,6 @@ fn current_cond_selects_only_exact_d1_and_exhausts_to_structural_empty() {
     Value *no_no = v_apply(closure, mk_cons(no, mk_cons(no, &NIL_V)));
     if (no_no->tag != TAG_NIL) return 12;
 
-    Value *empty_yes = v_apply(closure, mk_cons(&NIL_V, mk_cons(yes, &NIL_V)));
-    if (empty_yes->tag != TAG_INT || empty_yes->u.i != 22) return 13;
-
     return 0;
 "#,
     );
@@ -127,6 +124,7 @@ fn current_cond_rejects_every_legacy_or_host_truth_carrier() {
     for (value, stem) in [
         ("mk_int(1)", "number-one"),
         ("(&TRUE_V)", "symbol-t"),
+        ("(&NIL_V)", "empty-list-nil"),
         ("mk_cons(mk_int(1), &NIL_V)", "legacy-list-one"),
     ] {
         let source = runtime_and_functions_with_main(
@@ -151,28 +149,18 @@ fn current_cond_rejects_every_legacy_or_host_truth_carrier() {
 }
 
 #[test]
-fn compatibility_cond_remains_default_and_isolated() {
-    assert_eq!(
-        CBackend::new().conditional_mechanism(),
-        CConditionalMechanism::CompatibilityTruthiness
-    );
-
-    let legacy_yes = Ir::App {
-        func: Box::new(Ir::Sid(sens::DomainIdentity::D3(sens::Bija3::from_word(
-            sens::Bit3::new(0b101).unwrap(),
-        )))),
-        args: vec![Ir::Int(1), Ir::Int(1)],
-    };
+fn unadmitted_conditional_fails_closed_by_default() {
     let program = [Ir::Cond {
-        branches: vec![(legacy_yes, Ir::Int(42))],
+        branches: vec![(Ir::PredicateBit(true), Ir::Int(42))],
     }];
-    let source = CBackend::new().compile_program(&program).unwrap();
-    assert!(source.contains("if (compatibility_cond_selects("));
-    assert!(!source.contains("if (require_predicate_bit("));
+    let error = CBackend::new()
+        .compile_program(&program)
+        .expect_err("generic C backend must not infer a conditional mechanism");
 
-    let run = compile_c(&source, "compatibility-default");
-    assert!(run.status.success());
-    assert_eq!(String::from_utf8_lossy(&run.stdout).trim(), "42");
+    assert!(matches!(
+        error,
+        CompileError::UnsupportedVariant("conditional mechanism not admitted")
+    ));
 }
 
 #[test]
