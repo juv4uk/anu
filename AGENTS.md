@@ -2,9 +2,9 @@
 
 Наш підтверджений оригінальний авторський внесок — під ВОЛЬНІСТЮ. Чужі роботи, upstream-код, форки, vendor, submodule, пакети, залежності, дані, книги, моделі, ваги й медіа — під власними ліцензіями та notices. Кореневий LICENSE не перелицензовує автоматично все дерево.
 
-**Єдина міжрепозиторна політика та повні правила застосування:** [VOLNOST-POLICY.md](https://github.com/juv4uk/pravda/blob/master/VOLNOST-POLICY.md).
+**Єдина міжрепозиторна політика та повні правила застосування:** [VOLNOST-AND-AUTHORSHIP.md](https://github.com/juv4uk/ecosystem/blob/master/docs/policy/VOLNOST-AND-AUTHORSHIP.md).
 
-Прочитай [міжрепозиторну політику ВОЛЬНОСТІ](https://github.com/juv4uk/pravda/blob/master/VOLNOST-POLICY.md) і [реєстр provenance](https://github.com/juv4uk/ecosystem/blob/master/docs/policy/REPOSITORIES-LICENSE-AUDIT.md).
+Прочитай [міжрепозиторну політику ВОЛЬНОСТІ](https://github.com/juv4uk/ecosystem/blob/master/docs/policy/VOLNOST-AND-AUTHORSHIP.md) і [реєстр provenance](https://github.com/juv4uk/ecosystem/blob/master/docs/policy/REPOSITORIES-LICENSE-AUDIT.md).
 
 **Переваги задуму:** зрозумілий короткий текст; свобода користування, вивчення, зміни й творення нового; взаємність волі; відмова від панування; рівність автора й отримувача; повага до наступників; більше можливостей і менше залежності; технологічна нейтральність. Це етичні та комунікаційні переваги, не окремі юридичні гарантії.
 
@@ -14,7 +14,7 @@
 
 Власний код CML не змінює ліцензії зовнішніх crates, toolchains, submodules чи інших компонентів. Обов'язково зберігай docs/THIRD-PARTY-NOTICES.md та upstream notices.
 
-**Повна обов'язкова процедура:** [єдина політика ВОЛЬНОСТІ](https://github.com/juv4uk/pravda/blob/master/VOLNOST-POLICY.md). Для CML додатково підтримуй docs/THIRD-PARTY-NOTICES.md, upstream LICENSE/NOTICE та provenance для Rust crates, toolchains, submodules і vendor.
+**Повна обов'язкова процедура:** [єдина політика ВОЛЬНОСТІ](https://github.com/juv4uk/ecosystem/blob/master/docs/policy/VOLNOST-AND-AUTHORSHIP.md). Для CML додатково підтримуй docs/THIRD-PARTY-NOTICES.md, upstream LICENSE/NOTICE та provenance для Rust crates, toolchains, submodules і vendor.
 
 <!-- SENS-NO-BRANCH-CREATION-GLOBAL-20261011:BEGIN -->
 <!-- Removed obsolete contradictory license block; authoritative rule is above. -->
