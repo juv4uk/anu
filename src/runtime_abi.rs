@@ -96,7 +96,7 @@ pub const ENTRY: &str = "main";
 pub const CALL_CONVENTION: &str = "Value *(*fn)(Value *args, Value *env)";
 
 /// Every required ABI symbol must appear in emitted C for a trivial program.
-pub fn required_symbols() -> impl Iterator<Item = &'static str> {
+pub fn required_symbols() -> impl Iterator<Item=&'static str> {
     TAGS.iter()
         .chain(CONSTRUCTORS.iter())
         .chain(PREDICATES.iter())
@@ -130,7 +130,7 @@ mod tests {
 
     #[test]
     fn trivial_emit_exports_runtime_abi_v0() {
-        let ir = front_end_to_ir("(+ 1 2)").expect("front_end");
+        let ir = front_end_to_ir("42").expect("literal front_end");
         let c = emit_c(&ir).expect("emit");
         c_source_exports_abi_v0(&c).unwrap_or_else(|missing| {
             panic!("RUNTIME missing ABI symbols: {missing:?}");

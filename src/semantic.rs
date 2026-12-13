@@ -4,25 +4,9 @@
 //! semantic analysis.  It rejects source shapes for which CML would otherwise
 //! emit a different program than the canonical evaluator.
 //!
-//! Contract 6.0 (my-lisp, ratified 2026-09-08): the finite Canon 0+7 surface
-//! name set is RESERVED and unshadowable. Any binder (def / lambda / let)
-//! that attempts to bind a Canon spelling fails as InvalidForm. This module
-//! enforces that reservation before IR lowering. CML still claims only
-//! language contract 2.0 globally; this is a targeted static rejection that
-//! aligns binder behaviour with upstream without upgrading the full claim.
-//!
-//! SID8 space = language function identity (owner directive, 2026-09-24):
-//! the whole range `00000000..11111111` is reserved callable identity --
-//! exactly eight bare binary digits in, a function identity out. Applying an
-//! arithmetic/ordering operation over an SID operand is rejected here, once,
-//! so every backend (C, freestanding, compute) sees the same gate. This
-//! mirrors my-lisp `sid.rs`: `DomainIdentity` derives `Eq`/`Hash`/`PartialEq` (identity
-//! comparison is meaningful) but deliberately NOT `Ord`/`PartialOrd` and no
-//! arithmetic traits -- "математичні операції над нашим сідом" are
-//! impossible by construction. The static gate below catches the source
-//! shape `(math-op <SID-literal> ...)` for the whole compiler; SID values
-//! that reach a numeric primitive by indirect paths are rejected at runtime
-//! by the backend's numeric domain check (same contract my-lisp enforces).
+//! Contract 12 admission boundaries. This module performs local structural
+//! checks only; it does not infer a callable role, numeric domain, or backend
+//! mechanism from a surface spelling or an identity's width.
 
 use crate::ast::{Expr, NumericBufferLiteral};
 use std::collections::HashSet;
@@ -36,11 +20,8 @@ pub enum SemanticErrorKind {
     UnsupportedF32Buffer,
     /// Attempt to bind a reserved Canon 0+7 surface name (Contract 6.0).
     ReservedCanonName,
-    /// Arithmetic or numeric ordering applied over an SID8 operand. The whole
-    /// `00000000..11111111` space is language function identity, never a
-    /// number: math over a SID cannot compile (owner directive 2026-09-24,
-    /// mirroring my-lisp sid.rs removing `Ord` and arithmetic from `DomainIdentity`).
-    MathOperationOnSid,
+    /// Historical Expr::Sid carrier is retired and cannot enter executable analysis.
+    RetiredLegacyIdentity,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -106,64 +87,13 @@ pub fn analyze_program(exprs: &[Expr]) -> Result<(), SemanticError> {
     exprs.iter().try_for_each(analyze_expr)
 }
 
-/// The fully-admitted semantic IDs of arithmetic and numeric-ordering
-/// operations from the Canon 0+7 registry (`/home/agents/GitHub/sens/
-/// lib/surface/semantic-registry.lisp` via build.rs). Anything else a SID
-/// may name is not numeric math.
-///
-/// add 00001100 · sub 00001101 · mul 00001110 · div 00001111 ·
-/// mod 00010011 · quotient 00010100 · lt 00011010 · gt 00011011 ·
-/// le 00011101 · ge 00011110 · eq_numeric 00011100.
-fn is_math_operation(sid: sens::DomainIdentity) -> bool {
-    const MATH_SIDS: [sens::DomainIdentity; 11] = [
-        sens::DomainIdentity::D5(sens::CoreD5::from_word(sens::Bit5::new(0b01010).unwrap())),
-        sens::DomainIdentity::D5(sens::CoreD5::from_word(sens::Bit5::new(0b01011).unwrap())),
-        sens::DomainIdentity::D5(sens::CoreD5::from_word(sens::Bit5::new(0b10110).unwrap())),
-        sens::DomainIdentity::D8(sens::CoreD8::from_word(
-            sens::Bit8::new(0b11110110).unwrap(),
-        )),
-        sens::DomainIdentity::D8(sens::CoreD8::from_word(
-            sens::Bit8::new(0b00101100).unwrap(),
-        )),
-        sens::DomainIdentity::D5(sens::CoreD5::from_word(sens::Bit5::new(0b10111).unwrap())),
-        sens::DomainIdentity::D5(sens::CoreD5::from_word(sens::Bit5::new(0b11010).unwrap())),
-        sens::DomainIdentity::D5(sens::CoreD5::from_word(sens::Bit5::new(0b11011).unwrap())),
-        sens::DomainIdentity::D8(sens::CoreD8::from_word(
-            sens::Bit8::new(0b11110111).unwrap(),
-        )),
-        sens::DomainIdentity::D6(sens::CoreD6::from_word(sens::Bit6::new(0b110100).unwrap())),
-        sens::DomainIdentity::D6(sens::CoreD6::from_word(sens::Bit6::new(0b110110).unwrap())),
-    ];
-    MATH_SIDS.iter().any(|&s| s == sid)
-}
-
-fn reject_math_over_sid(items: &[Expr]) -> Result<(), SemanticError> {
-    let head = match items.first() {
-        Some(Expr::Symbol(name)) => crate::canon::callable_semantic_id(name),
-        Some(Expr::Sid(sid)) => Some(*sid),
-        _ => None,
-    };
-    let Some(head_sid) = head else {
-        return Ok(());
-    };
-    if !is_math_operation(head_sid) {
-        return Ok(());
-    }
-    if let Some(sid) = items.iter().skip(1).find_map(|arg| match arg {
-        Expr::Sid(sid) => Some(sid.to_string()),
-        _ => None,
-    }) {
+pub fn analyze_expr(expr: &Expr) -> Result<(), SemanticError> {
+    if matches!(expr, Expr::Sid(_)) {
         return Err(SemanticError {
-            kind: SemanticErrorKind::MathOperationOnSid,
-            detail: format!(
-                "математична операція над SID {sid} неможлива: SID — ідентичність функції мови, не число"
-            ),
+            kind: SemanticErrorKind::RetiredLegacyIdentity,
+            detail: "legacy Expr::Sid is retired by SENS Contract 12".to_string(),
         });
     }
-    Ok(())
-}
-
-pub fn analyze_expr(expr: &Expr) -> Result<(), SemanticError> {
     // #f32(...) numeric buffer source syntax is rejected at front-end admission
     if let Expr::NumericBuffer(NumericBufferLiteral::F32(_)) = expr {
         return Err(SemanticError {
@@ -176,11 +106,6 @@ pub fn analyze_expr(expr: &Expr) -> Result<(), SemanticError> {
     let Expr::List(items) = expr else {
         return Ok(());
     };
-
-    // SID8 space is language function identity, not a number: a math
-    // operation with a SID operand must be refused before ANY backend sees
-    // it. This is the global gate for the whole compiler.
-    reject_math_over_sid(items)?;
 
     let Some(Expr::Symbol(head)) = items.first() else {
         return items.iter().try_for_each(analyze_expr);
@@ -204,6 +129,10 @@ pub fn analyze_expr(expr: &Expr) -> Result<(), SemanticError> {
 
 fn analyze_quoted(expr: &Expr) -> Result<(), SemanticError> {
     match expr {
+        Expr::Sid(_) => Err(SemanticError {
+            kind: SemanticErrorKind::RetiredLegacyIdentity,
+            detail: "legacy Expr::Sid is retired by SENS Contract 12".to_string(),
+        }),
         // A quoted string is NOT data like any other quoted literal.
         //
         // Попередній коментар тут стверджував, що «обидва бекенди
@@ -309,37 +238,30 @@ mod reserved_canon_unit {
     use super::*;
 
     #[test]
-    fn latin_canon_names_are_reserved() {
-        for name in [
-            "car", "CAR", "Car", "quote", "cond", "atom?", "atom", "ATOM", "eq?", "eq", "EQ",
-            "cons", "cdr",
-        ] {
-            assert!(is_reserved_canon_surface(name), "{name}");
+    fn legacy_surfaces_without_admitted_operations_are_not_reserved() {
+        for name in ["car", "atom?", "cons", "перше", "як-є", "ādi"] {
+            assert!(
+                !is_reserved_canon_surface(name),
+                "unadmitted surface {name:?} must not reserve a binder by name alone"
+            );
         }
     }
 
     #[test]
-    fn ukrainian_canon_names_are_reserved() {
-        for name in [
-            "перше",
-            "решта",
-            "як-є",
-            "атом?",
-            "тотожне?",
-            "сполучити",
-            "за-умовою",
-        ] {
-            assert!(is_reserved_canon_surface(name), "{name}");
-        }
-    }
+    fn legacy_sid_ast_is_rejected_even_when_quoted() {
+        let sid = Expr::Sid(sens::DomainIdentity::D3(sens::Bija3::from_word(
+            sens::Bit3::new(0b100).unwrap(),
+        )));
+        assert_eq!(
+            analyze_expr(&sid).unwrap_err().kind,
+            SemanticErrorKind::RetiredLegacyIdentity
+        );
 
-    #[test]
-    fn sanskrit_canon_names_are_reserved() {
-        for name in [
-            "ādi", "śeṣa", "svarūpa", "aṇu", "abheda", "saṃyuj", "anukrama",
-        ] {
-            assert!(is_reserved_canon_surface(name), "{name}");
-        }
+        let quoted = Expr::List(vec![Expr::Symbol("quote".into()), sid]);
+        assert_eq!(
+            analyze_expr(&quoted).unwrap_err().kind,
+            SemanticErrorKind::RetiredLegacyIdentity
+        );
     }
 
     #[test]

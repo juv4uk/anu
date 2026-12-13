@@ -74,11 +74,6 @@ fn top_level_definition_name(expr: &Expr) -> Option<String> {
     };
     let is_define_head = match head {
         Expr::Symbol(form) => is_canon_form(form, CANON_DEFINE_UPPER, CANON_DEFINE_EXACT),
-        Expr::Sid(sid) => {
-            *sid == sens::DomainIdentity::D4(sens::CoreD4::from_word(
-                sens::Bit4::new(0b0011).unwrap(),
-            ))
-        }
         _ => false,
     };
     if !is_define_head {
@@ -86,39 +81,6 @@ fn top_level_definition_name(expr: &Expr) -> Option<String> {
     }
     match name {
         Expr::Symbol(s) => Some(s.to_uppercase()),
-        // A SID-keyed define (key_definition_by_sid after #239) uses the
-        // typed DomainIdentity's own bit pattern as the def's internal key -- no
-        // surface/registry lookup.
-        Expr::Sid(sid) => Some(sid.to_string()),
-        _ => None,
-    }
-}
-
-/// Returns the SID used as a definition key, if this top-level form is a
-/// define whose name is a typed DomainIdentity. Name-keyed surface defines return `None`.
-fn sid_keyed_definition_name(expr: &Expr) -> Option<sens::DomainIdentity> {
-    use crate::canon::{CANON_DEFINE_EXACT, CANON_DEFINE_UPPER, is_canon_form};
-
-    let Expr::List(items) = expr else {
-        return None;
-    };
-    let [head, name, _] = items.as_slice() else {
-        return None;
-    };
-    let is_define_head = match head {
-        Expr::Symbol(form) => is_canon_form(form, CANON_DEFINE_UPPER, CANON_DEFINE_EXACT),
-        Expr::Sid(sid) => {
-            *sid == sens::DomainIdentity::D4(sens::CoreD4::from_word(
-                sens::Bit4::new(0b0011).unwrap(),
-            ))
-        }
-        _ => false,
-    };
-    if !is_define_head {
-        return None;
-    }
-    match name {
-        Expr::Sid(sid) => Some(*sid),
         _ => None,
     }
 }
@@ -135,16 +97,7 @@ pub fn lower_program(exprs: &[Expr]) -> Result<Vec<Ir>, LowerError> {
     // callable in its own body and in later/peer top-level forms. This is only
     // name resolution; the backend still owns its existing closure/letrec
     // mechanism and may fail closed for an unsupported executable shape.
-    let mut sid_keyed_defs = std::collections::HashSet::new();
-    for expr in &folded {
-        if let Some(sid) = sid_keyed_definition_name(expr) {
-            sid_keyed_defs.insert(sid);
-        }
-    }
-    let mut env = Env {
-        bound: Vec::new(),
-        sid_keyed_defs,
-    };
+    let mut env = Env::default();
     for expr in &folded {
         if let Some(name) = top_level_definition_name(expr) {
             if !env.is_bound(&name) {
@@ -220,15 +173,16 @@ fn mark_tail_position(ir: &Ir, self_name: &str) -> Ir {
             }
             ir.clone()
         }
-        // Tail position propagates through historical two-part Cond bodies.
+        // Tail position propagates through transitional two-part Cond bodies;
+        // the resulting IR still needs an admitted exact-D1 backend mechanism.
         Ir::Cond { branches } => Ir::Cond {
             branches: branches
                 .iter()
                 .map(|(test, body)| (test.clone(), mark_tail_position(body, self_name)))
                 .collect(),
         },
-        // Canonical three-part control keeps query/expected untouched while
-        // propagating tail position into the selected body only.
+        // Preserve the retired three-part node for diagnostics, while only
+        // propagating tail position into its body.
         Ir::CondMatch { branches } => Ir::CondMatch {
             branches: branches
                 .iter()
@@ -254,20 +208,11 @@ fn mark_tail_position(ir: &Ir, self_name: &str) -> Ir {
 #[derive(Clone, Default)]
 struct Env {
     bound: Vec<String>,
-    /// Set of definition keys that are typed 8-bit SID patterns (from
-    /// byte-SID `define` rows). A name-keyed call is lowered to `App(Sid)`
-    /// only when the target def is actually registered under that SID, so
-    /// the call identity matches the def identity (#238).
-    sid_keyed_defs: std::collections::HashSet<sens::DomainIdentity>,
 }
 
 impl Env {
     fn is_bound(&self, name: &str) -> bool {
         self.bound.iter().any(|b| b == name)
-    }
-
-    fn has_sid_keyed_def(&self, sid: sens::DomainIdentity) -> bool {
-        self.sid_keyed_defs.contains(&sid)
     }
 }
 
@@ -278,7 +223,9 @@ pub fn lower_expr(expr: &Expr) -> Result<Ir, LowerError> {
 
 fn lower_expr_admitted(expr: &Expr, env: &Env) -> Result<Ir, LowerError> {
     match expr {
-        Expr::Sid(sid) => Ok(Ir::Sid(*sid)),
+        Expr::Sid(_) => Err(LowerError::invalid_form(
+            "legacy SID AST nodes are retired by SENS Contract 12; use SENS-owned DomainIdentity with verified admission",
+        )),
         Expr::DomainIdentity(identity) => Err(LowerError::invalid_form(format!(
             "exact DomainIdentity D{}:{:0width$b} reached AST but requires verified compiler-role/mechanism admission (#494)",
             identity.width(),
@@ -377,41 +324,10 @@ fn lower_list(list: &[Expr], env: &Env) -> Result<Ir, LowerError> {
 /// here; every other SID remains a first-class call value and keeps
 /// `Ir::App { func: Ir::Sid(sid), .. }` for the direct-SENS code dispatch
 /// (#238), never a SID-to-name fallback.
-fn lower_sid_head(sid: sens::DomainIdentity, args: &[Expr], env: &Env) -> Result<Ir, LowerError> {
-    if sid == sens::DomainIdentity::D3(sens::Bija3::from_word(sens::Bit3::new(0b001).unwrap())) {
-        return match args {
-            [single] => Ok(Ir::Quote(lower_quoted(single)?)),
-            _ => Err(LowerError::arity("quote expects exactly one argument")),
-        };
-    }
-    if sid == sens::DomainIdentity::D3(sens::Bija3::from_word(sens::Bit3::new(0b110).unwrap())) {
-        return lower_cond(args, env);
-    }
-    if sid == sens::DomainIdentity::D4(sens::CoreD4::from_word(sens::Bit4::new(0b0010).unwrap()))
-        && args.len() >= 2
-    {
-        return lower_lambda(args, env);
-    }
-    if (sid == sens::DomainIdentity::D4(sens::CoreD4::from_word(sens::Bit4::new(0b0011).unwrap())))
-        && args.len() == 2
-    {
-        return lower_def(args, env);
-    }
-    if sid == sens::DomainIdentity::D6(sens::CoreD6::from_word(sens::Bit6::new(0b001001).unwrap()))
-        && args.len() == 2
-    {
-        return lower_let_star(args, env);
-    }
-    if sid == sens::DomainIdentity::D5(sens::CoreD5::from_word(sens::Bit5::new(0b10111).unwrap()))
-        && args.len() == 2
-    {
-        return lower_sid_call(sid, args, env);
-    }
-    // `defmacro` не має тотожності в Contract 12.0: `callable_semantic_id`
-    // повертає для нього `None` (`canon.rs`), тож цей `sid` недосяжний і
-    // попередня перевірка `sid == sid!(00001010)` була мертвою. Сама заборона
-    // лишається — але на рівні розбору поверхні, а не порівняння з вигаданим SID.
-    lower_generic_call(&Expr::Sid(sid), args, env)
+fn lower_sid_head(_sid: sens::DomainIdentity, _args: &[Expr], _env: &Env) -> Result<Ir, LowerError> {
+    Err(LowerError::invalid_form(
+        "legacy SID call heads are retired by SENS Contract 12; identity alone does not admit a mechanism",
+    ))
 }
 
 fn lower_call(func: &str, args: &[Expr], env: &Env) -> Result<Ir, LowerError> {
@@ -456,8 +372,8 @@ fn lower_call(func: &str, args: &[Expr], env: &Env) -> Result<Ir, LowerError> {
             // eight bits travel unchanged from here to the backend.
             if semantic_id
                 == sens::DomainIdentity::D9(sens::CoreD9::from_word(
-                    sens::Bit9::new(0b110011111).unwrap(),
-                ))
+                sens::Bit9::new(0b110011111).unwrap(),
+            ))
                 && args.len() != 2
             {
                 return Err(LowerError::arity(
@@ -478,51 +394,16 @@ fn lower_call(func: &str, args: &[Expr], env: &Env) -> Result<Ir, LowerError> {
             // full domain-tagged identity. This conversion preserves domain
             // and exact word without narrowing to a legacy byte slot.
             let sid: sens::DomainIdentity = core_sid.into();
-            if env.has_sid_keyed_def(sid) {
-                return lower_generic_call(&Expr::Sid(sid), args, env);
-            }
             // `quotient` is an admitted primitive that is not in the Canon
             // callable table; it still lowers by its exact SENS code.
             if sid
                 == sens::DomainIdentity::D5(sens::CoreD5::from_word(
-                    sens::Bit5::new(0b10111).unwrap(),
-                ))
+                sens::Bit5::new(0b10111).unwrap(),
+            ))
                 && args.len() == 2
             {
                 return lower_sid_call(sid, args, env);
             }
-        }
-        // `caddr` відсутній у ПЛОСКОМУ реєстрі 11.8 (`semantic-registry.lisp`),
-        // де зареєстровані лише caar/cadr/cddr/cadddr. Але це властивість
-        // старого реєстру, а не мови: у доменній драбині Contract 12.0
-        // `caddr` має координату D5:10011.
-        //
-        // Попередня редакція цього коментаря казала «немає канонічного SID у
-        // upstream-реєстрі» й подавала це як властивість мови. Через це
-        // `compile_caddr_mechanism` вважали мертвою за побудовою, а не за
-        // рішенням. Композиція нижче — СВІДОМИЙ вибір, не вимушений.
-        //
-        // Лишаємо композицію, бо вона дає той самий результат без окремого
-        // механізму в кожному бекенді. Якщо колись знадобиться диспетчеризація
-        // за D5:10011 — це рішення, а не виправлення дефекту.
-        if func == "caddr" || func == "CADDR" {
-            if args.len() != 1 {
-                return Err(LowerError::arity("caddr expects exactly one argument"));
-            }
-            let arg0 = lower_expr_admitted(&args[0], env)?;
-            let cdr = |inner: Ir| Ir::App {
-                func: Box::new(Ir::Sid(sens::DomainIdentity::D3(sens::Bija3::from_word(
-                    sens::Bit3::new(0b011).unwrap(),
-                )))),
-                args: vec![inner],
-            };
-            let car = |inner: Ir| Ir::App {
-                func: Box::new(Ir::Sid(sens::DomainIdentity::D3(sens::Bija3::from_word(
-                    sens::Bit3::new(0b100).unwrap(),
-                )))),
-                args: vec![inner],
-            };
-            return Ok(car(cdr(cdr(arg0))));
         }
         // cml#315: target-ABI mechanism imports (`pci-config-*`, `mmio-*`).
         // These are not language functions — they have no upstream registry
@@ -607,67 +488,23 @@ fn lower_generic_call(func_expr: &Expr, args: &[Expr], env: &Env) -> Result<Ir, 
 }
 
 fn lower_cond(branches: &[Expr], env: &Env) -> Result<Ir, LowerError> {
-    enum CondShape {
-        Compatibility(Vec<(Ir, Ir)>),
-        Canonical(Vec<(Ir, Quoted, Ir)>),
-    }
-
-    let mut shape: Option<CondShape> = None;
+    let mut lowered = Vec::with_capacity(branches.len());
     for branch in branches {
         let Expr::List(parts) = branch else {
             return Err(LowerError::invalid_form("cond expects list clauses"));
         };
-
-        match (shape.take(), parts.as_slice()) {
-            (None, [query, expected, body]) => {
-                shape = Some(CondShape::Canonical(vec![(
-                    lower_expr_admitted(query, env)?,
-                    lower_quoted(expected)?,
-                    lower_expr_admitted(body, env)?,
-                )]));
-            }
-            (Some(CondShape::Canonical(mut lowered)), [query, expected, body]) => {
-                lowered.push((
-                    lower_expr_admitted(query, env)?,
-                    lower_quoted(expected)?,
-                    lower_expr_admitted(body, env)?,
-                ));
-                shape = Some(CondShape::Canonical(lowered));
-            }
-            (None, [test, body]) => {
-                shape = Some(CondShape::Compatibility(vec![(
-                    lower_expr_admitted(test, env)?,
-                    lower_expr_admitted(body, env)?,
-                )]));
-            }
-            (Some(CondShape::Compatibility(mut lowered)), [test, body]) => {
-                lowered.push((
-                    lower_expr_admitted(test, env)?,
-                    lower_expr_admitted(body, env)?,
-                ));
-                shape = Some(CondShape::Compatibility(lowered));
-            }
-            (Some(existing), [_, _, _] | [_, _]) => {
-                let _ = existing;
-                return Err(LowerError::invalid_form(
-                    "cond cannot mix canonical three-part clauses with migration-only two-part clauses",
-                ));
-            }
-            (_, _) => {
-                return Err(LowerError::invalid_form(
-                    "cond expects canonical (query expected-result expression) clauses or migration-only (test expression) clauses",
-                ));
-            }
-        }
+        let [test, expression] = parts.as_slice() else {
+            return Err(LowerError::invalid_form(
+                "Contract 12 COND clauses must be exactly (test expression)",
+            ));
+        };
+        lowered.push((
+            lower_expr_admitted(test, env)?,
+            lower_expr_admitted(expression, env)?,
+        ));
     }
 
-    match shape {
-        Some(CondShape::Canonical(branches)) => Ok(Ir::CondMatch { branches }),
-        Some(CondShape::Compatibility(branches)) => Ok(Ir::Cond { branches }),
-        None => Ok(Ir::CondMatch {
-            branches: Vec::new(),
-        }),
-    }
+    Ok(Ir::Cond { branches: lowered })
 }
 
 fn lower_lambda(args: &[Expr], env: &Env) -> Result<Ir, LowerError> {
@@ -860,7 +697,20 @@ mod sid_head_tests {
     use super::*;
 
     #[test]
-    fn sid_headed_lambda_lowers_like_surface_lambda() {
+    fn three_item_cond_clause_shape_is_rejected_by_contract12_lowering() {
+        let clauses = [Expr::List(vec![
+            Expr::Integer(1),
+            Expr::Integer(1),
+            Expr::Integer(2),
+        ])];
+
+        let error = lower_cond(&clauses, &Env::default())
+            .expect_err("Contract 12 COND clauses have the exact two-part shape");
+        assert!(error.detail.contains("Contract 12 COND clauses"));
+    }
+
+    #[test]
+    fn legacy_sid_lambda_head_fails_closed() {
         let expr = Expr::List(vec![
             Expr::Sid(sens::DomainIdentity::D4(sens::CoreD4::from_word(
                 sens::Bit4::new(0b0010).unwrap(),
@@ -868,30 +718,22 @@ mod sid_head_tests {
             Expr::Symbol("args".into()),
             Expr::Symbol("args".into()),
         ]);
-        let ir = lower_expr_admitted(&expr, &Env::default()).expect("SID lambda lowers");
-        assert!(matches!(
-            ir,
-            Ir::Lambda {
-                params: Params::AllRest(ref rest),
-                ..
-            } if rest == "ARGS"
-        ));
+        assert!(lower_expr_admitted(&expr, &Env::default()).is_err());
     }
 
     #[test]
-    fn sid_headed_quote_lowers_to_quote() {
+    fn legacy_sid_quote_head_fails_closed() {
         let expr = Expr::List(vec![
             Expr::Sid(sens::DomainIdentity::D3(sens::Bija3::from_word(
                 sens::Bit3::new(0b001).unwrap(),
             ))),
             Expr::List(vec![]),
         ]);
-        let ir = lower_expr_admitted(&expr, &Env::default()).expect("SID quote lowers");
-        assert!(matches!(ir, Ir::Quote(Quoted::Nil)));
+        assert!(lower_expr_admitted(&expr, &Env::default()).is_err());
     }
 
     #[test]
-    fn sid_headed_define_row_keys_def_by_typed_sid_bits() {
+    fn legacy_sid_define_row_fails_closed() {
         let expr = Expr::List(vec![
             Expr::Sid(sens::DomainIdentity::D4(sens::CoreD4::from_word(
                 sens::Bit4::new(0b0011).unwrap(),
@@ -907,24 +749,11 @@ mod sid_head_tests {
                 Expr::Symbol("args".into()),
             ]),
         ]);
-        let ir = lower_expr_admitted(&expr, &Env::default()).expect("SID define row lowers");
-        match ir {
-            Ir::Def { name, value } => {
-                assert_eq!(name, "00100111");
-                assert!(matches!(
-                    *value,
-                    Ir::Lambda {
-                        params: Params::AllRest(_),
-                        ..
-                    }
-                ));
-            }
-            other => panic!("expected Ir::Def, got {other:?}"),
-        }
+        assert!(lower_expr_admitted(&expr, &Env::default()).is_err());
     }
 
     #[test]
-    fn top_level_sid_define_registers_env_binding() {
+    fn legacy_sid_define_does_not_register_a_source_binding() {
         let expr = Expr::List(vec![
             Expr::Sid(sens::DomainIdentity::D4(sens::CoreD4::from_word(
                 sens::Bit4::new(0b0011).unwrap(),
@@ -934,64 +763,39 @@ mod sid_head_tests {
             ))),
             Expr::List(vec![]),
         ]);
-        assert_eq!(
-            top_level_definition_name(&expr),
-            Some("00100111".to_string())
-        );
+        assert_eq!(top_level_definition_name(&expr), None);
     }
 
     #[test]
-    fn non_special_sid_head_stays_a_direct_call_value() {
+    fn legacy_sid_head_is_not_a_direct_call_value() {
         let expr = Expr::List(vec![
             Expr::Sid(sens::DomainIdentity::D3(sens::Bija3::from_word(
                 sens::Bit3::new(0b100).unwrap(),
             ))),
             Expr::List(vec![]),
         ]);
-        let ir = lower_expr_admitted(&expr, &Env::default()).expect("SID call lowers");
-        assert!(matches!(
-            ir,
-            Ir::App { ref func, .. }
-                if matches!(func.as_ref(), Ir::Sid(s) if *s == sens::DomainIdentity::D3(sens::Bija3::from_word(sens::Bit3::new(0b100).unwrap())))
-        ));
+        assert!(lower_expr_admitted(&expr, &Env::default()).is_err());
     }
 
     #[test]
-    fn user_word_call_resolves_to_registry_sid_identity() {
-        // A user-defined word with a Lisp-owned registered semantic ID that is
-        // neither a backend primitive nor a canonical builtin (e.g. `reverse`)
-        // dispatches by its typed DomainIdentity call key when the program keys the def
-        // under that SID: `(reverse x)` -> App(Sid(...)).
-        let mut env = Env::default();
-        let sid = sens::semantic_registry_export::semantic_id_for_admitted_surface("reverse")
-            .expect("reverse has an admitted surface SID");
-        env.sid_keyed_defs.insert(sid.into());
+    fn user_word_surface_identity_does_not_create_callable_dispatch() {
         let expr = Expr::List(vec![
             Expr::Symbol("reverse".into()),
             Expr::Symbol("x".into()),
         ]);
-        let ir = lower_expr_admitted(&expr, &env).expect("user-word call lowers");
-        match ir {
-            Ir::App { func, args } => {
-                assert!(matches!(
-                    func.as_ref(),
-                    Ir::Sid(sid) if *sid
-                        == sens::semantic_registry_export::semantic_id_for_admitted_surface(
-                            "reverse"
-                        )
-                        .expect("reverse has an admitted surface SID")
-                        .into()
-                ));
-                assert_eq!(args.len(), 1);
-            }
-            other => panic!("expected typed SID App, got {other:?}"),
-        }
+        let ir = lower_expr_admitted(&expr, &Env::default()).expect("source call remains inspectable");
+        let Ir::App { func, args } = ir else {
+            panic!("expected generic application, got {ir:?}");
+        };
+        assert_eq!(args.len(), 1);
+        let identity = sens::semantic_registry_export::semantic_id_for_admitted_surface("reverse")
+            .expect("SENS can identify the surface independently of CML admission");
+        assert_eq!(func.as_ref(), &Ir::Sid(identity.into()));
+        assert!(crate::canon::find_operation_by_id(identity.into()).is_none());
     }
 
     #[test]
-    fn equality_builtin_lowers_to_sens8() {
-        // #246: every admitted callable is an exact SENS code function call.
-        // Numeric `=` is SID 00011100; it no longer keeps a Builtin identity.
+    fn equality_surface_has_no_admitted_compiler_operation() {
         let expr = Expr::List(vec![
             Expr::Symbol("=".into()),
             Expr::Symbol("x".into()),
@@ -1000,12 +804,12 @@ mod sid_head_tests {
         let ir = lower_expr_admitted(&expr, &Env::default()).expect("builtin call lowers");
         match ir {
             Ir::App { func, args } => {
-                assert!(
-                    matches!(func.as_ref(), Ir::Sid(sid) if *sid == sens::DomainIdentity::D8(sens::CoreD8::from_word(sens::Bit8::new(0b11110111).unwrap())))
-                );
+                if let Ir::Sid(identity) = func.as_ref() {
+                    assert!(crate::canon::find_operation_by_id(*identity).is_none());
+                }
                 assert_eq!(args.len(), 2);
             }
-            other => panic!("expected SENS code App, got {other:?}"),
+            other => panic!("expected inspectable application, got {other:?}"),
         }
     }
 
@@ -1052,8 +856,7 @@ mod sid_head_tests {
     }
 
     #[test]
-    fn quotient_call_lowers_to_sens8() {
-        // Both surface `quotient` and SID 00010100 lower to an exact SENS code call.
+    fn quotient_surface_keeps_sens_identity_and_legacy_sid_head_is_rejected() {
         let surface = Expr::List(vec![
             Expr::Symbol("quotient".into()),
             Expr::Integer(7),
@@ -1077,53 +880,22 @@ mod sid_head_tests {
             Expr::Integer(7),
             Expr::Integer(2),
         ]);
-        let ir = lower_expr_admitted(&sid_call, &Env::default()).expect("SID quotient lowers");
-        match ir {
-            Ir::App { func, args } => {
-                assert!(
-                    matches!(func.as_ref(), Ir::Sid(sid) if *sid == sens::DomainIdentity::D5(sens::CoreD5::from_word(sens::Bit5::new(0b10111).unwrap())))
-                );
-                assert_eq!(args.len(), 2);
-            }
-            other => panic!("expected SENS code App, got {other:?}"),
-        }
+        assert!(lower_expr_admitted(&sid_call, &Env::default()).is_err());
     }
 
     #[test]
-    fn caddr_lowers_as_composite_sens8_accessor_nested_car_cdr_cdr() {
-        // caddr has no canonical SID upstream; lowering must compose
-        // car(cdr(cdr x)) out of the registered SIDs, never a name-keyed call.
+    fn caddr_uses_only_sens_registry_identity_without_surface_composition() {
         let surface = Expr::List(vec![Expr::Symbol("caddr".into()), Expr::Symbol("x".into())]);
-        let ir = lower_expr_admitted(&surface, &Env::default()).expect("caddr lowers as composite");
-        match ir {
-            Ir::App { func, args } => {
-                assert!(
-                    matches!(func.as_ref(), Ir::Sid(sid) if *sid == sens::DomainIdentity::D3(sens::Bija3::from_word(sens::Bit3::new(0b100).unwrap()))),
-                    "outer must be car SID 00000101, got {func:?}"
-                );
-                assert_eq!(args.len(), 1);
-                match &args[0] {
-                    Ir::App { func, args } => {
-                        assert!(
-                            matches!(func.as_ref(), Ir::Sid(sid) if *sid == sens::DomainIdentity::D3(sens::Bija3::from_word(sens::Bit3::new(0b011).unwrap()))),
-                            "middle must be cdr SID 00000110, got {func:?}"
-                        );
-                        assert_eq!(args.len(), 1);
-                        match &args[0] {
-                            Ir::App { func, args } => {
-                                assert!(
-                                    matches!(func.as_ref(), Ir::Sid(sid) if *sid == sens::DomainIdentity::D3(sens::Bija3::from_word(sens::Bit3::new(0b011).unwrap()))),
-                                    "inner must be cdr SID 00000110, got {func:?}"
-                                );
-                                assert!(matches!(args.as_slice(), [Ir::Var(name)] if name == "X"));
-                            }
-                            other => panic!("expected inner cdr App, got {other:?}"),
-                        }
-                    }
-                    other => panic!("expected middle cdr App, got {other:?}"),
-                }
-            }
-            other => panic!("expected SENS code car App, got {other:?}"),
+        let ir = lower_expr_admitted(&surface, &Env::default()).expect("caddr remains inspectable");
+        let expected = crate::canon::callable_semantic_id("caddr");
+
+        let Ir::App { func, args } = ir else {
+            panic!("expected unresolved application, got {ir:?}");
+        };
+        assert_eq!(args.len(), 1);
+        match expected {
+            Some(identity) => assert_eq!(func.as_ref(), &Ir::Sid(identity)),
+            None => assert_eq!(func.as_ref(), &Ir::Var("CADDR".into())),
         }
     }
 }
