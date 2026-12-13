@@ -131,9 +131,9 @@ pub enum Ir {
     Rational(i64, u64),
     String(String),
     Buffer(BufferLiteral),
-    /// `nil` / `()` -- the empty list value. Control truth is not implied by
-    /// this representation; canonical current `cond` is carried by
-    /// `CondMatch` below.
+    /// `nil` / `()` is the structural empty-list value (Core.D3:000), not a
+    /// predicate or numeric zero. Control flow requires a separately admitted
+    /// exact-D1 mechanism.
     Nil,
     /// Historical literal `t` compatibility value. Canonical current control
     /// does not treat this IR node as semantic authority for truth.
@@ -158,17 +158,15 @@ pub enum Ir {
         func: Box<Ir>,
         args: Vec<Ir>,
     },
-    /// Migration-only historical two-part `(test expression)` control.
-    /// Backends may still implement its compatibility truthiness while
-    /// upstream source migrates, but new canonical clauses use `CondMatch`.
+    /// Transitional two-part `(test expression)` shape. This node carries no
+    /// SENS authority, role, or mechanism admission; a backend must reject it
+    /// unless an exact-D1 mechanism was selected from verified SENS evidence.
     Cond {
         branches: Vec<(Ir, Ir)>,
     },
-    /// Canonical my-lisp three-part control: `(query expected-result body)`.
-    ///
-    /// `expected` is quoted data, never executable IR. A backend must compare
-    /// the evaluated query result with this data explicitly; it must not
-    /// coerce the query result through historical truthiness.
+    /// Retired three-part `(query expected-result body)` migration form.
+    /// Contract 12 backends reject this node; it is not the current D3 COND
+    /// law or a substitute for exact-D1 mechanism admission.
     CondMatch {
         branches: Vec<(Ir, Quoted, Ir)>,
     },

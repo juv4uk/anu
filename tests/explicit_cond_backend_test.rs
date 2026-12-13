@@ -1,104 +1,43 @@
-use std::fs;
-use std::process::Command;
-use std::time::{SystemTime, UNIX_EPOCH};
+use cml::c_backend::{CBackend, CompileError as CCompileError};
+use cml::compiler::{CompileError as FpgaCompileError, Compiler};
+use cml::ir::{Ir, Quoted};
 
-use cml::c_backend::CBackend;
-use cml::compiler::Compiler;
-use cml::ir::Ir;
-use cml::lower;
-use cml::parser;
-use cml::x86_freestanding::X86FreestandingBackend;
+#[test]
+fn unadmitted_two_part_cond_is_rejected_by_both_legacy_backends() {
+    let program = [Ir::Cond {
+        branches: vec![(Ir::PredicateBit(true), Ir::Int(7))],
+    }];
 
-const MATCH_SOURCE: &str = r#"
-    (cond
-      ((quote (0)) (1)
-       (quote wrong))
-      ((quote (1)) (1)
-       (quote matched)))
-"#;
-
-fn lower_match_source() -> Vec<Ir> {
-    let expressions = parser::parse(MATCH_SOURCE).unwrap();
-    lower::lower_program(&expressions).unwrap()
+    assert!(matches!(
+        CBackend::new().compile_program(&program),
+        Err(CCompileError::UnsupportedVariant(
+            "conditional mechanism not admitted"
+        ))
+    ));
+    assert!(matches!(
+        Compiler::new().compile(&program),
+        Err(FpgaCompileError::UnsupportedVariant(
+            "FPGA D1 conditional mechanism not admitted"
+        ))
+    ));
 }
 
 #[test]
-fn c_backend_executes_canonical_cond_by_private_structural_match() {
-    let program = lower_match_source();
-    let c_source = CBackend::new().compile_program(&program).unwrap();
-    assert!(c_source.contains("v_equal_p("));
+fn retired_three_part_cond_match_is_rejected_by_both_backends() {
+    let program = [Ir::CondMatch {
+        branches: vec![(Ir::PredicateBit(true), Quoted::Int(1), Ir::Int(7))],
+    }];
 
-    let nonce = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let base = std::env::temp_dir().join(format!("cml-cond-match-{}-{nonce}", std::process::id()));
-    let source = base.with_extension("c");
-    let binary = base.with_extension("bin");
-    fs::write(&source, &c_source).unwrap();
-
-    let compile = Command::new("gcc")
-        .arg(&source)
-        .arg("-o")
-        .arg(&binary)
-        .output()
-        .unwrap();
-    assert!(
-        compile.status.success(),
-        "gcc failed: {}\n--- generated C ---\n{c_source}",
-        String::from_utf8_lossy(&compile.stderr)
-    );
-    let run = Command::new(&binary).output().unwrap();
-    let _ = fs::remove_file(source);
-    let _ = fs::remove_file(binary);
-    assert!(run.status.success());
-    assert_eq!(String::from_utf8(run.stdout).unwrap().trim(), "MATCHED");
-}
-
-#[test]
-fn fpga_backend_routes_canonical_cond_through_private_cml_equal() {
-    let program = lower_match_source();
-    let assembly = Compiler::new().compile(&program).unwrap();
-    assert!(assembly.contains("CALL R14 cml_equal"));
-    assert!(assembly.contains("cml_equal:"));
-    assert!(assembly.contains("cond_match_next_"));
-}
-
-#[test]
-fn x86_freestanding_rejects_canonical_cond_until_private_matcher_exists() {
-    let program = lower_match_source();
-    let error = X86FreestandingBackend::new()
-        .compile_program(&program)
-        .expect_err("x86 must fail closed instead of falling back to historical truthiness");
-    assert_eq!(
-        error,
-        cml::x86_freestanding::CompileError::LegacyIdentityForbidden
-    );
-}
-
-#[test]
-fn tail_call_lowering_preserves_canonical_match_and_marks_only_the_body_call() {
-    let source = r#"
-        (def walk
-          (lambda (xs)
-            (cond
-              ((quote continue) continue
-               (walk (cdr xs))))))
-    "#;
-    let expressions = parser::parse(source).unwrap();
-    let program = lower::lower_program_with_tail_calls(&expressions).unwrap();
-    let [Ir::Def { value, .. }] = program.as_slice() else {
-        panic!("expected one lowered definition");
-    };
-    let Ir::Lambda { body, .. } = value.as_ref() else {
-        panic!("expected definition value to remain a lambda");
-    };
-    let Ir::CondMatch { branches } = body.as_ref() else {
-        panic!("canonical cond must remain explicit-match control after tail-call marking");
-    };
-    let [(query, _expected, branch_body)] = branches.as_slice() else {
-        panic!("expected one canonical branch");
-    };
-    assert!(matches!(query, Ir::Quote(_)));
-    assert!(matches!(branch_body, Ir::TailSelfCall { .. }));
+    assert!(matches!(
+        CBackend::new().compile_program(&program),
+        Err(CCompileError::UnsupportedVariant(
+            "three-part COND retired by SENS Contract 12"
+        ))
+    ));
+    assert!(matches!(
+        Compiler::new().compile(&program),
+        Err(FpgaCompileError::UnsupportedVariant(
+            "three-part COND retired by SENS Contract 12"
+        ))
+    ));
 }

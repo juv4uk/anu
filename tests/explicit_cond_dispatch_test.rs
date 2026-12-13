@@ -1,51 +1,37 @@
-use cml::ir::{Ir, Quoted};
-use cml::{lower, parser};
+use cml::c_backend::CBackend;
+use cml::compiler::Compiler;
+use cml::ir::Ir;
+use cml::x86_freestanding::X86FreestandingBackend;
+use cml::{canon, lower, parser};
 
 #[test]
-fn migration_three_part_cond_clause_reaches_ir_without_truthiness_rewrite() {
-    // Migration CondMatch contract: (query expected-result body).
-    // The middle form is result data to match explicitly, not code to execute
-    // and not a generic truthy/falsy sentinel.
-    let source = r#"
-        (cond
-          ((тотожне? (quote a) (quote a)) (1)
-           (quote matched))
-          ((тотожне? (quote a) (quote b)) (1)
-           (quote impossible)))
-    "#;
-
-    let expressions = parser::parse(source).expect("migration three-part cond source must parse");
-    let lowered = lower::lower_program(&expressions).expect(
-        "CML must preserve the migration three-part CondMatch shape without truthiness rewrite",
-    );
-
-    let [Ir::CondMatch { branches }] = lowered.as_slice() else {
-        panic!("migration three-part cond must have an explicit-match IR shape");
+fn unadmitted_cond_surface_retains_identity_without_operation_metadata() {
+    let source = "(за-умовою (t 1))";
+    let expressions = parser::parse(source).expect("source syntax must parse");
+    let program = lower::lower_program(&expressions).expect("legacy source remains inspectable");
+    let [Ir::App { func, .. }] = program.as_slice() else {
+        panic!("unadmitted surface must not lower to executable control IR: {program:?}");
     };
-    assert_eq!(branches.len(), 2);
+    let Ir::Sid(identity) = func.as_ref() else {
+        panic!("legacy call must retain exact domain identity: {func:?}");
+    };
 
-    let (query, expected, body) = &branches[0];
-    assert!(
-        matches!(query, Ir::App { func, .. } if matches!(func.as_ref(), Ir::Sid(sid) if *sid == sens::DomainIdentity::D3(sens::Bija3::from_word(sens::Bit3::new(0b101).unwrap()))))
+    assert_eq!(
+        *identity,
+        sens::DomainIdentity::D3(sens::Bija3::from_word(
+            sens::Bit3::new(0b110).unwrap()
+        ))
     );
-    assert!(matches!(body, Ir::Quote(Quoted::Sym { original, .. }) if original == "matched"));
-    assert_eq!(expected, &Quoted::List(vec![Quoted::Int(1)]));
+    assert!(canon::find_operation_by_id(*identity).is_none());
 }
 
 #[test]
-fn canonical_and_migration_cond_clauses_cannot_be_mixed() {
-    let source = r#"
-        (cond
-          ((quote x) x (quote canonical))
-          (t (quote historical)))
-    "#;
-    let expressions = parser::parse(source).unwrap();
-    let error =
-        lower::lower_program(&expressions).expect_err("mixed control models must fail closed");
-    assert!(
-        error
-            .detail
-            .contains("cannot mix canonical three-part clauses"),
-        "unexpected lowering error: {error}"
-    );
+fn unadmitted_cond_surface_fails_closed_in_every_backend() {
+    let source = "(за-умовою (t 1))";
+    let expressions = parser::parse(source).expect("source syntax must parse");
+    let program = lower::lower_program(&expressions).expect("legacy IR remains inspectable");
+
+    assert!(CBackend::new().compile_program(&program).is_err());
+    assert!(Compiler::new().compile(&program).is_err());
+    assert!(X86FreestandingBackend::new().compile_program(&program).is_err());
 }

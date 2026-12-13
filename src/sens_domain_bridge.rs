@@ -585,7 +585,7 @@ mod tests {
         };
         assert_eq!(
             verify_call(request, vec![Ir::Nil]).unwrap_err(),
-            BridgeError::UnsupportedOrResearchIdentity
+            BridgeError::UnsupportedExecutionRole
         );
     }
 

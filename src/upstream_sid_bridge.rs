@@ -11,8 +11,6 @@
 //! сам по собі ще не означає callable/admitted backend mechanism.
 
 use crate::ast::Expr as CExpr;
-use sens::DomainIdentity;
-
 /// Convert one raw my-lisp S-expression into a CML `Expr`.
 ///
 /// Exact identities preserve their domain-qualified payload. Historical
@@ -40,33 +38,9 @@ pub fn convert_lisp_expr(expr: &sens::Expr) -> Result<CExpr, BridgeError> {
     }
 }
 
-/// Transitional helper for a legacy byte-form DEFINE fixture. The byte head
-/// is only a historical syntax marker; the target is upgraded through SENS's
-/// own admitted-surface projection to a width-qualified DomainIdentity.
-/// Non-callable or unknown names remain unchanged. The result is still
-/// fail-closed at CML lowering until a verified role/mechanism is supplied.
-pub fn key_definition_by_sid(mut expr: CExpr) -> CExpr {
-    if let CExpr::List(items) = &mut expr {
-        let is_legacy_define_marker = matches!(
-            items.first(),
-            Some(CExpr::Sid(sid)) if *sid == sens::DomainIdentity::D4(sens::CoreD4::from_word(sens::Bit4::new(0b0011).unwrap()))
-        );
-        if is_legacy_define_marker {
-            if let Some(CExpr::Symbol(name)) = items.get(1) {
-                if let Some(identity) =
-                    sens::semantic_registry_export::semantic_id_for_admitted_surface(name)
-                {
-                    let is_callable_role = matches!(
-                        sens::semantic_registry_export::function_role(identity),
-                        Some("library" | "primitive")
-                    );
-                    if is_callable_role {
-                        items[1] = CExpr::DomainIdentity(sens::DomainIdentity::from(identity));
-                    }
-                }
-            }
-        }
-    }
+/// Historical byte-form definitions are preserved as input data only. This
+/// bridge never upgrades their names into executable domain identities.
+pub fn key_definition_by_sid(expr: CExpr) -> CExpr {
     expr
 }
 
@@ -139,7 +113,7 @@ mod tests {
     }
 
     #[test]
-    fn define_fixture_keys_only_sens_admitted_callable_domains() {
+    fn legacy_define_marker_never_upgrades_a_surface_name() {
         let define_marker = CExpr::Sid(sens::DomainIdentity::D4(sens::CoreD4::from_word(
             sens::Bit4::new(0b0011).unwrap(),
         )));
@@ -152,16 +126,7 @@ mod tests {
         let CExpr::List(items) = keyed else {
             panic!("expected a list form");
         };
-        let expected = semantic_registry_export::semantic_id_for_admitted_surface("list")
-            .filter(|identity| {
-                matches!(
-                    semantic_registry_export::function_role(*identity),
-                    Some("library" | "primitive")
-                )
-            })
-            .map(sens::DomainIdentity::from)
-            .expect("list must be a SENS-admitted callable target");
-        assert_eq!(items[1], CExpr::DomainIdentity(expected));
+        assert_eq!(items[1], CExpr::Symbol("list".to_string()));
     }
 
     #[test]

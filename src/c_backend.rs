@@ -14,10 +14,9 @@
 //! self-recursive, via the same letrec-placeholder-plus-backpatch
 //! technique `compiler.rs`'s `compile_def` uses on fpga-lisp -- see that
 //! function's doc comment and `docs/abi.md`'s `def` section for the
-//! shared idea), and exact DomainIdentity callable values: higher-order use, lexical
-//! shadowing, presentation-only builtin labels, and fail-closed arity/type
-//! boundaries. The C path consumes the same standard DomainIdentity-preserving lowering
-//! as every other backend; legacy `Ir::Prim` callable identity is rejected.
+//! shared idea), and exact DomainIdentity values as data. The C path rejects
+//! legacy `Ir::Sid` calls and does not synthesize callable meaning from
+//! identities or surface names; current mechanisms require explicit IR.
 //!
 //! The runtime is a small tagged-union `Value` with a mutable-cons alist
 //! for environments -- the same conceptual model `compiler.rs` uses on
@@ -100,8 +99,6 @@ impl std::error::Error for CompileError {}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CConditionalMechanism {
-    /// Historical two-part COND compatibility: any non-NIL runtime value is true.
-    CompatibilityTruthiness,
     /// Current exact D3 COND mechanism: tests must return exact D1 PredicateBit.
     CurrentExactD1,
 }
@@ -109,16 +106,12 @@ pub enum CConditionalMechanism {
 pub struct CBackend {
     functions: Vec<String>,
     fn_counter: usize,
-    conditional_mechanism: CConditionalMechanism,
+    conditional_mechanism: Option<CConditionalMechanism>,
     preserve_quoted_symbol_spelling: bool,
 }
 
-/// Літерали `mk_sid_callable(width, bits)` для C-рантайму.
-///
-/// Замінює колишній `0b{sid}`: `Display` у `CoreDomainIdentity` друкує рівно
-/// `width` бітів, тому після переходу на доменні тотожності `car` (D3:100)
-/// давав `0b100` = 4 і виконував `cons`. Тепер ширина й біти передаються
-/// окремо, і C-рантайм адресує за парою, а не за плоским байтом.
+/// Historical pre-Contract-12 projection, retained only for source archaeology.
+#[cfg(any())]
 fn callable_identity_literal(identity: sens::DomainIdentity) -> Result<String, CompileError> {
     let callable = identity
         .core_operation()
@@ -148,7 +141,7 @@ const RUNTIME: &str = r##"
 #include <inttypes.h>
 
 typedef struct Value Value;
-typedef enum { TAG_NIL, TAG_INT, TAG_SYM, TAG_CONS, TAG_I32_BUFFER, TAG_CLOSURE, TAG_BUILTIN, TAG_SID_CALLABLE, TAG_RATIONAL, TAG_STRING, TAG_PREDICATE_BIT, TAG_DOMAIN_IDENTITY } Tag;
+typedef enum { TAG_NIL, TAG_INT, TAG_SYM, TAG_CONS, TAG_I32_BUFFER, TAG_CLOSURE, TAG_BUILTIN, TAG_RATIONAL, TAG_STRING, TAG_PREDICATE_BIT, TAG_DOMAIN_IDENTITY } Tag;
 struct Value {
     Tag tag;
     union {
@@ -158,7 +151,6 @@ struct Value {
         struct { int32_t *data; size_t len; } i32_buffer;
         struct { Value *(*fn)(Value *args, Value *env); Value *env; } closure;
         struct { const char *name; Value *(*fn)(Value *args, Value *env); } builtin;
-        struct { uint8_t width; uint16_t packed_bits; } sid_callable;
         uint8_t predicate_bit;
         struct { uint8_t width; uint8_t packed_bits; } domain_identity;
         struct { int64_t num; int64_t den; } rat;
@@ -306,13 +298,6 @@ static Value *mk_cons(Value *a, Value *b) { Value *v = checked_malloc(sizeof(Val
 static Value *mk_i32_buffer(const int32_t *data, size_t len) { Value *v = checked_malloc(sizeof(Value)); v->tag = TAG_I32_BUFFER; v->u.i32_buffer.data = checked_malloc(len * sizeof(int32_t)); v->u.i32_buffer.len = len; memcpy(v->u.i32_buffer.data, data, len * sizeof(int32_t)); return v; }
 static Value *mk_closure(Value *(*fn)(Value*, Value*), Value *env) { Value *v = checked_malloc(sizeof(Value)); v->tag = TAG_CLOSURE; v->u.closure.fn = fn; v->u.closure.env = env; return v; }
 static Value *mk_builtin(const char *name, Value *(*fn)(Value*, Value*)) { Value *v = checked_malloc(sizeof(Value)); v->tag = TAG_BUILTIN; v->u.builtin.name = name; v->u.builtin.fn = fn; return v; }
-static Value *mk_sid_callable(uint8_t width, uint16_t packed_bits) {
-    Value *v = checked_malloc(sizeof(Value));
-    v->tag = TAG_SID_CALLABLE;
-    v->u.sid_callable.width = width;
-    v->u.sid_callable.packed_bits = packed_bits;
-    return v;
-}
 /* Current SENS D1 is an exact one-bit domain value, not NIL, integer 0/1,
  * a one-element list, a symbol, or host/C truth. This is a backend-private
  * carrier only; SENS still owns when a computation has D1 semantics. */
@@ -429,23 +414,6 @@ static Value *v_rat_div(Value *a, Value *b) {
 static Value *v_car(Value *v) { return v->u.cons.car; }
 static Value *v_cdr(Value *v) { return v->u.cons.cdr; }
 static int is_atom(Value *v) { return v->tag != TAG_CONS; }
-static int truthy(Value *v) { return v->tag != TAG_NIL; }
-
-/* Compatibility Ir::Cond is narrower than historical Lisp truthiness.
- * It consumes only the already-existing one-element (1)/(0) compatibility
- * predicate record. Current exact D1 uses require_predicate_bit instead. */
-static int compatibility_cond_selects(Value *value) {
-    if (value->tag != TAG_CONS) {
-        runtime_error("Type", "compatibility cond test must be (1) or (0)");
-    }
-    Value *head = value->u.cons.car;
-    Value *tail = value->u.cons.cdr;
-    if (tail->tag != TAG_NIL || head->tag != TAG_INT ||
-        (head->u.i != 0 && head->u.i != 1)) {
-        runtime_error("Type", "compatibility cond test must be (1) or (0)");
-    }
-    return head->u.i == 1;
-}
 
 static Value *relation_record(const char *kind, const char *value) {
     return mk_cons(mk_sym(kind), mk_cons(mk_sym(value), &NIL_V));
@@ -485,15 +453,6 @@ static int v_eq_same(Value *a, Value *b) {
         case TAG_SYM: return strcmp(a->u.sym, b->u.sym) == 0;
         case TAG_STRING: return strcmp(a->u.str, b->u.str) == 0;
         case TAG_PREDICATE_BIT: return a->u.predicate_bit == b->u.predicate_bit;
-        /* Callable identity is the SID payload, not the allocation address.
-         * Без цієї гілки обидві функції падали в `default: return a == b`,
-         * тобто порівнювали ВКАЗІВНИКИ: два викличні об'єкти з однаковими
-         * бітами вважалися різними. Це суперечило коментарю в коді
-         * («The callable identity is the DomainIdentity payload») і робило рівність
-         * залежною від алокації. */
-        case TAG_SID_CALLABLE:
-            return a->u.sid_callable.width == b->u.sid_callable.width
-                && a->u.sid_callable.packed_bits == b->u.sid_callable.packed_bits;
         case TAG_DOMAIN_IDENTITY:
             return a->u.domain_identity.width == b->u.domain_identity.width
                 && a->u.domain_identity.packed_bits == b->u.domain_identity.packed_bits;
@@ -528,15 +487,6 @@ static int v_equal_p(Value *a, Value *b) {
             return a->u.domain_identity.width == b->u.domain_identity.width
                 && a->u.domain_identity.packed_bits == b->u.domain_identity.packed_bits;
         case TAG_PREDICATE_BIT: return a->u.predicate_bit == b->u.predicate_bit;
-        /* Callable identity is the SID payload, not the allocation address.
-         * Без цієї гілки обидві функції падали в `default: return a == b`,
-         * тобто порівнювали ВКАЗІВНИКИ: два викличні об'єкти з однаковими
-         * бітами вважалися різними. Це суперечило коментарю в коді
-         * («The callable identity is the DomainIdentity payload») і робило рівність
-         * залежною від алокації. */
-        case TAG_SID_CALLABLE:
-            return a->u.sid_callable.width == b->u.sid_callable.width
-                && a->u.sid_callable.packed_bits == b->u.sid_callable.packed_bits;
         case TAG_CONS: return v_equal_p(a->u.cons.car, b->u.cons.car) && v_equal_p(a->u.cons.cdr, b->u.cons.cdr);
         case TAG_I32_BUFFER:
             if (a->u.i32_buffer.len != b->u.i32_buffer.len) return 0;
@@ -634,7 +584,6 @@ static void require_tag(Value *value, Tag expected, const char *name) {
  * D1:0 skips, and structural EMPTY is the distinct no-witness non-selection.
  * Never use generic truthiness or numeric/list coercion here. */
 static int require_predicate_bit(Value *value, const char *name) {
-    if (value->tag == TAG_NIL) return 0;
     if (value->tag != TAG_PREDICATE_BIT) runtime_error("Type", name);
     return value->u.predicate_bit == 1;
 }
@@ -854,40 +803,8 @@ static Value *builtin_exact_q_lt(Value *args, Value *env) {
     return v_exact_q_lt(arg_at(args, 0), arg_at(args, 1));
 }
 
-static Value *apply_sid_callable(uint8_t width, uint16_t packed_bits, Value *args) {
-    switch ((width << 16) | packed_bits) {
-        case (3 << 16) | 0b010: return builtin_atom(args, &NIL_V);
-        case (3 << 16) | 0b101: return builtin_eq(args, &NIL_V);
-        case (3 << 16) | 0b111: return builtin_cons(args, &NIL_V);
-        case (3 << 16) | 0b100: return builtin_car(args, &NIL_V);
-        case (3 << 16) | 0b011: return builtin_cdr(args, &NIL_V);
-        case (5 << 16) | 0b01010: return builtin_add(args, &NIL_V);
-        case (5 << 16) | 0b01011: return builtin_subtract(args, &NIL_V);
-        case (5 << 16) | 0b10110: return builtin_mul(args, &NIL_V);
-        case (8 << 16) | 0b11110110: return builtin_div(args, &NIL_V);
-        case (5 << 16) | 0b11010: return builtin_exact_q_lt(args, &NIL_V);
-        /* Числова рівність (`exact-q-equal`, identity 00011100) у C-бекенді НЕ
-         * реалізована. Раніше тут стояло `return builtin_equal_p(...)` — тобто
-         * СТРУКТУРНА рівність під виглядом числової, і програма отримувала
-         * тихо неправильну відповідь. Контракт (`cml-operations.lisp`) увесь
-         * час казав `(c . "unsupported")`, а `compiler.rs:538` правильно
-         * розрізняє 00011100 (numeric) і 00100010 (structural). Розходився
-         * лише C-бекенд.
-         *
-         * Тепер fail-closed: явна відмова замість хибного результату. */
-        /* Числова рівність (`exact-q-equal`) не має доменної координати —
-         * вона живе в `exact-q-binary-contract.lisp`, а не в драбині. Тому
-         * окремої гілки немає: виклик потрапляє в `default` і відмовляє. */
-        case (8 << 16) | 0b11110111: return builtin_equal_p(args, &NIL_V);
-        default:
-            runtime_error("Type", "unsupported callable identity");
-            return &NIL_V;
-    }
-}
-
 static Value *v_apply(Value *callable, Value *args) {
     if (callable->tag == TAG_CLOSURE) return callable->u.closure.fn(args, callable->u.closure.env);
-    if (callable->tag == TAG_SID_CALLABLE) return apply_sid_callable(callable->u.sid_callable.width, callable->u.sid_callable.packed_bits, args);
     if (callable->tag == TAG_BUILTIN) return callable->u.builtin.fn(args, &NIL_V);
     // Issue cml#3 item 4: my-lisp authority classifies a non-callable
     // application under ErrorKind::Type (crates/my-lisp/src/eval/closures.rs),
@@ -973,34 +890,6 @@ static void print_value(Value *v) {
         }
         case TAG_CLOSURE: printf("<closure>"); break;
         case TAG_BUILTIN: printf("#<builtin %s>", v->u.builtin.name); break;
-        case TAG_SID_CALLABLE: {
-            const char *label = NULL;
-            switch ((v->u.sid_callable.width << 16) | v->u.sid_callable.packed_bits) {
-                case (3 << 16) | 0b010: label = "atom"; break;
-                case (3 << 16) | 0b101: label = "eq"; break;
-                case (3 << 16) | 0b111: label = "cons"; break;
-                case (3 << 16) | 0b100: label = "car"; break;
-                case (3 << 16) | 0b011: label = "cdr"; break;
-                case (5 << 16) | 0b01010: label = "+"; break;
-                case (5 << 16) | 0b01011: label = "-"; break;
-                case (5 << 16) | 0b10110: label = "*"; break;
-                case (8 << 16) | 0b11110110: label = "/"; break;
-                case (5 << 16) | 0b11010: label = "<"; break;
-                case 0b00011100: label = "="; break;
-                case (8 << 16) | 0b11110111: label = "equal?"; break;
-                default: break;
-            }
-            if (label != NULL) {
-                printf("#<builtin %s>", label);
-            } else {
-                printf("#<identity D%u:", (unsigned)v->u.sid_callable.width);
-                for (int bit = (int)v->u.sid_callable.width - 1; bit >= 0; --bit) {
-                    putchar((v->u.sid_callable.packed_bits & (1u << bit)) ? '1' : '0');
-                }
-                printf(">");
-            }
-            break;
-        }
         case TAG_I32_BUFFER:
             printf("#i32(");
             for (size_t i = 0; i < v->u.i32_buffer.len; i++) { if (i) printf(" "); printf("%" PRId32, v->u.i32_buffer.data[i]); }
@@ -1032,7 +921,7 @@ impl CBackend {
         CBackend {
             functions: Vec::new(),
             fn_counter: 0,
-            conditional_mechanism: CConditionalMechanism::CompatibilityTruthiness,
+            conditional_mechanism: None,
             preserve_quoted_symbol_spelling: false,
         }
     }
@@ -1043,15 +932,15 @@ impl CBackend {
     /// The verified compiler-role bridge (#605) is responsible for selecting
     /// this mechanism only after SENS returns the Conditional role.
     pub fn with_current_d1_conditional(mut self) -> Self {
-        self.conditional_mechanism = CConditionalMechanism::CurrentExactD1;
+        self.conditional_mechanism = Some(CConditionalMechanism::CurrentExactD1);
         self
     }
 
     pub fn set_conditional_mechanism(&mut self, mechanism: CConditionalMechanism) {
-        self.conditional_mechanism = mechanism;
+        self.conditional_mechanism = Some(mechanism);
     }
 
-    pub const fn conditional_mechanism(&self) -> CConditionalMechanism {
+    pub const fn conditional_mechanism(&self) -> Option<CConditionalMechanism> {
         self.conditional_mechanism
     }
 
@@ -1106,7 +995,7 @@ impl CBackend {
         main_body.push_str(driver_body);
 
         Ok(format!(
-            "{RUNTIME}\n{C1_DRIVER_RUNTIME}\n{}\n\nint main(void) {{\n    bootstrap_builtins();\n{}    return 0;\n}}\n",
+            "{RUNTIME}\n{C1_DRIVER_RUNTIME}\n{}\n\nint main(void) {{\n{}    return 0;\n}}\n",
             self.functions.join("\n"),
             main_body,
         ))
@@ -1153,7 +1042,7 @@ impl CBackend {
         }
 
         Ok(format!(
-            "{RUNTIME}\n{}\n\nint main(void) {{\n    bootstrap_builtins();\n{}    return 0;\n}}\n",
+            "{RUNTIME}\n{}\n\nint main(void) {{\n{}    return 0;\n}}\n",
             self.functions.join("\n"),
             main_body,
         ))
@@ -1182,9 +1071,8 @@ impl CBackend {
 
     fn compile_expr(&mut self, ir: &Ir, env: &str) -> Result<String, CompileError> {
         match ir {
-            Ir::Sid(sid) => Ok(format!(
-                "mk_sid_callable({})",
-                callable_identity_literal(*sid)?
+            Ir::Sid(_) => Err(CompileError::UnsupportedVariant(
+                "legacy identity value retired by SENS Contract 12",
             )),
             Ir::Int(n) => Ok(format!("mk_int({})", c_i64_literal(*n))),
             Ir::Float(_) => Err(CompileError::UnsupportedVariant("Float")),
@@ -1214,7 +1102,9 @@ impl CBackend {
             Ir::Lambda { params, body } => self.compile_lambda(params, body, env),
             Ir::App { func, args } => self.compile_app(func, args, env),
             Ir::Cond { branches } => self.compile_cond(branches, env),
-            Ir::CondMatch { branches } => self.compile_cond_match(branches, env),
+            Ir::CondMatch { .. } => Err(CompileError::UnsupportedVariant(
+                "three-part COND retired by SENS Contract 12",
+            )),
             Ir::Let { bindings, body } => {
                 let params = Params::Fixed(bindings.iter().map(|(n, _)| n.clone()).collect());
                 let args: Vec<Ir> = bindings.iter().map(|(_, v)| v.clone()).collect();
@@ -1412,8 +1302,10 @@ impl CBackend {
     }
 
     fn compile_app(&mut self, func: &Ir, args: &[Ir], env: &str) -> Result<String, CompileError> {
-        if let Ir::Sid(sid) = func {
-            return self.compile_sid8_call(*sid, args, env);
+        if matches!(func, Ir::Sid(_)) {
+            return Err(CompileError::UnsupportedVariant(
+                "legacy identity call has no Contract 12 mechanism admission",
+            ));
         }
 
         if let Ir::Var(name) = func {
@@ -1434,6 +1326,8 @@ impl CBackend {
         ))
     }
 
+    /// Historical SID dispatcher. It is intentionally not compiled or callable.
+    #[cfg(any())]
     fn compile_sid8_runtime_apply(
         &mut self,
         sid: sens::DomainIdentity,
@@ -1451,6 +1345,8 @@ impl CBackend {
         ))
     }
 
+    /// Historical SID dispatcher. Contract-12 execution uses verified roles.
+    #[cfg(any())]
     fn compile_sid8_call(
         &mut self,
         sid: sens::DomainIdentity,
@@ -1459,9 +1355,9 @@ impl CBackend {
     ) -> Result<String, CompileError> {
         if args.is_empty()
             && sid
-                == sens::DomainIdentity::D4(sens::CoreD4::from_word(
-                    sens::Bit4::new(0b1110).unwrap(),
-                ))
+            == sens::DomainIdentity::D4(sens::CoreD4::from_word(
+            sens::Bit4::new(0b1110).unwrap(),
+        ))
         {
             return Ok("&NIL_V".to_string());
         }
@@ -1480,45 +1376,45 @@ impl CBackend {
         // mechanism selected only after that SID dispatch.
         if sid == sens::DomainIdentity::D3(sens::Bija3::from_word(sens::Bit3::new(0b010).unwrap()))
             || sid
-                == sens::DomainIdentity::D3(sens::Bija3::from_word(sens::Bit3::new(0b101).unwrap()))
+            == sens::DomainIdentity::D3(sens::Bija3::from_word(sens::Bit3::new(0b101).unwrap()))
             || sid
-                == sens::DomainIdentity::D3(sens::Bija3::from_word(sens::Bit3::new(0b111).unwrap()))
+            == sens::DomainIdentity::D3(sens::Bija3::from_word(sens::Bit3::new(0b111).unwrap()))
             || sid
-                == sens::DomainIdentity::D3(sens::Bija3::from_word(sens::Bit3::new(0b100).unwrap()))
+            == sens::DomainIdentity::D3(sens::Bija3::from_word(sens::Bit3::new(0b100).unwrap()))
             || sid
-                == sens::DomainIdentity::D3(sens::Bija3::from_word(sens::Bit3::new(0b011).unwrap()))
+            == sens::DomainIdentity::D3(sens::Bija3::from_word(sens::Bit3::new(0b011).unwrap()))
             || sid
-                == sens::DomainIdentity::D5(sens::CoreD5::from_word(
-                    sens::Bit5::new(0b01010).unwrap(),
-                ))
+            == sens::DomainIdentity::D5(sens::CoreD5::from_word(
+            sens::Bit5::new(0b01010).unwrap(),
+        ))
             || sid
-                == sens::DomainIdentity::D5(sens::CoreD5::from_word(
-                    sens::Bit5::new(0b01011).unwrap(),
-                ))
+            == sens::DomainIdentity::D5(sens::CoreD5::from_word(
+            sens::Bit5::new(0b01011).unwrap(),
+        ))
             || sid
-                == sens::DomainIdentity::D5(sens::CoreD5::from_word(
-                    sens::Bit5::new(0b10110).unwrap(),
-                ))
+            == sens::DomainIdentity::D5(sens::CoreD5::from_word(
+            sens::Bit5::new(0b10110).unwrap(),
+        ))
             || sid
-                == sens::DomainIdentity::D8(sens::CoreD8::from_word(
-                    sens::Bit8::new(0b11110110).unwrap(),
-                ))
+            == sens::DomainIdentity::D8(sens::CoreD8::from_word(
+            sens::Bit8::new(0b11110110).unwrap(),
+        ))
             || sid
-                == sens::DomainIdentity::D5(sens::CoreD5::from_word(
-                    sens::Bit5::new(0b11010).unwrap(),
-                ))
+            == sens::DomainIdentity::D5(sens::CoreD5::from_word(
+            sens::Bit5::new(0b11010).unwrap(),
+        ))
             || sid
-                == sens::DomainIdentity::D8(sens::CoreD8::from_word(
-                    sens::Bit8::new(0b11110111).unwrap(),
-                ))
+            == sens::DomainIdentity::D8(sens::CoreD8::from_word(
+            sens::Bit8::new(0b11110111).unwrap(),
+        ))
         {
             return self.compile_sid8_runtime_apply(sid, args, env);
         }
 
         if sid
             == sens::DomainIdentity::D9(sens::CoreD9::from_word(
-                sens::Bit9::new(0b110011111).unwrap(),
-            ))
+            sens::Bit9::new(0b110011111).unwrap(),
+        ))
         {
             require_arity(2)?;
             let function = self.compile_expr(&args[0], env)?;
@@ -1602,19 +1498,17 @@ impl CBackend {
     }
 
     fn compile_cond(&mut self, branches: &[(Ir, Ir)], env: &str) -> Result<String, CompileError> {
+        let Some(CConditionalMechanism::CurrentExactD1) = self.conditional_mechanism else {
+            return Err(CompileError::UnsupportedVariant(
+                "conditional mechanism not admitted",
+            ));
+        };
         let mut out = String::from("({ Value *_c;");
         let mut first = true;
         for (test, body) in branches {
             let test_expr = self.compile_expr(test, env)?;
             let body_expr = self.compile_expr(body, env)?;
-            let predicate = match self.conditional_mechanism {
-                CConditionalMechanism::CompatibilityTruthiness => {
-                    format!("compatibility_cond_selects({test_expr})")
-                }
-                CConditionalMechanism::CurrentExactD1 => {
-                    format!("require_predicate_bit({test_expr}, \"current-cond\")")
-                }
-            };
+            let predicate = format!("require_predicate_bit({test_expr}, \"current-cond\")");
             if first {
                 out.push_str(&format!(" if ({predicate}) {{ _c = {body_expr}; }}"));
                 first = false;
@@ -1625,53 +1519,36 @@ impl CBackend {
         out.push_str(" else { _c = &NIL_V; } _c; })");
         Ok(out)
     }
-
-    fn compile_cond_match(
-        &mut self,
-        branches: &[(Ir, Quoted, Ir)],
-        env: &str,
-    ) -> Result<String, CompileError> {
-        let mut out = String::from("({ Value *_c;");
-        let mut first = true;
-        for (query, expected, body) in branches {
-            let query_expr = self.compile_expr(query, env)?;
-            let expected_expr = self.compile_quoted(expected)?;
-            let body_expr = self.compile_expr(body, env)?;
-            if first {
-                out.push_str(&format!(
-                    " if (v_equal_p({query_expr}, {expected_expr})) {{ _c = {body_expr}; }}"
-                ));
-                first = false;
-            } else {
-                out.push_str(&format!(
-                    " else if (v_equal_p({query_expr}, {expected_expr})) {{ _c = {body_expr}; }}"
-                ));
-            }
-        }
-        out.push_str(" else { _c = &NIL_V; } _c; })");
-        Ok(out)
-    }
 }
 
 #[cfg(test)]
 mod callable_identity_tests {
-    use super::{c_ident, callable_identity_literal};
+    use super::c_ident;
     use crate::c_backend::CBackend;
     use crate::c_backend::CompileError;
     use crate::ir::Ir;
 
     #[test]
-    fn callable_literals_require_core_domain_identity() {
-        let callable =
-            sens::DomainIdentity::D3(sens::Bija3::from_word(sens::Bit3::new(0b010).unwrap()));
-        assert_eq!(callable_identity_literal(callable).unwrap(), "3, 0b10");
-
-        let predicate =
-            sens::DomainIdentity::D1(sens::PredicateBit::from_word(sens::Bit1::new(1).unwrap()));
+    fn legacy_identity_values_and_calls_fail_closed() {
+        let identity = sens::DomainIdentity::D3(sens::Bija3::from_word(
+            sens::Bit3::new(0b100).unwrap(),
+        ));
+        let mut backend = CBackend::new();
         assert!(matches!(
-            callable_identity_literal(predicate),
+            backend.compile_program(&[Ir::Sid(identity)]),
             Err(CompileError::UnsupportedVariant(
-                "non-core domain identity is not a callable value"
+                "legacy identity value retired by SENS Contract 12"
+            ))
+        ));
+
+        let call = [Ir::App {
+            func: Box::new(Ir::Sid(identity)),
+            args: vec![Ir::Int(1)],
+        }];
+        assert!(matches!(
+            backend.compile_program(&call),
+            Err(CompileError::UnsupportedVariant(
+                "legacy identity call has no Contract 12 mechanism admission"
             ))
         ));
     }

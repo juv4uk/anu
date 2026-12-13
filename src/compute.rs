@@ -4,7 +4,7 @@
 //! bulk computation in semantic IR, records the representation facts a
 //! backend would need, and refuses GPU admission while any fact is unknown.
 
-use crate::ir::{BufferLiteral, Ir, Params, PrimOp, Quoted};
+use crate::ir::{BufferLiteral, Ir, Params, Quoted};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExecutionShape {
@@ -53,6 +53,7 @@ pub enum AdmissionBlocker {
     KernelNotLowerable,
     IntegerOverflowNotProven,
     FloatRoundingNotDefined,
+    MechanismNotAdmitted,
 }
 
 /// Backend-neutral scalar subset allowed inside a bulk kernel. Every node is
@@ -184,6 +185,11 @@ pub fn analyze(ir: &Ir) -> ComputeAnalysis {
         .unwrap_or_else(|| numeric_domain_of(ir));
 
     let mut gpu_blockers = Vec::new();
+    if region.is_some() {
+        // Structural recognition is diagnostic only. CML has no SENS-owned
+        // compiler-mechanism admission for these legacy compute identities.
+        gpu_blockers.push(AdmissionBlocker::MechanismNotAdmitted);
+    }
     if !matches!(
         shape,
         ExecutionShape::ElementWise | ExecutionShape::Reduction
@@ -242,62 +248,62 @@ fn extract_region(ir: &Ir) -> Option<ComputeRegion> {
     };
     match (&**func, args.as_slice()) {
         (Ir::Sid(sid), [function, input])
-            if *sid
-                == sens::DomainIdentity::D9(sens::CoreD9::from_word(
-                    sens::Bit9::new(0b110011111).unwrap(),
-                )) =>
-        {
-            Some(ComputeRegion {
-                identity: sens::DomainIdentity::D9(sens::CoreD9::from_word(
-                    sens::Bit9::new(0b110011111).unwrap(),
-                )),
-                operation: BulkOperation::Map,
-                function: function.clone(),
-                input: input.clone(),
-                initial: None,
-                kernel: lower_kernel(function, 1),
-            })
-        }
+        if *sid
+            == sens::DomainIdentity::D9(sens::CoreD9::from_word(
+            sens::Bit9::new(0b110011111).unwrap(),
+        )) =>
+            {
+                Some(ComputeRegion {
+                    identity: sens::DomainIdentity::D9(sens::CoreD9::from_word(
+                        sens::Bit9::new(0b110011111).unwrap(),
+                    )),
+                    operation: BulkOperation::Map,
+                    function: function.clone(),
+                    input: input.clone(),
+                    initial: None,
+                    kernel: lower_kernel(function, 1),
+                })
+            }
         // `00110111` is the list map (map / відобразити / āvartana), a
         // DIFFERENT function from `01011001` (numeric-buffer-map). It gets its
         // own admission, and only on explicit list-storage evidence, so that a
         // numeric buffer can never reach the bulk path under the wrong exact
         // identity (cml#344). Without list evidence this fails closed.
         (Ir::Sid(sid), [function, input])
-            if *sid
-                == sens::DomainIdentity::D6(sens::CoreD6::from_word(
-                    sens::Bit6::new(0b101000).unwrap(),
-                ))
-                && has_linked_list_evidence(input) =>
-        {
-            Some(ComputeRegion {
-                identity: sens::DomainIdentity::D6(sens::CoreD6::from_word(
-                    sens::Bit6::new(0b101000).unwrap(),
-                )),
-                operation: BulkOperation::Map,
-                function: function.clone(),
-                input: input.clone(),
-                initial: None,
-                kernel: lower_kernel(function, 1),
-            })
-        }
+        if *sid
+            == sens::DomainIdentity::D6(sens::CoreD6::from_word(
+            sens::Bit6::new(0b101000).unwrap(),
+        ))
+            && has_linked_list_evidence(input) =>
+            {
+                Some(ComputeRegion {
+                    identity: sens::DomainIdentity::D6(sens::CoreD6::from_word(
+                        sens::Bit6::new(0b101000).unwrap(),
+                    )),
+                    operation: BulkOperation::Map,
+                    function: function.clone(),
+                    input: input.clone(),
+                    initial: None,
+                    kernel: lower_kernel(function, 1),
+                })
+            }
         (Ir::Sid(sid), [function, initial, input])
-            if *sid
-                == sens::DomainIdentity::D6(sens::CoreD6::from_word(
-                    sens::Bit6::new(0b101110).unwrap(),
-                )) =>
-        {
-            Some(ComputeRegion {
-                identity: sens::DomainIdentity::D6(sens::CoreD6::from_word(
-                    sens::Bit6::new(0b101110).unwrap(),
-                )),
-                operation: BulkOperation::Reduce,
-                function: function.clone(),
-                input: input.clone(),
-                initial: Some(initial.clone()),
-                kernel: lower_kernel(function, 2),
-            })
-        }
+        if *sid
+            == sens::DomainIdentity::D6(sens::CoreD6::from_word(
+            sens::Bit6::new(0b101110).unwrap(),
+        )) =>
+            {
+                Some(ComputeRegion {
+                    identity: sens::DomainIdentity::D6(sens::CoreD6::from_word(
+                        sens::Bit6::new(0b101110).unwrap(),
+                    )),
+                    operation: BulkOperation::Reduce,
+                    function: function.clone(),
+                    input: input.clone(),
+                    initial: Some(initial.clone()),
+                    kernel: lower_kernel(function, 2),
+                })
+            }
         _ => None,
     }
 }
@@ -468,6 +474,7 @@ pub(crate) fn prove_i32_map_range(function: &Ir, input: I32Range) -> Option<I32R
     })
 }
 
+#[cfg(feature = "gpu-cuda")]
 fn substitute_parameter_zero(
     expression: &ScalarExpr,
     replacement: &ScalarExpr,
@@ -745,7 +752,7 @@ impl F32MapKernel {
             ScalarExpr::Sqrt(inner) if parameter_zero(inner) => Some(F32MapKernel::Sqrt),
             _ => None,
         }
-        .or_else(|| closed_constant_bits(body).map(F32MapKernel::Constant))
+            .or_else(|| closed_constant_bits(body).map(F32MapKernel::Constant))
     }
 
     /// Apply the form with exactly its own operations.
@@ -834,60 +841,60 @@ fn lower_scalar_expr(ir: &Ir, parameters: &[String]) -> Option<ScalarExpr> {
             .position(|parameter| parameter == name)
             .map(ScalarExpr::Parameter),
         Ir::App { func, args }
-            if matches!(&**func, Ir::Sid(sid) if *sid == sens::DomainIdentity::D5(sens::CoreD5::from_word(sens::Bit5::new(0b01010).unwrap())))
-                && args.len() == 2 =>
-        {
-            Some(ScalarExpr::CheckedAdd(
-                Box::new(lower_scalar_expr(&args[0], parameters)?),
-                Box::new(lower_scalar_expr(&args[1], parameters)?),
-            ))
-        }
+        if matches!(&**func, Ir::Sid(sid) if *sid == sens::DomainIdentity::D5(sens::CoreD5::from_word(sens::Bit5::new(0b01010).unwrap())))
+            && args.len() == 2 =>
+            {
+                Some(ScalarExpr::CheckedAdd(
+                    Box::new(lower_scalar_expr(&args[0], parameters)?),
+                    Box::new(lower_scalar_expr(&args[1], parameters)?),
+                ))
+            }
         // Language multiplication: identity comes from the registry (see
         // `surface_sid`); admission is domain-scoped and lives in
         // `F32MapKernel` / the integer paths. GPU-2-E1 / #368.
         Ir::App { func, args }
-            if args.len() == 2
-                && matches!(&**func, Ir::Sid(sid)
+        if args.len() == 2
+            && matches!(&**func, Ir::Sid(sid)
                     if surface_sid("*").map_or(false, |mul| mul == *sid)) =>
-        {
-            Some(ScalarExpr::Mul(
-                Box::new(lower_scalar_expr(&args[0], parameters)?),
-                Box::new(lower_scalar_expr(&args[1], parameters)?),
-            ))
-        }
+            {
+                Some(ScalarExpr::Mul(
+                    Box::new(lower_scalar_expr(&args[0], parameters)?),
+                    Box::new(lower_scalar_expr(&args[1], parameters)?),
+                ))
+            }
         // GPU-2 E2/E3 / #379: subtraction and division lower for the float
         // domain (closed-constant forms and `x / F`); admission stays
         // domain-scoped, the integer paths refuse them by name.
         Ir::App { func, args }
-            if args.len() == 2
-                && matches!(&**func, Ir::Sid(sid)
+        if args.len() == 2
+            && matches!(&**func, Ir::Sid(sid)
                     if surface_sid("-").map_or(false, |sub| sub == *sid)) =>
-        {
-            Some(ScalarExpr::Sub(
-                Box::new(lower_scalar_expr(&args[0], parameters)?),
-                Box::new(lower_scalar_expr(&args[1], parameters)?),
-            ))
-        }
+            {
+                Some(ScalarExpr::Sub(
+                    Box::new(lower_scalar_expr(&args[0], parameters)?),
+                    Box::new(lower_scalar_expr(&args[1], parameters)?),
+                ))
+            }
         Ir::App { func, args }
-            if args.len() == 2
-                && matches!(&**func, Ir::Sid(sid)
+        if args.len() == 2
+            && matches!(&**func, Ir::Sid(sid)
                     if surface_sid("/").map_or(false, |div| div == *sid)) =>
-        {
-            Some(ScalarExpr::Div(
-                Box::new(lower_scalar_expr(&args[0], parameters)?),
-                Box::new(lower_scalar_expr(&args[1], parameters)?),
-            ))
-        }
+            {
+                Some(ScalarExpr::Div(
+                    Box::new(lower_scalar_expr(&args[0], parameters)?),
+                    Box::new(lower_scalar_expr(&args[1], parameters)?),
+                ))
+            }
         // GPU-2 E2 / #379: unary square root.
         Ir::App { func, args }
-            if args.len() == 1
-                && matches!(&**func, Ir::Sid(sid)
+        if args.len() == 1
+            && matches!(&**func, Ir::Sid(sid)
                     if surface_sid("sqrt").map_or(false, |s| s == *sid)) =>
-        {
-            Some(ScalarExpr::Sqrt(Box::new(lower_scalar_expr(
-                &args[0], parameters,
-            )?)))
-        }
+            {
+                Some(ScalarExpr::Sqrt(Box::new(lower_scalar_expr(
+                    &args[0], parameters,
+                )?)))
+            }
         _ => None,
     }
 }
@@ -968,7 +975,7 @@ fn effect_of(ir: &Ir) -> EffectClass {
     }
 }
 
-fn join_effects(effects: impl IntoIterator<Item = EffectClass>) -> EffectClass {
+fn join_effects(effects: impl IntoIterator<Item=EffectClass>) -> EffectClass {
     effects
         .into_iter()
         .fold(EffectClass::Pure, |left, right| match (left, right) {
@@ -996,10 +1003,10 @@ fn numeric_domain_of(ir: &Ir) -> NumericDomain {
         Ir::Buffer(BufferLiteral::I32(_)) => NumericDomain::FixedWidthInteger,
         Ir::Buffer(BufferLiteral::F32(_)) => NumericDomain::InexactFloat,
         Ir::Quote(Quoted::List(items))
-            if items.iter().all(|item| matches!(item, Quoted::Int(_))) =>
-        {
-            NumericDomain::Exact
-        }
+        if items.iter().all(|item| matches!(item, Quoted::Int(_))) =>
+            {
+                NumericDomain::Exact
+            }
         _ => NumericDomain::Unknown,
     }
 }
@@ -1037,25 +1044,25 @@ pub fn refine_representation(
     }
     match numeric_domain {
         NumericDomain::FixedWidthInteger
-            if analysis
-                .region
-                .as_ref()
-                .is_none_or(|region| !i32_range_proven(region)) =>
-        {
-            analysis
-                .gpu_blockers
-                .push(AdmissionBlocker::IntegerOverflowNotProven);
-        }
+        if analysis
+            .region
+            .as_ref()
+            .is_none_or(|region| !i32_range_proven(region)) =>
+            {
+                analysis
+                    .gpu_blockers
+                    .push(AdmissionBlocker::IntegerOverflowNotProven);
+            }
         NumericDomain::InexactFloat
-            if analysis
-                .region
-                .as_ref()
-                .is_none_or(|region| !f32_rounding_proven(region)) =>
-        {
-            analysis
-                .gpu_blockers
-                .push(AdmissionBlocker::FloatRoundingNotDefined);
-        }
+        if analysis
+            .region
+            .as_ref()
+            .is_none_or(|region| !f32_rounding_proven(region)) =>
+            {
+                analysis
+                    .gpu_blockers
+                    .push(AdmissionBlocker::FloatRoundingNotDefined);
+            }
         _ => {}
     }
 }
@@ -1260,19 +1267,19 @@ impl ParallelCpuComputeBackend {
                         for (start, end) in ranges {
                             let chunk = &input_slice[start..end];
                             let handle = s.spawn(
-                            move || -> Result<(Vec<i32>, std::thread::ThreadId), ComputeExecutionError> {
-                                let mut out = Vec::with_capacity(chunk.len());
-                                for &element in chunk {
-                                    let value = eval_i32_range(kernel_body, &[i64::from(element)])
-                                        .ok_or(ComputeExecutionError::InternalInvariant)?;
-                                    out.push(
-                                        i32::try_from(value)
-                                            .map_err(|_| ComputeExecutionError::InternalInvariant)?,
-                                    );
-                                }
-                                Ok((out, std::thread::current().id()))
-                            },
-                        );
+                                move || -> Result<(Vec<i32>, std::thread::ThreadId), ComputeExecutionError> {
+                                    let mut out = Vec::with_capacity(chunk.len());
+                                    for &element in chunk {
+                                        let value = eval_i32_range(kernel_body, &[i64::from(element)])
+                                            .ok_or(ComputeExecutionError::InternalInvariant)?;
+                                        out.push(
+                                            i32::try_from(value)
+                                                .map_err(|_| ComputeExecutionError::InternalInvariant)?,
+                                        );
+                                    }
+                                    Ok((out, std::thread::current().id()))
+                                },
+                            );
                             handles.push(handle);
                         }
                         handles
@@ -1499,7 +1506,7 @@ mod resident_range_tests {
                 max: i32::MAX - 1,
             },
         )
-        .expect("first step remains in i32");
+            .expect("first step remains in i32");
         assert_eq!(first.min, i32::MAX);
         assert_eq!(first.max, i32::MAX);
         assert_eq!(prove_i32_map_range(&add_one, first), None);
@@ -1512,7 +1519,7 @@ mod resident_range_tests {
             &[add_constant(1), add_constant(2)],
             I32Range { min: -5, max: 10 },
         )
-        .expect("bounded add chain should fuse");
+            .expect("bounded add chain should fuse");
         assert_eq!(kernel.parameter_count, 1);
         assert_eq!(
             kernel.body,
@@ -1622,10 +1629,6 @@ mod f32_map_kernel_tests {
         assert_eq!(fused.to_bits(), 0x3979611e);
     }
 
-    fn surface(name: &str) -> sens::DomainIdentity {
-        surface_sid(name).unwrap_or_else(|| panic!("'{name}' must be an admitted surface"))
-    }
-
     fn map_region(body: Ir, element_bits: u32) -> Ir {
         Ir::App {
             func: Box::new(Ir::Sid(sens::DomainIdentity::D9(sens::CoreD9::from_word(
@@ -1641,53 +1644,49 @@ mod f32_map_kernel_tests {
         }
     }
 
-    fn execute_bits(region: &Ir) -> Vec<u32> {
-        let output = CpuComputeBackend
-            .execute(region)
-            .expect("region must be admitted and executed");
-        let BufferLiteral::F32(bits) = output else {
-            panic!("f32 output expected");
-        };
-        bits
+    fn assert_compute_mechanism_not_admitted(region: &Ir) {
+        let analysis = analyze(region);
+        assert!(analysis
+            .gpu_blockers
+            .contains(&AdmissionBlocker::MechanismNotAdmitted));
+        assert!(matches!(
+            CpuComputeBackend.execute(region),
+            Err(ComputeExecutionError::NotEligible(blockers))
+                if blockers.contains(&AdmissionBlocker::MechanismNotAdmitted)
+        ));
     }
 
     #[test]
-    fn e2_div_by_zero_produces_nan_on_the_cpu_backend() {
-        // e2_qnan_0div0: (/ x 0.0) на #f32(0.0) — NaN є значенням (тег
-        // порівнює свідок), admission не вимагає скінченності.
+    fn f32_division_surface_does_not_admit_a_language_compute_mechanism() {
         let region = map_region(
             Ir::App {
-                func: Box::new(Ir::Sid(surface("/"))),
+                func: Box::new(Ir::Var("/".into())),
                 args: vec![Ir::Var("x".into()), Ir::Float(0.0)],
             },
             0x00000000,
         );
-        let bits = execute_bits(&region);
-        assert!(f32::from_bits(bits[0]).is_nan(), "0.0/0.0 is NaN");
+        assert_compute_mechanism_not_admitted(&region);
     }
 
     #[test]
-    fn e2_closed_constant_inf_minus_inf_is_nan() {
-        // e2_qnan_inf_minus_inf: (- (/ 1.0 0.0) (/ 1.0 0.0)) — параметр не
-        // використано; ядро — broadcast замкненої сталої.
+    fn f32_closed_constant_math_does_not_admit_a_language_compute_mechanism() {
         let region = map_region(
             Ir::App {
-                func: Box::new(Ir::Sid(surface("-"))),
+                func: Box::new(Ir::Var("-".into())),
                 args: vec![
                     Ir::App {
-                        func: Box::new(Ir::Sid(surface("/"))),
+                        func: Box::new(Ir::Var("/".into())),
                         args: vec![Ir::Float(1.0), Ir::Float(0.0)],
                     },
                     Ir::App {
-                        func: Box::new(Ir::Sid(surface("/"))),
+                        func: Box::new(Ir::Var("/".into())),
                         args: vec![Ir::Float(1.0), Ir::Float(0.0)],
                     },
                 ],
             },
             0x3f800000,
         );
-        let bits = execute_bits(&region);
-        assert!(f32::from_bits(bits[0]).is_nan(), "inf - inf is NaN");
+        assert_compute_mechanism_not_admitted(&region);
         let form_body = ScalarExpr::Sub(
             Box::new(ScalarExpr::Div(
                 Box::new(ScalarExpr::Float32(0x3f800000)),
@@ -1707,17 +1706,15 @@ mod f32_map_kernel_tests {
     }
 
     #[test]
-    fn e2_sqrt_of_negative_is_nan() {
-        // e2_qnan_sqrt_neg: (sqrt x) на #f32(-1.0).
+    fn f32_sqrt_surface_does_not_admit_a_language_compute_mechanism() {
         let region = map_region(
             Ir::App {
-                func: Box::new(Ir::Sid(surface("sqrt"))),
+                func: Box::new(Ir::Var("SQRT".into())),
                 args: vec![Ir::Var("x".into())],
             },
             0xbf800000,
         );
-        let bits = execute_bits(&region);
-        assert!(f32::from_bits(bits[0]).is_nan(), "sqrt(-1.0) is NaN");
+        assert_compute_mechanism_not_admitted(&region);
         assert!(matches!(
             F32MapKernel::lower(&ScalarExpr::Sqrt(Box::new(ScalarExpr::Parameter(0)))),
             Some(F32MapKernel::Sqrt)
@@ -1725,8 +1722,9 @@ mod f32_map_kernel_tests {
     }
 
     #[test]
-    fn e3_zero_sign_cases_execute_bitwise() {
-        // e3_add_pos0_neg0: (+ x -0.0) на #f32(0.0) → +0.0 (RNE).
+    fn e3_zero_sign_language_calls_remain_blocked_without_admission() {
+        // These are retained only as exact-identity negative fixtures. The
+        // standalone ScalarExpr tests above do not admit language dispatch.
         let region = map_region(
             Ir::App {
                 func: Box::new(Ir::Sid(sens::DomainIdentity::D5(sens::CoreD5::from_word(
@@ -1736,30 +1734,30 @@ mod f32_map_kernel_tests {
             },
             0x00000000,
         );
-        assert_eq!(execute_bits(&region), vec![0x00000000]);
-        // e3_mul_neg1_pos0: (* x 0.0) на #f32(-1.0) → -0.0.
+        assert_compute_mechanism_not_admitted(&region);
         let region = map_region(
             Ir::App {
-                func: Box::new(Ir::Sid(surface("*"))),
+                func: Box::new(Ir::Sid(sens::DomainIdentity::D5(
+                    sens::CoreD5::from_word(sens::Bit5::new(0b10110).unwrap()),
+                ))),
                 args: vec![Ir::Var("x".into()), Ir::Float(0.0)],
             },
             0xbf800000,
         );
-        assert_eq!(execute_bits(&region), vec![0x80000000]);
+        assert_compute_mechanism_not_admitted(&region);
     }
 
     #[test]
-    fn e1_region_admits_and_executes_on_the_cpu_backend() {
-        let Some(mul) = surface_sid("*") else {
-            panic!("'*' must remain an admitted callable surface");
-        };
+    fn e1_domain_identity_does_not_admit_a_float_compute_mechanism() {
         let body = Ir::App {
             func: Box::new(Ir::Sid(sens::DomainIdentity::D5(sens::CoreD5::from_word(
                 sens::Bit5::new(0b01010).unwrap(),
             )))),
             args: vec![
                 Ir::App {
-                    func: Box::new(Ir::Sid(mul)),
+                    func: Box::new(Ir::Sid(sens::DomainIdentity::D5(
+                        sens::CoreD5::from_word(sens::Bit5::new(0b10110).unwrap()),
+                    ))),
                     args: vec![Ir::Var("x".into()), Ir::Float(-1.0399841)],
                 },
                 Ir::Float(0.31713876),
@@ -1777,12 +1775,6 @@ mod f32_map_kernel_tests {
                 Ir::Buffer(BufferLiteral::F32(vec![E1_A])),
             ],
         };
-        let output = CpuComputeBackend
-            .execute(&region)
-            .expect("E1 scale-affine region must be admitted and executed");
-        let BufferLiteral::F32(bits) = output else {
-            panic!("E1 output must be an f32 buffer");
-        };
-        assert_eq!(bits.as_slice(), &[0x39796000]);
+        assert_compute_mechanism_not_admitted(&region);
     }
 }

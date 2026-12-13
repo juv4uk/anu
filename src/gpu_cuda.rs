@@ -192,6 +192,9 @@ impl CudaKernelArtifact {
 /// Lower an admitted CML compute region through one CUDA compiler boundary.
 pub fn lower_compute_kernel(ir: &Ir) -> Result<CudaKernelArtifact, CudaEmitError> {
     let analysis = analyze(ir);
+    if !analysis.gpu_eligible() {
+        return Err(CudaEmitError::NotEligible(analysis.gpu_blockers));
+    }
     let region = analysis
         .region
         .as_ref()
@@ -690,41 +693,28 @@ mod tests {
     }
 
     #[test]
-    fn lower_compute_kernel_accepts_map_and_reduce_through_one_boundary() {
+    fn lower_compute_kernel_rejects_legacy_map_without_mechanism_admission() {
         let map_exprs =
             crate::parser::parse("(numeric-buffer-map (lambda (x) (+ x 1)) #i32(10 20 30))")
                 .unwrap();
         let map_ir = crate::lower::lower_program(&map_exprs).unwrap().remove(0);
-        assert!(matches!(
-            lower_compute_kernel(&map_ir),
-            Ok(CudaKernelArtifact::Map(_))
-        ));
+        assert!(lower_compute_kernel(&map_ir).is_err());
     }
 
     #[test]
-    fn lower_compute_kernel_accepts_bounded_associative_i32_reduce() {
+    fn lower_compute_kernel_rejects_reduce_without_mechanism_admission() {
         let expressions = crate::parser::parse("(reduce + 7 #i32(10 20 30))").unwrap();
         let ir = crate::lower::lower_program(&expressions).unwrap().remove(0);
-        let artifact = lower_compute_kernel(&ir).expect("admitted reduce must lower");
-        match artifact {
-            CudaKernelArtifact::Reduce(kernel) => {
-                assert_eq!(kernel.initial, 7);
-                assert!(kernel.source.contains("atomicAdd(output_data, initial);"));
-            }
-            CudaKernelArtifact::Map(_) => panic!("reduce lowered as map"),
-        }
+        assert!(lower_compute_kernel(&ir).is_err());
     }
 
     #[test]
-    fn lower_compute_kernel_rejects_non_associative_reduce_before_emission() {
+    fn lower_compute_kernel_rejects_unadmitted_reduce_before_grouping_analysis() {
         let expressions =
             crate::parser::parse("(reduce (lambda (acc x) (+ (+ acc acc) x)) 0 #i32(1 2 3))")
                 .unwrap();
         let ir = crate::lower::lower_program(&expressions).unwrap().remove(0);
-        assert!(matches!(
-            lower_compute_kernel(&ir),
-            Err(CudaEmitError::NotEligible(_))
-        ));
+        assert!(lower_compute_kernel(&ir).is_err());
     }
 
     #[test]

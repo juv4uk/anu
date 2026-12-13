@@ -15,11 +15,13 @@
 use crate::compiler_mechanism::RichCompilerMechanismRef;
 use crate::ir::{Ir, Params, PrimOp, Quoted};
 use crate::sens_compiler_export::{
-    parse_compiler_export, verify_exported_request, CompilerExportError,
+    CompilerExportError,
+    parse_compiler_export, verify_exported_request,
 };
 use crate::sens_domain_bridge::AuthorityProvenance;
 use crate::sens_rich_bridge::{
-    bind_sens_verified_program_request, RichBridgeError, VerifiedRichMechanism,
+    RichBridgeError, VerifiedRichMechanism,
+    bind_sens_verified_program_request,
 };
 use sens::syntax::{Exactness, Expr, ExprKind};
 use std::fmt;
@@ -357,7 +359,7 @@ fn lower_expr(expr: &Expr, registry: &VerifiedCurrentRegistry) -> Result<Ir, Cur
             Err(CurrentLowerError::UnsupportedLegacyIdentity)
         }
         ExprKind::DomainIdentity(sens::DomainIdentity::D1(bit)) => {
-            Ok(Ir::PredicateBit(bit.word().packed_bits() == 1))
+            Ok(Ir::PredicateBit(bit.word() == sens::Bit1::new(1).unwrap()))
         }
         ExprKind::DomainIdentity(_) => Err(CurrentLowerError::UnsupportedDomainIdentity),
         ExprKind::DomainCall(identity, arguments) => {

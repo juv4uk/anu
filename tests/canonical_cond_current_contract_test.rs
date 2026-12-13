@@ -1,47 +1,21 @@
-use cml::compiler::Compiler;
-use cml::{lower, parser};
+use sens::{Bija3, Bit3, CompilerLoweringRole, CoreDomainIdentity};
 
-#[test]
-fn current_three_part_cond_is_admitted_and_no_match_materializes_canon_zero() {
-    // Upstream control authority: each canonical clause is
-    // (query expected-result body). The expected result is data, not a
-    // truthiness sentinel. With no matching clause the result is Canon 0 ().
-    let source = r#"
-        (cond
-          ((quote (0)) (1)
-           (quote unreachable)))
-    "#;
-
-    let expressions = parser::parse(source).expect("canonical cond source must parse");
-    let program = lower::lower_program(&expressions)
-        .expect("current three-part cond must lower before real Lisp walkers can compile");
-    let assembly = Compiler::new()
-        .compile(&program)
-        .expect("FPGA backend must implement canonical explicit-result matching");
-
-    assert!(
-        assembly.contains("EQ R15 R12 R13\ncond_match_end_"),
-        "canonical no-match must materialize Canon 0 in the result register immediately before the end label; assembly was:\n{assembly}"
-    );
+fn cond_identity() -> CoreDomainIdentity {
+    CoreDomainIdentity::D3(Bija3::from_word(Bit3::new(0b110).unwrap()))
 }
 
 #[test]
-fn canonical_and_migration_cond_models_cannot_be_mixed() {
-    let source = r#"
-        (cond
-          ((quote x) x (quote canonical))
-          (t (quote historical)))
-    "#;
+fn current_cond_role_comes_from_sens_contract12_authority() {
+    let input = sens::compiler_semantic_input_from_sens(cond_identity())
+        .expect("SENS compiler-role law must execute and validate");
+    let input = input.expect("SENS must admit the current COND identity");
 
-    let expressions = parser::parse(source).expect("mixed cond source must parse");
-    let error = lower::lower_program(&expressions).expect_err(
-        "canonical three-part and migration two-part clauses must fail closed when mixed",
-    );
-
-    assert!(
-        error
-            .detail
-            .contains("cannot mix canonical three-part clauses"),
-        "unexpected mixed-control error: {error}"
-    );
+    assert_eq!(input.identity, cond_identity());
+    assert_eq!(input.lowering_role, CompilerLoweringRole::CondForm);
+    assert_eq!(input.semantic_status, "current");
+    assert_eq!(input.language_contract_version, "12.0");
+    assert_eq!(input.authority_path, "language-contract.lisp");
+    assert_eq!(input.authority_sha256.len(), 64);
+    assert!(!input.authority_ref.is_empty());
+    assert!(!input.proof_ref.is_empty());
 }

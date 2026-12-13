@@ -1,105 +1,40 @@
-//! SID8 language contract (owner directive 2026-09-24, mirroring my-lisp
-//! `sid.rs`): the whole `00000000..11111111` space is language function
-//! identity -- exactly eight bare binary digits in, a function identity out.
-//! Math over a SID cannot compile; the SID value is never lost as an 8-bit
-//! binary. These two tests exercise the global semantic gate that runs for
-//! every backend before IR lowering.
+//! Contract 12 boundaries for the historical human reader and current exact-domain identities.
 
 use cml::ast::Expr;
-use cml::ir::Ir;
-use cml::{lower, parser};
+use cml::parser;
 
-/// A SID may never appear as the numeric operand of an arithmetic or
-/// ordering operation, whatever surface (or direct SID8 head) names the
-/// operation. This is the compiler-wide gate: it lives in the semantic
-/// admission layer that every backend lowers through.
 #[test]
-fn math_operations_over_sid_are_forbidden_for_the_whole_compiler() {
-    // Every registered math/ordering operation, plus the "=" numeric
-    // equality -- id = 00011100 -- over a SID literal operand.
-    let sources = [
-        // direct math heads with SID literal operand
-        "(+ 00000101 1)",
-        "(+ 1 00000101)",
-        "(- 00000101 1)",
-        "(* 00000101 2)",
-        "(mod 00000101 2)",
-        "(quotient 00000101 2)",
-        "(< 00000101 00000110)",
-        "(> 00000101 00000110)",
-        "(<= 00000101 00000110)",
-        "(>= 00000101 00000110)",
-        "(= 00000101 00000110)",
-        // SID8 heads naming the same operations with SID literal operand
-        "(00001100 00000101 1)",
-        "(00001101 00000101 1)",
-        "(00001110 00000101 2)",
-        "(00010011 00000101 2)",
-        "(00010100 00000101 2)",
-        "(00011010 00000101 00000110)",
-        "(00011011 00000101 00000110)",
-        "(00011100 00000101 00000110)",
-        "(00011101 00000101 00000110)",
-        "(00011110 00000101 00000110)",
-    ];
-
-    for source in sources {
-        let expressions = parser::parse(source).expect("source must parse");
-        let result = lower::lower_program(&expressions);
+fn every_flat_eight_bit_token_is_rejected_before_lowering() {
+    for byte in 0u16..=255 {
+        let bits = format!("{byte:08b}");
+        let source = format!("(+ {bits} 1)");
+        let error = parser::parse(&source)
+            .expect_err("retired flat-eight identity must not enter arithmetic or lowering");
         assert!(
-            matches!(
-                result,
-                Err(cml::lower::LowerError {
-                    kind: cml::lower::LowerErrorKind::Semantic,
-                    ..
-                })
-            ),
-            "{source}: math over SID must fail the semantic gate, got {:?}",
-            result.map(|_| ())
+            error.to_string().contains("retired eight-bit SID token"),
+            "{source}: unexpected parser error: {error}"
         );
     }
 }
 
-/// The SID value keeps its exact eight-bit binary form end to end, across
-/// the entire closed `00000000..11111111` domain: source token -> parser
-/// -> Expr::Sid -> lower -> Ir::Sid, with the rendered spelling identical to
-/// the token at every step. Proven exhaustively for all 256 values, like
-/// my-lisp's `every_possible_byte_round_trips_through_sid8_without_loss`.
 #[test]
-fn sid8_value_keeps_exact_eight_bit_binary_form_across_the_full_domain() {
-    for byte in 0u16..=255 {
-        let byte = byte as u8;
-        let spelling = format!("{byte:08b}");
+fn equal_payloads_with_different_domain_widths_remain_distinct() {
+    let expressions = parser::parse_canonical_binary("001 0001")
+        .expect("canonical exact-domain words must parse");
+    let [Expr::DomainIdentity(d3), Expr::DomainIdentity(d4)] = expressions.as_slice() else {
+        panic!("expected one D3 and one D4 identity, got {expressions:?}");
+    };
 
-        let expressions = parser::parse(&spelling).expect("any SID spelling must parse");
-        assert_eq!(
-            expressions.len(),
-            1,
-            "{spelling}: bare SID token must parse as exactly one expression"
-        );
+    assert_eq!(d3.packed_bits(), d4.packed_bits());
+    assert_eq!((d3.width(), d4.width()), (3, 4));
+    assert_ne!(d3, d4);
+}
 
-        let Expr::Sid(sid) = &expressions[0] else {
-            panic!(
-                "{spelling}: token must be a typed SID8, got {:?}",
-                expressions[0]
-            );
-        };
-        assert_eq!(
-            sid.to_string(),
-            spelling,
-            "{spelling}: SID spelling must survive parsing exactly"
-        );
-
-        let mut lowered = lower::lower_program(&expressions).expect("bare SID must lower");
-        assert_eq!(lowered.len(), 1, "{spelling}: lower must keep one IR node");
-        let ir_sid = lowered.remove(0);
-        match ir_sid {
-            Ir::Sid(ir_sid) => assert_eq!(
-                ir_sid.to_string(),
-                spelling,
-                "{spelling}: SID spelling must survive lowering exactly"
-            ),
-            other => panic!("{spelling}: must lower to Ir::Sid, got {other:?}"),
-        }
-    }
+#[test]
+fn decimal_values_and_quoted_bytes_do_not_mint_domain_identity() {
+    assert_eq!(parser::parse("101").unwrap(), vec![Expr::Integer(101)]);
+    assert_eq!(
+        parser::parse("\"00000101\"").unwrap(),
+        vec![Expr::String("00000101".to_string())]
+    );
 }
