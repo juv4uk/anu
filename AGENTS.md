@@ -3,7 +3,7 @@
 
 Канонічний текст — [LICENSE](LICENSE); повне пояснення змісту, переваг,
 меж і процедури застосування:
-[посібник ВОЛЬНОСТІ](https://github.com/juv4uk/pravda/blob/volnist-policy-2026-12-13/VOLNOST-APPLICATION.md).
+[посібник ВОЛЬНОСТІ](https://github.com/juv4uk/pravda/blob/master/VOLNOST-POLICY.md).
 
 - Підтверджена власна авторська робота цього проєкту поширюється під
   **ВОЛЬНІСТЮ**. Не замінюйте її GPL, MIT, Apache, BSD чи іншою ліцензією
