@@ -67,6 +67,9 @@ pub fn inst_to_sexp(inst: &MachineInst) -> String {
             dst.raw_name(),
             src.raw_name()
         ),
+        MachineInst::ImulRegReg { dst, src, .. } => {
+            format!("(x86 imul-reg-reg {} {})", dst.raw_name(), src.raw_name())
+        }
         MachineInst::AluImm8 { op, dst, imm, .. } => {
             format!("(x86 alu-imm8 {} {} {imm})", op.raw_name(), dst.raw_name())
         }
@@ -355,6 +358,14 @@ fn inst_from_elements(op: &str, args: &[Expr]) -> Result<MachineInst, MachineSub
                 op: parse_alu_op(&args[0])?,
                 dst: parse_reg(&args[1])?,
                 src: parse_reg(&args[2])?,
+                provenance: SUBSTRATE_PROVENANCE,
+            })
+        }
+        "imul-reg-reg" => {
+            expect_arity(args, 2, "(x86 imul-reg-reg <dst> <src>)")?;
+            Ok(MachineInst::ImulRegReg {
+                dst: parse_reg(&args[0])?,
+                src: parse_reg(&args[1])?,
                 provenance: SUBSTRATE_PROVENANCE,
             })
         }
