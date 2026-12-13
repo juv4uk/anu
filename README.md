@@ -1,3 +1,5 @@
+<p align="center"><img src=".github/vyshnia-logo.svg" alt="Вишня на торті" width="120"></p>
+
 # cml
 
 **Heterogeneous AOT compiler middle-end for SENS (historically my-lisp)**
