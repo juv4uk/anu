@@ -29,3 +29,6 @@ presence does not replace or redefine the repository's author license.
 
 Ці залежності й надалі регулюються зазначеними upstream-ліцензіями. Їхня
 наявність не замінює і не перевизначає авторську ліцензію репозиторію.
+
+
+Повна обов'язкова політика для агентів: [Політика ліцензування «ВОЛЬНІСТЬ»](https://github.com/juv4uk/pravda/blob/master/docs/LICENSING-POLICY.md). Вона пояснює межу авторської роботи, upstream-компонентів і процедуру перевірки provenance.
