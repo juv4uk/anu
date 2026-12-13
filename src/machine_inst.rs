@@ -478,6 +478,15 @@ pub enum MachineInst {
         provenance: Provenance,
     },
 
+    /// Signed 64-bit multiply of a register by a register: `imulq %src, %dst`
+    /// (`REX.W 0F AF /r`, `reg`=dst, `r/m`=src). Sets OF/CF when the signed
+    /// product does not fit 64 bits; the low 64 bits go to `dst`.
+    ImulRegReg {
+        dst: X86Reg,
+        src: X86Reg,
+        provenance: Provenance,
+    },
+
     /// Symmetric ALU operation between 64-bit register and immediate 8-bit sign-extended value: `OP $imm, %dst`.
     AluImm8 {
         op: AluOp,
@@ -663,6 +672,7 @@ impl MachineInst {
             | Self::JccRel32 { provenance, .. }
             | Self::CallRel32 { provenance, .. }
             | Self::AluRegReg { provenance, .. }
+            | Self::ImulRegReg { provenance, .. }
             | Self::AluImm8 { provenance, .. }
             | Self::AluImm32 { provenance, .. }
             | Self::Lea { provenance, .. }
@@ -703,6 +713,9 @@ impl MachineInst {
             Self::CallRel32 { disp, .. } => format!(".byte 0xe8; .long {disp}"),
             Self::AluRegReg { op, dst, src, .. } => {
                 format!("{} {}, {}", op.name(), src.name(), dst.name())
+            }
+            Self::ImulRegReg { dst, src, .. } => {
+                format!("imulq {}, {}", src.name(), dst.name())
             }
             Self::AluImm8 { op, dst, imm, .. } => {
                 format!("{} ${imm}, {}", op.name(), dst.name())
@@ -884,6 +897,15 @@ impl MachineInst {
                 let opcode = op.opcode_reg_reg();
                 let modrm = (0b11 << 6) | ((src.number() & 0x07) << 3) | (dst.number() & 0x07);
                 vec![rex, opcode, modrm]
+            }
+
+            Self::ImulRegReg { dst, src, .. } => {
+                // REX.R extends ModR/M.reg (dst), REX.B extends ModR/M.r/m (src).
+                let rex = 0x48
+                    | if dst.is_extended() { 0x04 } else { 0x00 }
+                    | if src.is_extended() { 0x01 } else { 0x00 };
+                let modrm = (0b11 << 6) | ((dst.number() & 0x07) << 3) | (src.number() & 0x07);
+                vec![rex, 0x0F, 0xAF, modrm]
             }
 
             Self::AluImm8 { op, dst, imm, .. } => {
