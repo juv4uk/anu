@@ -32,3 +32,9 @@ presence does not replace or redefine the repository's author license.
 
 
 Повна обов'язкова політика для агентів: [Політика ліцензування «ВОЛЬНІСТЬ»](https://github.com/juv4uk/pravda/blob/master/docs/LICENSING-POLICY.md). Вона пояснює межу авторської роботи, upstream-компонентів і процедуру перевірки provenance.
+
+## Ліцензія авторської роботи та межі
+
+Оригінальні авторські матеріали CML поширюються під кореневим [LICENSE](../LICENSE), який містить канонічний текст ВОЛЬНОСТІ. Cargo-залежності зберігають власні upstream-ліцензії та copyright/NOTICE. Не застосовуй кореневий LICENSE до залежностей і не замінюй їхні умови.
+
+Повні правила агентам, переваги, правові межі та provenance: [VOLNOST-AND-AUTHORSHIP.md](https://github.com/juv4uk/ecosystem/blob/master/docs/policy/VOLNOST-AND-AUTHORSHIP.md) та [VOLNOST-POLICY.md](https://github.com/juv4uk/pravda/blob/master/VOLNOST-POLICY.md).
