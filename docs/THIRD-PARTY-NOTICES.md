@@ -1,6 +1,6 @@
 # Third-party dependencies
 
-This repository's author-owned work is released under [ВОЛЬНІСТЬ](../LICENSE).
+This repository's author-owned work is released under [ВОЛЬНОСТІ](../LICENSE).
 Cargo dependencies retain their own upstream licenses; no dependency source is
 copied into this repository.
 
