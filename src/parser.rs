@@ -256,10 +256,14 @@ fn parse_expr(tokens: &mut Tokens) -> Result<Expr, ParseError> {
         "#i32" => parse_numeric_buffer(tokens, false),
         "#f32" => parse_numeric_buffer(tokens, true),
         _ => {
-            if token.text.starts_with('"') && token.text.ends_with('"') {
-                Ok(Expr::String(
-                    token.text[1..token.text.len() - 1].to_string(),
-                ))
+            if let Some(value) = token.text.strip_prefix('"') {
+                let Some(value) = value.strip_suffix('"') else {
+                    return Err(ParseError::unexpected_token(
+                        "unterminated string literal",
+                        token.location,
+                    ));
+                };
+                Ok(Expr::String(value.to_string()))
             } else if token.text.len() == 8
                 && token.text.bytes().all(|byte| matches!(byte, b'0' | b'1'))
             {
