@@ -86,4 +86,3 @@ fn empty_string_remains_valid() {
         [cml::ast::Expr::String(value)] if value.is_empty()
     ));
 }
-
