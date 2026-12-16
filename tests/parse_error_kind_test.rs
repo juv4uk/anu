@@ -47,3 +47,43 @@ fn parse_error_preserves_line_and_column() {
     assert_eq!(err.line(), Some(3));
     assert_eq!(err.column(), Some(1));
 }
+
+#[test]
+fn lone_opening_quote_is_a_structured_parse_error() {
+    let err = parser::parse("\"").expect_err("a lone opening quote is not a string");
+    assert!(
+        matches!(
+            &err,
+            ParseError::UnexpectedToken { token, .. }
+                if token == "unterminated string literal"
+        ),
+        "expected an unterminated-string ParseError, got {err}"
+    );
+    assert_eq!(err.line(), Some(1));
+    assert_eq!(err.column(), Some(1));
+}
+
+#[test]
+fn unterminated_string_is_a_structured_parse_error() {
+    let err = parser::parse("\"unfinished").expect_err("missing closing quote must fail");
+    assert!(
+        matches!(
+            &err,
+            ParseError::UnexpectedToken { token, .. }
+                if token == "unterminated string literal"
+        ),
+        "expected an unterminated-string ParseError, got {err}"
+    );
+    assert_eq!(err.line(), Some(1));
+    assert_eq!(err.column(), Some(1));
+}
+
+#[test]
+fn empty_string_remains_valid() {
+    let parsed = parser::parse("\"\"").expect("empty strings remain valid");
+    assert!(matches!(
+        parsed.as_slice(),
+        [cml::ast::Expr::String(value)] if value.is_empty()
+    ));
+}
+
