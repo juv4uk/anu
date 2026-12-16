@@ -10,7 +10,7 @@ Fixtures are not owned by this repo — they live in the sibling [`my-lisp`](htt
 
 Pipeline, in order:
 1. **Filter** — only lines tagged `(tier . 1)` run today; `3.0`-bearing fixtures are skipped (fpga-lisp's ISA has no inexact/rational tag yet — [plan item 25](https://github.com/juv4uk/fpga-lisp/blob/master/docs/lisp-machine-plan.md), not started).
-2. **Parse** — [`cml::parser::parse`](../src/parser.rs).
+2. **Parse** — [`cml::parser::parse`](../src/parser.rs). Unterminated string tokens, including a lone opening quote, return a structured `ParseError` rather than panicking.
 3. **Macro-expand** — [`cml::macros::MacroExpander`](../src/macros.rs) runs before anything else touches the AST; `defmacro` never reaches the compiler.
 4. **Static-error check** — [`static_error`](../tests/conformance_test.rs) classifies arity/unknown-symbol failures the compiler's front end can see without running anything. If the fixture expects one of these, the test asserts the match and stops there.
 5. **Compile** — [`cml::compiler::Compiler`](../src/compiler.rs) lowers the expanded AST to fpga-lisp assembly text.
@@ -51,7 +51,7 @@ CI ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) checks out both s
 
 Конвеєр по кроках:
 1. **Фільтр** — сьогодні прогоняються лише рядки з тегом `(tier . 1)`; фікстури з `3.0` пропускаються (в ISA fpga-lisp ще немає inexact/rational тегу — [пункт 25 плану](https://github.com/juv4uk/fpga-lisp/blob/master/docs/lisp-machine-plan.md), ще не почато).
-2. **Parse** — [`cml::parser::parse`](../src/parser.rs).
+2. **Parse** — [`cml::parser::parse`](../src/parser.rs). Незавершені рядкові літерали, зокрема самотня відкривальна лапка, повертають структуровану `ParseError`, а не спричиняють аварійне завершення.
 3. **Macro-expand** — [`cml::macros::MacroExpander`](../src/macros.rs) виконується перш, ніж будь-що інше торкнеться AST; `defmacro` ніколи не доходить до компілятора.
 4. **Перевірка статичних помилок** — [`static_error`](../tests/conformance_test.rs) класифікує помилки арності/невідомого символу, які front-end бачить без виконання. Якщо фікстура очікує саме це — тест звіряє й зупиняється тут.
 5. **Compile** — [`cml::compiler::Compiler`](../src/compiler.rs) знижує розгорнутий AST в текст асемблера fpga-lisp.
@@ -92,7 +92,7 @@ Fixtures gehören nicht zu diesem Repository — sie liegen im benachbarten [`my
 
 Pipeline, der Reihe nach:
 1. **Filter** — heute laufen nur Zeilen mit Tag `(tier . 1)`; Fixtures mit `3.0` werden übersprungen (fpga-lisps ISA hat noch kein inexact/rational-Tag — [Planpunkt 25](https://github.com/juv4uk/fpga-lisp/blob/master/docs/lisp-machine-plan.md), noch nicht begonnen).
-2. **Parse** — [`cml::parser::parse`](../src/parser.rs).
+2. **Parse** — [`cml::parser::parse`](../src/parser.rs). Unvollständige Zeichenketten, einschließlich eines einzelnen öffnenden Anführungszeichens, liefern einen strukturierten `ParseError` statt eines Panics.
 3. **Macro-expand** — [`cml::macros::MacroExpander`](../src/macros.rs) läuft, bevor irgendetwas anderes den AST berührt; `defmacro` erreicht den Compiler nie.
 4. **Statische Fehlerprüfung** — [`static_error`](../tests/conformance_test.rs) klassifiziert Stelligkeits-/Unbekanntes-Symbol-Fehler, die das Frontend ohne Ausführung erkennt. Erwartet die Fixture genau das, prüft der Test hier und stoppt.
 5. **Compile** — [`cml::compiler::Compiler`](../src/compiler.rs) senkt den expandierten AST zu fpga-lisp-Assemblertext ab.
