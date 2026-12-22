@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+
+message_file=${1:?commit message path is required}
+[ -f "$message_file" ] || { printf '%s\n' 'CML commit guard: commit message file does not exist' >&2; exit 1; }
+
+repo_root=$(git rev-parse --show-toplevel) || { printf '%s\n' 'CML commit guard: cannot locate repository root' >&2; exit 1; }
+sh "$repo_root/scripts/clean-commit-message.sh" "$message_file"
+
+if grep -Fq 'AHAPXICT' "$message_file"; then
+    printf '%s\n' 'CML commit guard: the owner Git display name belongs in Author/Committer metadata, not in commit messages' >&2
+    exit 1
+fi
