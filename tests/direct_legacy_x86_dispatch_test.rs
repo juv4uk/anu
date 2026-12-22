@@ -22,9 +22,7 @@ fn flat_eight_bit_callable_spellings_are_rejected_by_the_reader() {
 
 #[test]
 fn transitional_domain_identity_call_is_rejected_without_x86_mechanism() {
-    let car = sens::DomainIdentity::D3(sens::Bija3::from_word(
-        sens::Bit3::new(0b100).unwrap(),
-    ));
+    let car = sens::DomainIdentity::D3(sens::Bija3::from_word(sens::Bit3::new(0b100).unwrap()));
     let program = [Ir::App {
         func: Box::new(Ir::Sid(car)),
         args: vec![Ir::Nil],

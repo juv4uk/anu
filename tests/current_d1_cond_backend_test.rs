@@ -63,11 +63,7 @@ fn runtime_and_functions_with_main(program: &[Ir], main_body: &str) -> String {
     let end = source
         .find(marker)
         .expect("generated C must contain a main function");
-    format!(
-        "{}\nint main(void) {{\n{}\n}}\n",
-        &source[..end],
-        main_body
-    )
+    format!("{}\nint main(void) {{\n{}\n}}\n", &source[..end], main_body)
 }
 
 fn predicate_lambda() -> Ir {

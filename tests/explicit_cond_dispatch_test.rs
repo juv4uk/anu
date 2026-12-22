@@ -18,9 +18,7 @@ fn unadmitted_cond_surface_retains_identity_without_operation_metadata() {
 
     assert_eq!(
         *identity,
-        sens::DomainIdentity::D3(sens::Bija3::from_word(
-            sens::Bit3::new(0b110).unwrap()
-        ))
+        sens::DomainIdentity::D3(sens::Bija3::from_word(sens::Bit3::new(0b110).unwrap()))
     );
     assert!(canon::find_operation_by_id(*identity).is_none());
 }
@@ -33,5 +31,9 @@ fn unadmitted_cond_surface_fails_closed_in_every_backend() {
 
     assert!(CBackend::new().compile_program(&program).is_err());
     assert!(Compiler::new().compile(&program).is_err());
-    assert!(X86FreestandingBackend::new().compile_program(&program).is_err());
+    assert!(
+        X86FreestandingBackend::new()
+            .compile_program(&program)
+            .is_err()
+    );
 }

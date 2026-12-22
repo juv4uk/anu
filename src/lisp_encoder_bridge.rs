@@ -125,7 +125,9 @@ pub fn inst_to_lisp_encoder_call(inst: &MachineInst) -> Result<String, BridgeErr
     match inst {
         MachineInst::MovImm64 { dst, imm, .. } => {
             let reg_sym = reg64_to_lisp_symbol(*dst)?;
-            Ok(format!("(машина-кодувати-завантаження-числа-64-до-регістра '{reg_sym} {imm})"))
+            Ok(format!(
+                "(машина-кодувати-завантаження-числа-64-до-регістра '{reg_sym} {imm})"
+            ))
         }
         MachineInst::AluRegReg {
             op: AluOp::Add,
@@ -135,7 +137,9 @@ pub fn inst_to_lisp_encoder_call(inst: &MachineInst) -> Result<String, BridgeErr
         } => {
             let dst_sym = reg64_to_lisp_symbol(*dst)?;
             let src_sym = reg64_to_lisp_symbol(*src)?;
-            Ok(format!("(машина-кодувати-додавання-регістрів-64 '{dst_sym} '{src_sym})"))
+            Ok(format!(
+                "(машина-кодувати-додавання-регістрів-64 '{dst_sym} '{src_sym})"
+            ))
         }
         MachineInst::Ret { .. } => Ok("(машина-кодувати-повернення)".to_string()),
         other => Err(BridgeError::UnsupportedInstruction(format!(
@@ -234,7 +238,10 @@ mod tests {
         let ret = MachineInst::Ret {
             provenance: test_prov(),
         };
-        assert_eq!(inst_to_lisp_encoder_call(&ret).unwrap(), "(машина-кодувати-повернення)");
+        assert_eq!(
+            inst_to_lisp_encoder_call(&ret).unwrap(),
+            "(машина-кодувати-повернення)"
+        );
     }
 
     #[test]

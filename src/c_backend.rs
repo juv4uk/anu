@@ -1386,14 +1386,14 @@ impl CBackend {
         // the DomainIdentity payload; arity/type rules live in the existing runtime
         // mechanism selected only after that SID dispatch.
         if sid == sens::DomainIdentity::D3(sens::Bija3::from_word(sens::Bit3::new(0b010).unwrap()))
-                || sid
-                    == sens::DomainIdentity::D3(sens::Bija3::from_word(sens::Bit3::new(0b101).unwrap()))
-                || sid
-                    == sens::DomainIdentity::D3(sens::Bija3::from_word(sens::Bit3::new(0b111).unwrap()))
-                || sid
-                    == sens::DomainIdentity::D3(sens::Bija3::from_word(sens::Bit3::new(0b100).unwrap()))
-                || sid
-                    == sens::DomainIdentity::D3(sens::Bija3::from_word(sens::Bit3::new(0b011).unwrap()))
+            || sid
+                == sens::DomainIdentity::D3(sens::Bija3::from_word(sens::Bit3::new(0b101).unwrap()))
+            || sid
+                == sens::DomainIdentity::D3(sens::Bija3::from_word(sens::Bit3::new(0b111).unwrap()))
+            || sid
+                == sens::DomainIdentity::D3(sens::Bija3::from_word(sens::Bit3::new(0b100).unwrap()))
+            || sid
+                == sens::DomainIdentity::D3(sens::Bija3::from_word(sens::Bit3::new(0b011).unwrap()))
             || sid
                 == sens::DomainIdentity::D5(sens::CoreD5::from_word(
                     sens::Bit5::new(0b01010).unwrap(),
@@ -1423,9 +1423,9 @@ impl CBackend {
         }
 
         if sid
-                == sens::DomainIdentity::D9(sens::CoreD9::from_word(
-                    sens::Bit9::new(0b110011111).unwrap(),
-                ))
+            == sens::DomainIdentity::D9(sens::CoreD9::from_word(
+                sens::Bit9::new(0b110011111).unwrap(),
+            ))
         {
             require_arity(2)?;
             let function = self.compile_expr(&args[0], env)?;

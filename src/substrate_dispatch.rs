@@ -153,9 +153,7 @@ impl SubstrateDispatcher {
             .gpu_blockers
             .contains(&AdmissionBlocker::MechanismNotAdmitted)
         {
-            return Err(DispatchError::MechanismNotAdmitted(
-                analysis.gpu_blockers,
-            ));
+            return Err(DispatchError::MechanismNotAdmitted(analysis.gpu_blockers));
         }
         let input = match &region.input {
             Ir::Buffer(buffer) => buffer.clone(),

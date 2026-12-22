@@ -79,9 +79,11 @@ fn two_processes_never_hold_the_same_gpu_admission_concurrently() {
         }
         thread::sleep(Duration::from_millis(5));
     }
-    assert!(fs::read_to_string(&owner)
-        .unwrap()
-        .contains("case_id=first"));
+    assert!(
+        fs::read_to_string(&owner)
+            .unwrap()
+            .contains("case_id=first")
+    );
 
     let mut second = spawn_child("second");
     let first_out = first.wait_with_output().unwrap();

@@ -96,7 +96,7 @@ pub const ENTRY: &str = "main";
 pub const CALL_CONVENTION: &str = "Value *(*fn)(Value *args, Value *env)";
 
 /// Every required ABI symbol must appear in emitted C for a trivial program.
-pub fn required_symbols() -> impl Iterator<Item=&'static str> {
+pub fn required_symbols() -> impl Iterator<Item = &'static str> {
     TAGS.iter()
         .chain(CONSTRUCTORS.iter())
         .chain(PREDICATES.iter())

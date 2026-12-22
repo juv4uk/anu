@@ -225,11 +225,9 @@ impl Compiler {
     }
 
     pub fn compile(&mut self, program: &[Ir]) -> Result<String, CompileError> {
-        crate::depth::check_ir_depth(program).map_err(|error| {
-            CompileError::NestingTooDeep {
-                found: error.found_depth,
-                max: error.max_depth,
-            }
+        crate::depth::check_ir_depth(program).map_err(|error| CompileError::NestingTooDeep {
+            found: error.found_depth,
+            max: error.max_depth,
         })?;
         program.iter().try_for_each(validate_ir)?;
 
@@ -510,8 +508,8 @@ impl Compiler {
             self.compile_eq_mechanism(args, target_reg);
         } else if sid
             == sens::DomainIdentity::D9(sens::CoreD9::from_word(
-            sens::Bit9::new(0b110100101).unwrap(),
-        ))
+                sens::Bit9::new(0b110100101).unwrap(),
+            ))
         {
             // `equalp?` — ЧИСЛОВА рівність (`D9:110100101`, «числовий-рівність»),
             // а не структурна `equal?`. Раніше обидві тотожності збігалися з
@@ -520,8 +518,8 @@ impl Compiler {
             self.compile_numeric_eq_mechanism(args, target_reg);
         } else if sid
             == sens::DomainIdentity::D8(sens::CoreD8::from_word(
-            sens::Bit8::new(0b11110111).unwrap(),
-        ))
+                sens::Bit8::new(0b11110111).unwrap(),
+            ))
         {
             self.compile_equal_mechanism(args, target_reg);
         } else if sid
@@ -726,7 +724,6 @@ impl Compiler {
             Quoted::Rational(_, _) => unreachable!("Quoted::Rational rejected by validate_quoted"),
         }
     }
-
 
     fn compile_lambda(&mut self, params: &Params, body: &Ir, target_reg: &str) {
         let lambda_label = self.next_label("lambda_body");
