@@ -21,7 +21,7 @@ jobs:
           repository: juv4uk/sens
           ref: ${{ env.MY_LISP_HISTORICAL_WORKLOAD_SHA }}
           path: observed-my-lisp
-      - uses: dtolnay/rust-toolchain@5445741acf05630efa19e221cc588ebe0842b13d # 1.88.0
+      - uses: dtolnay/rust-toolchain@c45f46d541e3dc26a86abfd256b18729ac90892f # 1.99.0
       - name: Record exact historical upstream experiment revision
         run: |
           echo "upstream_channel=historical-workload-snapshot"

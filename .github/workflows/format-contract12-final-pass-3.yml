@@ -20,7 +20,7 @@ jobs:
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@5445741acf05630efa19e221cc588ebe0842b13d
         with:
-          toolchain: 1.88.0
+          toolchain: 1.99.0
           components: rustfmt
       - name: Apply canonical Rust formatting
         run: cargo fmt -p cml
