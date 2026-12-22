@@ -46,7 +46,7 @@ impl std::fmt::Display for BridgeError {
 
 impl std::error::Error for BridgeError {}
 
-/// Maps an x86-64 64-bit general-purpose register to the symbol admitted by `x86-reg-code`.
+/// Maps an x86-64 64-bit general-purpose register to the symbol admitted by `машина-код-регістра`.
 #[inline]
 pub fn reg64_to_lisp_symbol(reg: X86Reg) -> Result<&'static str, BridgeError> {
     match reg {
@@ -116,16 +116,16 @@ pub fn items_to_lisp_machine_forms(items: &[MachineItem]) -> Result<String, Brid
 /// Converts an admitted scalar [`MachineInst`] to a Lisp encoder expression.
 ///
 /// Admitted scalar subset in slice #52:
-/// - `MovImm64 { dst, imm, .. }` -> `(x86-encode-mov-r64-imm64 '{dst} {imm})`
-/// - `AluRegReg { op: AluOp::Add, dst, src, .. }` -> `(x86-encode-add-r64-r64 '{dst} '{src})`
-/// - `Ret { .. }` -> `(x86-encode-ret)`
+/// - `MovImm64 { dst, imm, .. }` -> `(машина-кодувати-завантаження-числа-64-до-регістра '{dst} {imm})`
+/// - `AluRegReg { op: AluOp::Add, dst, src, .. }` -> `(машина-кодувати-додавання-регістрів-64 '{dst} '{src})`
+/// - `Ret { .. }` -> `(машина-кодувати-повернення)`
 ///
 /// All other instructions fail closed.
 pub fn inst_to_lisp_encoder_call(inst: &MachineInst) -> Result<String, BridgeError> {
     match inst {
         MachineInst::MovImm64 { dst, imm, .. } => {
             let reg_sym = reg64_to_lisp_symbol(*dst)?;
-            Ok(format!("(x86-encode-mov-r64-imm64 '{reg_sym} {imm})"))
+            Ok(format!("(машина-кодувати-завантаження-числа-64-до-регістра '{reg_sym} {imm})"))
         }
         MachineInst::AluRegReg {
             op: AluOp::Add,
@@ -135,9 +135,9 @@ pub fn inst_to_lisp_encoder_call(inst: &MachineInst) -> Result<String, BridgeErr
         } => {
             let dst_sym = reg64_to_lisp_symbol(*dst)?;
             let src_sym = reg64_to_lisp_symbol(*src)?;
-            Ok(format!("(x86-encode-add-r64-r64 '{dst_sym} '{src_sym})"))
+            Ok(format!("(машина-кодувати-додавання-регістрів-64 '{dst_sym} '{src_sym})"))
         }
-        MachineInst::Ret { .. } => Ok("(x86-encode-ret)".to_string()),
+        MachineInst::Ret { .. } => Ok("(машина-кодувати-повернення)".to_string()),
         other => Err(BridgeError::UnsupportedInstruction(format!(
             "instruction {:?} is not admitted in the #52 scalar Lisp encoder bridge (only mov-imm64, add-r64-r64, ret admitted)",
             other
@@ -145,7 +145,7 @@ pub fn inst_to_lisp_encoder_call(inst: &MachineInst) -> Result<String, BridgeErr
     }
 }
 
-/// Converts a sequence of [`MachineItem`] into a single `(x86-encode-program (list ...))` form.
+/// Converts a sequence of [`MachineItem`] into a single `(машина-кодувати-програму-інструкцій (list ...))` form.
 ///
 /// Only sequences composed exclusively of admitted [`MachineItem::Inst`] are accepted.
 /// Labels, unresolved jumps, or calls fail closed until their resolution is admitted.
@@ -168,7 +168,7 @@ pub fn items_to_lisp_encoder_program(items: &[MachineItem]) -> Result<String, Br
     }
 
     Ok(format!(
-        "(x86-encode-program\n  (list\n    {}\n  ))",
+        "(машина-кодувати-програму-інструкцій\n  (список\n    {}\n  ))",
         calls.join("\n    ")
     ))
 }
@@ -217,7 +217,7 @@ mod tests {
         };
         assert_eq!(
             inst_to_lisp_encoder_call(&mov).unwrap(),
-            "(x86-encode-mov-r64-imm64 'rax 42)"
+            "(машина-кодувати-завантаження-числа-64-до-регістра 'rax 42)"
         );
 
         let add = MachineInst::AluRegReg {
@@ -228,13 +228,13 @@ mod tests {
         };
         assert_eq!(
             inst_to_lisp_encoder_call(&add).unwrap(),
-            "(x86-encode-add-r64-r64 'rax 'rcx)"
+            "(машина-кодувати-додавання-регістрів-64 'rax 'rcx)"
         );
 
         let ret = MachineInst::Ret {
             provenance: test_prov(),
         };
-        assert_eq!(inst_to_lisp_encoder_call(&ret).unwrap(), "(x86-encode-ret)");
+        assert_eq!(inst_to_lisp_encoder_call(&ret).unwrap(), "(машина-кодувати-повернення)");
     }
 
     #[test]
@@ -272,9 +272,9 @@ mod tests {
             }),
         ];
         let prog = items_to_lisp_encoder_program(&items).unwrap();
-        assert!(prog.starts_with("(x86-encode-program"));
-        assert!(prog.contains("(x86-encode-mov-r64-imm64 'rax 10)"));
-        assert!(prog.contains("(x86-encode-ret)"));
+        assert!(prog.starts_with("(машина-кодувати-програму-інструкцій"));
+        assert!(prog.contains("(машина-кодувати-завантаження-числа-64-до-регістра 'rax 10)"));
+        assert!(prog.contains("(машина-кодувати-повернення)"));
 
         let unadmitted_label = vec![
             MachineItem::Label("start".to_string()),
