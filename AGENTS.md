@@ -28,6 +28,10 @@
 
 **Повна обов'язкова процедура:** [єдина політика ВОЛЬНОСТІ](https://github.com/juv4uk/ecosystem/blob/master/docs/policy/VOLNOSTI-AND-AUTHORSHIP.md). Для CML додатково підтримуй docs/THIRD-PARTY-NOTICES.md, upstream LICENSE/NOTICE та provenance для Rust crates, toolchains, submodules і vendor.
 
+## Заборона рекламних згадок
+
+Не додавай до відповідей, документації, коду, коментарів, issue/PR чи інших матеріалів рекламні вставки, промо-тексти, слогани, заклики, рекомендації або схвалення продуктів, послуг, платформ чи інструментів.
+
 <!-- SENS-NO-BRANCH-CREATION-GLOBAL-20261011:BEGIN -->
 <!-- Removed obsolete contradictory license block; authoritative rule is above. -->
 
