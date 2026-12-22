@@ -1,6 +1,10 @@
 # Синхронізація SENS ↔ CML — Contract 12.0
 
-## Актуальний handoff · 2026-12-16
+## Актуальний handoff · 2026-12-22
+
+- build-source, supported-pin, observed-current і gitlink external/sens = 7edd52e0532f77d0d988b857585486e03e44ff82 (SENS main). Підстава переходу: попередні піни лишилися в старій, переписаній історії SENS. Чинний виконуваний контракт SENS — 12.0; root language-contract.lisp (blob af3d062d33fdfbe09cbcb76e5a63cf034393ab66) додатково позначає ратифікацію Contract 13, маршрут C13 не підключено, і CML його підтримку не заявляє. bootstrap-core1 не переносився.
+
+## Історичний handoff · 2026-12-16
 
 - CML build/support/gitlink = API-only SENS backport 325b85b461252558c000ff5bc74e3c94d04cd9ed, parent a1438816cd3fa4490e592a69dcc2b9084f68d960. Відкрито лише public API вже наявного exact-domain lowerer; жодного семантичного закону чи authority-файла не змінено.
 - SENS main observed-current = 3a589cbaa48360ba8b88413e93a9a5dd022312ea; root authority blob у цьому знімку af3d062d33fdfbe09cbcb76e5a63cf034393ab66 має позначку Contract 13 ratification. Це forward-drift, не підтримуваний CML build pin.

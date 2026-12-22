@@ -1,6 +1,10 @@
 # CML — чинна точка входу та стан інтеграції з SENS
 
-## Чинний checkpoint · 2026-12-16
+## Чинний checkpoint · 2026-12-22
+
+- build-source, supported-pin, observed-current і gitlink external/sens = 7edd52e0532f77d0d988b857585486e03e44ff82 (SENS main). Підстава переходу: попередні піни лишилися в старій, переписаній історії SENS. Чинний виконуваний контракт SENS — 12.0; root language-contract.lisp (blob af3d062d33fdfbe09cbcb76e5a63cf034393ab66) додатково позначає ратифікацію Contract 13, маршрут C13 не підключено, і CML його підтримку не заявляє. bootstrap-core1 не переносився.
+
+## Історичний checkpoint · 2026-12-16
 
 - **CML build/support pin:** 325b85b461252558c000ff5bc74e3c94d04cd9ed — API-only backport на базі SENS Contract-12 SHA a1438816cd3fa4490e592a69dcc2b9084f68d960. Відкрито вже наявний exact-domain lowerer (pub(crate) → pub + root re-export) і додано тест API. Root language-contract.lisp лишився blob 1f4a1bb167c518b31c735249b2a05834c6cb254d; normative Contract-12 blob c0732b6403dfaf653415d3b13de94ad35a11202c не змінювався.
 - **Observed SENS main:** 3a589cbaa48360ba8b88413e93a9a5dd022312ea; root language-contract.lisp має blob af3d062d33fdfbe09cbcb76e5a63cf034393ab66 і зазначає Contract 13 ratification. Це тільки drift/intake reference, не build pin і не підтримка Contract 13.

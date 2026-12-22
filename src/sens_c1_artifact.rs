@@ -526,8 +526,8 @@ mod tests {
         use sens::ExprKind;
         match &expr.kind {
             ExprKind::Number(value, exactness) => sens::Value::Number(*value, *exactness),
-            ExprKind::Rational(value) => sens::Value::Rational(value.clone()),
-            ExprKind::BinaryNumber(value) => sens::Value::BinaryNumber(value.clone()),
+            ExprKind::Rational(value) => sens::Value::Rational(Box::new(value.clone())),
+            ExprKind::BinaryNumber(value) => sens::Value::BinaryNumber(Box::new(value.clone())),
             ExprKind::NumericBuffer(value) => sens::Value::NumericBuffer(value.clone()),
             ExprKind::DomainIdentity(identity) => sens::Value::DomainIdentity(*identity),
             ExprKind::String(value) => sens::Value::String(value.clone()),

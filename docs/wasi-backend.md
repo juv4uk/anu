@@ -189,11 +189,10 @@ source; this does not establish current Contract 12.0 source-lowering parity.
 
 ## Contract boundary
 
-CML build-source, supported-pin and external/sens use API-only backport
-325b85b461252558c000ff5bc74e3c94d04cd9ed, parented directly on Contract-12 snapshot a1438816cd3fa4490e592a69dcc2b9084f68d960. Its
-language-contract.lisp blob remains the supported Contract-12 authority.
-SENS main 3a589cbaa48360ba8b88413e93a9a5dd022312ea is observed-current only and records Contract-13
-ratification; it is not the CML build/support pin.
+CML build-source, supported-pin, observed-current and external/sens are at
+7edd52e0532f77d0d988b857585486e03e44ff82 (SENS main). The executable
+language contract there is still 12.0; its root language-contract.lisp also
+records the Contract-13 ratification, which CML does not claim to support.
 Support for the 11.8 pin was blocked by owner decision on 2026-12-07, so
 unported legacy paths remain fail-closed (docs/PIN-MOVE-CHECKLIST.md);
 CML's global supported-language claim remains 2.0. Accordingly, this backend
