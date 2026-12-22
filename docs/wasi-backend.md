@@ -190,7 +190,7 @@ source; this does not establish current Contract 12.0 source-lowering parity.
 ## Contract boundary
 
 CML build-source, supported-pin and external/sens are at
-7edd52e0532f77d0d988b857585486e03e44ff82 (SENS main). The executable
+46c5c3875a55e5116b718a33ebe2ed3a656ac11e (SENS main). The executable
 language contract there is still 12.0; its root language-contract.lisp also
 records the Contract-13 ratification, which CML does not claim to support.
 Support for the 11.8 pin was blocked by owner decision on 2026-12-07, so

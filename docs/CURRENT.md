@@ -2,7 +2,7 @@
 
 ## Чинний checkpoint · 2026-12-22
 
-- build-source, supported-pin і gitlink external/sens = 7edd52e0532f77d0d988b857585486e03e44ff82; observed-current = 1285badfdf85addbfa813779752075c393976bb8 (SENS main, лише документ понад пін). Підстава переходу: попередні піни лишилися в старій, переписаній історії SENS. Чинний виконуваний контракт SENS — 12.0; root language-contract.lisp (blob af3d062d33fdfbe09cbcb76e5a63cf034393ab66) додатково позначає ратифікацію Contract 13, маршрут C13 не підключено, і CML його підтримку не заявляє. bootstrap-core1 не переносився.
+- build-source, supported-pin і gitlink external/sens = 46c5c3875a55e5116b718a33ebe2ed3a656ac11e; observed-current = 519a388d80d83aa95ff781dbf3c32d35913a53f6 (SENS main, лише документ понад пін). Підстава переходу: попередні піни лишилися в старій, переписаній історії SENS. Чинний виконуваний контракт SENS — 12.0; root language-contract.lisp (blob af3d062d33fdfbe09cbcb76e5a63cf034393ab66) додатково позначає ратифікацію Contract 13, маршрут C13 не підключено, і CML його підтримку не заявляє. bootstrap-core1 не переносився.
 
 ## Історичний checkpoint · 2026-12-16
 

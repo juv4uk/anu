@@ -6,7 +6,7 @@ use cml::sens_rich_bridge::RichBridgeError;
 use std::collections::BTreeSet;
 use std::fs;
 
-const OBSERVED_CURRENT_SENS_SHA: &str = "1285badfdf85addbfa813779752075c393976bb8";
+const OBSERVED_CURRENT_SENS_SHA: &str = "519a388d80d83aa95ff781dbf3c32d35913a53f6";
 
 // УВАГА: константа нижче мусить дорівнювати `observed-current-sha` з
 // `upstream-revisions.lisp`, а НЕ production-піну.
