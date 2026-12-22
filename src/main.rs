@@ -7,11 +7,14 @@ use cml::wasi_backend::WasiBackend;
 use cml::x86_freestanding::X86FreestandingBackend;
 use std::env;
 use std::fs;
+use std::io::Read;
 use std::path::PathBuf;
+use std::process::{Command, Output};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 fn usage() -> ! {
     eprintln!(
-        "Usage:\n  cml <file.lisp>                  emit fpga-lisp assembly\n  cml build <file.lisp> [-o out] [--keep-c]\n                                   COMPILER-01: C backend \u{2192} native executable\n  cml wasi <file.lisp> <output.wasm> compile for wasm32-wasip1\n  cml wasi-sens <source.lisp> <compiler-export.lisp> <output.wasm>\n                                   compile admitted SENS source for wasm32-wasip1\n  cml x86-asm <file.lisp>          emit x86 freestanding assembly\n  cml x86-elf <file.lisp> <output> link x86 freestanding ELF"
+        "Usage:\n  cml <file.lisp>                  emit fpga-lisp assembly\n  cml build <file.lisp> [-o out] [--keep-c]\n                                   COMPILER-01: C backend \u{2192} native executable\n  cml wasi <file.lisp> <output.wasm> compile for wasm32-wasip1\n  cml wasi-sens <source.lisp> <compiler-export.lisp> <output.wasm>\n                                   compile admitted SENS source for wasm32-wasip1\n  cml x86-asm <file.lisp>          emit x86 freestanding assembly\n  cml repl-x86-asm <source.lisp> <compiler-export.lisp|-> <sens-bin> <sens-trit-bin>\n                                   mint SENS T5M, lower its binary view, emit x86 assembly\n  cml x86-elf <file.lisp> <output> link x86 freestanding ELF"
     );
     std::process::exit(1);
 }
@@ -35,6 +38,10 @@ fn main() {
             }
             _ => usage(),
         }
+    }
+    if args.get(1).map(|s| s.as_str()) == Some("repl-x86-asm") {
+        run_repl_x86_asm(&args[2..]).unwrap_or_else(|err| fatal(&err));
+        return;
     }
 
     let (x86_asm, x86_elf, wasi, filename, output) = match args.as_slice() {
@@ -181,7 +188,177 @@ fn run_wasi_sens(source_path: &str, compiler_export_path: &str, output_path: &st
         });
 }
 
+fn run_repl_x86_asm(args: &[String]) -> Result<(), String> {
+    let (source, compiler_export, sens_binary, sens_trit_binary) = parse_repl_x86_asm_args(args)?;
+    let source_path = std::path::Path::new(source);
+    let compiler_export = read_compiler_export(compiler_export)?;
+    let temporary_directory = ReplCompileDirectory::create()?;
+    let physical_path = temporary_directory.path.join("repl-program.sens");
+
+    let mut mint = Command::new(sens_binary);
+    mint.arg("--t5m-mint").arg(source_path).arg(&physical_path);
+    run_checked_command(&mut mint, "sens --t5m-mint")?;
+
+    let mut view = Command::new(sens_trit_binary);
+    view.arg("view").arg(&physical_path);
+    let binary_view = run_checked_command(&mut view, "sens-trit view")?;
+    let binary_view = String::from_utf8(binary_view.stdout)
+        .map_err(|err| format!("sens-trit view returned non-UTF-8 output: {err}"))?;
+
+    let lowered = cml::sens_current_lowering::lower_current_sens_binary_projection(
+        &binary_view,
+        &compiler_export,
+    )
+    .map_err(|err| format!("SENS binary lowering error: {err}"))?;
+    let assembly = X86FreestandingBackend::new()
+        .compile_program(&lowered.ir)
+        .map_err(|err| format!("x86 freestanding compile error: {err}"))?;
+
+    print!("{assembly}");
+    Ok(())
+}
+
+fn parse_repl_x86_asm_args(args: &[String]) -> Result<(&str, &str, &str, &str), String> {
+    const USAGE: &str =
+        "usage: cml repl-x86-asm <source.lisp> <compiler-export.lisp|-> <sens-bin> <sens-trit-bin>";
+    if args.len() != 4 {
+        return Err(USAGE.into());
+    }
+    if std::path::Path::new(&args[0])
+        .extension()
+        .and_then(|extension| extension.to_str())
+        != Some("lisp")
+    {
+        return Err("repl-x86-asm source must use the .lisp extension".into());
+    }
+    Ok((&args[0], &args[1], &args[2], &args[3]))
+}
+
+fn read_compiler_export(path: &str) -> Result<String, String> {
+    if path == "-" {
+        let mut export = String::new();
+        std::io::stdin()
+            .read_to_string(&mut export)
+            .map_err(|err| format!("Error reading SENS compiler export from stdin: {err}"))?;
+        Ok(export)
+    } else {
+        fs::read_to_string(path)
+            .map_err(|err| format!("Error reading SENS compiler export {path}: {err}"))
+    }
+}
+
+struct ReplCompileDirectory {
+    path: PathBuf,
+}
+
+impl ReplCompileDirectory {
+    fn create() -> Result<Self, String> {
+        let temporary_root = env::temp_dir();
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|err| format!("system clock is before UNIX epoch: {err}"))?
+            .as_nanos();
+
+        for attempt in 0..16 {
+            let path = temporary_root.join(format!(
+                "cml-repl-x86-{}-{nonce}-{attempt}",
+                std::process::id()
+            ));
+            match fs::create_dir(&path) {
+                Ok(()) => return Ok(Self { path }),
+                Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(err) => {
+                    return Err(format!(
+                        "could not create temporary compile directory: {err}"
+                    ));
+                }
+            }
+        }
+
+        Err("could not allocate a unique temporary compile directory".into())
+    }
+}
+
+impl Drop for ReplCompileDirectory {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
+fn run_checked_command(command: &mut Command, label: &str) -> Result<Output, String> {
+    let output = command
+        .output()
+        .map_err(|err| format!("could not start {label}: {err}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let detail = if stderr.trim().is_empty() {
+            stdout.trim()
+        } else {
+            stderr.trim()
+        };
+        return Err(format!(
+            "{label} failed with status {:?}: {detail}",
+            output.status.code()
+        ));
+    }
+    Ok(output)
+}
+
 fn fatal(message: &str) -> ! {
     eprintln!("{message}");
     std::process::exit(1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{parse_repl_x86_asm_args, ReplCompileDirectory};
+
+    #[test]
+    fn repl_x86_asm_requires_four_paths() {
+        assert!(parse_repl_x86_asm_args(&[]).is_err());
+        assert!(parse_repl_x86_asm_args(&[
+            "program.lisp".into(),
+            "export.lisp".into(),
+            "sens.exe".into(),
+        ])
+        .is_err());
+    }
+
+    #[test]
+    fn repl_x86_asm_requires_lisp_source() {
+        let args = [
+            "program.sens".into(),
+            "export.lisp".into(),
+            "sens.exe".into(),
+            "sens-trit.exe".into(),
+        ];
+        assert!(parse_repl_x86_asm_args(&args).is_err());
+    }
+
+    #[test]
+    fn repl_x86_asm_accepts_source_export_and_sens_binaries() {
+        let args = [
+            "program.lisp".into(),
+            "export.lisp".into(),
+            "sens.exe".into(),
+            "sens-trit.exe".into(),
+        ];
+        let parsed = parse_repl_x86_asm_args(&args).expect("valid command arguments");
+        assert_eq!(
+            parsed,
+            ("program.lisp", "export.lisp", "sens.exe", "sens-trit.exe")
+        );
+    }
+
+    #[test]
+    fn repl_temporary_directory_uses_os_temp_and_cleans_up() {
+        let directory = ReplCompileDirectory::create().expect("temporary compile directory");
+        let path = directory.path.clone();
+        let temporary_root = std::env::temp_dir();
+        assert_eq!(path.parent(), Some(temporary_root.as_path()));
+
+        drop(directory);
+        assert!(!path.exists());
+    }
 }
