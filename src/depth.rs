@@ -118,6 +118,7 @@ pub fn check_ir_depth(program: &[Ir]) -> Result<(), NestingLimitExceeded> {
                     }
                     Ir::Quote(quoted) => pending.push(Node::Quoted(quoted, child_depth)),
                     Ir::Sid(_)
+                    | Ir::DomainIdentity(_)
                     | Ir::Int(_)
                     | Ir::Float(_)
                     | Ir::Rational(_, _)
@@ -150,6 +151,7 @@ pub fn check_ir_depth(program: &[Ir]) -> Result<(), NestingLimitExceeded> {
                     Quoted::Int(_)
                     | Quoted::Float(_)
                     | Quoted::Rational(_, _)
+                    | Quoted::DomainIdentity(_)
                     | Quoted::Sym { .. }
                     | Quoted::Str(_)
                     | Quoted::Nil => {}

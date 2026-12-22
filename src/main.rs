@@ -312,17 +312,19 @@ fn fatal(message: &str) -> ! {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_repl_x86_asm_args, ReplCompileDirectory};
+    use super::{ReplCompileDirectory, parse_repl_x86_asm_args};
 
     #[test]
     fn repl_x86_asm_requires_four_paths() {
         assert!(parse_repl_x86_asm_args(&[]).is_err());
-        assert!(parse_repl_x86_asm_args(&[
-            "program.lisp".into(),
-            "export.lisp".into(),
-            "sens.exe".into(),
-        ])
-        .is_err());
+        assert!(
+            parse_repl_x86_asm_args(&[
+                "program.lisp".into(),
+                "export.lisp".into(),
+                "sens.exe".into(),
+            ])
+            .is_err()
+        );
     }
 
     #[test]

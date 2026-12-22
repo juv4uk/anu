@@ -14,9 +14,12 @@
 //! self-recursive, via the same letrec-placeholder-plus-backpatch
 //! technique `compiler.rs`'s `compile_def` uses on fpga-lisp -- see that
 //! function's doc comment and `docs/abi.md`'s `def` section for the
-//! shared idea), and exact DomainIdentity values as data. The C path rejects
-//! legacy `Ir::Sid` calls and does not synthesize callable meaning from
-//! identities or surface names; current mechanisms require explicit IR.
+//! shared idea). Exact `DomainIdentity` data is preserved by the shared IR,
+//! but rejected here until this backend has an admitted, width-preserving C
+//! runtime representation; the runtime's older byte-sized tag is insufficient
+//! for the full current domain ladder. This path does not synthesize callable
+//! meaning from identities or surface names; current mechanisms require
+//! explicit IR.
 //!
 //! The runtime is a small tagged-union `Value` with a mutable-cons alist
 //! for environments -- the same conceptual model `compiler.rs` uses on
@@ -1085,6 +1088,9 @@ impl CBackend {
             Ir::Sid(_) => Err(CompileError::UnsupportedVariant(
                 "legacy identity value retired by SENS Contract 12",
             )),
+            Ir::DomainIdentity(_) => Err(CompileError::UnsupportedVariant(
+                "exact DomainIdentity data has no admitted C runtime representation",
+            )),
             Ir::Int(n) => Ok(format!("mk_int({})", c_i64_literal(*n))),
             Ir::Float(_) => Err(CompileError::UnsupportedVariant("Float")),
             Ir::Rational(num, den) => c_rational_expr(*num, *den),
@@ -1221,6 +1227,9 @@ impl CBackend {
             Quoted::Int(n) => Ok(format!("mk_int({})", c_i64_literal(*n))),
             Quoted::Float(_) => Err(CompileError::UnsupportedVariant("Quoted::Float")),
             Quoted::Rational(num, den) => c_rational_expr(*num, *den),
+            Quoted::DomainIdentity(_) => Err(CompileError::UnsupportedVariant(
+                "quoted exact DomainIdentity has no admitted C runtime representation",
+            )),
             // Compatibility compilation keeps the historical uppercase
             // spelling; the C1 selfhost driver preserves exact SENS data.
             Quoted::Sym {
@@ -1559,6 +1568,26 @@ mod callable_identity_tests {
             backend.compile_program(&call),
             Err(CompileError::UnsupportedVariant(
                 "legacy identity call has no Contract 12 mechanism admission"
+            ))
+        ));
+    }
+
+    #[test]
+    fn current_domain_identity_data_fails_closed_without_a_width_preserving_c_layout() {
+        let identity =
+            sens::DomainIdentity::D3(sens::Bija3::from_word(sens::Bit3::new(0b100).unwrap()));
+        let mut backend = CBackend::new();
+
+        assert!(matches!(
+            backend.compile_program(&[Ir::DomainIdentity(identity)]),
+            Err(CompileError::UnsupportedVariant(
+                "exact DomainIdentity data has no admitted C runtime representation"
+            ))
+        ));
+        assert!(matches!(
+            backend.compile_program(&[Ir::Quote(crate::ir::Quoted::DomainIdentity(identity))]),
+            Err(CompileError::UnsupportedVariant(
+                "quoted exact DomainIdentity has no admitted C runtime representation"
             ))
         ));
     }

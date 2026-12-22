@@ -19,6 +19,29 @@ Every other IR node fails during a complete preflight pass before the output
 buffer exists. There is no libc, syscall, filesystem, C-backend fallback, or
 claim of full my-lisp 3.0 support.
 
+## SENS source CLI path
+
+`cml repl-x86-asm <source.lisp> <compiler-export.lisp|-> <sens-bin> <sens-trit-bin>`
+accepts a source file, a compiler export (or `-` to read the export from stdin),
+and the `sens` and `sens-trit` executables. It asks SENS to mint a temporary
+T5M `.sens` file, obtains its binary view with `sens-trit view`, lowers that
+view using the supplied export, and prints x86 assembly to stdout. The temporary
+directory is removed when the command exits; this command emits assembly but
+does not execute it. The main CI smoke test checks a small source fixture,
+expected assembly fragments, and success/failure exit codes.
+
+## Current self-hosting boundary
+
+Current SENS lowering preserves exact `DomainIdentity` values as typed data in
+`Ir` and `Quoted`; only SENS-verified `DomainCall` nodes represent executable
+language mechanisms. The x86 backend rejects these identity values before
+emitting assembly because the pinned `wsm-os-target` ABI has no admitted,
+width-preserving representation for them. Exact D1 predicates use the separate
+`Ir::PredicateBit` node and pinned `wsm_predicate_bit_0/1` singleton imports;
+this does not coerce host truthiness. The full compiler nucleus can now reach
+CML IR, but it does not yet produce an executable x86 image; that next step
+needs an explicit target-runtime representation, not a payload/width guess.
+
 The emitted entry point follows the target contract:
 
 ```text
@@ -58,6 +81,29 @@ Rust `my_lisp::Value`, NaN-boxing, чи макети вказівників хо
 попередньої перевірки (preflight) ще до створення вихідного буфера. Тут
 немає libc, системних викликів (syscalls), файлової системи, fallbacks на
 C-backend, чи претензій на повну підтримку `my-lisp 3.0`.
+
+## CLI-шлях від джерела SENS
+
+Команда `cml repl-x86-asm <source.lisp> <compiler-export.lisp|-> <sens-bin> <sens-trit-bin>`
+приймає файл джерела, compiler export (або `-`, щоб прочитати export зі stdin),
+а також виконувані файли `sens` і `sens-trit`. Вона просить SENS створити
+тимчасовий T5M-файл `.sens`, отримує його двійкову проєкцію через `sens-trit view`,
+знижує її з наданим export і друкує x86 assembly у stdout. Тимчасовий каталог
+видаляється після завершення; команда генерує assembly, але не виконує його.
+Smoke-тест основного CI перевіряє малий source fixture, очікувані фрагменти
+assembly та коди завершення для успішного й некоректного викликів.
+
+## Поточна межа самокомпіляції
+
+Поточне зниження SENS зберігає exact `DomainIdentity` як типізовані дані в
+`Ir` і `Quoted`; лише перевірені SENS вузли `DomainCall` представляють
+виконувані мовні механізми. x86 backend відхиляє ці identity до генерації
+assembly, бо pinned ABI `wsm-os-target` ще не має допущеного представлення зі
+збереженням ширини. Exact D1 predicate має окремий вузол `Ir::PredicateBit` і
+використовує pinned singleton imports `wsm_predicate_bit_0/1`, без host
+truthiness. Повне ядро компілятора доходить до CML IR, але ще не утворює
+виконуваний x86-образ; наступний крок потребує явного представлення в target
+runtime, а не здогадки за payload чи шириною.
 
 Згенерована точка входу відповідає цільовому контракту:
 

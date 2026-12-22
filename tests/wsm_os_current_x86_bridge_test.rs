@@ -91,6 +91,16 @@ fn compile_and_run_with_exact_d1_runtime(program: &[Ir], stem: &str) -> std::pro
 
 extern uint64_t wsm_entry(void *);
 
+uint64_t wsm_predicate_bit_0(void *ctx) {
+    (void)ctx;
+    return PB0;
+}
+
+uint64_t wsm_predicate_bit_1(void *ctx) {
+    (void)ctx;
+    return PB1;
+}
+
 uint64_t wsm_atom_predicate_bit(void *ctx, uint64_t value) {
     (void)ctx;
     return ((value & UINT64_C(7)) == 0) ? PB0 : PB1;
@@ -253,6 +263,33 @@ fn exact_d1_current_mechanisms_use_ratified_v11_runtime_without_sid_adapter() {
     assert!(
         undefined.is_subset(&ratified),
         "exact-D1 projection escaped target ABI v11: {undefined:?}"
+    );
+}
+
+#[test]
+fn exact_d1_literals_use_pinned_predicate_bit_singletons() {
+    let bit0 = X86FreestandingBackend::new()
+        .compile_program(&[Ir::PredicateBit(false)])
+        .expect("exact D1:0 has a pinned target singleton");
+    let bit1 = X86FreestandingBackend::new()
+        .compile_program(&[Ir::PredicateBit(true)])
+        .expect("exact D1:1 has a pinned target singleton");
+
+    assert!(bit0.contains("call wsm_predicate_bit_0"));
+    assert!(bit1.contains("call wsm_predicate_bit_1"));
+    assert_eq!(
+        output_word(&compile_and_run_with_exact_d1_runtime(
+            &[Ir::PredicateBit(false)],
+            "literal-d1-zero"
+        )),
+        ((257_u64) << 3) | 7
+    );
+    assert_eq!(
+        output_word(&compile_and_run_with_exact_d1_runtime(
+            &[Ir::PredicateBit(true)],
+            "literal-d1-one"
+        )),
+        ((258_u64) << 3) | 7
     );
 }
 

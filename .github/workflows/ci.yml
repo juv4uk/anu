@@ -270,6 +270,47 @@ jobs:
         working-directory: cml
         run: cargo fmt -p cml -- --check
 
+      - name: Build SENS tools and CML CLI for repl-x86-asm smoke
+        working-directory: cml
+        run: |
+          cargo build --locked --manifest-path external/sens/Cargo.toml -p sens-cli --bin sens --bin sens-trit
+          cargo run --locked --quiet --manifest-path external/sens/Cargo.toml -p xtask -- compiler-export > "$RUNNER_TEMP/cml-sens-compiler-export.lisp"
+          test -s "$RUNNER_TEMP/cml-sens-compiler-export.lisp"
+          cargo build --locked --bin cml
+
+      - name: repl-x86-asm input, output, and exit-status smoke
+        working-directory: cml
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +e
+          target/debug/cml repl-x86-asm \
+            tests/fixtures/repl-x86-asm-demo.lisp \
+            "$RUNNER_TEMP/cml-sens-compiler-export.lisp" \
+            external/sens/target/debug/sens \
+            external/sens/target/debug/sens-trit \
+            > "$RUNNER_TEMP/repl-x86-asm.s" \
+            2> "$RUNNER_TEMP/repl-x86-asm.stderr"
+          status=$?
+          set -e
+          test "$status" -eq 0
+          while IFS= read -r expected; do
+            grep -Fq "$expected" "$RUNNER_TEMP/repl-x86-asm.s"
+          done < tests/fixtures/repl-x86-asm-expected-fragments.txt
+
+          set +e
+          target/debug/cml repl-x86-asm \
+            "$RUNNER_TEMP/not-a-lisp-source.sens" \
+            "$RUNNER_TEMP/cml-sens-compiler-export.lisp" \
+            external/sens/target/debug/sens \
+            external/sens/target/debug/sens-trit \
+            > /dev/null \
+            2> "$RUNNER_TEMP/repl-x86-asm-invalid.stderr"
+          status=$?
+          set -e
+          test "$status" -eq 1
+          grep -Fq 'source must use the .lisp extension' "$RUNNER_TEMP/repl-x86-asm-invalid.stderr"
+
       - name: cargo test
         working-directory: cml
         timeout-minutes: 30

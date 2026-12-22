@@ -178,12 +178,10 @@ impl fmt::Display for CurrentLowerError {
                     "legacy byte/Call identity is forbidden in current SENS lowering"
                 )
             }
-            Self::UnsupportedDomainIdentity => {
-                write!(
-                    f,
-                    "bare DomainIdentity cannot execute outside a verified DomainCall"
-                )
-            }
+            Self::UnsupportedDomainIdentity => write!(
+                f,
+                "unverified DomainIdentity cannot be used as a call head; executable calls require a verified DomainCall"
+            ),
             Self::UnsupportedLiteral(kind) => {
                 write!(
                     f,
@@ -356,7 +354,7 @@ fn lower_quoted(expr: &Expr) -> Result<Quoted, CurrentLowerError> {
         ExprKind::Sid(_) | ExprKind::Call(_, _) => {
             Err(CurrentLowerError::UnsupportedLegacyIdentity)
         }
-        ExprKind::DomainIdentity(_) => Err(CurrentLowerError::UnsupportedDomainIdentity),
+        ExprKind::DomainIdentity(identity) => Ok(Quoted::DomainIdentity(*identity)),
         ExprKind::DomainCall(_, _) => Err(CurrentLowerError::UnsupportedLiteral("call in quote")),
         ExprKind::Local { .. } => Err(CurrentLowerError::UnsupportedLiteral(
             "resolved local in quote",
@@ -410,6 +408,10 @@ fn lower_expr(expr: &Expr, registry: &VerifiedCurrentRegistry) -> Result<Ir, Cur
                 }
             }
 
+            if matches!(&items[0].kind, ExprKind::DomainIdentity(_)) {
+                return Err(CurrentLowerError::UnsupportedDomainIdentity);
+            }
+
             let func = lower_expr(&items[0], registry)?;
             let args = items[1..]
                 .iter()
@@ -431,7 +433,7 @@ fn lower_expr(expr: &Expr, registry: &VerifiedCurrentRegistry) -> Result<Ir, Cur
         ExprKind::DomainIdentity(sens::DomainIdentity::D1(bit)) => {
             Ok(Ir::PredicateBit(bit.word() == sens::Bit1::new(1).unwrap()))
         }
-        ExprKind::DomainIdentity(_) => Err(CurrentLowerError::UnsupportedDomainIdentity),
+        ExprKind::DomainIdentity(identity) => Ok(Ir::DomainIdentity(*identity)),
         ExprKind::DomainCall(identity, arguments) => {
             lower_domain_call((*identity).into(), arguments, registry)
         }
@@ -706,6 +708,89 @@ mod tests {
                 uppercased: "quote-form".to_string(),
                 original: "quote-form".to_string(),
             }
+        );
+    }
+
+    #[test]
+    fn exact_domain_identity_is_preserved_as_data_without_merging_domains() {
+        let registry = VerifiedCurrentRegistry::from_verified_program_artifact(
+            &unchecked_artifact(verified_requests()),
+        )
+        .unwrap();
+        let d3 = sens::DomainIdentity::D3(sens::Bija3::from_word(sens::Bit3::new(0b010).unwrap()));
+        let d4 =
+            sens::DomainIdentity::D4(sens::CoreD4::from_word(sens::Bit4::new(0b0010).unwrap()));
+
+        let d3_expr = Expr {
+            kind: ExprKind::DomainIdentity(d3),
+            span: sens::Span::default(),
+        };
+        let d4_expr = Expr {
+            kind: ExprKind::DomainIdentity(d4),
+            span: sens::Span::default(),
+        };
+
+        assert_eq!(
+            lower_expr(&d3_expr, &registry).unwrap(),
+            Ir::DomainIdentity(d3)
+        );
+        assert_eq!(
+            lower_expr(&d4_expr, &registry).unwrap(),
+            Ir::DomainIdentity(d4)
+        );
+        assert_ne!(Ir::DomainIdentity(d3), Ir::DomainIdentity(d4));
+        assert_eq!(lower_quoted(&d3_expr).unwrap(), Quoted::DomainIdentity(d3));
+        assert_eq!(lower_quoted(&d4_expr).unwrap(), Quoted::DomainIdentity(d4));
+    }
+
+    #[test]
+    fn unverified_domain_identity_is_rejected_as_a_call_head() {
+        let registry = VerifiedCurrentRegistry::from_verified_program_artifact(
+            &unchecked_artifact(verified_requests()),
+        )
+        .unwrap();
+        let identity =
+            sens::DomainIdentity::D3(sens::Bija3::from_word(sens::Bit3::new(0b010).unwrap()));
+        let call = Expr {
+            kind: ExprKind::List(std::rc::Rc::from(
+                vec![
+                    Expr {
+                        kind: ExprKind::DomainIdentity(identity),
+                        span: sens::Span::default(),
+                    },
+                    Expr {
+                        kind: ExprKind::DomainIdentity(identity),
+                        span: sens::Span::default(),
+                    },
+                ]
+                .into_boxed_slice(),
+            )),
+            span: sens::Span::default(),
+        };
+
+        assert_eq!(
+            lower_expr(&call, &registry).unwrap_err(),
+            CurrentLowerError::UnsupportedDomainIdentity
+        );
+    }
+
+    #[test]
+    fn x86_target_rejects_domain_identity_without_an_admitted_runtime_layout() {
+        let identity =
+            sens::DomainIdentity::D3(sens::Bija3::from_word(sens::Bit3::new(0b010).unwrap()));
+        let backend = crate::x86_freestanding::X86FreestandingBackend::new();
+
+        assert_eq!(
+            backend.compile_program(&[Ir::DomainIdentity(identity)]),
+            Err(crate::x86_freestanding::CompileError::UnsupportedVariant(
+                "exact DomainIdentity data (target ABI has no representation)"
+            ))
+        );
+        assert_eq!(
+            backend.compile_program(&[Ir::Quote(Quoted::DomainIdentity(identity))]),
+            Err(crate::x86_freestanding::CompileError::UnsupportedVariant(
+                "quoted exact DomainIdentity (target ABI has no representation)"
+            ))
         );
     }
 

@@ -775,6 +775,11 @@ fn preflight_env(
 ) -> Result<(), CompileError> {
     *slots += 1;
     match ir {
+        Ir::DomainIdentity(_) => {
+            return Err(CompileError::UnsupportedVariant(
+                "exact DomainIdentity data (target ABI has no representation)",
+            ));
+        }
         Ir::Int(value) => {
             wsm_os_target::encode_fixnum(*value).ok_or(CompileError::FixnumOutOfRange(*value))?;
         }
@@ -784,7 +789,7 @@ fn preflight_env(
         }
         Ir::String(_) => return Err(CompileError::UnsupportedVariant("String")),
         Ir::Nil | Ir::True => {}
-        Ir::PredicateBit(_) => return Err(CompileError::UnsupportedVariant("PredicateBit")),
+        Ir::PredicateBit(_) => {}
         Ir::Quote(value) => preflight_quoted(value, symbols, slots)?,
         Ir::Prim {
             op: PrimOp::CompilerMechanism(mechanism),
@@ -1057,15 +1062,22 @@ fn preflight_lambda_body(
     match ir {
         Ir::Var(name) if bindings.contains(name) => Ok(()),
         Ir::Var(_) => Err(CompileError::UnsupportedVariant("unbound variable")),
+        Ir::DomainIdentity(_) => Err(CompileError::UnsupportedVariant(
+            "exact DomainIdentity data (target ABI has no representation)",
+        )),
+        Ir::Float(_) => Err(CompileError::UnsupportedVariant("Float")),
         Ir::Int(value) => {
             wsm_os_target::encode_fixnum(*value).ok_or(CompileError::FixnumOutOfRange(*value))?;
             Ok(())
         }
+        Ir::String(_) => Err(CompileError::UnsupportedVariant("String")),
+        Ir::Buffer(_) => Err(CompileError::UnsupportedVariant("typed buffer")),
         Ir::Rational(_, denominator) => {
             checked_rational_denominator(*denominator)?;
             Ok(())
         }
         Ir::Nil | Ir::True => Ok(()),
+        Ir::PredicateBit(_) => Ok(()),
         Ir::Quote(value) => preflight_quoted(value, symbols, slots),
         Ir::Prim {
             op: PrimOp::CompilerMechanism(mechanism),
@@ -1264,15 +1276,22 @@ fn preflight_def_body(
         },
         Ir::Builtin(_) => Ok(()),
         Ir::Sid(_) => Err(CompileError::LegacyIdentityForbidden),
+        Ir::DomainIdentity(_) => Err(CompileError::UnsupportedVariant(
+            "exact DomainIdentity data (target ABI has no representation)",
+        )),
+        Ir::Float(_) => Err(CompileError::UnsupportedVariant("Float")),
         Ir::Int(value) => {
             wsm_os_target::encode_fixnum(*value).ok_or(CompileError::FixnumOutOfRange(*value))?;
             Ok(())
         }
+        Ir::String(_) => Err(CompileError::UnsupportedVariant("String")),
+        Ir::Buffer(_) => Err(CompileError::UnsupportedVariant("typed buffer")),
         Ir::Rational(_, denominator) => {
             checked_rational_denominator(*denominator)?;
             Ok(())
         }
         Ir::Nil | Ir::True => Ok(()),
+        Ir::PredicateBit(_) => Ok(()),
         Ir::Quote(value) => preflight_quoted(value, symbols, slots),
         Ir::Prim {
             op: PrimOp::CompilerMechanism(mechanism),
@@ -1530,6 +1549,11 @@ fn preflight_quoted(
             ));
         }
         Quoted::Nil => {}
+        Quoted::DomainIdentity(_) => {
+            return Err(CompileError::UnsupportedVariant(
+                "quoted exact DomainIdentity (target ABI has no representation)",
+            ));
+        }
         Quoted::List(values) => {
             for value in values {
                 preflight_quoted(value, symbols, slots)?;
@@ -1677,6 +1701,9 @@ impl Emitter {
     fn emit_ir_inner(&mut self, ir: &Ir) -> Result<(), CompileError> {
         match ir {
             Ir::Sid(_) => Err(CompileError::LegacyIdentityForbidden),
+            Ir::DomainIdentity(_) => Err(CompileError::UnsupportedVariant(
+                "exact DomainIdentity data (target ABI has no representation)",
+            )),
             Ir::Int(value) => {
                 let word = wsm_os_target::encode_fixnum(*value)
                     .ok_or(CompileError::FixnumOutOfRange(*value))?;
@@ -1697,7 +1724,15 @@ impl Emitter {
                 self.emit_immediate(CANONICAL_T);
                 Ok(())
             }
-            Ir::PredicateBit(_) => Err(CompileError::UnsupportedVariant("PredicateBit")),
+            Ir::PredicateBit(bit) => {
+                self.line("    movq %r12, %rdi");
+                self.line(if *bit {
+                    "    call wsm_predicate_bit_1"
+                } else {
+                    "    call wsm_predicate_bit_0"
+                });
+                Ok(())
+            }
             Ir::Var(name) => {
                 if let Some(&slot) = self.env.get(name) {
                     self.line(&format!("    movq {}(%rsp), %rax", Self::slot_offset(slot)));
@@ -2763,6 +2798,11 @@ impl Emitter {
                 ));
             }
             Quoted::Nil => self.emit_immediate(wsm_os_target::NIL),
+            Quoted::DomainIdentity(_) => {
+                return Err(CompileError::UnsupportedVariant(
+                    "quoted exact DomainIdentity (target ABI has no representation)",
+                ));
+            }
             Quoted::List(values) => {
                 self.emit_immediate(wsm_os_target::NIL);
                 for value in values.iter().rev() {
@@ -3063,6 +3103,28 @@ pub fn resolve_nucleus_asm_path() -> Result<std::path::PathBuf, String> {
         "x86 freestanding nucleus artifact not found: ensure wsm-my-lisp is a sibling repository or set WSM_NUCLEUS_ASM=/path/to/nucleus.s"
             .to_string(),
     )
+}
+
+#[cfg(test)]
+mod predicate_bit_codegen_tests {
+    use super::X86FreestandingBackend;
+    use crate::ir::Ir;
+
+    #[test]
+    fn exact_d1_literals_call_the_matching_pinned_runtime_singleton() {
+        let backend = X86FreestandingBackend::new();
+        let bit0 = backend
+            .compile_program(&[Ir::PredicateBit(false)])
+            .expect("target ABI admits exact D1:0");
+        let bit1 = backend
+            .compile_program(&[Ir::PredicateBit(true)])
+            .expect("target ABI admits exact D1:1");
+
+        assert!(bit0.contains("call wsm_predicate_bit_0"));
+        assert!(!bit0.contains("call wsm_predicate_bit_1"));
+        assert!(bit1.contains("call wsm_predicate_bit_1"));
+        assert!(!bit1.contains("call wsm_predicate_bit_0"));
+    }
 }
 
 #[cfg(test)]

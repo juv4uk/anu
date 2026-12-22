@@ -96,6 +96,7 @@ fn collect_mechanisms(ir: &Ir, out: &mut Vec<RichCompilerMechanismRef>) {
         | Ir::Nil
         | Ir::True
         | Ir::PredicateBit(_)
+        | Ir::DomainIdentity(_)
         | Ir::Var(_)
         | Ir::Builtin(_)
         | Ir::Sid(_)
@@ -148,6 +149,7 @@ fn assert_no_legacy(ir: &Ir) {
         | Ir::Nil
         | Ir::True
         | Ir::PredicateBit(_)
+        | Ir::DomainIdentity(_)
         | Ir::Var(_)
         | Ir::MachinePrim { .. }
         | Ir::TailSelfCall { .. } => {}

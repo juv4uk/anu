@@ -28,6 +28,9 @@ pub enum Quoted {
     Int(i64),
     Float(f64),
     Rational(i64, u64),
+    /// Exact SENS domain identity carried as data. This is never proof of a
+    /// callable role or target representation.
+    DomainIdentity(sens::DomainIdentity),
     /// cml#13: a quoted symbol carries both forms without picking one at
     /// lowering time. `uppercased` is cml's historical target-identifier
     /// convention (fpga-lisp/C backends key their symbol tables on it,
@@ -126,6 +129,9 @@ pub enum Ir {
     /// verified authority/role and an admitted CML mechanism; Contract-12
     /// backends must reject this legacy node rather than route or reinterpret it.
     Sid(sens::DomainIdentity),
+    /// Exact current-SENS domain identity carried as data. It grants no
+    /// execution role, mechanism admission, or target encoding.
+    DomainIdentity(sens::DomainIdentity),
     Int(i64),
     Float(f64),
     Rational(i64, u64),

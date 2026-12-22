@@ -681,7 +681,7 @@ fn lower_quoted(expr: &Expr) -> Result<Quoted, LowerError> {
             "quoted SENS code is not a function identity; quoted/string/literal SID wrappers are forbidden",
         )),
         Expr::DomainIdentity(identity) => Err(LowerError::invalid_form(format!(
-            "quoted exact DomainIdentity D{}:{:0width$b} has no canonical CML Quoted representation",
+            "quoted exact DomainIdentity D{}:{:0width$b} must use the current SENS lowering path",
             identity.width(),
             identity.packed_bits(),
             width = identity.width()

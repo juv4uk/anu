@@ -63,6 +63,7 @@ pub struct InlineDecision {
 pub fn ir_cost(ir: &Ir) -> usize {
     match ir {
         Ir::Sid(_)
+        | Ir::DomainIdentity(_)
         | Ir::Int(_)
         | Ir::Float(_)
         | Ir::Rational(..)
@@ -104,6 +105,7 @@ pub fn ir_cost(ir: &Ir) -> usize {
 fn substitute_vars(ir: &Ir, mapping: &HashMap<String, String>) -> Ir {
     match ir {
         Ir::Sid(sid) => Ir::Sid(*sid),
+        Ir::DomainIdentity(identity) => Ir::DomainIdentity(*identity),
         Ir::Var(name) => {
             if let Some(fresh) = mapping.get(name) {
                 Ir::Var(fresh.clone())

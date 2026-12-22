@@ -133,6 +133,9 @@ impl Builder {
             }
             Quoted::Float(_) => Err(SlotBridgeError::UnsupportedLiteral("float")),
             Quoted::Rational(_, _) => Err(SlotBridgeError::UnsupportedLiteral("rational")),
+            Quoted::DomainIdentity(_) => {
+                Err(SlotBridgeError::UnsupportedLiteral("domain identity"))
+            }
             Quoted::Sym { .. } => Err(SlotBridgeError::UnsupportedLiteral("symbol")),
             Quoted::Str(_) => Err(SlotBridgeError::UnsupportedLiteral("string")),
         }

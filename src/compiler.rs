@@ -78,6 +78,9 @@ fn validate_ir(ir: &Ir) -> Result<(), CompileError> {
         Ir::Sid(_) => Err(CompileError::UnsupportedVariant(
             "legacy identity value retired by SENS Contract 12",
         )),
+        Ir::DomainIdentity(_) => Err(CompileError::UnsupportedVariant(
+            "exact DomainIdentity data has no admitted FPGA representation",
+        )),
         Ir::Int(n) => validate_int(*n),
         Ir::Float(_) => Err(CompileError::UnsupportedVariant("Float")),
         Ir::Rational(_, _) => Err(CompileError::UnsupportedVariant("Rational")),
@@ -147,6 +150,9 @@ fn validate_quoted(q: &Quoted) -> Result<(), CompileError> {
         // (x86_freestanding.rs:1513) і як вимагає docs/heterogeneous-backends.md:96.
         Quoted::Str(_) => Err(CompileError::UnsupportedVariant("Quoted::Str")),
         Quoted::Sym { .. } | Quoted::Nil => Ok(()),
+        Quoted::DomainIdentity(_) => Err(CompileError::UnsupportedVariant(
+            "quoted exact DomainIdentity has no admitted FPGA representation",
+        )),
         Quoted::Float(_) => Err(CompileError::UnsupportedVariant("Quoted::Float")),
         Quoted::Rational(_, _) => Err(CompileError::UnsupportedVariant("Quoted::Rational")),
     }
@@ -299,6 +305,9 @@ impl Compiler {
     fn compile_expr(&mut self, ir: &Ir, target_reg: &str) {
         match ir {
             Ir::Sid(_) => unreachable!("standalone SID8 rejected by validate_ir"),
+            Ir::DomainIdentity(_) => {
+                unreachable!("DomainIdentity rejected by validate_ir")
+            }
             Ir::Int(n) => {
                 self.emit_integer_literal(*n, target_reg);
             }
@@ -722,6 +731,9 @@ impl Compiler {
             }
             Quoted::Float(_) => unreachable!("Quoted::Float rejected by validate_quoted"),
             Quoted::Rational(_, _) => unreachable!("Quoted::Rational rejected by validate_quoted"),
+            Quoted::DomainIdentity(_) => {
+                unreachable!("Quoted::DomainIdentity rejected by validate_quoted")
+            }
         }
     }
 

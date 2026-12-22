@@ -16,6 +16,9 @@ fn all_quoted() -> Vec<Quoted> {
         Quoted::Int(42),
         Quoted::Float(3.14),
         Quoted::Rational(1, 2),
+        Quoted::DomainIdentity(sens::DomainIdentity::D3(sens::Bija3::from_word(
+            sens::Bit3::new(0b010).unwrap(),
+        ))),
         Quoted::Sym {
             uppercased: "FOO".to_string(),
             original: "foo".to_string(),
@@ -37,6 +40,13 @@ fn all_ir() -> Vec<(String, Ir)> {
         ("BufferF32", Ir::Buffer(BufferLiteral::F32(vec![1, 2, 3]))),
         ("Nil", Ir::Nil),
         ("True", Ir::True),
+        ("PredicateBit", Ir::PredicateBit(true)),
+        (
+            "DomainIdentity",
+            Ir::DomainIdentity(sens::DomainIdentity::D3(sens::Bija3::from_word(
+                sens::Bit3::new(0b010).unwrap(),
+            ))),
+        ),
         ("Var", Ir::Var("x".to_string())),
         ("Builtin", Ir::Builtin("car".to_string())),
         (
@@ -99,6 +109,7 @@ fn all_ir() -> Vec<(String, Ir)> {
             Quoted::Int(_) => "Quote(Int)",
             Quoted::Float(_) => "Quote(Float)",
             Quoted::Rational(_, _) => "Quote(Rational)",
+            Quoted::DomainIdentity(_) => "Quote(DomainIdentity)",
             Quoted::Sym { .. } => "Quote(Sym)",
             Quoted::Str(_) => "Quote(Str)",
             Quoted::Nil => "Quote(Nil)",
@@ -143,7 +154,7 @@ fn class_tag(c: &Class) -> &'static str {
 fn every_ir_variant_is_classified_by_fpga_and_c_without_panic() {
     let variants = all_ir();
     assert!(
-        variants.len() >= 17 + 8,
+        variants.len() >= 19 + 9,
         "expected all IR + Quote wrappers, got {}",
         variants.len()
     );
@@ -153,7 +164,7 @@ fn every_ir_variant_is_classified_by_fpga_and_c_without_panic() {
             .into(),
         "; Every row is Emitted or RejectedTypedError; panic fails the test.".into(),
         "((kind . ir-classification-matrix)".into(),
-        " (date . \"2026-09-09\")".into(),
+        " (date . \"2026-12-22\")".into(),
         " (backends . (fpga-lisp c-backend))".into(),
         " (rows . (".into(),
     ];

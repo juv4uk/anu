@@ -526,6 +526,7 @@ fn collect_backend_symbol_names(ir: &Ir, out: &mut BTreeSet<String>) {
             }
         }
         Ir::Sid(_)
+        | Ir::DomainIdentity(_)
         | Ir::Int(_)
         | Ir::Float(_)
         | Ir::Rational(_, _)
@@ -561,6 +562,7 @@ fn collect_quoted_symbol_names(quoted: &Quoted, out: &mut BTreeSet<String>) {
         Quoted::Int(_)
         | Quoted::Float(_)
         | Quoted::Rational(_, _)
+        | Quoted::DomainIdentity(_)
         | Quoted::Str(_)
         | Quoted::Nil => {}
     }

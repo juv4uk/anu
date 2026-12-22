@@ -49,6 +49,7 @@ fn assert_no_legacy_callable_identity(ir: &Ir) {
         | Ir::Nil
         | Ir::True
         | Ir::PredicateBit(_)
+        | Ir::DomainIdentity(_)
         | Ir::Var(_)
         | Ir::Quote(_) => {}
     }
