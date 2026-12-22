@@ -250,6 +250,31 @@ fn symbol_name(symbol: &str) -> Ir {
     Ir::Var(symbol.to_uppercase())
 }
 
+/// The canonical binary reader spells a user name as a non-empty list of D7
+/// letters. D7 is data, never callable, so such a list is a name and cannot be
+/// an application. The private IR keeps the exact letter words.
+fn d7_name(expr: &Expr) -> Option<String> {
+    let ExprKind::List(items) = &expr.kind else {
+        return None;
+    };
+    let mut name = String::from("d7");
+    for item in items.iter() {
+        let ExprKind::DomainIdentity(identity @ sens::DomainIdentity::D7(_)) = &item.kind else {
+            return None;
+        };
+        name.push('_');
+        name.push_str(&format!("{:07b}", identity.packed_bits()));
+    }
+    (!items.is_empty()).then_some(name)
+}
+
+fn binding_name(expr: &Expr) -> Option<String> {
+    match &expr.kind {
+        ExprKind::Symbol(symbol) => Some(symbol.to_uppercase()),
+        _ => d7_name(expr),
+    }
+}
+
 /// CML's current freestanding machine ABI admits explicitly qualified D24
 /// integer atoms in this narrow scalar path. The exact-width two's-complement
 /// word is checked before projection to the target's signed scalar register.
@@ -355,6 +380,9 @@ fn lower_expr(expr: &Expr, registry: &VerifiedCurrentRegistry) -> Result<Ir, Cur
             if items.is_empty() {
                 return Ok(Ir::Nil);
             }
+            if let Some(name) = d7_name(expr) {
+                return Ok(Ir::Var(name));
+            }
 
             // Target device access is a CML-owned machine mechanism, not a
             // SENS language identity. Admit only the existing closed MachineOp
@@ -427,9 +455,9 @@ fn lower_lambda(
         ExprKind::List(items) => Params::Fixed(
             items
                 .iter()
-                .map(|item| match &item.kind {
-                    ExprKind::Symbol(symbol) => Ok(symbol.to_uppercase()),
-                    _ => Err(CurrentLowerError::UnsupportedLiteral("lambda parameter")),
+                .map(|item| {
+                    binding_name(item)
+                        .ok_or(CurrentLowerError::UnsupportedLiteral("lambda parameter"))
                 })
                 .collect::<Result<Vec<_>, _>>()?,
         ),
@@ -458,10 +486,8 @@ fn lower_define(
             actual: arguments.len(),
         });
     }
-    let name = match &arguments[0].kind {
-        ExprKind::Symbol(symbol) => symbol.to_uppercase(),
-        _ => return Err(CurrentLowerError::UnsupportedLiteral("define name")),
-    };
+    let name =
+        binding_name(&arguments[0]).ok_or(CurrentLowerError::UnsupportedLiteral("define name"))?;
     Ok(Ir::Def {
         name,
         value: Box::new(lower_expr(&arguments[1], registry)?),

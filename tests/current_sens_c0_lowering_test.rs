@@ -279,3 +279,22 @@ fn real_export_nucleus_compiles_as_current_c0_c_source() {
         "current C0 must not emit a DomainIdentity callable invocation"
     );
 }
+
+/// Names from the canonical binary reader are lists of D7 letters. A lambda
+/// parameter and a definition name must lower to bindings the backend accepts.
+#[test]
+fn binary_projection_lowers_d7_named_parameter_and_definition() {
+    for projection in [
+        "10 10 0010 00 10 10 1011011 01 01 00 10 100 00 10 1011011 01 01 01 00 10 111 00 10 001 00 000 01 00 10 001 00 000 01 01 01",
+        "10 0011 00 10 1110101 00 1101010 00 1101011 00 1101010 00 1100100 00 1100110 01 00 10 0010 00 10 10 1011011 01 01 00 10 100 00 10 1011011 01 01 01 01 00 10 10 1110101 00 1101010 00 1101011 00 1101010 00 1100100 00 1100110 01 00 10 111 00 10 001 00 000 01 00 10 001 00 000 01 01 01",
+    ] {
+        let program = cml::sens_current_lowering::lower_current_sens_binary_projection(
+            projection,
+            pinned_compiler_export(),
+        )
+        .expect("D7-named lambda must lower");
+        cml::x86_freestanding::X86FreestandingBackend::new()
+            .compile_program(&program.ir)
+            .expect("lowered lambda must compile");
+    }
+}
