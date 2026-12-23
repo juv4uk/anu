@@ -20,12 +20,12 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 
-printf '%s\n' 'subject' 'Co-authored-by: Junie <junie@jetbrains.com>' 'body' 'Generated with Claude Code' > "$message_file"
-printf '%s\n' 'subject' 'body' > "$expected_file"
+printf '%s\n' 'subject' 'Co-authored-by: Junie <junie@jetbrains.com>' 'Co-authored-by: Ada Example <ada@example.org>' 'body' 'Generated with Claude Code' > "$message_file"
+printf '%s\n' 'subject' 'Co-authored-by: Ada Example <ada@example.org>' 'body' > "$expected_file"
 sh "$cleaner" "$message_file"
 cmp "$expected_file" "$message_file"
 
-printf '%s\n' 'subject' 'Co-authored-by: Junie <junie@jetbrains.com>' 'body' > "$message_file"
+printf '%s\n' 'subject' 'Co-authored-by: Junie <junie@jetbrains.com>' 'Co-authored-by: Ada Example <ada@example.org>' 'body' > "$message_file"
 sh "$hook" "$message_file"
 cmp "$expected_file" "$message_file"
 
