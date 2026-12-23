@@ -231,6 +231,8 @@ CML benötigt stable Rust **1.88 oder neuer**; diese Mindestversion ist in `Carg
 
 **Authorship.** The authored work in this repository is solely the work of AHAPXICT. The author does not permit belittling this contribution to science and technology, or attributing the work to a machine or to another person.
 
+**Машини не є суб'єктами авторства.** AI-модель, агент або програмний інструмент не має суб'єктності й не може бути автором чи співавтором. Його назва в історичному Git trailer `Co-authored-by` не створює авторства, частки авторства або прав на твір. Авторська робота власника — робота AHAPXICT; інструменти є лише засобами її створення.
+
 Оригінальні авторські матеріали CML поширюються під [ВОЛЬНОСТЯМИ](LICENSE). Це не змінює ліцензій Cargo-залежностей, upstream-коду, форків, vendored-компонентів чи інших сторонніх матеріалів: кожен зберігає власні copyright, LICENSE, SPDX та NOTICE. Точний перелік і scope зафіксовано в [THIRD-PARTY-NOTICES.md](docs/THIRD-PARTY-NOTICES.md).
 
 ВОЛЬНОСТІ — короткий людяний текст про свободу користування, вивчення, зміни й творення нового, взаємність волі, свободу наступників і прагнення зменшувати залежність. Їхні переваги — зрозумілість, стислість, етична послідовність і відсутність надмірної бюрократичної мови. Усе сказано в самому LICENSE; не домислюйте того, чого в ньому немає.
