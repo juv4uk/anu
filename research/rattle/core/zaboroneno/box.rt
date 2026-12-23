@@ -1,2 +1,3 @@
 #![dialect(Checked)]
 fn main() { let b = Box::new(1u32); }
+// відмова: 'Box' не оголошене

@@ -1,2 +1,3 @@
 #![dialect(Checked)]
 fn f() {}
+// відмова: нема fn main()

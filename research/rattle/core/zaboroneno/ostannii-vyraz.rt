@@ -1,2 +1,3 @@
 #![dialect(Checked)]
 fn f() -> u32 { 5 } fn main() {}
+// відмова: через return

@@ -1,2 +1,3 @@
 #![dialect(Checked)]
 fn main() { unsafe { } }
+// відмова: unsafe у ядрі нема

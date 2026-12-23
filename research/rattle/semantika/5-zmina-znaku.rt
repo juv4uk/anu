@@ -1,0 +1,7 @@
+#![dialect(Checked)]
+// не компілюється: doesn't implement
+fn main() {
+    let x: i64 = 0 - 1;
+    let y = u32::from(x);
+    println!("{y}");
+}

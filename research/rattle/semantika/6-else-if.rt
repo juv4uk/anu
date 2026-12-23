@@ -1,0 +1,14 @@
+#![dialect(Checked)]
+// вивід: 2
+fn f(x: u32) -> u32 {
+    if x > 9 {
+        return 3;
+    } else if x > 1 {
+        return 2;
+    } else {
+        return 1;
+    }
+}
+fn main() {
+    println!("{}", f(5));
+}

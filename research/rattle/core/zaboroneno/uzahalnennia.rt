@@ -1,2 +1,3 @@
 #![dialect(Checked)]
 fn tot<T>(x: T) -> T { x } fn main() {}
+// відмова: тут не можна '<'

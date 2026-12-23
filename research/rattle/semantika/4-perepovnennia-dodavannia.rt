@@ -1,0 +1,7 @@
+#![dialect(Checked)]
+// паніка: attempt to add with overflow
+fn main() {
+    let x = 255u8;
+    let y = x + 1;
+    println!("{y}");
+}

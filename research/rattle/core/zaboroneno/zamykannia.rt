@@ -1,2 +1,3 @@
 #![dialect(Checked)]
 fn main() { let f = |x: u32| x; }
+// відмова: замикань

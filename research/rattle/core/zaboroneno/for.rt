@@ -1,2 +1,3 @@
 #![dialect(Checked)]
 fn main() { for i in 0..3 { println!("{i}"); } }
+// відмова: while з лічильником

@@ -1,2 +1,3 @@
 #![dialect(Checked)]
 fn main() { let x = 1u32 | 2; }
+// відмова: бітових дій нема

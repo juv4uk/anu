@@ -1,0 +1,11 @@
+#![dialect(Checked)]
+// не компілюється: expected `u32`
+fn f(x: u32) -> u32 {
+    let mut i = 0u32;
+    while i < x {
+        return i;
+    }
+}
+fn main() {
+    println!("{}", f(5));
+}

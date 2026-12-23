@@ -1,0 +1,6 @@
+#![dialect(Checked)]
+// вивід: -3 -1
+fn main() {
+    let x: i32 = 0 - 7;
+    println!("{} {}", x / 2, x % 2);
+}

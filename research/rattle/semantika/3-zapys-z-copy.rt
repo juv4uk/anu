@@ -1,0 +1,12 @@
+#![dialect(Checked)]
+// вивід: 5 9
+#[derive(Clone, Copy, Drop)]
+struct S {
+    a: u32,
+}
+fn main() {
+    let s = S { a: 5 };
+    let mut t = s;
+    t.a = 9;
+    println!("{} {}", s.a, t.a);
+}

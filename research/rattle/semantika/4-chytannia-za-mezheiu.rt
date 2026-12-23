@@ -1,0 +1,7 @@
+#![dialect(Checked)]
+// паніка: index out of bounds
+fn main() {
+    let a = [1u32, 2, 3];
+    let i = 3usize;
+    println!("{}", a[i]);
+}

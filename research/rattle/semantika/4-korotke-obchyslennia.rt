@@ -1,0 +1,11 @@
+#![dialect(Checked)]
+// вивід: false true
+fn g() -> bool {
+    println!("викликано");
+    return true;
+}
+fn main() {
+    let a = false && g();
+    let b = true || g();
+    println!("{a} {b}");
+}

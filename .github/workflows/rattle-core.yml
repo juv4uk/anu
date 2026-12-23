@@ -1,0 +1,76 @@
+name: Мале ядро Rattle
+
+on:
+  push:
+    paths: ['research/rattle/**', '.github/workflows/rattle-core.yml']
+  pull_request:
+    paths: ['research/rattle/**', '.github/workflows/rattle-core.yml']
+  workflow_dispatch:
+  # щотижня: тримає компілятор у кеші й ловить гниття
+  schedule:
+    - cron: '23 4 * * 1'
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  # Чужий компілятор (Anthropic PBC, Apache 2.0), зібраний власником у його форку
+  RATTLE_REV: c735baaf8030a3118e87fad207e5935c9be24013
+  RATTLE_RUN: '51244830539'
+  RATTLE_SHA256: f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0
+
+jobs:
+  forma:
+    name: Форма - граматика й відмови (без компілятора)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 research/rattle/testy.py --forma
+
+  znachennia:
+    name: Значення - збірка, запуск і звірка перевірників
+    needs: forma
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: juv4uk/rattle
+          ref: ${{ env.RATTLE_REV }}
+          path: .rattle-fork
+
+      - name: Компілятор із кешу
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: .rattle-artifact
+          key: rattle-${{ env.RATTLE_SHA256 }}
+
+      # Артефакт GitHub зберігає до 2027-01-22; далі тримає лише кеш
+      - name: Компілятор з артефакту форка
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: rattle-${{ env.RATTLE_REV }}
+          repository: juv4uk/rattle
+          run-id: ${{ env.RATTLE_RUN }}
+          github-token: ${{ github.token }}
+          path: .rattle-artifact
+
+      - name: Перевірити, що це той самий компілятор
+        run: |
+          cd .rattle-artifact
+          echo "$RATTLE_SHA256  rattle" | sha256sum --check --strict
+          echo "$RATTLE_SHA256  rattle" > SHA256SUMS
+
+      - name: Тести значення, приклади, два перевірники
+        env:
+          RATTLE_ARTIFACT: ${{ github.workspace }}/.rattle-artifact
+          RATTLE_FORK: ${{ github.workspace }}/.rattle-fork
+        run: |
+          python3 research/rattle/testy.py
+          # щоразу інші зіпсовані програми; зерно надруковане, тож помилку можна повторити
+          SEED=${{ github.run_number }} bash research/rattle/core-test.sh

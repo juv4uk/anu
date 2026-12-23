@@ -1,2 +1,3 @@
 #![dialect(Checked)]
 async fn f() {} fn main() {}
+// відмова: async у ядрі нема

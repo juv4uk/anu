@@ -1,0 +1,11 @@
+#![dialect(Checked)]
+// паніка: index out of bounds
+fn main() {
+    let mut a = [1u32, 2, 3];
+    let mut i = 0usize;
+    while i < 9 {
+        a[i] = 0;
+        i += 1;
+    }
+    println!("{}", a[0]);
+}

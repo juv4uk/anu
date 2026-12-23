@@ -96,7 +96,9 @@ def main():
     sys.setrecursionlimit(20000)
     files = sorted(glob.glob(os.path.join(HERE, "core", "*.rt")) + glob.glob(os.path.join(HERE, "core", "zaboroneno", "*.rt")))
     texts = [open(f, encoding="utf-8").read() for f in files]
-    rng = random.Random(2026)
+    seed = int(sys.argv[3]) if len(sys.argv) > 3 else 2026
+    print(f"зерно випадковості: {seed}")
+    rng = random.Random(seed)
     rules = load_grammar()
     generated = []
     while len(generated) < count:

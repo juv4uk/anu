@@ -19,7 +19,7 @@ case $got in "дужки в порядку"*) echo "так  08-chytach.rt (са�
 head -c 70000 /dev/zero | bash ../core.sh 08-chytach.rt >/tmp/big.out 2>&1; c=$?
 if [ $c -ne 0 ]; then echo "так  завеликий ввід зупиняє програму, код $c"; else echo "НІ   завеликий ввід прийнято"; bad=1; fi
 W=$(mktemp -d); cat 09-perevirnyk.rt ../systema.rt > $W/p.rt
-if CHECKED_OUT=$W/p.bin bash ../checked.sh $W/p.rt 2>/tmp/core.log && python3 -I ../zvirka.py $W/p.bin; then echo "так  09-perevirnyk.rt збігається з еталоном"; else echo "НІ   09-perevirnyk.rt"; bad=1; fi
+if CHECKED_OUT=$W/p.bin bash ../checked.sh $W/p.rt 2>/tmp/core.log && python3 -I ../zvirka.py $W/p.bin 3000 ${SEED:-2026}; then echo "так  09-perevirnyk.rt збігається з еталоном"; else echo "НІ   09-perevirnyk.rt"; bad=1; fi
 rm -rf $W
 opys=$(python3 -I ../core_check.py --opys)
 if [ "$(printf '%s\n' "$opys" | grep -c '^### 0')" = 8 ] && printf '%s' "$opys" | grep -q '^program  = '; then echo "так  --opys: граматика й 8 прикладів"; else echo "НІ   --opys"; bad=1; fi
