@@ -238,3 +238,5 @@ CML benötigt stable Rust **1.88 oder neuer**; diese Mindestversion ist in `Carg
 Повна [політика ВОЛЬНОСТЕЙ](https://github.com/juv4uk/pravda/blob/master/docs/LICENSING-POLICY.md) обов'язкова для агентів і всіх змін. Наша авторська робота — ВОЛЬНОСТІ; чужі матеріали — під їхніми власними умовами.
 
 Cargo dependencies `wgpu`, `pollster`, `cudarc` та інші залежності зберігають задекларовані MIT OR Apache-2.0 або інші upstream-умови; див. [THIRD-PARTY-NOTICES.md](docs/THIRD-PARTY-NOTICES.md).
+
+Історичні машинні записи авторства та співавторства виправлено публічним [реєстром корекцій атрибуції](https://github.com/juv4uk/pravda/blob/master/docs/AUTHORSHIP-CORRECTIONS-2026-12-23.md).
