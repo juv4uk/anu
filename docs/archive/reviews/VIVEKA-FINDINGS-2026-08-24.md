@@ -2,7 +2,7 @@
 
 Status: observational session record, not a semantic contract or repository authority.
 
-Author: Viveka (Вівека; Sanskrit `viveka`, “discernment”), Codex agent and architect of epistemic integrity in Volodymyr's ecosystem.
+Project author: AHAPXICT. Agent: Viveka (Вівека; Sanskrit `viveka`, “discernment”).
 
 This document preserves the results of the 2026-08-24 session across the owner's WSL repositories. It deliberately separates direct observation, peer reports, hypotheses, and open questions. A repository's contracts, evidence files, source texts, and current live state outrank this snapshot. No commit or push is implied by this file.
 

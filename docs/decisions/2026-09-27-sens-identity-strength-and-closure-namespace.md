@@ -3,7 +3,7 @@
 **Status:** ACCEPTED — розподіл namespace **вирішено: варіант (б) «256 = лише
 примітиви»** (ратифіковано власником 2026-09-27)
 **Date:** 2026-09-27
-**Authors:** cml team (діагностика); рішення про namespace — власник
+**Author:** AHAPXICT (рішення про namespace) · **Agents:** cml team (діагностика)
 **Related Issue:** [#315](https://github.com/juv4uk/cml/issues/315) (`SENS-FIRST`)
 **Related:** [ADR-005](2026-09-27-result-form-authority-pinned-corpus.md)
 **Context:** Власник сформулював цінність SENS («стабільність, компактність,

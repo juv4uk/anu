@@ -1,6 +1,6 @@
 # Architecture Recovery Review — CML
 
-**Дата:** 2026-08-25 · **Автор:** Vyasa (COMPILER STEWARD)
+**Дата:** 2026-08-25 · **Автор проєкту:** AHAPXICT · **Агент:** Vyasa (COMPILER STEWARD)
 **Тип:** read-only recovery review · **База:** master @ db51efe..b3ddacc+ (робоча гілка на момент огляду)
 **Задача:** ARCH-RECOVERY-REVIEW-CML (my-lisp/tasks.my)
 **Ресурси:** читання коду/доків лише; жодних білдів чи тест-прогонів не вимагалось

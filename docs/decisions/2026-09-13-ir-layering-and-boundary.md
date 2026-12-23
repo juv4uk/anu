@@ -2,7 +2,7 @@
 
 **Status:** ACCEPTED  
 **Date:** 2026-09-13  
-**Authors:** cml team  
+**Project author:** AHAPXICT · **Agents:** cml team  
 **Related Issue:** [#30](https://github.com/juv4uk/cml/issues/30) (`IR-LAYERING-AUDIT-1`)  
 **Context:** Auditing shared `Ir` boundaries following Issue #14 Canon Numeric ID dispatch and Issue #27 Capability Matrix reconciliation.
 

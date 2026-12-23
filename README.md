@@ -19,6 +19,8 @@
 
 # cml
 
+**Автор · Author:** [AHAPXICT](https://github.com/juv4uk)
+
 **Heterogeneous AOT compiler middle-end for SENS (historically my-lisp)**
 
 [Українська](#українська) · [English](#english) · [Deutsch](#deutsch) · [Документація / CURRENT.md](docs/CURRENT.md) · [Архів](docs/archive/README.md)
@@ -201,6 +203,10 @@ cargo run -- path/to/source.lisp
 CML benötigt stable Rust **1.88 oder neuer**; diese Mindestversion ist in `Cargo.toml` festgelegt und wird im Haupt-CI geprüft.
 
 ## Ліцензія та походження
+
+**Авторство.** Авторська робота в цьому репозиторії є виключно роботою AHAPXICT. Автор не дозволяє применшувати його внесок у розвиток наук і технологій або приписувати його роботу машині чи іншій людині.
+
+**Authorship.** The authored work in this repository is solely the work of AHAPXICT. The author does not permit belittling this contribution to science and technology, or attributing the work to a machine or to another person.
 
 Оригінальні авторські матеріали CML поширюються під [ВОЛЬНОСТЯМИ](LICENSE). Це не змінює ліцензій Cargo-залежностей, upstream-коду, форків, vendored-компонентів чи інших сторонніх матеріалів: кожен зберігає власні copyright, LICENSE, SPDX та NOTICE. Точний перелік і scope зафіксовано в [THIRD-PARTY-NOTICES.md](docs/THIRD-PARTY-NOTICES.md).
 

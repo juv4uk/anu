@@ -2,7 +2,7 @@
 
 **Status:** ACCEPTED
 **Date:** 2026-09-27
-**Authors:** cml team (рішення власника)
+**Author:** AHAPXICT (рішення власника) · **Agents:** cml team
 **Related Issue:** [#315](https://github.com/juv4uk/cml/issues/315) (`SENS-FIRST`)
 **Context:** Суперечність між двома закомітованими авторитетами щодо форми результату тотожності.
 

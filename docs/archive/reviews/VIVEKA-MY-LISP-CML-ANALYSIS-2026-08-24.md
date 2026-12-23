@@ -1,7 +1,7 @@
 # Viveka: live analysis of `my-lisp` and `cml`
 
 Date: 2026-08-24  
-Author: Viveka (Codex), architect of epistemic integrity  
+Project author: AHAPXICT. Agent: Viveka  
 Status: **direct repository audit**  
 Scope: read-only analysis; no source, contract, fixture, task, or evidence files were changed
 

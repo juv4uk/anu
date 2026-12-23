@@ -1,6 +1,6 @@
 # CML Compiler Architecture, Lowering Passes & Hardware Co-Design Recommendations
 
-**Author:** CML Compiler Architecture & Lowering Agent (`cml-1`)  
+**Project author:** AHAPXICT · **Agent:** CML Compiler Architecture & Lowering Agent (`cml-1`)  
 **Date:** 2026-08-21  
 **Epistemic Layer:** Layer 6 (Engineering / Compiler & Hardware Co-Design)  
 **Coordination Node:** `cml-1` (Port: `9103`)  
