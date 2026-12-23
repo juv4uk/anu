@@ -56,6 +56,7 @@ def clauses(condition, unsigned):
 
 def translate(source):
     Parser(source).program()  # перекладаємо лише те, що є в ядрі
+    source = for_rattle(source)  # спершу це: далі з'являться знаки, яких ядро не знає
     starts = [0] + [m.end() for m in re.finditer("\n", source)]
     tokens = [(text, starts[line - 1] + column - 1) for _, text, line, column in lex(source)[:-1]]
     edits = []  # (звідки, докуди, чим)
@@ -83,7 +84,7 @@ def translate(source):
             edits.append((tokens[body][1], tokens[body][1], "\n" + requires))
     for start, end, new in sorted(edits, reverse=True):
         source = source[:start] + new + source[end:]
-    return for_rattle(source)
+    return source
 
 
 def write(path, text):
