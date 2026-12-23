@@ -2,7 +2,7 @@
 // Єдині двері ядра назовні (за Віртом: модуль SYSTEM). Дописується до програми core.sh.
 mod systema {
     #![dialect(Rust)]
-    use std::io::Read;
+    use std::io::{Read, Write};
 
     /// Читає весь стандартний ввід у `buf` і повертає кількість байтів.
     /// Якщо ввід не вміщається, зупиняє програму, а не обрізає мовчки.
@@ -20,5 +20,12 @@ mod systema {
         let got = input.read(&mut more).expect("не вдалося прочитати ввід");
         assert!(got == 0, "ввід більший за 65536 байтів");
         n
+    }
+
+    /// Друкує перші `n` байтів `buf` як є, без переведення рядка.
+    pub fn pysaty(buf: &[u8; 65536], n: usize) {
+        let mut output = std::io::stdout();
+        output.write_all(&buf[..n]).expect("не вдалося записати вивід");
+        output.flush().expect("не вдалося записати вивід");
     }
 }

@@ -1,0 +1,7 @@
+#![dialect(Checked)]
+// паніка: range out of bounds
+use systema::pysaty;
+fn main() {
+    let buf = [0u8; 65536];
+    pysaty(&buf, 65537);
+}

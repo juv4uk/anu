@@ -37,7 +37,7 @@ python C:/Users/juv4u/Documents/GitHub/cml/research/rattle/core_check.py --opys
 | масиви фіксованої довжини | [05](core/05-masyvy.rt) |
 | модулі | [06](core/06-moduli.rt) |
 | процедурний параметр | [07](core/07-protsedurnyi-parametr.rt) |
-| читання вводу через [systema.rt](systema.rt) | [08](core/08-chytach.rt) |
+| читання вводу й друк тексту через [systema.rt](systema.rt) | [08](core/08-chytach.rt) |
 | числа з вводу, масив у записі | [10](core/10-stek-i-chysla.rt) |
 
 ## Що обрізано 2026-12-23

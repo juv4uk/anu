@@ -1,0 +1,14 @@
+#![dialect(Checked)]
+// вивід: раз
+// вивід: AB2
+// вивід: три
+use systema::pysaty;
+fn main() {
+    println!("раз");
+    let mut buf = [0u8; 65536];
+    buf[0] = b'A';
+    buf[1] = b'B';
+    pysaty(&buf, 2);
+    println!("{}", 2);
+    println!("три");
+}
