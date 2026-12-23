@@ -1,3 +1,2 @@
-#![dialect(Checked)]
 fn main() { let a = [1u32, 2]; let n = a.len(); }
 // відмова: методів нема

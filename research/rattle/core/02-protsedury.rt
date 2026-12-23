@@ -1,4 +1,3 @@
-#![dialect(Checked)]
 fn kvadrat(x: u64) -> u64 {
     return x * x;
 }
@@ -10,3 +9,4 @@ fn main() {
     zbilshyty(&mut n);
     println!("{n}");
 }
+// вивід: 50

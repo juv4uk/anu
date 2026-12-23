@@ -2,7 +2,8 @@
 """Тести малого ядра.
 
     testy.py --forma      лише перевірник (без компілятора): приклади, відмови з причиною, --opys
-    testy.py              те саме і запуск: кожне твердження ZVIT.md (semantika/), приклади ядра
+    testy.py              те саме і запуск: твердження ZVIT.md (semantika/), приклади, звірка перевірників.
+                          Компілятор - CORE_KOMPILIATOR (rustc типово, або rattle).
 
 Очікуване записане в самих програмах рядками `// вивід:`, `// паніка:`,
 `// не компілюється:`, `// ввід:`, `// відмова:`.
@@ -12,9 +13,12 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 failed = []
+sys.path.insert(0, HERE)
+import core  # noqa: E402
 
 
 def rel(path):
@@ -32,7 +36,8 @@ def marks(text, key):
 
 def run(args, stdin=""):
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
-    return subprocess.run(args, input=stdin.encode(), capture_output=True, timeout=900, env=env)
+    env["PYTHONIOENCODING"] = "utf-8"
+    return subprocess.run(args, input=stdin.encode(), capture_output=True, timeout=1800, env=env)
 
 
 def report(name, problem):
@@ -63,25 +68,56 @@ def forma():
 
 
 def behaviour():
-    for path in sorted(glob.glob(os.path.join(HERE, "semantika", "*.rt"))):
+    paths = sorted(glob.glob(os.path.join(HERE, "semantika", "*.rt")) + glob.glob(os.path.join(HERE, "core", "[01]*.rt")))
+    for path in paths:
+        name = rel(path)
+        if name.endswith("09-perevirnyk.rt"):
+            continue
         text = read(path)
         stdin = "".join(marks(text, "ввід"))
         output, panic, refusal = marks(text, "вивід"), marks(text, "паніка"), marks(text, "не компілюється")
-        result = run(["bash", os.path.join(HERE, "core.sh"), path], stdin)
-        out, err = result.stdout.decode(), result.stderr.decode()
-        if output:
-            good = result.returncode == 0 and out.splitlines() == output
-        elif panic:
-            good = result.returncode != 0 and "panicked" in err and panic[0] in err
-        else:
-            good = bool(refusal) and result.returncode != 0 and "panicked" not in err and refusal[0] in err
-        report("значення " + rel(path), "" if good else f"код {result.returncode}, вивід {out[:80]!r}, {err.strip()[-200:]!r}")
+        if name.endswith("08-chytach.rt"):
+            stdin = text  # читає сам себе
+        with tempfile.TemporaryDirectory() as folder:
+            binary, message = core.build(text, folder)
+            if refusal:
+                good = not binary and any(part in message for part in refusal[0].split(" | "))
+                report("значення " + name, "" if good else f"чекали відмову {refusal[0]!r}, а маємо {message.strip()[:200]!r}")
+                continue
+            if not binary:
+                report("значення " + name, "не компілюється: " + message.strip()[:200])
+                continue
+            code, out, err = core.run(binary, stdin.encode(), timeout=120)
+            lines = out.decode("utf-8", "replace").splitlines()
+            if output:
+                good = code == 0 and lines == output
+            elif panic:
+                good = code != 0 and "panicked" in err and panic[0] in err
+            else:
+                good = code == 0 and lines[:1] != [] and lines[0].startswith("дужки в порядку")
+            report("значення " + name, "" if good else f"код {code}, вивід {lines[:3]}, {err.strip()[-200:]!r}")
+            if name.endswith("08-chytach.rt"):
+                code, out, err = core.run(binary, bytes(70000), timeout=60)
+                report("завеликий ввід зупиняє програму", "" if code != 0 else "прийнято")
+
+
+def self_checker():
+    with tempfile.TemporaryDirectory() as folder:
+        binary, message = core.build(read(os.path.join(HERE, "core", "09-perevirnyk.rt")), folder)
+        if not binary:
+            report("перевірник ядром", "не компілюється: " + message.strip()[:300])
+            return
+        done = run([sys.executable, os.path.join(HERE, "zvirka.py"), binary, "3000", os.environ.get("SEED", "2026")])
+        print(done.stdout.decode("utf-8", "replace").rstrip())
+        report("перевірник ядром збігається з еталоном", "" if done.returncode == 0 else done.stderr.decode()[-300:])
 
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     forma()
     if sys.argv[1:] != ["--forma"]:
+        print(f"компілятор: {core.COMPILER}")
         behaviour()
+        self_checker()
     print(f"невдач: {len(failed)}")
     sys.exit(1 if failed else 0)

@@ -9,12 +9,14 @@
 """
 import os
 import random
-import subprocess
 import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import core  # noqa: E402
+from core_check import Outside, Parser  # noqa: E402
 TYPES = {f"{s}{w}": (s == "i", w) for s in "ui" for w in (8, 16, 32, 64)}
 # T::from(S): S вужчий і вміщується цілком
 WIDER = {t: [s for s, (ss, sw) in TYPES.items()
@@ -148,8 +150,7 @@ class Gen:
         start = {name: self.literal(t) for name, t in self.vars.items()}
         items = [self.literal(self.array_type) for _ in range(self.length)]
         body, nodes = self.statements(0, self.rng.randint(6, 16))
-        lines = ["#![dialect(Checked)]",
-                 "fn pick(i: usize) -> usize {", "    return i;", "}",
+        lines = ["fn pick(i: usize) -> usize {", "    return i;", "}",
                  "fn main() {"]
         lines += [f"    let mut {n}: {t} = {start[n][0]};" for n, t in self.vars.items()]
         lines.append(f"    let mut a: [{self.array_type}; {self.length}] = [{', '.join(x[0] for x in items)}];")
@@ -214,24 +215,21 @@ def one(seed):
     """None, якщо все збіглося; інакше опис розбіжності."""
     source, out, panic = Gen(seed).program()
     with tempfile.TemporaryDirectory() as folder:
-        path, binary = os.path.join(folder, "p.rt"), os.path.join(folder, "main")
-        with open(path, "w", encoding="utf-8") as target:
-            target.write(source)
-        env = dict(os.environ, CHECKED_OUT=binary, PYTHONDONTWRITEBYTECODE="1")
-        form = subprocess.run([sys.executable, os.path.join(HERE, "core_check.py"), path], capture_output=True, env=env)
-        if form.returncode:
-            return seed, "генератор вийшов за ядро: " + form.stderr.decode().strip(), source, panic
-        built = subprocess.run(["bash", os.path.join(HERE, "checked.sh"), path], capture_output=True, env=env, timeout=900)
-        if built.returncode:
-            return seed, "не компілюється: " + built.stderr.decode()[:300], source, panic
-        ran = subprocess.run([binary], capture_output=True, timeout=60)
-    got, err = ran.stdout.decode().split(), ran.stderr.decode()
+        try:
+            Parser(source).program()
+        except Outside as error:
+            return seed, f"генератор вийшов за ядро: {error}", source, panic
+        binary, message = core.build(source, folder)
+        if not binary:
+            return seed, "не компілюється: " + message[:300], source, panic
+        code, stdout, err = core.run(binary, timeout=60)
+    got = stdout.decode().split()
     if got != out:
         return seed, f"вивід {got} замість {out}", source, panic
-    if panic is None and ran.returncode != 0:
+    if panic is None and code != 0:
         return seed, f"зупинка, якої не мало бути: {err.strip()}", source, panic
-    if panic is not None and (ran.returncode == 0 or panic not in err):
-        return seed, f"чекали «{panic}», а маємо код {ran.returncode}: {err.strip()}", source, panic
+    if panic is not None and (code == 0 or panic not in err):
+        return seed, f"чекали «{panic}», а маємо код {code}: {err.strip()}", source, panic
     return None, None, None, panic
 
 

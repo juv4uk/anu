@@ -1,9 +1,8 @@
-# Мале ядро Rattle за принципами Вірта
+# Мале ядро за принципами Вірта
 
-Підмножина чинної мови Rattle: кожна програма ядра є звичайним `.rt` з
-`#![dialect(Checked)]`. Напрям «Rattle Core» з досліджень AHAPXICT в ecosystem
-(`docs/research/RATTLE-WIRTH-APPLICATION-GAP-REVIEW-2026-12-23.uk.md`, §2);
-склад узято з огляду `RATTLE-AND-WIRTH-REVIEW`, §9.1, і профілю W0, §3-4.
+Підмножина мови Rust, яку визначають звіт і граматика, а не компілятор
+([ADR-007](../../docs/decisions/2026-12-23-rattle-core-subset.md)). Почалося з
+напряму «Rattle Core» з досліджень AHAPXICT в ecosystem.
 
 Статус: чорновик.
 
@@ -48,14 +47,22 @@ python C:/Users/juv4u/Documents/GitHub/cml/research/rattle/core_check.py --opys
 
 ## Перевірка
 
+Все на `rustc` (Windows чи Linux):
+
 ```powershell
-wsl -d kali-linux -- bash /mnt/c/Users/juv4u/Documents/GitHub/cml/research/rattle/core-test.sh
+python C:/Users/juv4u/Documents/GitHub/cml/research/rattle/testy.py
 ```
 
 Запустити власну програму:
 
 ```powershell
-wsl -d kali-linux -- bash /mnt/c/Users/juv4u/Documents/GitHub/cml/research/rattle/core.sh /mnt/c/Users/juv4u/Documents/GitHub/cml/research/rattle/core/01-zminni.rt
+python C:/Users/juv4u/Documents/GitHub/cml/research/rattle/core.py C:/Users/juv4u/Documents/GitHub/cml/research/rattle/core/01-zminni.rt
+```
+
+Другий компілятор, Rattle (лише Linux):
+
+```powershell
+wsl -d kali-linux -- env CORE_KOMPILIATOR=rattle python3 /mnt/c/Users/juv4u/Documents/GitHub/cml/research/rattle/testy.py
 ```
 
 ## Чи вірити компілятору
@@ -66,7 +73,7 @@ wsl -d kali-linux -- bash /mnt/c/Users/juv4u/Documents/GitHub/cml/research/rattl
 не перевіряються.
 
 ```powershell
-wsl -d kali-linux -- bash -c "cd /mnt/c/Users/juv4u/Documents/GitHub/cml/research/rattle && python3 fuzz.py 300 1"
+wsl -d kali-linux -- bash -c "cd /mnt/c/Users/juv4u/Documents/GitHub/cml/research/rattle && env CORE_KOMPILIATOR=rattle python3 fuzz.py 300 1"
 ```
 
 ## Два перевірники
@@ -78,5 +85,5 @@ wsl -d kali-linux -- bash -c "cd /mnt/c/Users/juv4u/Documents/GitHub/cml/researc
 номері рядка - 0. Це свідчення на цих входах, не доведення.
 
 **Межі:** перевіряється форма, імена й наявність `main`; типи й позики
-перевіряє компілятор Rattle. Компілятор сам по собі заборонене приймає: межу
-тримає `core.sh`.
+перевіряє компілятор. Компілятор сам по собі заборонене приймає: межу тримає
+`core.py`.

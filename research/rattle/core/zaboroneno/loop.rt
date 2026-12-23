@@ -1,3 +1,2 @@
-#![dialect(Checked)]
 fn main() { loop { } }
 // відмова: while з умовою

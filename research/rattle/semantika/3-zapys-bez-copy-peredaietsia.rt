@@ -1,6 +1,4 @@
-#![dialect(Checked)]
-// не компілюється: may have been moved
-#[derive(Drop)]
+// не компілюється: may have been moved | borrow of moved value | use of moved value
 struct S {
     a: u32,
 }

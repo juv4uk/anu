@@ -1,5 +1,4 @@
-#![dialect(Checked)]
-// не компілюється: computing this constant faulted: Overflow
+// не компілюється: computing this constant faulted | would overflow | evaluation of constant value failed
 const A: u8 = 200 + 100;
 fn main() {
     println!("{A}");

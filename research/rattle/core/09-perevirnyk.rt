@@ -1,4 +1,3 @@
-#![dialect(Checked)]
 // Перевірник малого ядра, написаний самим ядром. Та сама граматика, що й у core_check.py.
 // Відповідь: "прийнято" або "поза ядром, рядок N: причина".
 use systema::chytaty;
@@ -8,12 +7,9 @@ const SLOVA: [u8; 332] = *b"as async await break const continue crate dyn else e
 const KLIUCHOVYKH: u32 = 39;
 
 const W_CONST: u32 = 5;
-const W_DIALECT: u32 = 40;
-const W_CHECKED: u32 = 41;
 const W_DERIVE: u32 = 42;
 const W_CLONE: u32 = 43;
 const W_COPY: u32 = 44;
-const W_DROP: u32 = 45;
 const W_MOD: u32 = 21;
 const W_FN: u32 = 13;
 const W_STRUCT: u32 = 30;
@@ -66,7 +62,6 @@ const CHYSLO: u8 = 3;
 const ZNAKY: u8 = 4;
 const BAITY: u8 = 5;
 
-#[derive(Drop)]
 struct R {
     t: [u8; 65536],
     n: usize,
@@ -453,18 +448,6 @@ fn typ(r: &mut R) {
 }
 
 fn prohrama(r: &mut R) {
-    treba(r, HASH);
-    treba(r, ZNAK);
-    treba(r, KVL);
-    treba_slovo(r, W_DIALECT);
-    treba(r, L);
-    treba_slovo(r, W_CHECKED);
-    treba(r, P);
-    treba(r, KVP);
-    if r.pomylka != 0 {
-        r.prychyna = 7;
-        return;
-    }
     while r.pomylka == 0 && r.vyd[r.at] != KINETS {
         element(r);
     }
@@ -499,7 +482,7 @@ fn element(r: &mut R) {
         treba(r, L);
         let mut shche = true;
         while r.pomylka == 0 && shche {
-            if !zisty_slovo(r, W_CLONE) && !zisty_slovo(r, W_COPY) && !zisty_slovo(r, W_DROP) {
+            if !zisty_slovo(r, W_CLONE) && !zisty_slovo(r, W_COPY) {
                 vidmova(r, 2);
             }
             shche = zisty(r, KOMA);
@@ -789,8 +772,6 @@ fn pokazaty(r: &R) {
         println!("поза ядром, рядок {n}: ім'я не оголошене в цьому файлі");
     } else if r.prychyna == 6 {
         println!("поза ядром, рядок {n}: цього немає в ядрі");
-    } else if r.prychyna == 7 {
-        println!("поза ядром, рядок {n}: перший рядок ядра: dialect(Checked)");
     } else if r.prychyna == 8 {
         println!("поза ядром, рядок {n}: надто глибока вкладеність");
     } else if r.prychyna == 9 {

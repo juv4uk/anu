@@ -1,3 +1,2 @@
-#![dialect(Checked)]
 fn main() { let c = 'a'; println!("{c}"); }
 // відмова: один знак пиши b'x'

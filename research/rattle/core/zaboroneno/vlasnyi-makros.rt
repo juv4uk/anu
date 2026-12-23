@@ -1,3 +1,2 @@
-#![dialect(Checked)]
 macro_rules! m { () => {} } fn main() {}
 // відмова: власних макросів нема

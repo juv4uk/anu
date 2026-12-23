@@ -1,4 +1,3 @@
-#![dialect(Checked)]
 // вивід: false true
 fn g() -> bool {
     println!("викликано");

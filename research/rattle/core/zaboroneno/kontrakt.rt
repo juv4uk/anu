@@ -1,3 +1,2 @@
-#![dialect(Checked)]
 fn f(x: u32) -> u32 ensures { result = x } { x } fn main() {}
 // відмова: контракти в ядрі нема

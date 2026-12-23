@@ -1,3 +1,2 @@
-#![dialect(Checked)]
 enum E { A, B } fn main() {}
 // відмова: заведи константи

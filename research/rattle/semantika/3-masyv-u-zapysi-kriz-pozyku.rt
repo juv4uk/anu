@@ -1,6 +1,4 @@
-#![dialect(Checked)]
 // вивід: 2 2
-#[derive(Drop)]
 struct S {
     d: [u32; 4],
     v: usize,

@@ -1,5 +1,4 @@
-#![dialect(Checked)]
-// не компілюється: doesn't implement
+// не компілюється: doesn't implement | is not implemented
 fn main() {
     let n = 5usize;
     let d = u64::from(n);

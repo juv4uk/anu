@@ -1,4 +1,3 @@
-#![dialect(Checked)]
 // паніка: attempt to divide by zero
 fn main() {
     let z = 0u32;

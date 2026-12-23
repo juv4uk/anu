@@ -1,5 +1,4 @@
-#![dialect(Checked)]
-// не компілюється: already borrowed
+// не компілюється: already borrowed | as mutable more than once
 fn main() {
     let mut x = 1u32;
     let a = &mut x;

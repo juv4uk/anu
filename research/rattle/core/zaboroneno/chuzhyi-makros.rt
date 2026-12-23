@@ -1,3 +1,2 @@
-#![dialect(Checked)]
 fn main() { let v = vec![1u32]; }
 // відмова: println!

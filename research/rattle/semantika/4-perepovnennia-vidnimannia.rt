@@ -1,4 +1,3 @@
-#![dialect(Checked)]
 // паніка: attempt to subtract with overflow
 fn main() {
     let x = 0u32;

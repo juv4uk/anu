@@ -1,4 +1,3 @@
-#![dialect(Checked)]
 // вивід: 98 122 97
 fn main() {
     let r = b"xyz";

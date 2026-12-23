@@ -1,0 +1,2 @@
+#[derive(Drop)] struct S { a: u32 } fn main() {}
+// відмова: Drop не пиши

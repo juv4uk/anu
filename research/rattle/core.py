@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""Перевірити, зібрати й запустити програму ядра.
+
+    core.py програма.rt [аргументи...]   |   core.py --opys (опис мови)
+
+Мова не залежить від компілятора. Типовий - rustc; CORE_KOMPILIATOR=rattle
+збирає компілятором Rattle (лише Linux x86-64).
+"""
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from core_check import Outside, Parser, describe, lex  # noqa: E402
+
+COMPILER = os.environ.get("CORE_KOMPILIATOR", "rustc")
+
+
+def read(path):
+    with open(path, encoding="utf-8") as source:
+        return source.read()
+
+
+def with_drop(source):
+    """Rattle вимагає derive(Drop) у кожного запису; у мові цього нема, тож дописуємо тут."""
+    starts = [0] + [m.end() for m in re.finditer("\n", source)]
+    tokens = [(text, starts[line - 1] + column - 1) for _, text, line, column in lex(source)[:-1]]
+    edits = []
+    for i, (text, at) in enumerate(tokens):
+        if text != "struct":
+            continue
+        if i and tokens[i - 1][0] == "pub":
+            i, at = i - 1, tokens[i - 1][1]
+        if i and tokens[i - 1][0] == "]":
+            edits.append((tokens[i - 2][1], ", Drop"))  # перед ")" у derive(...)
+        else:
+            edits.append((at, "#[derive(Drop)] "))
+    for at, text in reversed(edits):
+        source = source[:at] + text + source[at:]
+    return source
+
+
+def adapt(source, compiler=COMPILER):
+    """Текст для компілятора. Дописане стоїть у першому рядку й у кінці: номери рядків не зсуваються."""
+    door = read(os.path.join(HERE, "systema.rt"))
+    if compiler == "rattle":
+        return "#![dialect(Checked)] " + with_drop(source) + "\n" + door
+    door = door.replace("    #![dialect(Rust)]\n", "")
+    # переповнення, яке rustc бачить заздалегідь, теж має зупиняти програму під час роботи
+    return "#![allow(warnings, arithmetic_overflow, unconditional_panic)] " + source + "\n" + door
+
+
+def build(source, folder):
+    """Повертає (шлях до програми, "") або (None, повідомлення компілятора)."""
+    path = os.path.join(folder, "main.rs" if COMPILER == "rustc" else "main.rt")
+    binary = os.path.join(folder, "main.exe" if os.name == "nt" else "main")
+    with open(path, "w", encoding="utf-8", newline="\n") as target:
+        target.write(adapt(source))
+    if COMPILER == "rustc":
+        command = ["rustc", "--edition", "2021", "--crate-name", "prohrama", "-C", "overflow-checks=on", "-o", binary, path]
+        if os.name == "nt":
+            command[1:1] = ["-C", "link-arg=/STACK:8388608"]  # як типовий стек Linux
+        env = None
+    else:
+        command = ["bash", os.path.join(HERE, "checked.sh"), path]
+        env = dict(os.environ, CHECKED_OUT=binary)
+    done = subprocess.run(command, capture_output=True, env=env, timeout=900)
+    if done.returncode:
+        return None, done.stderr.decode("utf-8", "replace").replace(folder + os.sep, "")
+    return binary, ""
+
+
+def run(binary, stdin=None, arguments=(), timeout=None):
+    """(код, stdout, stderr). Вичерпаний стек обидва компілятори називають по-різному - тут однаково."""
+    done = subprocess.run([binary, *arguments], input=stdin, capture_output=True, timeout=timeout)
+    err = done.stderr.decode("utf-8", "replace")
+    if "has overflowed its stack" in err or done.returncode in (-5, -11, 0xC00000FD):
+        err += "panicked: стек вичерпано (надто глибока рекурсія або завеликий масив)\n"
+    return done.returncode, done.stdout, err
+
+
+def main():
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
+    sys.setrecursionlimit(20000)
+    if len(sys.argv) < 2:
+        sys.exit("виклик: core.py програма.rt [аргументи...]   або   core.py --opys (опис мови)")
+    if sys.argv[1] == "--opys":
+        print(describe())
+        return
+    source = read(sys.argv[1])
+    try:
+        Parser(source).program()
+    except Outside as error:
+        sys.exit(f"поза ядром, рядок {error}")
+    with tempfile.TemporaryDirectory() as folder:
+        binary, message = build(source, folder)
+        if not binary:
+            print(message, file=sys.stderr)
+            if "moved" in message:
+                print("підказка: значення вже передане; передавай &x або додай #[derive(Clone, Copy)]", file=sys.stderr)
+            sys.exit(1)
+        done = subprocess.run([binary, *sys.argv[2:]], stderr=subprocess.PIPE)
+        err = done.stderr.decode("utf-8", "replace")
+        if "has overflowed its stack" in err or done.returncode in (-5, -11, 0xC00000FD):
+            err += "panicked: стек вичерпано (надто глибока рекурсія або завеликий масив)\n"
+        sys.stderr.write(err)
+        sys.exit(done.returncode if done.returncode >= 0 else 128 - done.returncode)
+
+
+if __name__ == "__main__":
+    main()

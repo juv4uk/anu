@@ -1,6 +1,5 @@
-#![dialect(Checked)]
 // вивід: 5 9
-#[derive(Clone, Copy, Drop)]
+#[derive(Clone, Copy)]
 struct S {
     a: u32,
 }

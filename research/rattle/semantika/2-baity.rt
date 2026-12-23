@@ -1,4 +1,3 @@
-#![dialect(Checked)]
 // вивід: 97 10 39 40 true
 const L: u8 = b'(';
 fn main() {

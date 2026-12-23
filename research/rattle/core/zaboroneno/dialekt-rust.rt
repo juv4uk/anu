@@ -1,3 +1,0 @@
-#![dialect(Rust)]
-fn main() {}
-// відмова: чекали: 'Checked'

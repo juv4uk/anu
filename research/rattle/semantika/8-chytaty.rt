@@ -1,4 +1,3 @@
-#![dialect(Checked)]
 // ввід: abc
 // вивід: 3 97
 use systema::chytaty;

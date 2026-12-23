@@ -1,5 +1,4 @@
-#![dialect(Checked)]
-#[derive(Clone, Copy, Drop)]
+#[derive(Clone, Copy)]
 struct Tochka {
     x: i64,
     y: i64,
@@ -12,3 +11,4 @@ fn main() {
     zsunuty(&mut t, 5);
     println!("{} {}", t.x, t.y);
 }
+// вивід: 6 2

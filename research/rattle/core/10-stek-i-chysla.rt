@@ -1,8 +1,6 @@
-#![dialect(Checked)]
 // Типове: числа з вводу й стек (запис із масивом)
 use systema::chytaty;
 
-#[derive(Drop)]
 struct Stek {
     dani: [u64; 64],
     vysota: usize,
@@ -40,3 +38,7 @@ fn main() {
         println!("{}", zniaty(&mut s));
     }
 }
+// ввід: 3 10 7
+// вивід: 7
+// вивід: 10
+// вивід: 3

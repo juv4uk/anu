@@ -4,11 +4,11 @@
    ~x - тут літерал запису не можна (умови);  +x - усередині дужок знову можна;
    def - оголошення імені;  ref - ужиток імені, що має бути оголошене у файлі.   *)
 
-program  = "#" "!" "[" "dialect" "(" "Checked" ")" "]" {item} .
+program  = {item} .
 item     = derive ["pub"] struct | ["pub"] (const | struct | function | module)
          | "use" ref {"::" ref} ";" .
 derive   = "#" "[" "derive" "(" trait {"," trait} ")" "]" .
-trait    = "Clone" | "Copy" | "Drop" .
+trait    = "Clone" | "Copy" .
 const    = "const" def ":" type "=" expr ";" .
 struct   = "struct" def "{" [field {"," field} [","]] "}" .
 field    = ["pub"] NAME ":" type .

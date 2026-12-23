@@ -1,4 +1,3 @@
-#![dialect(Checked)]
 // не компілюється: is private
 mod m {
     pub fn f() {

@@ -1,4 +1,3 @@
-#![dialect(Checked)]
 // паніка: attempt to multiply with overflow
 fn main() {
     let x = 100000u32;
