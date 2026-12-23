@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: LicenseRef-VOLNOSTI
+
+#[total]
+pub fn lichyty(n: u32) -> u32 {
+    let mut i = 0u32;
+    while i < n {
+        i += 1;
+    }
+    return i;
+}

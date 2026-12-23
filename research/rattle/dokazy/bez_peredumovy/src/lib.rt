@@ -1,0 +1,6 @@
+// SPDX-License-Identifier: LicenseRef-VOLNOSTI
+
+#[total]
+pub fn dilyty(a: u32, b: u32) -> u32 {
+    return a / b;
+}

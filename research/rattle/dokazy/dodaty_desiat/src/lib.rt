@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: LicenseRef-VOLNOSTI
+
+#[total]
+pub fn dodaty_desiat(x: u8) -> u8
+    requires { x < 246 }
+    ensures { result ≡ x + 10 }
+{
+    return x + 10;
+}

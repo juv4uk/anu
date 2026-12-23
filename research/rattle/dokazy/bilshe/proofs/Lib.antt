@@ -1,0 +1,12 @@
+-- Based on rattle tests/programs/separate/a. Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Modified
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+use Rattle.bilshe.crate.needs as needs
+from std.Logic use inl, inr
+
+pub bilshe {𝓁} : needs.bilshe-needs {𝓁}
+bilshe = record { returns = λ known. elim known.if-x-y.branch [ inl way ↦ grind_qf | inr way ↦ grind_qf ] }

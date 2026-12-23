@@ -1,0 +1,56 @@
+name: Докази Rattle (дослід)
+
+on:
+  push:
+    paths: ['research/rattle/dokazy/**', '.github/workflows/rattle-proofs.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  RATTLE_REV: c735baaf8030a3118e87fad207e5935c9be24013
+  RATTLE_SHA256: f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0
+
+jobs:
+  prove:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: juv4uk/rattle
+          ref: ${{ env.RATTLE_REV }}
+          path: fork
+      - name: Місце на диску
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+      - name: Компілятор з релізу форка
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download rattle-c735baaf8 -R juv4uk/rattle -p rattle -D fork/rattle/build
+          echo "$RATTLE_SHA256  fork/rattle/build/rattle" | sha256sum --check --strict
+          chmod +x fork/rattle/build/rattle
+      - name: Кеш перевірених доказів
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/rattle-disk
+            ~/.cache/rattle-repos
+          key: rattle-proofs-${{ github.run_id }}
+          restore-keys: rattle-proofs-
+      - name: Довести кожен приклад
+        run: |
+          cp -r research/rattle/dokazy fork/rattle/dokazy
+          cd fork/rattle
+          echo "| приклад | чекали | маємо | секунд |" > result.md
+          echo "|---|---|---|---|" >> result.md
+          for d in dokazy/*/; do
+            name=$(basename "$d"); expected=$(cat "$d/ochikuvano"); start=$SECONDS
+            if bazel build --disk_cache=$HOME/.cache/rattle-disk --repository_cache=$HOME/.cache/rattle-repos //dokazy/$name:$name > $name.log 2>&1; then got=довести; else got=відхилити; fi
+            if grep -qE 'missing input file|no such (target|package)|Error in ' $name.log; then got=помилка-збірки; fi
+            echo "| $name | $expected | $got | $((SECONDS-start)) |" >> result.md
+            echo "::group::$name"; grep -vE '^\s*$' $name.log | tail -n 40; echo "::endgroup::"
+          done
+          cat result.md; cat result.md >> "$GITHUB_STEP_SUMMARY"
