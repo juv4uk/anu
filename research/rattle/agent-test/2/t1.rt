@@ -1,0 +1,24 @@
+#![dialect(Checked)]
+use systema::chytaty;
+
+fn probil(c: u8) -> bool {
+    return c == b' ' || c == b'\n' || c == b'\x09' || c == b'\x0b' || c == b'\x0c' || c == b'\x0d';
+}
+
+fn main() {
+    let mut tekst = [0u8; 65536];
+    let n = chytaty(&mut tekst);
+    let mut i = 0usize;
+    let mut u_slovi = false;
+    let mut kilkist = 0u32;
+    while i < n {
+        if probil(tekst[i]) {
+            u_slovi = false;
+        } else if !u_slovi {
+            u_slovi = true;
+            kilkist += 1;
+        }
+        i += 1;
+    }
+    println!("{kilkist}");
+}

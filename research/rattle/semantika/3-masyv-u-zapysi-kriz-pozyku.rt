@@ -1,0 +1,20 @@
+#![dialect(Checked)]
+// вивід: 2 2
+#[derive(Drop)]
+struct S {
+    d: [u32; 4],
+    v: usize,
+}
+fn klasty(s: &mut S, x: u32) {
+    s.d[s.v] = x;
+    s.v += 1;
+}
+fn dva(s: &mut S) {
+    klasty(s, 1);
+    klasty(s, 2);
+}
+fn main() {
+    let mut s = S { d: [0u32; 4], v: 0 };
+    dva(&mut s);
+    println!("{} {}", s.d[1], s.v);
+}

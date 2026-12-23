@@ -1,0 +1,42 @@
+#![dialect(Checked)]
+// Типове: числа з вводу й стек (запис із масивом)
+use systema::chytaty;
+
+#[derive(Drop)]
+struct Stek {
+    dani: [u64; 64],
+    vysota: usize,
+}
+
+fn poklasty(s: &mut Stek, x: u64) {
+    s.dani[s.vysota] = x;
+    s.vysota += 1;
+}
+
+fn zniaty(s: &mut Stek) -> u64 {
+    s.vysota -= 1;
+    return s.dani[s.vysota];
+}
+
+fn main() {
+    let mut vvid = [0u8; 65536];
+    let n = chytaty(&mut vvid);
+    let mut s = Stek { dani: [0u64; 64], vysota: 0 };
+    let mut chyslo = 0u64;
+    let mut ye = false;
+    let mut i = 0usize;
+    while i <= n {
+        if i < n && vvid[i] >= b'0' && vvid[i] <= b'9' {
+            chyslo = chyslo * 10 + u64::from(vvid[i] - b'0');
+            ye = true;
+        } else if ye {
+            poklasty(&mut s, chyslo);
+            chyslo = 0;
+            ye = false;
+        }
+        i += 1;
+    }
+    while s.vysota > 0 {
+        println!("{}", zniaty(&mut s));
+    }
+}

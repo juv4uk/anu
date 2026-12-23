@@ -227,8 +227,12 @@ def describe():
     out = [read("ZVIT.md"), "", "## Граматика", "", read("hramatyka.ebnf"), "",
            "## Чого нема і як писати замість того", ""]
     out += [f"- {token}: {advice}" for token, advice in HINTS.items()]
+    out += ["", "## Як запускати", "",
+            "bash core.sh програма.rt   - перевірити, зібрати, запустити; ввід - зі стандартного входу.",
+            "Відмова «поза ядром, рядок N: стовпець M: ...» - від перевірника форми; "
+            "інші помилки (типи, позики) - від компілятора Rattle."]
     out += ["", "## Приклади (кожен працює)"]
-    for path in sorted(glob.glob(os.path.join(HERE, "core", "0[1-8]-*.rt"))):
+    for path in sorted(glob.glob(os.path.join(HERE, "core", "0[1-8]-*.rt")) + glob.glob(os.path.join(HERE, "core", "1*.rt"))):
         out += ["", "### " + os.path.basename(path), "", read(path)]
     return "\n".join(out)
 

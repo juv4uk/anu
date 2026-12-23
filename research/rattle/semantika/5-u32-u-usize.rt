@@ -1,0 +1,6 @@
+#![dialect(Checked)]
+// не компілюється: doesn't implement
+fn main() {
+    let d = 7u32;
+    println!("{}", usize::from(d));
+}

@@ -1,0 +1,5 @@
+#![dialect(Checked)]
+// вивід: 9 13 0 {x}
+fn main() {
+    println!("{} {} {} {{x}}", b'\t', b'\r', b'\0');
+}

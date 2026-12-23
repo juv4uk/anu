@@ -1,0 +1,7 @@
+#![dialect(Checked)]
+// вивід: 98 122 97
+fn main() {
+    let r = b"xyz";
+    let c = *b"ab";
+    println!("{} {} {}", c[1], r[2], c[0]);
+}

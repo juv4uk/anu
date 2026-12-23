@@ -1,0 +1,57 @@
+#![dialect(Checked)]
+use systema::chytaty;
+
+#[derive(Drop)]
+struct Stek {
+    dani: [i64; 32768],
+    vysota: usize,
+}
+
+fn poklasty(s: &mut Stek, v: i64) {
+    s.dani[s.vysota] = v;
+    s.vysota += 1;
+}
+
+fn zniaty(s: &mut Stek) -> i64 {
+    s.vysota -= 1;
+    return s.dani[s.vysota];
+}
+
+fn main() {
+    let mut tekst = [0u8; 65536];
+    let n = chytaty(&mut tekst);
+    let mut stek = Stek { dani: [0i64; 32768], vysota: 0usize };
+    let mut i = 0usize;
+    let mut chyslo = 0i64;
+    let mut ye_chyslo = false;
+    while i < n {
+        let c = tekst[i];
+        if c >= b'0' && c <= b'9' {
+            chyslo = chyslo * 10i64 + i64::from(c - b'0');
+            ye_chyslo = true;
+        } else {
+            if ye_chyslo {
+                poklasty(&mut stek, chyslo);
+                chyslo = 0i64;
+                ye_chyslo = false;
+            }
+            if c == b'+' || c == b'-' || c == b'*' {
+                let pravyi = zniaty(&mut stek);
+                let livyi = zniaty(&mut stek);
+                if c == b'+' {
+                    poklasty(&mut stek, livyi + pravyi);
+                } else if c == b'-' {
+                    poklasty(&mut stek, livyi - pravyi);
+                } else {
+                    poklasty(&mut stek, livyi * pravyi);
+                }
+            }
+        }
+        i += 1;
+    }
+    if ye_chyslo {
+        poklasty(&mut stek, chyslo);
+    }
+    let vidpovid = zniaty(&mut stek);
+    println!("{vidpovid}");
+}

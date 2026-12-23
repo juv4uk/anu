@@ -1,0 +1,9 @@
+#![dialect(Checked)]
+// вивід: 1 2 1 2 3 2 3 7 7 1
+fn main() {
+    let a: u8 = 1;
+    let b: u16 = 2;
+    let c: i16 = 3;
+    let d = 7u32;
+    println!("{} {} {} {} {} {} {} {} {} {}", u16::from(a), u32::from(b), i32::from(a), i64::from(b), i32::from(c), usize::from(b), isize::from(c), u64::from(d), i64::from(d), u64::from(true));
+}

@@ -1,0 +1,32 @@
+#![dialect(Checked)]
+mod prostota {
+    pub fn proste(n: u32) -> bool {
+        if n < 2u32 {
+            return false;
+        }
+        let mut d = 2u32;
+        while d * d <= n {
+            if n % d == 0u32 {
+                return false;
+            }
+            d += 1u32;
+        }
+        return true;
+    }
+}
+
+use prostota::proste;
+
+fn main() {
+    let mut n = 2u32;
+    let mut kilkist = 0u32;
+    let mut naibilshe = 0u32;
+    while n < 1000u32 {
+        if proste(n) {
+            kilkist += 1u32;
+            naibilshe = n;
+        }
+        n += 1u32;
+    }
+    println!("{kilkist} {naibilshe}");
+}

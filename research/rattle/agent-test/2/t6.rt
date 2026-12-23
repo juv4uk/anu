@@ -1,0 +1,78 @@
+#![dialect(Checked)]
+use systema::chytaty;
+
+fn menshe(a: i64, b: i64) -> bool {
+    return a < b;
+}
+
+fn bilshe(a: i64, b: i64) -> bool {
+    return a > b;
+}
+
+fn sortuvaty(m: &mut [i64; 32768], n: usize, ranishe: fn(i64, i64) -> bool) {
+    let mut i = 1usize;
+    while i < n {
+        let x = m[i];
+        let mut j = i;
+        let mut zsuvaty = true;
+        while j > 0usize && zsuvaty {
+            if ranishe(x, m[j - 1usize]) {
+                m[j] = m[j - 1usize];
+                j -= 1usize;
+            } else {
+                zsuvaty = false;
+            }
+        }
+        m[j] = x;
+        i += 1usize;
+    }
+}
+
+fn drukuvaty(m: &[i64; 32768], n: usize) {
+    let mut i = 0usize;
+    while i < n {
+        println!("{}", m[i]);
+        i += 1usize;
+    }
+}
+
+fn main() {
+    let mut tekst = [0u8; 65536];
+    let dovzhyna = chytaty(&mut tekst);
+    let mut chysla = [0i64; 32768];
+    let mut n = 0usize;
+    let mut i = 0usize;
+    let mut chyslo = 0i64;
+    let mut ye_chyslo = false;
+    let mut vidiemne = false;
+    while i < dovzhyna {
+        let c = tekst[i];
+        if c >= b'0' && c <= b'9' {
+            chyslo = chyslo * 10i64 + i64::from(c - b'0');
+            ye_chyslo = true;
+        } else if c == b'-' {
+            vidiemne = true;
+        } else if ye_chyslo {
+            if vidiemne {
+                chyslo = -chyslo;
+            }
+            chysla[n] = chyslo;
+            n += 1usize;
+            chyslo = 0i64;
+            ye_chyslo = false;
+            vidiemne = false;
+        }
+        i += 1usize;
+    }
+    if ye_chyslo {
+        if vidiemne {
+            chyslo = -chyslo;
+        }
+        chysla[n] = chyslo;
+        n += 1usize;
+    }
+    sortuvaty(&mut chysla, n, menshe);
+    drukuvaty(&chysla, n);
+    sortuvaty(&mut chysla, n, bilshe);
+    drukuvaty(&chysla, n);
+}

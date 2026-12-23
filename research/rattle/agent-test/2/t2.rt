@@ -1,0 +1,29 @@
+#![dialect(Checked)]
+use systema::chytaty;
+
+fn main() {
+    let mut tekst = [0u8; 65536];
+    let n = chytaty(&mut tekst);
+    let mut i = 0usize;
+    let mut chyslo = 0u32;
+    let mut suma = 0u64;
+    let mut naibilshe = 0u32;
+    while i < n {
+        let c = tekst[i];
+        if c >= b'0' && c <= b'9' {
+            chyslo = chyslo * 10u32 + u32::from(c - b'0');
+        } else {
+            suma += u64::from(chyslo);
+            if chyslo > naibilshe {
+                naibilshe = chyslo;
+            }
+            chyslo = 0u32;
+        }
+        i += 1;
+    }
+    suma += u64::from(chyslo);
+    if chyslo > naibilshe {
+        naibilshe = chyslo;
+    }
+    println!("{suma} {naibilshe}");
+}
