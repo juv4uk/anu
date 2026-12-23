@@ -1,0 +1,7 @@
+#![dialect(Checked)]
+fn main() {
+    let a = [1u32, 2, 3];
+    let i = std::hint::black_box(3usize);
+    println!("читаю за межею...");
+    println!("{}", a[i]);
+}

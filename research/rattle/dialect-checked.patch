@@ -1,0 +1,29 @@
+--- a/rattle/compiler/resolve/src/collect/options.rt	2026-12-23 17:05:20.148016698 +0200
++++ b/rattle/compiler/resolve/src/collect/options.rt	2026-12-23 17:05:20.166402298 +0200
+@@ -59,6 +59,8 @@
+ pub(crate) enum Dialect {
+     Rattle,
+     Rust,
++    /// Modified: native Rattle, but operators are checked at run time.
++    Checked,
+ }
+ 
+ impl Dialect {
+@@ -66,6 +68,7 @@
+         match name {
+             "Rattle" => Some(Dialect::Rattle),
+             "Rust" => Some(Dialect::Rust),
++            "Checked" => Some(Dialect::Checked),
+             _ => None,
+         }
+     }
+@@ -74,6 +77,9 @@
+         let mut settings = edition.settings();
+         match self {
+             Dialect::Rattle => {}
++            Dialect::Checked => {
++                settings.checked_operations = true;
++            }
+             Dialect::Rust => {
+                 settings.implicit_drop = true;
+                 settings.implicit_unconditional = true;

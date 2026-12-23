@@ -38,3 +38,33 @@ wsl -d kali-linux -- bash /mnt/c/Users/juv4u/Documents/GitHub/cml/research/rattl
 Не перевірено: порівняння швидкості збірки з `rustc`, великі демонстрації
 (zlib, трасувальник променів, переклад Mathlib). Частини стандартної бібліотеки
 в upstream позначені як недоведені.
+
+## Дослідний діалект `Checked`
+
+Рідний Rattle з одним увімкненим перемикачем: оператори перевіряються під час
+роботи. Латка `dialect-checked.patch` змінює
+`rattle/compiler/resolve/src/collect/options.rt` з upstream (Copyright 2026
+Anthropic PBC, Apache 2.0; змінений рядок позначено `Modified`).
+
+```powershell
+wsl -d kali-linux -- bash /mnt/c/Users/juv4u/Documents/GitHub/cml/research/rattle/checked.sh /mnt/c/Users/juv4u/Documents/GitHub/cml/research/rattle/pastka.rt
+```
+
+Перший запуск сам будує компілятор (на цій машині близько 4 хвилин), далі
+секунди. Потрібні локальні `rattle` та `stage1/stage1.tar.zst` з
+`sens/compiler/external/rattle` і форк `rattle` поруч.
+
+Перевірено 2026-12-23, збірка без доказів:
+
+| Приклад | `dialect(Rattle)` | `dialect(Checked)` |
+|---|---|---|
+| читання за межею | мовчки чуже значення | паніка |
+| запис за межею | мовчки переписує сусіда | паніка |
+| переповнення `u8` | `0` | паніка |
+| ділення на нуль | сигнал процесора без повідомлення | паніка з поясненням |
+
+Суворість рідного Rattle лишається: значення без `Drop` не губиться мовчки, два
+змінні посилання відхиляються.
+
+Межі: це перший етап bootstrap без оптимізатора й перевіряльника доказів; у
+доведеному режимі діалект не випробувано; сам компілятор не доведений.

@@ -1,0 +1,8 @@
+#![dialect(Checked)]
+fn main() {
+    let mut suma = 0u64;
+    for i in 1..=100u64 {
+        suma += i;
+    }
+    println!("сума {suma}");
+}
