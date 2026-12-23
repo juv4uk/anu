@@ -24,7 +24,7 @@ def read(path):
         return source.read()
 
 
-def with_drop(source):
+def for_rattle(source):
     """Rattle вимагає derive(Drop) у кожного запису; у мові цього нема, тож дописуємо тут."""
     starts = [0] + [m.end() for m in re.finditer("\n", source)]
     tokens = [(text, starts[line - 1] + column - 1) for _, text, line, column in lex(source)[:-1]]
@@ -47,7 +47,7 @@ def adapt(source, compiler=COMPILER):
     """Текст для компілятора. Дописане стоїть у першому рядку й у кінці: номери рядків не зсуваються."""
     door = read(os.path.join(HERE, "systema.rt"))
     if compiler == "rattle":
-        return "#![dialect(Checked)] " + with_drop(source) + "\n" + door
+        return "#![dialect(Checked)] " + for_rattle(source) + "\n" + door
     door = door.replace("    #![dialect(Rust)]\n", "")
     # переповнення, яке rustc бачить заздалегідь, теж має зупиняти програму під час роботи
     return "#![allow(warnings, arithmetic_overflow, unconditional_panic)] " + source + "\n" + door
@@ -73,13 +73,19 @@ def build(source, folder):
     return binary, ""
 
 
-def run(binary, stdin=None, arguments=(), timeout=None):
-    """(код, stdout, stderr). Вичерпаний стек обидва компілятори називають по-різному - тут однаково."""
-    done = subprocess.run([binary, *arguments], input=stdin, capture_output=True, timeout=timeout)
-    err = done.stderr.decode("utf-8", "replace")
-    if "has overflowed its stack" in err or done.returncode in (-5, -11, 0xC00000FD):
+def explain(code, err):
+    """Вичерпаний стек і хибне твердження компілятори називають по-різному чи мовчать - тут однаково."""
+    if "has overflowed its stack" in err or code in (-5, -11, 0xC00000FD):
         err += "panicked: стек вичерпано (надто глибока рекурсія або завеликий масив)\n"
-    return done.returncode, done.stdout, err
+    elif COMPILER == "rattle" and code == -4 and "panicked" not in err:
+        err += "panicked: assertion failed\n"  # SIGILL без слів: так Rattle зупиняє на assert!
+    return err
+
+
+def run(binary, stdin=None, arguments=(), timeout=None):
+    """(код, stdout, stderr)."""
+    done = subprocess.run([binary, *arguments], input=stdin, capture_output=True, timeout=timeout)
+    return done.returncode, done.stdout, explain(done.returncode, done.stderr.decode("utf-8", "replace"))
 
 
 def main():
@@ -104,10 +110,7 @@ def main():
                 print("підказка: значення вже передане; передавай &x або додай #[derive(Clone, Copy)]", file=sys.stderr)
             sys.exit(1)
         done = subprocess.run([binary, *sys.argv[2:]], stderr=subprocess.PIPE)
-        err = done.stderr.decode("utf-8", "replace")
-        if "has overflowed its stack" in err or done.returncode in (-5, -11, 0xC00000FD):
-            err += "panicked: стек вичерпано (надто глибока рекурсія або завеликий масив)\n"
-        sys.stderr.write(err)
+        sys.stderr.write(explain(done.returncode, done.stderr.decode("utf-8", "replace")))
         sys.exit(done.returncode if done.returncode >= 0 else 128 - done.returncode)
 
 
