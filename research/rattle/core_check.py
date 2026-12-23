@@ -38,6 +38,8 @@
 Кожне ім'я мусить бути оголошене в цьому ж файлі, тож Box, Vec і std::
 недосяжні. Типи тут не перевіряються: це робить компілятор.
 """
+import glob
+import os
 import re
 import sys
 
@@ -63,8 +65,57 @@ TOKEN = re.compile(
 )
 
 
+# Чого нема в ядрі і як написати інакше. Ці самі рядки йдуть і у відмови, і в опис.
+HINTS = {
+    "as": "перетворення типів нема; потрібне значення рахуй циклом у потрібному типі",
+    "loop": "пиши while з умовою",
+    "break": "заведи прапорець bool і перевіряй його в умові while",
+    "continue": "обгорни решту тіла циклу в if",
+    "match": "пиши if / else if / else",
+    "enum": "заведи константи: const NAZVA: u8 = 1;",
+    "impl": "пиши звичайні процедури: fn f(x: &mut T)",
+    "trait": "єдине узагальнення - процедурний параметр: f: fn(u32) -> u32",
+    "unsafe": "unsafe у ядрі нема",
+    "async": "async у ядрі нема",
+    "static": "пиши const",
+    "type": "псевдонімів типів нема; пиши тип повністю",
+    "macro_rules": "власних макросів нема; пиши процедуру",
+    "ensures": "контракти в ядрі нема: без доказів вони не перевіряються",
+    "requires": "контракти в ядрі нема: перевір умову звичайним if",
+    "!": "з макросів є лише println!",
+    "|": "замикань нема; оголоси окрему fn і передай її ім'я",
+}
+
+
 class Outside(Exception):
     pass
+
+
+def hint(token):
+    return f" ({HINTS[token]})" if token in HINTS else ""
+
+
+def describe():
+    """Повний опис мови з тих самих даних, якими вона перевіряється."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    out = ["# Мале ядро Rattle: мова про себе", "", "Підмножина мови Rattle. Перший рядок кожної програми:",
+           "#![dialect(Checked)]", "", "## Граматика", "", __doc__.rstrip(), "",
+           "## Чого нема і як писати замість того", ""]
+    out += [f"- {token}: {advice}" for token, advice in HINTS.items()]
+    out += ["- методи x.f(): напиши процедуру і виклич f(x)",
+            "- std, Box, Vec та будь-які імена, не оголошені у файлі: є масиви фіксованої довжини", "",
+            "## Читання вводу", "",
+            "use systema::chytaty;",
+            "fn chytaty(buf: &mut [u8; 65536]) -> usize  - читає весь ввід, повертає кількість байтів;",
+            "ввід більший за буфер зупиняє програму. Модуль дописується сам, оголошувати його не треба.",
+            "", "## Приклади (кожен працює)"]
+    for path in sorted(glob.glob(os.path.join(here, "core", "0[1-8]-*.rt"))):
+        with open(path, encoding="utf-8") as example:
+            out += ["", "### " + os.path.basename(path), "", example.read().rstrip()]
+    out += ["", "## Запуск", "",
+            "core.sh програма.rt   - перевірити, зібрати й запустити",
+            "core.sh --opys        - цей опис"]
+    return "\n".join(out)
 
 
 class Parser:
@@ -74,7 +125,7 @@ class Parser:
         while position < len(text):
             match = TOKEN.match(text, position)
             if not match:
-                raise Outside(f"{line}: знак {text[position]!r} не входить у ядро")
+                raise Outside(f"{line}: знак {text[position]!r} не входить у ядро" + hint(text[position]))
             if match.lastgroup != "skip":
                 self.tokens.append((match.lastgroup, match.group(), line))
             line += match.group().count("\n")
@@ -96,7 +147,7 @@ class Parser:
     def take(self, sign=None):
         token = self.peek()
         if sign is not None and token != sign:
-            self.fail(f"чекали {sign!r}, а тут {token!r}")
+            self.fail(f"чекали {sign!r}, а тут {token!r}" + hint(token))
         self.at += 1
         return token
 
@@ -108,7 +159,7 @@ class Parser:
 
     def name(self):
         if self.kind() != "name" or self.peek() in KEYWORDS:
-            self.fail(f"тут має бути ім'я, а не {self.peek()!r}")
+            self.fail(f"тут має бути ім'я, а не {self.peek()!r}" + hint(self.peek()))
         return self.take()
 
     def declare(self):
@@ -130,7 +181,8 @@ class Parser:
             self.item()
         for name, line in self.used:
             if name not in self.declared:
-                raise Outside(f"{line}: ім'я {name!r} не оголошене в цьому файлі")
+                raise Outside(f"{line}: ім'я {name!r} не оголошене в цьому файлі "
+                              "(std, Box, Vec у ядрі нема; оголоси своє або візьми масив фіксованої довжини)")
 
     def item(self):
         derived = self.peek() == "#"
@@ -195,7 +247,8 @@ class Parser:
                 self.use_name()
             self.take(";")
         else:
-            self.fail(f"{word!r} не входить у ядро")
+            self.fail(f"{word!r} не входить у ядро" + hint(word)
+                      + "; на верхньому рівні можна const, struct, fn, mod, use")
 
     def type(self):
         if self.eat("&"):
@@ -306,7 +359,7 @@ class Parser:
             elif self.eat("."):
                 self.name()
                 if self.peek() == "(":
-                    self.fail("виклик методу не входить у ядро")
+                    self.fail("виклик методу не входить у ядро: напиши процедуру і виклич f(x)")
             else:
                 return
 
@@ -347,8 +400,13 @@ class Parser:
 
 
 def main():
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
     if len(sys.argv) != 2:
-        sys.exit("виклик: core_check.py програма.rt")
+        sys.exit("виклик: core_check.py програма.rt   або   core_check.py --opys")
+    if sys.argv[1] == "--opys":
+        print(describe())
+        return
     try:
         with open(sys.argv[1], encoding="utf-8") as source:
             Parser(source.read()).program()
