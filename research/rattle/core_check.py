@@ -1,0 +1,346 @@
+#!/usr/bin/env python3
+"""Перевірник малого ядра Rattle: приймає лише те, що є в граматиці нижче.
+
+    program = "#![dialect(Checked)]" {item}
+    item    = [derive] ["pub"] (const | struct | fn | mod) | use
+    derive  = "#[derive(" ("Clone"|"Copy"|"Drop") {"," ...} ")]"      (лише перед struct)
+    const   = "const" name ":" type "=" expr ";"
+    struct  = "struct" name "{" {["pub"] name ":" type ","} "}"
+    fn      = "fn" name "(" [name ":" type {"," name ":" type}] ")" ["->" type] block
+    mod     = "mod" name "{" {item} "}"
+    use     = "use" name {"::" name} ";"
+    type    = int | "bool" | name | "&" ["mut"] type | "[" type ";" expr "]"
+            | "fn" "(" [type {"," type}] ")" ["->" type]
+    block   = "{" {stmt} [expr] "}"
+    stmt    = "let" ["mut"] name [":" type] "=" expr ";"
+            | "while" expr block | "for" name "in" expr ".." expr block | if
+            | "return" [expr] ";" | print | expr [assign expr] ";"
+    if      = "if" expr block ["else" (if | block)]
+    print   = "println!" "(" string {"," expr} ")" ";"
+    expr    = двомісні дії над unary;  unary = ["-"|"!"|"*"|"&" ["mut"]] postfix
+    postfix = primary {"(" args ")" | "." name | "[" expr "]"}
+    primary = число | "true" | "false" | name {"::" name} [літерал запису]
+            | "(" expr ")" | "[" expr (";" expr | {"," expr}) "]"
+
+Кожне ім'я мусить бути оголошене в цьому ж файлі, тож Box, Vec і std::
+недосяжні. Типи тут не перевіряються: це робить компілятор.
+"""
+import re
+import sys
+
+INTS = {s + w for s in "iu" for w in ("8", "16", "32", "64", "size")}
+KEYWORDS = {
+    "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum", "extern",
+    "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub",
+    "ref", "return", "self", "Self", "static", "struct", "super", "trait", "true", "type", "union",
+    "unsafe", "use", "where", "while",
+}
+BINARY = [["||"], ["&&"], ["==", "!=", "<", ">", "<=", ">="], ["|"], ["^"], ["&"], ["<<", ">>"],
+          ["+", "-"], ["*", "/", "%"]]
+ASSIGN = {"=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>="}
+TOKEN = re.compile(
+    r"(?P<skip>\s+|//[^\n]*|/\*.*?\*/)"
+    r'|(?P<string>"(?:\\.|[^"\\])*")'
+    r"|(?P<number>\d[\d_]*(?:[iu](?:8|16|32|64|size))?)"
+    r"|(?P<name>[^\W\d]\w*)"
+    r"|(?P<sign><<=|>>=|\.\.|::|->|==|!=|<=|>=|&&|\|\||<<|>>|\+=|-=|\*=|/=|%=|&=|\|=|\^=|[-+*/%&|^!<>=.,;:(){}\[\]#])",
+    re.S,
+)
+
+
+class Outside(Exception):
+    pass
+
+
+class Parser:
+    def __init__(self, text):
+        self.tokens = []
+        position, line = 0, 1
+        while position < len(text):
+            match = TOKEN.match(text, position)
+            if not match:
+                raise Outside(f"{line}: знак {text[position]!r} не входить у ядро")
+            if match.lastgroup != "skip":
+                self.tokens.append((match.lastgroup, match.group(), line))
+            line += match.group().count("\n")
+            position = match.end()
+        self.tokens.append(("end", "кінець файла", line))
+        self.at = 0
+        self.declared = set()
+        self.used = []
+
+    def peek(self):
+        return self.tokens[self.at][1]
+
+    def kind(self):
+        return self.tokens[self.at][0]
+
+    def fail(self, what):
+        raise Outside(f"{self.tokens[self.at][2]}: {what}")
+
+    def take(self, sign=None):
+        token = self.peek()
+        if sign is not None and token != sign:
+            self.fail(f"чекали {sign!r}, а тут {token!r}")
+        self.at += 1
+        return token
+
+    def eat(self, sign):
+        if self.peek() == sign:
+            self.at += 1
+            return True
+        return False
+
+    def name(self):
+        if self.kind() != "name" or self.peek() in KEYWORDS:
+            self.fail(f"тут має бути ім'я, а не {self.peek()!r}")
+        return self.take()
+
+    def declare(self):
+        self.declared.add(self.name())
+
+    def use_name(self):
+        line = self.tokens[self.at][2]
+        self.used.append((self.name(), line))
+
+    def program(self):
+        for sign in ["#", "!", "[", "dialect", "(", "Checked", ")", "]"]:
+            if self.peek() != sign:
+                self.fail("перший рядок ядра: #![dialect(Checked)]")
+            self.take()
+        while self.kind() != "end":
+            self.item()
+        for name, line in self.used:
+            if name not in self.declared:
+                raise Outside(f"{line}: ім'я {name!r} не оголошене в цьому файлі")
+
+    def item(self):
+        derived = self.peek() == "#"
+        if derived:
+            for sign in ["#", "[", "derive", "("]:
+                self.take(sign)
+            while True:
+                if self.take() not in ("Clone", "Copy", "Drop"):
+                    self.fail("у derive лише Clone, Copy, Drop")
+                if not self.eat(","):
+                    break
+            self.take(")")
+            self.take("]")
+        public = self.eat("pub")
+        word = self.peek()
+        if derived and word != "struct":
+            self.fail("derive лише перед struct")
+        if word == "const":
+            self.take()
+            self.declare()
+            self.take(":")
+            self.type()
+            self.take("=")
+            self.expr()
+            self.take(";")
+        elif word == "struct":
+            self.take()
+            self.declare()
+            self.take("{")
+            while not self.eat("}"):
+                self.eat("pub")
+                self.name()
+                self.take(":")
+                self.type()
+                if not self.eat(","):
+                    self.take("}")
+                    break
+        elif word == "fn":
+            self.take()
+            self.declare()
+            self.take("(")
+            while not self.eat(")"):
+                self.declare()
+                self.take(":")
+                self.type()
+                if not self.eat(","):
+                    self.take(")")
+                    break
+            if self.eat("->"):
+                self.type()
+            self.block()
+        elif word == "mod":
+            self.take()
+            self.declare()
+            self.take("{")
+            while not self.eat("}"):
+                self.item()
+        elif word == "use" and not public:
+            self.take()
+            self.use_name()
+            while self.eat("::"):
+                self.use_name()
+            self.take(";")
+        else:
+            self.fail(f"{word!r} не входить у ядро")
+
+    def type(self):
+        if self.eat("&"):
+            self.eat("mut")
+            self.type()
+        elif self.eat("["):
+            self.type()
+            self.take(";")
+            self.expr()
+            self.take("]")
+        elif self.eat("fn"):
+            self.take("(")
+            while not self.eat(")"):
+                self.type()
+                if not self.eat(","):
+                    self.take(")")
+                    break
+            if self.eat("->"):
+                self.type()
+        elif self.peek() in INTS or self.peek() == "bool":
+            self.take()
+        else:
+            self.use_name()
+
+    def block(self):
+        self.take("{")
+        while not self.eat("}"):
+            word = self.peek()
+            if word == "let":
+                self.take()
+                self.eat("mut")
+                self.declare()
+                if self.eat(":"):
+                    self.type()
+                self.take("=")
+                self.expr()
+                self.take(";")
+            elif word == "while":
+                self.take()
+                self.expr(records=False)
+                self.block()
+            elif word == "for":
+                self.take()
+                self.declare()
+                self.take("in")
+                self.expr(records=False)
+                self.take("..")
+                self.expr(records=False)
+                self.block()
+            elif word == "if":
+                self.condition()
+            elif word == "return":
+                self.take()
+                if self.peek() != ";":
+                    self.expr()
+                self.take(";")
+            elif word == "println" and self.tokens[self.at + 1][1] == "!":
+                self.take()
+                self.take("!")
+                self.take("(")
+                if self.kind() != "string":
+                    self.fail("println! починається з рядка")
+                self.take()
+                while self.eat(","):
+                    self.expr()
+                self.take(")")
+                self.take(";")
+            else:
+                self.expr()
+                if self.peek() in ASSIGN:
+                    self.take()
+                    self.expr()
+                if self.peek() != "}":
+                    self.take(";")
+
+    def condition(self):
+        self.take("if")
+        self.expr(records=False)
+        self.block()
+        if self.eat("else"):
+            if self.peek() == "if":
+                self.condition()
+            else:
+                self.block()
+
+    def expr(self, level=0, records=True):
+        if level == len(BINARY):
+            self.unary(records)
+            return
+        self.expr(level + 1, records)
+        while self.peek() in BINARY[level]:
+            self.take()
+            self.expr(level + 1, records)
+
+    def unary(self, records):
+        if self.peek() in ("-", "!", "*", "&"):
+            if self.take() == "&":
+                self.eat("mut")
+            self.unary(records)
+            return
+        self.primary(records)
+        while True:
+            if self.eat("("):
+                self.arguments(")")
+            elif self.eat("["):
+                self.expr()
+                self.take("]")
+            elif self.eat("."):
+                self.name()
+                if self.peek() == "(":
+                    self.fail("виклик методу не входить у ядро")
+            else:
+                return
+
+    def arguments(self, close):
+        while not self.eat(close):
+            self.expr()
+            if not self.eat(","):
+                self.take(close)
+                return
+
+    def primary(self, records):
+        if self.kind() == "number" or self.peek() in ("true", "false"):
+            self.take()
+        elif self.eat("("):
+            self.expr()
+            self.take(")")
+        elif self.eat("["):
+            self.expr()
+            if self.eat(";"):
+                self.expr()
+                self.take("]")
+            elif self.eat(","):
+                self.arguments("]")
+            else:
+                self.take("]")
+        else:
+            self.use_name()
+            while self.eat("::"):
+                self.use_name()
+            if records and self.eat("{"):
+                while not self.eat("}"):
+                    self.name()
+                    if self.eat(":"):
+                        self.expr()
+                    if not self.eat(","):
+                        self.take("}")
+                        break
+
+
+def main():
+    if len(sys.argv) != 2:
+        sys.exit("виклик: core_check.py програма.rt")
+    try:
+        with open(sys.argv[1], encoding="utf-8") as source:
+            Parser(source.read()).program()
+    except Outside as error:
+        print(f"поза ядром, рядок {error}", file=sys.stderr)
+        sys.exit(1)
+    except RecursionError:
+        print("поза ядром: надто глибока вкладеність", file=sys.stderr)
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,2 @@
+#![dialect(Checked)]
+async fn f() {} fn main() {}

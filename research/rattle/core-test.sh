@@ -3,7 +3,7 @@
 cd "$(dirname "$0")/core" || exit 1
 bad=0
 while IFS='|' read -r f want; do
-  got=$(bash ../checked.sh "$f" 2>/tmp/core.log)
+  got=$(bash ../core.sh "$f" 2>/tmp/core.log)
   if [ "$got" = "$want" ]; then echo "так  $f: $got"; else echo "НІ   $f: '$got', чекали '$want'"; grep -m3 -E 'error' /tmp/core.log; bad=1; fi
 done <<'T'
 01-zminni.rt|13 true
@@ -14,4 +14,7 @@ done <<'T'
 06-moduli.rt|42
 07-protsedurnyi-parametr.rt|42
 T
+for f in zaboroneno/*.rt; do
+  if why=$(python3 -I ../core_check.py "$f" 2>&1); then echo "НІ   $f: прийнято, а мало відхилитись"; bad=1; else echo "так  $f: $why"; fi
+done
 exit $bad

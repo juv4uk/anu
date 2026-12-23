@@ -1,0 +1,2 @@
+#![dialect(Checked)]
+trait T { fn f(&self); } fn main() {}
