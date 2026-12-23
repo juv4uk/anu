@@ -1,0 +1,12 @@
+#![dialect(Checked)]
+
+fn nsd(a: u32, b: u32) -> u32 {
+    if b == 0 {
+        return a;
+    }
+    return nsd(b, a % b);
+}
+
+fn main() {
+    println!("{}", nsd(1071, 462));
+}

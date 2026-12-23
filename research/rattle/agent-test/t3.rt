@@ -1,0 +1,21 @@
+#![dialect(Checked)]
+
+use systema::chytaty;
+
+fn main() {
+    let mut buf: [u8; 65536] = [0; 65536];
+    let n: usize = chytaty(&mut buf);
+    let mut kilkist: u32 = 0;
+    let mut u_slovi: bool = false;
+    for i in 0..n {
+        if buf[i] == 32 || buf[i] == 10 || buf[i] == 13 {
+            u_slovi = false;
+        } else {
+            if !u_slovi {
+                kilkist = kilkist + 1;
+            }
+            u_slovi = true;
+        }
+    }
+    println!("{}", kilkist);
+}

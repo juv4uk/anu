@@ -1,0 +1,37 @@
+#![dialect(Checked)]
+
+use systema::chytaty;
+
+fn cyfra(bait: u8) -> u64 {
+    let mut kod: u8 = 48;
+    let mut znachennia: u64 = 0;
+    while kod < bait {
+        kod = kod + 1;
+        znachennia = znachennia + 1;
+    }
+    return znachennia;
+}
+
+fn main() {
+    let mut buf: [u8; 65536] = [0; 65536];
+    let n: usize = chytaty(&mut buf);
+    let mut suma: u64 = 0;
+    let mut naibilshe: u64 = 0;
+    let mut potochne: u64 = 0;
+    for i in 0..n {
+        if buf[i] >= 48 && buf[i] <= 57 {
+            potochne = potochne * 10 + cyfra(buf[i]);
+        } else {
+            suma = suma + potochne;
+            if potochne > naibilshe {
+                naibilshe = potochne;
+            }
+            potochne = 0;
+        }
+    }
+    suma = suma + potochne;
+    if potochne > naibilshe {
+        naibilshe = potochne;
+    }
+    println!("{} {}", suma, naibilshe);
+}

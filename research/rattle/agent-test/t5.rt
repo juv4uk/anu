@@ -1,0 +1,17 @@
+#![dialect(Checked)]
+
+fn main() {
+    let mut a: [i32; 6] = [9, 3, 7, 1, 8, 2];
+    for i in 0..5 {
+        for j in 0..5 - i {
+            if a[j] > a[j + 1] {
+                let t: i32 = a[j];
+                a[j] = a[j + 1];
+                a[j + 1] = t;
+            }
+        }
+    }
+    for k in 0..6 {
+        println!("{}", a[k]);
+    }
+}

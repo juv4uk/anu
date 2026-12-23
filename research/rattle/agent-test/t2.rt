@@ -1,0 +1,23 @@
+#![dialect(Checked)]
+
+#[derive(Drop)]
+struct Priamokutnyk {
+    shyryna: u32,
+    vysota: u32,
+}
+
+fn main() {
+    let figury: [Priamokutnyk; 3] = [
+        Priamokutnyk { shyryna: 3, vysota: 4 },
+        Priamokutnyk { shyryna: 10, vysota: 2 },
+        Priamokutnyk { shyryna: 5, vysota: 5 }
+    ];
+    let mut naibilsha: u32 = 0;
+    for i in 0..3 {
+        let ploshcha: u32 = figury[i].shyryna * figury[i].vysota;
+        if ploshcha > naibilsha {
+            naibilsha = ploshcha;
+        }
+    }
+    println!("{}", naibilsha);
+}
