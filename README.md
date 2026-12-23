@@ -53,6 +53,18 @@
 
 Цей компілятор разом з усією історією влито також до [SENS, тека `compiler/`](https://github.com/juv4uk/sens/tree/main/compiler) (22 грудня 2026).
 
+### Перевірювані напрями виконання
+
+| Напрям | Що реалізовано | Де перевіряти |
+|---|---|---|
+| C / CPU | C backend і CPU compute-шлях | [C backend tests](tests/c_backend_test.rs), [C conformance](tests/c_backend_conformance_test.rs), [CPU compute](tests/cpu_compute_backend_test.rs) |
+| CUDA | Runtime та обчислювальний шлях для GPU; живі перевірки залежать від доступного CUDA-пристрою | [CUDA runtime](docs/cuda-runtime.md), [CUDA tests](tests/gpu_cuda_test.rs), [CUDA live tests](tests/gpu_cuda_live_test.rs), [execution-graph live tests](tests/execution_graph_cuda_live_test.rs) |
+| FPGA | CML → assembler → Icarus Verilog simulation та перевірка результату; це не доказ запуску CML-програми на фізичній платі | [Testing protocol](docs/testing.md), [conformance test](tests/conformance_test.rs), [FPGA execution graph](tests/execution_graph_fpga_test.rs) |
+| Freestanding x86_64 | Обмежена freestanding-ціль; підтриману мовну підмножину й обмеження наведено в документації | [x86 backend](docs/x86-freestanding-backend.md), [x86 tests](tests/x86_freestanding_test.rs) |
+| WASI Preview 1 | Експериментальна ціль на основі наявного C runtime, не повна підтримка поточного SENS Contract 12.0 | [WASI backend](docs/wasi-backend.md), [WASI tests](tests/wasi_backend_test.rs) |
+
+Посилання ведуть на реалізації, протоколи й тестові точки входу; вони не є заявою, що кожен апаратно-залежний або спеціалізований CI-прогін пройшов на поточному commit. Наведена вище таблиця швидкодії стосується лише двох CPU workloads і не є бенчмарком CUDA чи FPGA.
+
 ### Поточні обмеження
 - Generic calls зв'язують щонайбільше 8 аргументів; зайві аргументи ще не відхиляються явно.
 - Conformance runner канонічно декодує atoms, fixnums, proper lists і dotted lists із FPGA heap; непідтримувані мовні форми досі пропускаються явно.
