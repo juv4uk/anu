@@ -28,12 +28,12 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 
-printf '%s\n' 'subject' 'Co-authored-by: Junie <junie@jetbrains.com>' 'Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>' 'Co-authored-by: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>' 'Co-authored-by: sens-remint-bot <sens-remint-bot@users.noreply.github.com>' 'Co-authored-by: Ada Example <ada@example.org>' 'body' 'Generated with Claude Code' > "$message_file"
+printf '%s\n' 'subject' 'Co-authored-by: Junie <junie@jetbrains.com>' 'Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>' 'Co-authored-by: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>' 'Co-authored-by: sens-remint-bot <sens-remint-bot@users.noreply.github.com>' 'Co-authored-by: opencode-sens <opencode@local>' 'Co-authored-by: Ada Example <ada@example.org>' 'body' 'Generated with Claude Code' > "$message_file"
 printf '%s\n' 'subject' 'Co-authored-by: Ada Example <ada@example.org>' 'body' > "$expected_file"
 sh "$cleaner" "$message_file"
 cmp "$expected_file" "$message_file"
 
-printf '%s\n' 'subject' 'Co-authored-by: Junie <junie@jetbrains.com>' 'Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>' 'Co-authored-by: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>' 'Co-authored-by: sens-remint-bot <sens-remint-bot@users.noreply.github.com>' 'Co-authored-by: Ada Example <ada@example.org>' 'body' > "$message_file"
+printf '%s\n' 'subject' 'Co-authored-by: Junie <junie@jetbrains.com>' 'Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>' 'Co-authored-by: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>' 'Co-authored-by: sens-remint-bot <sens-remint-bot@users.noreply.github.com>' 'Co-authored-by: opencode-sens <opencode@local>' 'Co-authored-by: Ada Example <ada@example.org>' 'body' > "$message_file"
 run_valid_hook
 cmp "$expected_file" "$message_file"
 
