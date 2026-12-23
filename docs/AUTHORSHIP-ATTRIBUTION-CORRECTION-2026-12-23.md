@@ -11,7 +11,11 @@
 
 ## Підтверджені записи
 
-- [`b8f723a73e18`](https://github.com/juv4uk/cml/commit/b8f723a73e1825e5f4889aae03f604e6ad276db5) — `Junie <junie@jetbrains.com>` у трейлері `Co-authored-by`.
+Безпосередньо перевірено повідомлення 1 комітів; у кожному GitHub Author — `juv4uk`, а в трейлері `Co-authored-by` названо інструмент:
+
+- [`b8f723a73e18`](https://github.com/juv4uk/cml/commit/b8f723a73e1825e5f4889aae03f604e6ad276db5) — `Junie` у трейлері `Co-authored-by`.
+
+Інший знайдений трейлер — `pratyaksha <pratyaksha@localhost>` у [804eed35fec46dd9ac6ca72bcd858759877fb050](https://github.com/juv4uk/cml/commit/804eed35fec46dd9ac6ca72bcd858759877fb050) — не включено: одних імені та локальної адреси недостатньо, щоб довести, що це інструмент, а не людина.
 
 ## Межі виправлення
 
