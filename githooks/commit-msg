@@ -5,6 +5,22 @@ message_file=${1:?commit message path is required}
 [ -f "$message_file" ] || { printf '%s\n' 'CML commit guard: commit message file does not exist' >&2; exit 1; }
 
 repo_root=$(git rev-parse --show-toplevel) || { printf '%s\n' 'CML commit guard: cannot locate repository root' >&2; exit 1; }
+
+check_git_identity() {
+    variable=$1
+    ident=$(git var "$variable") || { printf '%s\n' "CML commit guard: cannot read $variable" >&2; exit 1; }
+    name=${ident%% <*}
+    remainder=${ident#*<}
+    email=${remainder%%>*}
+    [ "$name" = "juv4uk" ] || { printf '%s\n' "CML commit guard: $variable name must be juv4uk" >&2; exit 1; }
+    case "$email" in
+        *@users.noreply.github.com) ;;
+        *) printf '%s\n' "CML commit guard: $variable must use the owner's GitHub noreply email" >&2; exit 1 ;;
+    esac
+}
+
+check_git_identity GIT_AUTHOR_IDENT
+check_git_identity GIT_COMMITTER_IDENT
 sh "$repo_root/scripts/clean-commit-message.sh" "$message_file"
 
 if grep -Fq 'AHAPXICT' "$message_file"; then
