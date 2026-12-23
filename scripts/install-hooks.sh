@@ -19,4 +19,6 @@ git -C "$repo_root" config --local core.hooksPath githooks
 configured=$(git -C "$repo_root" config --local --get core.hooksPath || true)
 [ "$configured" = "githooks" ] || fail "could not enable githooks"
 
+sh "$repo_root/scripts/test-clean-commit-message.sh"
+
 printf '%s\n' "CML Git hooks enabled for $repo_root"
