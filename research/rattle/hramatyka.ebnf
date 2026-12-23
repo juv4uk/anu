@@ -27,6 +27,7 @@ stmt     = "let" ["mut"] def [":" type] "=" expr ";"
          | if
          | "return" [expr] ";"
          | "println" "!" "(" STRING {"," expr} ")" ";"
+         | "assert" "!" "(" +expr ")" ";"
          | call ";"
          | place assign expr ";" .
 if       = "if" ~expr block ["else" (if | block)] .

@@ -3,7 +3,7 @@
 use systema::chytaty;
 
 // Ключові слова й службові імена через пробіл; номер слова - його порядковий номер.
-const SLOVA: [u8; 332] = *b"as async await break const continue crate dyn else enum extern false fn for if impl in let loop match mod move mut pub ref return self Self static struct super trait true type union unsafe use where while dialect Checked derive Clone Copy Drop println systema chytaty i8 i16 i32 i64 isize u8 u16 u32 u64 usize bool from main pysaty ";
+const SLOVA: [u8; 339] = *b"as async await break const continue crate dyn else enum extern false fn for if impl in let loop match mod move mut pub ref return self Self static struct super trait true type union unsafe use where while dialect Checked derive Clone Copy Drop println systema chytaty i8 i16 i32 i64 isize u8 u16 u32 u64 usize bool from main pysaty assert ";
 const KLIUCHOVYKH: u32 = 39;
 
 const W_CONST: u32 = 5;
@@ -29,6 +29,7 @@ const W_PRINTLN: u32 = 46;
 const W_SYSTEMA: u32 = 47;
 const W_CHYTATY: u32 = 48;
 const W_PYSATY: u32 = 62;
+const W_ASSERT: u32 = 63;
 const W_BOOL: u32 = 59;
 const W_I8: u32 = 49;
 const W_USIZE: u32 = 58;
@@ -134,7 +135,7 @@ fn literal_baita(r: &R, i: usize) -> usize {
 fn nomer_slova(r: &R, z: usize, dov: usize) -> u32 {
     let mut i = 0usize;
     let mut nomer = 1u32;
-    while i < 332 {
+    while i < 339 {
         let mut j = 0usize;
         while SLOVA[i + j] != 32 && j < dov && SLOVA[i + j] == r.t[z + j] {
             j += 1;
@@ -632,6 +633,13 @@ fn blok(r: &mut R) {
             while r.pomylka == 0 && zisty(r, KOMA) {
                 vyraz(r, 0, true);
             }
+            treba(r, P);
+            treba(r, KRKOMA);
+        } else if slovo(r, W_ASSERT) && r.vyd[r.at + 1] == ZNAKY && r.kod[r.at + 1] == ZNAK {
+            dali_(r);
+            dali_(r);
+            treba(r, L);
+            vyraz(r, 0, true);
             treba(r, P);
             treba(r, KRKOMA);
         } else {
