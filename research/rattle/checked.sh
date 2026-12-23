@@ -42,4 +42,7 @@ step_all main "$SRC" --interface "$L/core.interface" --codegen-interface "$L/cor
   --interface "$L/std.interface" --codegen-interface "$L/std.codegen-interface"
 "$B" link --library-crates core,os,access,heap,global,alloc,std --crate-name main --output "$OUTDIR/main.bin" --unproved \
   "$L"/{core,os,access,global,alloc,heap,std}.object "$OUTDIR/main.object"
-chmod +x "$OUTDIR/main.bin"; "$OUTDIR/main.bin" "$@"
+chmod +x "$OUTDIR/main.bin"
+# CHECKED_OUT=файл: лише зібрати й покласти туди
+if [ -n "${CHECKED_OUT:-}" ]; then cp "$OUTDIR/main.bin" "$CHECKED_OUT"; exit 0; fi
+"$OUTDIR/main.bin" "$@"

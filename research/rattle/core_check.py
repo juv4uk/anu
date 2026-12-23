@@ -19,7 +19,7 @@
     print   = "println!" "(" string {"," expr} ")" ";"
     expr    = двомісні дії над unary;  unary = ["-"|"!"|"*"|"&" ["mut"]] postfix
     postfix = primary {"(" args ")" | "." name | "[" expr "]"}
-    primary = число | "true" | "false" | name {"::" name} [літерал запису]
+    primary = число | b"байти" | "true" | "false" | name {"::" name} [літерал запису]
             | "(" expr ")" | "[" expr (";" expr | {"," expr}) "]"
 
 Кожне ім'я мусить бути оголошене в цьому ж файлі, тож Box, Vec і std::
@@ -41,6 +41,7 @@ BINARY = [["||"], ["&&"], ["==", "!=", "<", ">", "<=", ">="], ["|"], ["^"], ["&"
 ASSIGN = {"=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>="}
 TOKEN = re.compile(
     r"(?P<skip>\s+|//[^\n]*|/\*.*?\*/)"
+    r'|(?P<bytes>b"(?:\\.|[^"\\])*")'
     r'|(?P<string>"(?:\\.|[^"\\])*")'
     r"|(?P<number>\d[\d_]*(?:[iu](?:8|16|32|64|size))?)"
     r"|(?P<name>[^\W\d]\w*)"
@@ -304,7 +305,7 @@ class Parser:
                 return
 
     def primary(self, records):
-        if self.kind() == "number" or self.peek() in ("true", "false"):
+        if self.kind() in ("number", "bytes") or self.peek() in ("true", "false"):
             self.take()
         elif self.eat("("):
             self.expr()
