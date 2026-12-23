@@ -1,0 +1,7 @@
+#![dialect(Checked)]
+// паніка: attempt to divide with overflow
+fn main() {
+    let m: i32 = 0 - 2147483647 - 1;
+    let d: i32 = 0 - 1;
+    println!("{}", m / d);
+}

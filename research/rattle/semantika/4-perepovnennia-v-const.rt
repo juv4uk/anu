@@ -1,0 +1,6 @@
+#![dialect(Checked)]
+// не компілюється: computing this constant faulted: Overflow
+const A: u8 = 200 + 100;
+fn main() {
+    println!("{A}");
+}

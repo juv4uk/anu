@@ -1,0 +1,7 @@
+#![dialect(Checked)]
+// паніка: attempt to negate with overflow
+fn main() {
+    let m: i32 = 0 - 2147483647 - 1;
+    let y = -m;
+    println!("{y}");
+}

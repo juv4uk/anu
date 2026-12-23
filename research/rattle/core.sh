@@ -14,4 +14,7 @@ if ! CHECKED_OUT="$T/main" bash "$HERE/checked.sh" "$T/$NAME" 2>"$T/log"; then
   grep -q "moved" "$T/log" && echo "підказка: значення вже передане; передавай &x або додай #[derive(Clone, Copy, Drop)]" >&2
   exit 1
 fi
-"$T/main" "$@"
+# вичерпаний стек компілятор зупиняє мовчки (SIGTRAP, код 133): пояснюємо самі
+{ "$T/main" "$@" 2>&3 3>&-; code=$?; } 3>&2 2>/dev/null
+[ $code -eq 133 ] && echo "panicked: стек вичерпано (надто глибока рекурсія або завеликий масив)" >&2
+exit $code
