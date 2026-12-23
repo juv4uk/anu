@@ -27,6 +27,10 @@ jobs:
           submodules: recursive
           fetch-depth: 0
 
+      - name: Commit metadata ownership guard
+        working-directory: cml
+        run: sh scripts/test-clean-commit-message.sh
+
       - name: Resolve SENS revision channels
         id: revisions
         working-directory: cml
