@@ -70,3 +70,5 @@ jobs:
           python3 research/rattle/testy.py
           # щоразу інші зіпсовані програми; зерно надруковане, тож помилку можна повторити
           SEED=${{ github.run_number }} bash research/rattle/core-test.sh
+          # компілятор проти незалежного обчислення: щоразу нові випадкові програми
+          python3 research/rattle/fuzz.py 300 ${{ github.run_number }}

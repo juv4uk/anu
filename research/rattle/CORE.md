@@ -58,6 +58,17 @@ wsl -d kali-linux -- bash /mnt/c/Users/juv4u/Documents/GitHub/cml/research/rattl
 wsl -d kali-linux -- bash /mnt/c/Users/juv4u/Documents/GitHub/cml/research/rattle/core.sh /mnt/c/Users/juv4u/Documents/GitHub/cml/research/rattle/core/01-zminni.rt
 ```
 
+## Чи вірити компілятору
+
+[fuzz.py](fuzz.py) будує випадкові програми й окремо рахує в Python, що вони
+мусять надрукувати і на якій дії зупинитися. Охоплено цілі типи, дії `+ - * / %`,
+порівняння, `if`, `while`, масив, `from`. Записи, позики, модулі й виклики тут
+не перевіряються.
+
+```powershell
+wsl -d kali-linux -- bash -c "cd /mnt/c/Users/juv4u/Documents/GitHub/cml/research/rattle && python3 fuzz.py 300 1"
+```
+
 ## Два перевірники
 
 [core_check.py](core_check.py) - еталон, що читає граматику з файла.
