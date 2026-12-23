@@ -32,6 +32,28 @@ def matching(tokens, i):
         i += 1
 
 
+def clauses(condition, unsigned):
+    """Умова Rust -> умови контракту. У мові контрактів нема != <= >= >, а && - це дві вимоги."""
+    for part in (p.strip() for p in condition.split("&&")):
+        compare = re.fullmatch(r"([^<>=!|]+?)\s*(<=|>=|!=|<|>)\s*([^<>=!|]+)", part)
+        if not compare:
+            yield part  # чого не вмію перекласти, те відхилить сам Rattle з поясненням
+            continue
+        left, sign, right = compare.groups()
+        if sign == "!=" and right == "0" and left in unsigned:
+            yield f"0 < {left}"
+        elif sign == "!=":
+            yield part
+        elif sign == "<=":
+            yield f"{left} ≤ {right}"
+        elif sign == ">=":
+            yield f"{right} ≤ {left}"
+        elif sign == ">":
+            yield f"{right} < {left}"
+        else:
+            yield part
+
+
 def translate(source):
     Parser(source).program()  # перекладаємо лише те, що є в ядрі
     starts = [0] + [m.end() for m in re.finditer("\n", source)]
@@ -54,10 +76,7 @@ def translate(source):
         while [t[0] for t in tokens[j:j + 3]] == ["assert", "!", "("]:
             close = matching(tokens, j + 2)
             condition = source[tokens[j + 2][1] + 1:tokens[close][1]].strip()
-            nonzero = re.fullmatch(r"(\w+) != 0", condition)
-            if nonzero and nonzero[1] in unsigned:  # у мові контрактів нема !=
-                condition = f"0 < {nonzero[1]}"
-            requires += f"    requires {{ {condition} }}\n"
+            requires += "".join(f"    requires {{ {clause} }}\n" for clause in clauses(condition, unsigned))
             j = close + 2  # ")" та ";"
         edits.append((tokens[first][1], tokens[first][1], "#[total]\n"))
         if requires:
