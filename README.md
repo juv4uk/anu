@@ -243,4 +243,4 @@ CML benötigt stable Rust **1.88 oder neuer**; diese Mindestversion ist in `Carg
 
 Cargo dependencies `wgpu`, `pollster`, `cudarc` та інші залежності зберігають задекларовані MIT OR Apache-2.0 або інші upstream-умови; див. [THIRD-PARTY-NOTICES.md](docs/THIRD-PARTY-NOTICES.md).
 
-Історичні машинні записи авторства та співавторства виправлено публічним [реєстром корекцій атрибуції](https://github.com/juv4uk/pravda/blob/master/docs/AUTHORSHIP-CORRECTIONS-2026-12-23.md).
+Власник відкликав машинну атрибуцію, зафіксовану в історичних трейлерах. Самі старі повідомлення комітів поки не переписані; підтверджені записи та стан корекції наведено в [реєстрі атрибуції](https://github.com/juv4uk/pravda/blob/master/docs/AUTHORSHIP-CORRECTIONS-2026-12-23.md).
