@@ -21,6 +21,8 @@
 
 **Автор · Author:** [AHAPXICT](https://github.com/juv4uk)
 
+**Виправлення історичної атрибуції інструментів:** [заява власника](docs/AUTHORSHIP-ATTRIBUTION-CORRECTION-2026-12-23.md).
+
 **Heterogeneous AOT compiler middle-end for SENS (historically my-lisp)**
 
 [Українська](#українська) · [English](#english) · [Deutsch](#deutsch) · [Документація / CURRENT.md](docs/CURRENT.md) · [Архів](docs/archive/README.md)
