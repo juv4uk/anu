@@ -1,0 +1,7 @@
+#![dialect(Checked)]
+// вивід: 97 10 39 40 true
+const L: u8 = b'(';
+fn main() {
+    let c = b'z';
+    println!("{} {} {} {} {}", b'a', b'\n', b'\'', L, c > b'a');
+}

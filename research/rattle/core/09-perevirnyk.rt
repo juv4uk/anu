@@ -36,25 +36,25 @@ const W_BOOL: u32 = 59;
 const W_I8: u32 = 49;
 const W_USIZE: u32 = 58;
 
-const HASH: u32 = 35;
-const ZNAK: u32 = 33;
-const KVL: u32 = 91;
-const KVP: u32 = 93;
-const L: u32 = 40;
-const P: u32 = 41;
-const FL: u32 = 123;
-const FP: u32 = 125;
-const DVOKR: u32 = 58;
-const KOMA: u32 = 44;
-const KRKOMA: u32 = 59;
-const RIVNE: u32 = 61;
-const STRILKA: u32 = 15917;
-const DVIDVOKR: u32 = 14906;
-const DVIKRAPKY: u32 = 11822;
-const KRAPKA: u32 = 46;
-const AMP: u32 = 38;
-const MINUS: u32 = 45;
-const ZIRKA: u32 = 42;
+const HASH: u32 = 35; // #
+const ZNAK: u32 = 33; // !
+const KVL: u32 = 91; // [
+const KVP: u32 = 93; // ]
+const L: u32 = 40; // (
+const P: u32 = 41; // )
+const FL: u32 = 123; // {
+const FP: u32 = 125; // }
+const DVOKR: u32 = 58; // :
+const KOMA: u32 = 44; // ,
+const KRKOMA: u32 = 59; // ;
+const RIVNE: u32 = 61; // =
+const STRILKA: u32 = 15917; // ->
+const DVIDVOKR: u32 = 14906; // ::
+const DVIKRAPKY: u32 = 11822; // ..
+const KRAPKA: u32 = 46; // .
+const AMP: u32 = 38; // &
+const MINUS: u32 = 45; // -
+const ZIRKA: u32 = 42; // *
 
 const W_FROM: u32 = 60;
 const W_MAIN: u32 = 61;
@@ -87,15 +87,52 @@ struct R {
 }
 
 fn litera(c: u8) -> bool {
-    return (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || c == 95 || c >= 128;
+    return (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') || c == b'_' || c >= 128;
 }
 
 fn tsyfra(c: u8) -> bool {
-    return c >= 48 && c <= 57;
+    return c >= b'0' && c <= b'9';
+}
+
+fn shistnadtsiatkova(c: u8) -> bool {
+    return tsyfra(c) || (c >= b'a' && c <= b'f') || (c >= b'A' && c <= b'F');
 }
 
 fn bilyi(c: u8) -> bool {
-    return c == 32 || (c >= 9 && c <= 13);
+    return c == b' ' || (c >= b'\t' && c <= b'\r');
+}
+
+// Код лексеми з двох знаків: так їх пакує znak_dovzhynoiu.
+fn dva(a: u8, b: u8) -> u32 {
+    return u32::from(a) + u32::from(b) * 256;
+}
+
+// Довжина літерала байта b'x' з місця i, або 0, якщо там не він.
+fn literal_baita(r: &R, i: usize) -> usize {
+    if i + 3 >= r.n || r.t[i] != b'b' || r.t[i + 1] != b'\'' {
+        return 0;
+    }
+    let c = r.t[i + 2];
+    let mut kin = i + 3;
+    if c == b'\\' {
+        let e = r.t[i + 3];
+        if e == b'x' {
+            if i + 5 >= r.n || !shistnadtsiatkova(r.t[i + 4]) || !shistnadtsiatkova(r.t[i + 5]) {
+                return 0;
+            }
+            kin = i + 6;
+        } else if e == b'n' || e == b't' || e == b'r' || e == b'0' || e == b'\\' || e == b'\'' || e == b'"' {
+            kin = i + 4;
+        } else {
+            return 0;
+        }
+    } else if c == b'\'' || c < b' ' || c > b'~' {
+        return 0;
+    }
+    if kin < r.n && r.t[kin] == b'\'' {
+        return kin + 1 - i;
+    }
+    return 0;
 }
 
 fn nomer_slova(r: &R, z: usize, dov: usize) -> u32 {
@@ -173,18 +210,18 @@ fn rozbyty(r: &mut R) {
         }
         let z = i;
         if bilyi(c) {
-            if c == 10 {
+            if c == b'\n' {
                 riadok += 1;
             }
             i += 1;
-        } else if c == 47 && dali == 47 {
-            while i < r.n && r.t[i] != 10 {
+        } else if c == b'/' && dali == b'/' {
+            while i < r.n && r.t[i] != b'\n' {
                 i += 1;
             }
-        } else if c == 47 && dali == 42 {
+        } else if c == b'/' && dali == b'*' {
             i += 2;
-            while i + 1 < r.n && !(r.t[i] == 42 && r.t[i + 1] == 47) {
-                if r.t[i] == 10 {
+            while i + 1 < r.n && !(r.t[i] == b'*' && r.t[i + 1] == b'/') {
+                if r.t[i] == b'\n' {
                     riadok += 1;
                 }
                 i += 1;
@@ -194,21 +231,21 @@ fn rozbyty(r: &mut R) {
                 r.prychyna = 1;
             }
             i += 2;
-        } else if c == 34 || (c == 98 && dali == 34) {
+        } else if c == b'"' || (c == b'b' && dali == b'"') {
             let mut vyd = RIADOK;
-            if c == 98 {
+            if c == b'b' {
                 vyd = BAITY;
             }
             let pershyi = riadok;
-            if c == 98 {
+            if c == b'b' {
                 i += 1;
             }
             i += 1;
-            while i < r.n && r.t[i] != 34 {
-                if r.t[i] == 92 {
+            while i < r.n && r.t[i] != b'"' {
+                if r.t[i] == b'\\' {
                     i += 1;
                 }
-                if i < r.n && r.t[i] == 10 {
+                if i < r.n && r.t[i] == b'\n' {
                     riadok += 1;
                 }
                 i += 1;
@@ -220,8 +257,11 @@ fn rozbyty(r: &mut R) {
                 i += 1;
                 dodaty(r, vyd, 0, z, i, pershyi);
             }
+        } else if literal_baita(r, i) > 0 {
+            i += literal_baita(r, i);
+            dodaty(r, CHYSLO, 0, z, i, riadok);
         } else if tsyfra(c) {
-            while i < r.n && (tsyfra(r.t[i]) || r.t[i] == 95) {
+            while i < r.n && (tsyfra(r.t[i]) || r.t[i] == b'_') {
                 i += 1;
             }
             let do_ = kinets_slova(r, i);
@@ -239,13 +279,13 @@ fn rozbyty(r: &mut R) {
         } else {
             let mut dov = 3usize;
             let mut kod = znak_dovzhynoiu(r, i, 3);
-            if !(kod == 4013116 || kod == 4013630) {
+            if !(kod == dva(b'<', b'<') + 65536 * u32::from(b'=') || kod == dva(b'>', b'>') + 65536 * u32::from(b'=')) {
                 dov = 2;
                 kod = znak_dovzhynoiu(r, i, 2);
-                if !(kod == 11822 || kod == 14906 || kod == 15917 || kod == 15677 || kod == 15649 || kod == 15676 || kod == 15678 || kod == 9766 || kod == 31868 || kod == 15420 || kod == 15934 || kod == 15659 || kod == 15661 || kod == 15658 || kod == 15663 || kod == 15653 || kod == 15654 || kod == 15740 || kod == 15710) {
+                if !(kod == dva(b'.', b'.') || kod == dva(b':', b':') || kod == dva(b'-', b'>') || kod == dva(b'=', b'=') || kod == dva(b'!', b'=') || kod == dva(b'<', b'=') || kod == dva(b'>', b'=') || kod == dva(b'&', b'&') || kod == dva(b'|', b'|') || kod == dva(b'<', b'<') || kod == dva(b'>', b'>') || kod == dva(b'+', b'=') || kod == dva(b'-', b'=') || kod == dva(b'*', b'=') || kod == dva(b'/', b'=') || kod == dva(b'%', b'=') || kod == dva(b'&', b'=') || kod == dva(b'|', b'=') || kod == dva(b'^', b'=')) {
                     dov = 1;
                     kod = znak_dovzhynoiu(r, i, 1);
-                    if !(c == 45 || c == 43 || c == 42 || c == 47 || c == 37 || c == 38 || c == 124 || c == 94 || c == 33 || c == 60 || c == 62 || c == 61 || c == 46 || c == 44 || c == 59 || c == 58 || c == 40 || c == 41 || c == 123 || c == 125 || c == 91 || c == 93 || c == 35) {
+                    if !(c == b'-' || c == b'+' || c == b'*' || c == b'/' || c == b'%' || c == b'&' || c == b'|' || c == b'^' || c == b'!' || c == b'<' || c == b'>' || c == b'=' || c == b'.' || c == b',' || c == b';' || c == b':' || c == b'(' || c == b')' || c == b'{' || c == b'}' || c == b'[' || c == b']' || c == b'#') {
                         r.pomylka = riadok;
                         r.prychyna = 1;
                     }
@@ -528,7 +568,7 @@ fn element(r: &mut R) {
 
 fn pryvlasnennia(r: &R) -> bool {
     let k = r.kod[r.at];
-    return r.vyd[r.at] == ZNAKY && (k == 61 || k == 15659 || k == 15661);
+    return r.vyd[r.at] == ZNAKY && (k == u32::from(b'=') || k == dva(b'+', b'=') || k == dva(b'-', b'='));
 }
 
 fn shliakh(r: &mut R) {
@@ -638,19 +678,19 @@ fn diia_rivnia(r: &R, riven: u32) -> bool {
     }
     let k = r.kod[r.at];
     if riven == 0 {
-        return k == 31868;
+        return k == dva(b'|', b'|');
     }
     if riven == 1 {
-        return k == 9766;
+        return k == dva(b'&', b'&');
     }
     if riven == 2 {
-        return k == 15677 || k == 15649 || k == 60 || k == 62 || k == 15676 || k == 15678;
+        return k == dva(b'=', b'=') || k == dva(b'!', b'=') || k == u32::from(b'<') || k == u32::from(b'>') || k == dva(b'<', b'=') || k == dva(b'>', b'=');
     }
     if riven == 3 {
-        return k == 43 || k == 45;
+        return k == u32::from(b'+') || k == u32::from(b'-');
     }
     if riven == 4 {
-        return k == 42 || k == 47 || k == 37;
+        return k == u32::from(b'*') || k == u32::from(b'/') || k == u32::from(b'%');
     }
     return false;
 }

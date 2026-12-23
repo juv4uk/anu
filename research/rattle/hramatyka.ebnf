@@ -1,5 +1,5 @@
 (* Граматика малого ядра Rattle. Це не переказ: core_check.py читає саме цей файл.
-   "x" - знак чи слово;  NAME NUMBER STRING BYTES - види лексем;
+   "x" - знак чи слово;  NAME NUMBER STRING BYTE BYTES - види лексем;
    [x] - може бути;  {x} - нуль чи більше;  | - або (перша, що підходить);
    ~x - тут літерал запису не можна (умови);  +x - усередині дужок знову можна;
    def - оголошення імені;  ref - ужиток імені, що має бути оголошене у файлі.   *)
@@ -40,7 +40,7 @@ sum      = term {("+" | "-") term} .
 term     = unary {("*" | "/" | "%") unary} .
 unary    = ("-" | "!" | "*") unary | "&" ["mut"] unary | postfix .
 postfix  = primary {"." NAME | "[" +expr "]"} .
-primary  = NUMBER | BYTES | "true" | "false"
+primary  = NUMBER | BYTE | BYTES | "true" | "false"
          | int "::" "from" "(" +expr ")"
          | "(" +expr ")"
          | "[" +expr (";" +expr "]" | {"," +expr} [","] "]")

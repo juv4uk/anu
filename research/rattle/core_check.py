@@ -20,6 +20,7 @@ KEYWORDS = {
 }
 TOKEN = re.compile(
     r"(?P<skip>\s+|//[^\n]*|/\*.*?\*/)"
+    r"|(?P<BYTE>b'(?:\\(?:x[0-9a-fA-F]{2}|[ntr0\\'\"])|[ -&(-\[\]-~])')"
     r'|(?P<BYTES>b"(?:\\.|[^"\\])*")'
     r'|(?P<STRING>"(?:\\.|[^"\\])*")'
     r"|(?P<NUMBER>\d[\d_]*(?:[iu](?:8|16|32|64|size))?)"
@@ -29,6 +30,7 @@ TOKEN = re.compile(
 )
 # Чого нема в ядрі і як написати інакше. Ці самі рядки йдуть і у відмови, і в опис.
 HINTS = {
+    "'": "один знак пиши b'x' (лише ASCII), рядків-значень нема",
     "as": "пиши u64::from(x): лише в ширший тип, звуження нема",
     "for": "пиши while з лічильником",
     "loop": "пиши while з умовою",
@@ -142,7 +144,7 @@ class Parser:
             kind, text = self.tokens[at][:2]
             if kind == node[1] and text not in KEYWORDS:
                 return at + 1, ()
-            self.missed(at, {"NAME": "ім'я", "STRING": "рядок", "NUMBER": "число", "BYTES": 'b"..."'}[node[1]])
+            self.missed(at, {"NAME": "ім'я", "STRING": "рядок", "NUMBER": "число", "BYTE": "b'x'", "BYTES": 'b"..."'}[node[1]])
         elif what == "rule":
             return self.rule(node[1], at, records)
         elif what == "records":

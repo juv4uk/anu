@@ -51,7 +51,7 @@ def generate(node, rules, rng, depth, records=True):
     if what == "sign":
         return [node[1]]
     if what == "kind":
-        return [{"NAME": "a", "STRING": '"s"', "NUMBER": "7", "BYTES": 'b"q"'}[node[1]]]
+        return [{"NAME": "a", "STRING": '"s"', "NUMBER": "7", "BYTES": 'b"q"', "BYTE": "b'q'"}[node[1]]]
     if what == "rule":
         if node[1] == "def":
             return ["a"]
