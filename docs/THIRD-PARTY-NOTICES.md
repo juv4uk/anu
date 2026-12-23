@@ -17,7 +17,7 @@ presence does not replace or redefine the repository's author license.
 
 # Сторонні залежності (Ukrainian)
 
-Авторська робота цього репозиторію поширюється під [ВОЛЬНІСТЮ](../LICENSE).
+Авторська робота цього репозиторію поширюється під [ВОЛЬНОСТЯМИ](../LICENSE).
 Залежності Cargo зберігають власні upstream-ліцензії; вихідний код жодної із
 залежностей не копіюється до цього репозиторію.
 
@@ -37,4 +37,4 @@ presence does not replace or redefine the repository's author license.
 
 Підтверджені оригінальні авторські матеріали CML поширюються під кореневим [LICENSE](../LICENSE), який містить канонічний текст ВОЛЬНОСТЕЙ. Cargo-залежності зберігають власні upstream-ліцензії та copyright/NOTICE. Не застосовуй кореневий LICENSE до залежностей і не замінюй їхні умови.
 
-Повні правила агентам, переваги, правові межі та provenance: [VOLNOSTI-AND-AUTHORSHIP.md](https://github.com/juv4uk/ecosystem/blob/master/docs/policy/VOLNOSTI-AND-AUTHORSHIP.md) та [VOLNOSTI-AND-AUTHORSHIP.md](https://github.com/juv4uk/pravda/blob/master/VOLNOSTI-AND-AUTHORSHIP.md).
+Повні правила агентам, переваги, правові межі та provenance: [VOLNOSTI-AND-AUTHORSHIP.md](https://github.com/juv4uk/ecosystem/blob/master/docs/policy/VOLNOSTI-AND-AUTHORSHIP.md) та [VOLNOSTI-AND-AUTHORSHIP.md](https://github.com/juv4uk/pravda/blob/master/docs/LICENSING-POLICY.md).
