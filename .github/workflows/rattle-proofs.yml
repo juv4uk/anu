@@ -2,7 +2,7 @@ name: Докази Rattle (дослід)
 
 on:
   push:
-    paths: ['research/rattle/dokazy/**', '.github/workflows/rattle-proofs.yml']
+    paths: ['research/rattle/dokazy/**', 'research/rattle/dokaz.py', 'research/rattle/core*.py', '.github/workflows/rattle-proofs.yml']
   workflow_dispatch:
 
 permissions:
@@ -40,6 +40,8 @@ jobs:
             ~/.cache/rattle-repos
           key: rattle-proofs-${{ github.run_id }}
           restore-keys: rattle-proofs-
+      - name: Перекласти програми ядра
+        run: python3 research/rattle/dokaz.py
       - name: Довести кожен приклад
         run: |
           cp -r research/rattle/dokazy fork/rattle/dokazy
