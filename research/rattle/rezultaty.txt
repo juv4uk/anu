@@ -1,0 +1,42 @@
+# 2026-12-23, 3 ядра, 6.18.58.1-microsoft-standard-WSL2
+rattle: OK
+== 1. помилки з пам'яттю (мають не зібратися)
+dangling : НЕ зібралося: error: a borrowed value doesn't live long enough
+two_mut : НЕ зібралося: error: this is mutably borrowed while it is already borrowed
+use_after_move : НЕ зібралося: error: this value may have been moved
+grow_while_borrowed : НЕ зібралося: error: this is mutably borrowed while it is already borrowed
+data_race : НЕ зібралося: error: this is mutably borrowed while it is already borrowed
+== 2. під час роботи, без доказів, рідний діалект
+oob_read : зібралося, код 0: за межею: 2966468560 7777 
+oob_write : зібралося, код 0: сусід: [99, 99, 99] 
+overflow : зібралося, код 0: 0 
+oob_read -O3: зібралося, код 0: за межею: 0 7777 
+oob_write -O3: зібралося, код 0: сусід: [99, 99, 99] 
+overflow -O3: зібралося, код 0: 0 
+== 2. під час роботи, без доказів, #![dialect(Rust)]
+perevirka.sh: line 15:   469 Illegal instruction        "./out/$n" > res 2>&1
+oob_read : зібралося, код 132: panicked at oob_read.rt:2:128: index out of bounds 
+perevirka.sh: line 15:   485 Illegal instruction        "./out/$n" > res 2>&1
+oob_write : зібралося, код 132: panicked at oob_write.rt:2:104: index out of bounds 
+perevirka.sh: line 15:   501 Illegal instruction        "./out/$n" > res 2>&1
+overflow : зібралося, код 132: panicked at overflow.rt:2:58: attempt to add with overflow 
+perevirka.sh: line 15:   517 Illegal instruction        "./out/$n" > res 2>&1
+oob_read -O3: зібралося, код 132: panicked at oob_read.rt:2:128: index out of bounds 
+perevirka.sh: line 15:   533 Illegal instruction        "./out/$n" > res 2>&1
+oob_write -O3: зібралося, код 132: panicked at oob_write.rt:2:104: index out of bounds 
+perevirka.sh: line 15:   553 Illegal instruction        "./out/$n" > res 2>&1
+overflow -O3: зібралося, код 132: panicked at overflow.rt:2:58: attempt to add with overflow 
+false_contract : зібралося, код 0: 11 
+== 3. повторна збірка після правки
+перша: 3954 мс
+правка 1: 6 мс, програма каже: версія 1
+правка 2: 6 мс, програма каже: версія 2
+правка 3: 11 мс, програма каже: версія 3
+правка 4: 7 мс, програма каже: версія 4
+правка 5: 8 мс, програма каже: версія 5
+== 4. решето до 50 000 000, тричі (середнє з 5 запусків)
+rattle dev: 3286 мс, відповідь 9003402
+rattle -O3: 2568 мс, відповідь 9003402
+gcc (Debian 16.2.0-5) 16.2.0
+gcc -O0: 4439 мс, відповідь 9003402
+gcc -O3 -march=native: 2342 мс, відповідь 9003402
