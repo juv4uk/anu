@@ -1,11 +1,11 @@
 # Imported ChatGPT architecture notes
 
-This is a progressive archive of material supplied by Volodymyr from a separate ChatGPT conversation. Imported passages are preserved as proposals, not silently promoted into repository contracts.
+This is a progressive archive of material supplied by AHAPXICT from a separate ChatGPT conversation. Imported passages are preserved as proposals, not silently promoted into repository contracts.
 
 ## Entry 001 — CUDA as a heterogeneous execution backend
 
 - Imported: 2026-08-24
-- Supplied by: Volodymyr
+- Supplied by: AHAPXICT
 - Original speaker: ChatGPT (separate conversation)
 - Status: **PROPOSAL / UNVERIFIED**
 - Relevant repositories: `my-lisp`, `cml`
@@ -456,7 +456,7 @@ The proposal argues for a typed, contiguous numeric array domain; an explicit ex
 ## Entry 002 — Backend-neutral universal computation model
 
 - Imported: 2026-08-24
-- Supplied by: Volodymyr
+- Supplied by: AHAPXICT
 - Original speaker: ChatGPT (separate conversation)
 - Status: **PROPOSAL / UNVERIFIED**
 - Relevant repositories: `my-lisp`, `cml`
@@ -611,7 +611,7 @@ The passage separates three responsibilities: the language describes what to com
 ## Entry 003 — CML execution domains and compute classes
 
 - Imported: 2026-08-24
-- Supplied by: Volodymyr
+- Supplied by: AHAPXICT
 - Original speaker: ChatGPT (separate conversation)
 - Status: **PROPOSAL / UNVERIFIED**
 - Relevant repositories: primarily `cml`; semantic boundary owned by `my-lisp`
@@ -753,7 +753,7 @@ The new concept is an `execution domain` or `compute class`: `scalar`, `bulk-par
 ## Entry 004 — Claimed live CML architecture and Heterogeneous M0
 
 - Imported: 2026-08-24
-- Supplied by: Volodymyr
+- Supplied by: AHAPXICT
 - Original speaker: ChatGPT (separate conversation)
 - Status: **PROPOSAL with CLAIMED CURRENT STATE / NOT YET VERIFIED BY VIVEKA**
 - Relevant repositories: primarily `cml`; conformance authority anchored in `my-lisp`
@@ -1102,7 +1102,7 @@ The passage claims that CML already has a backend-neutral IR, C and FPGA emitter
 ## Entry 005 — Rust + wgpu as the portable GPU backend
 
 - Imported: 2026-08-24
-- Supplied by: Volodymyr
+- Supplied by: AHAPXICT
 - Original speaker: ChatGPT (separate conversation)
 - Status: **PROPOSAL with EXTERNAL TECHNICAL CLAIMS / UNVERIFIED**
 - Relevant repositories: primarily `cml`; numeric semantics remain owned by `my-lisp`
@@ -1372,7 +1372,7 @@ The passage separates the Rust implementation language from the GPU API and kern
 ## Entry 006 — Full-compiler criterion and reference C execution path
 
 - Imported: 2026-08-24
-- Supplied by: Volodymyr
+- Supplied by: AHAPXICT
 - Original speaker: ChatGPT (separate conversation)
 - Status: **ARCHITECTURAL PROPOSAL with CLAIMED CURRENT GAPS / UNVERIFIED**
 - Relevant repositories: `my-lisp` contract and conformance authority; `cml` frontend, IR, runtime ABI, and compiled execution
@@ -1564,7 +1564,7 @@ The proposed definition of a “full compiler” is contract-relative: every pro
 ## Entry 007 — LANGUAGE-STABLE gate and direction of authority
 
 - Imported: 2026-08-24
-- Supplied by: Volodymyr
+- Supplied by: AHAPXICT
 - Original speaker: ChatGPT (separate conversation)
 - Status: **GOVERNANCE / MILESTONE PROPOSAL**
 - Relevant repositories: `my-lisp` owns language stability; `cml` consumes the stabilized contract

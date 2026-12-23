@@ -1,5 +1,5 @@
 ; Cross-repo task recommendations for the Cyberpunk 2077 / my-lisp embedding track.
-; Author: cml session 2026-09-10. Status: recommendations only — not claims of ownership.
+; Автор: AHAPXICT. Записано сесією cml 2026-09-10. Status: recommendations only — not claims of ownership.
 ; Owner may accept, reject, or re-prioritize. Agents: claim only tasks in YOUR repo.
 ;
 ; Principle: my-lisp = sole language meaning; wsm-my-lisp = in-process host;
