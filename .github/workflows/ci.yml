@@ -76,6 +76,10 @@ jobs:
           # checkout instead of a separately pinned sibling checkout.
           submodules: true
 
+      - name: Commit metadata ownership guard
+        working-directory: cml
+        run: sh scripts/test-clean-commit-message.sh
+
       - name: SENS conformance adapter self-test
         working-directory: cml
         run: python3 scripts/test-sens-execution-conformance-adapter.py
