@@ -5,5 +5,7 @@ fn main() {
     let mut b = a;
     b += MEZHA;
     let tak: bool = b > a;
-    println!("{b} {tak}");
+    // перетворення лише в ширший тип
+    let shyroke = u64::from(a) + 5000000000;
+    println!("{b} {tak} {shyroke}");
 }

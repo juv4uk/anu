@@ -6,7 +6,7 @@ while IFS='|' read -r f want; do
   got=$(bash ../core.sh "$f" 2>/tmp/core.log)
   if [ "$got" = "$want" ]; then echo "так  $f: $got"; else echo "НІ   $f: '$got', чекали '$want'"; grep -m3 -E 'error' /tmp/core.log; bad=1; fi
 done <<'T'
-01-zminni.rt|13 true
+01-zminni.rt|13 true 5000000003
 02-protsedury.rt|50
 03-keruvannia.rt|120 5
 04-zapysy.rt|6 2
@@ -22,7 +22,7 @@ W=$(mktemp -d); cat 09-perevirnyk.rt ../systema.rt > $W/p.rt
 if CHECKED_OUT=$W/p.bin bash ../checked.sh $W/p.rt 2>/tmp/core.log && python3 -I ../zvirka.py $W/p.bin; then echo "так  09-perevirnyk.rt збігається з еталоном"; else echo "НІ   09-perevirnyk.rt"; bad=1; fi
 rm -rf $W
 opys=$(python3 -I ../core_check.py --opys)
-if [ "$(printf '%s\n' "$opys" | grep -c '^### 0')" = 8 ] && printf '%s' "$opys" | grep -q 'літерал запису ='; then echo "так  --opys: граматика й 8 прикладів"; else echo "НІ   --opys"; bad=1; fi
+if [ "$(printf '%s\n' "$opys" | grep -c '^### 0')" = 8 ] && printf '%s' "$opys" | grep -q '^program  = '; then echo "так  --opys: граматика й 8 прикладів"; else echo "НІ   --opys"; bad=1; fi
 D=$(mktemp -d); printf '#![dialect(Checked)]\nstruct S { a: u32 }\nfn main() {\n    let s = S { a: 1 };\n    println!("{}", s.a);\n}\n' > $D/bez-drop.rt
 if ! bash ../core.sh $D/bez-drop.rt >/tmp/drop.log 2>&1 && grep -q '^підказка: допиши перед struct' /tmp/drop.log; then echo "так  запис без Drop: відмова з підказкою"; else echo "НІ   запис без Drop"; cat /tmp/drop.log; bad=1; fi
 rm -rf $D

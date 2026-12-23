@@ -3,12 +3,12 @@
 use systema::chytaty;
 
 fn vidkryvna(c: u8) -> bool {
-    c == 40 || c == 91 || c == 123
+    return c == 40 || c == 91 || c == 123;
 }
 
 fn para(vidkryta: u8, zakryta: u8) -> bool {
-    (vidkryta == 40 && zakryta == 41) || (vidkryta == 91 && zakryta == 93)
-        || (vidkryta == 123 && zakryta == 125)
+    return (vidkryta == 40 && zakryta == 41) || (vidkryta == 91 && zakryta == 93)
+        || (vidkryta == 123 && zakryta == 125);
 }
 
 fn main() {

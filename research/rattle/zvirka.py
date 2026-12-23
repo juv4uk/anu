@@ -14,7 +14,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from core_check import TOKEN, Outside, Parser  # noqa: E402
+from core_check import TOKEN, Outside, Parser, load_grammar  # noqa: E402
 
 
 def reference(text):
@@ -45,26 +45,81 @@ def spoil(text, rng):
     return text[:start] + new + text[end:]
 
 
+def generate(node, rules, rng, depth, records=True):
+    """Випадковий рядок лексем, який граматика дозволяє."""
+    what = node[0]
+    if what == "sign":
+        return [node[1]]
+    if what == "kind":
+        return [{"NAME": "a", "STRING": '"s"', "NUMBER": "7", "BYTES": 'b"q"'}[node[1]]]
+    if what == "rule":
+        if node[1] == "def":
+            return ["a"]
+        if node[1] == "ref":
+            return ["main"]
+        return generate(rules[node[1]], rules, rng, depth + 1, records)
+    if what == "records":
+        return generate(node[2], rules, rng, depth, node[1])
+    if what == "choice":
+        options = [o for o in node[1] if records or o != ("rule", "record")]
+        if depth > 7:
+            return generate(min(options, key=lambda o: cost(o, rules, ())), rules, rng, depth, records)
+        return generate(rng.choice(options), rules, rng, depth, records)
+    if what == "option":
+        return generate(node[1], rules, rng, depth, records) if depth < 8 and rng.random() < 0.5 else []
+    if what == "repeat":
+        count = rng.choice([0, 0, 1, 2]) if depth < 7 else 0
+        return [t for _ in range(count) for t in generate(node[1], rules, rng, depth + 1, records)]
+    return [t for item in node[1] for t in generate(item, rules, rng, depth, records)]
+
+
+def cost(node, rules, seen):
+    """Найменша кількість правил, щоб закінчити цю гілку."""
+    what = node[0]
+    if what in ("sign", "kind"):
+        return 1
+    if what in ("option", "repeat"):
+        return 0
+    if what == "records":
+        return cost(node[2], rules, seen)
+    if what == "choice":
+        return min(cost(o, rules, seen) for o in node[1])
+    if what == "sequence":
+        return sum(cost(o, rules, seen) for o in node[1])
+    if node[1] in seen:
+        return 10**6
+    return 1 + cost(rules[node[1]], rules, seen + (node[1],))
+
+
 def main():
     binary, count = sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 3000
+    sys.setrecursionlimit(20000)
     files = sorted(glob.glob(os.path.join(HERE, "core", "*.rt")) + glob.glob(os.path.join(HERE, "core", "zaboroneno", "*.rt")))
     texts = [open(f, encoding="utf-8").read() for f in files]
     rng = random.Random(2026)
-    cases = texts + [spoil(rng.choice(texts), rng) for _ in range(count)]
-    differ, accepted = [], 0
-    for text in cases:
+    rules = load_grammar()
+    generated = []
+    while len(generated) < count:
+        text = " ".join(generate(rules["program"], rules, rng, 0)) + " fn main ( ) { }"
+        if len(text) < 4000:
+            generated.append(text)
+    cases = texts + [spoil(rng.choice(texts), rng) for _ in range(count)] + generated
+    differ, lines_differ, accepted, refused_generated = [], 0, 0, []
+    for index, text in enumerate(cases):
         a, b = reference(text), own(binary, text)
         accepted += a == "прийнято"
-        if a != b:
+        if index >= len(cases) - len(generated) and a != "прийнято":
+            refused_generated.append((a, b, text))
+        if (a == "прийнято") != (b == "прийнято") or b.startswith("аварія"):
             differ.append((a, b, text))
-    print(f"звірено {len(cases)}, еталон прийняв {accepted}, розбіжностей {len(differ)}")
-    for a, b, text in differ[:5]:
-        print(f"--- еталон: {a} | ядро: {b}")
-        lines = text.split("\n")
-        number = re.search(r"\d+", a + " " + b)
-        if number:
-            print("    " + lines[int(number[0]) - 1][:120])
-    sys.exit(1 if differ else 0)
+        else:
+            lines_differ += a != b
+    print(f"звірено {len(cases)} (з них породжено з граматики {len(generated)}), еталон прийняв {accepted}")
+    print(f"розбіжностей у вироку {len(differ)}, лише в номері рядка {lines_differ}, "
+          f"породжених і відхилених {len(refused_generated)}")
+    for a, b, text in (differ + refused_generated)[:5]:
+        print(f"--- еталон: {a} | ядро: {b}\n    {text[:300]}")
+    sys.exit(1 if differ or refused_generated else 0)
 
 
 if __name__ == "__main__":

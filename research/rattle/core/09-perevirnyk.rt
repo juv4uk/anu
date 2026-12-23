@@ -4,7 +4,7 @@
 use systema::chytaty;
 
 // Ключові слова й службові імена через пробіл; номер слова - його порядковий номер.
-const SLOVA: [u8; 315] = *b"as async await break const continue crate dyn else enum extern false fn for if impl in let loop match mod move mut pub ref return self Self static struct super trait true type union unsafe use where while dialect Checked derive Clone Copy Drop println systema chytaty i8 i16 i32 i64 isize u8 u16 u32 u64 usize bool ";
+const SLOVA: [u8; 325] = *b"as async await break const continue crate dyn else enum extern false fn for if impl in let loop match mod move mut pub ref return self Self static struct super trait true type union unsafe use where while dialect Checked derive Clone Copy Drop println systema chytaty i8 i16 i32 i64 isize u8 u16 u32 u64 usize bool from main ";
 const KLIUCHOVYKH: u32 = 39;
 
 const W_CONST: u32 = 5;
@@ -56,6 +56,8 @@ const AMP: u32 = 38;
 const MINUS: u32 = 45;
 const ZIRKA: u32 = 42;
 
+const W_FROM: u32 = 60;
+const W_MAIN: u32 = 61;
 const KINETS: u8 = 0;
 const IMIA: u8 = 1;
 const RIADOK: u8 = 2;
@@ -81,24 +83,25 @@ struct R {
     vzhyto: [usize; 8192],
     vzhytkiv: usize,
     hlybyna: u32,
+    ye_main: bool,
 }
 
 fn litera(c: u8) -> bool {
-    (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || c == 95 || c >= 128
+    return (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || c == 95 || c >= 128;
 }
 
 fn tsyfra(c: u8) -> bool {
-    c >= 48 && c <= 57
+    return c >= 48 && c <= 57;
 }
 
 fn bilyi(c: u8) -> bool {
-    c == 32 || (c >= 9 && c <= 13)
+    return c == 32 || (c >= 9 && c <= 13);
 }
 
 fn nomer_slova(r: &R, z: usize, dov: usize) -> u32 {
     let mut i = 0usize;
     let mut nomer = 1u32;
-    while i < 315 {
+    while i < 325 {
         let mut j = 0usize;
         while SLOVA[i + j] != 32 && j < dov && SLOVA[i + j] == r.t[z + j] {
             j += 1;
@@ -112,7 +115,7 @@ fn nomer_slova(r: &R, z: usize, dov: usize) -> u32 {
         i += 1;
         nomer += 1;
     }
-    0
+    return 0;
 }
 
 fn dodaty(r: &mut R, vyd: u8, kod: u32, z: usize, do_: usize, riadok: u32) {
@@ -137,7 +140,7 @@ fn kinets_slova(r: &R, z: usize) -> usize {
     while i < r.n && (litera(r.t[i]) || tsyfra(r.t[i])) {
         i += 1;
     }
-    i
+    return i;
 }
 
 fn znak_dovzhynoiu(r: &R, i: usize, dov: usize) -> u32 {
@@ -156,7 +159,7 @@ fn znak_dovzhynoiu(r: &R, i: usize, dov: usize) -> u32 {
         }
         kod = kod * 256 + b;
     }
-    kod
+    return kod;
 }
 
 fn rozbyty(r: &mut R) {
@@ -266,11 +269,11 @@ fn vidmova(r: &mut R, prychyna: u32) {
 }
 
 fn znak(r: &R, kod: u32) -> bool {
-    r.vyd[r.at] == ZNAKY && r.kod[r.at] == kod
+    return r.vyd[r.at] == ZNAKY && r.kod[r.at] == kod;
 }
 
 fn slovo(r: &R, w: u32) -> bool {
-    r.vyd[r.at] == IMIA && r.kod[r.at] == w
+    return r.vyd[r.at] == IMIA && r.kod[r.at] == w;
 }
 
 fn dali_(r: &mut R) {
@@ -284,7 +287,7 @@ fn zisty(r: &mut R, kod: u32) -> bool {
         dali_(r);
         return true;
     }
-    false
+    return false;
 }
 
 fn zisty_slovo(r: &mut R, w: u32) -> bool {
@@ -292,7 +295,7 @@ fn zisty_slovo(r: &mut R, w: u32) -> bool {
         dali_(r);
         return true;
     }
-    false
+    return false;
 }
 
 fn treba(r: &mut R, kod: u32) {
@@ -314,11 +317,11 @@ fn imia(r: &mut R) -> usize {
     } else {
         dali_(r);
     }
-    at
+    return at;
 }
 
 fn systemne(r: &R, at: usize) -> bool {
-    r.kod[at] == W_SYSTEMA || r.kod[at] == W_CHYTATY
+    return r.kod[at] == W_SYSTEMA || r.kod[at] == W_CHYTATY;
 }
 
 fn ogolosyty(r: &mut R) {
@@ -362,7 +365,7 @@ fn odnakovi(r: &R, a: usize, b: usize) -> bool {
         }
         j += 1;
     }
-    true
+    return true;
 }
 
 fn hlybshe(r: &mut R) {
@@ -439,6 +442,10 @@ fn prohrama(r: &mut R) {
         }
         i += 1;
     }
+    if r.pomylka == 0 && !r.ye_main {
+        r.pomylka = 1;
+        r.prychyna = 11;
+    }
 }
 
 fn element(r: &mut R) {
@@ -483,6 +490,10 @@ fn element(r: &mut R) {
         }
         treba(r, FP);
     } else if zisty_slovo(r, W_FN) {
+        if r.hlybyna == 1 && slovo(r, W_MAIN) && r.vyd[r.at + 1] == ZNAKY && r.kod[r.at + 1] == L
+            && r.vyd[r.at + 2] == ZNAKY && r.kod[r.at + 2] == P {
+            r.ye_main = true;
+        }
         ogolosyty(r);
         treba(r, L);
         let mut shche = true;
@@ -517,7 +528,50 @@ fn element(r: &mut R) {
 
 fn pryvlasnennia(r: &R) -> bool {
     let k = r.kod[r.at];
-    r.vyd[r.at] == ZNAKY && (k == 61 || k == 15659 || k == 15661 || k == 15658 || k == 15663 || k == 15653 || k == 15654 || k == 15740 || k == 15710 || k == 4013116 || k == 4013630)
+    return r.vyd[r.at] == ZNAKY && (k == 61 || k == 15659 || k == 15661);
+}
+
+fn shliakh(r: &mut R) {
+    vzhyty(r);
+    while r.pomylka == 0 && zisty(r, DVIDVOKR) {
+        vzhyty(r);
+    }
+}
+
+fn sufiksy(r: &mut R) {
+    let mut shche = true;
+    while r.pomylka == 0 && shche {
+        if zisty(r, KVL) {
+            vyraz(r, 0, true);
+            treba(r, KVP);
+        } else if zisty(r, KRAPKA) {
+            imia(r);
+            if znak(r, L) {
+                vidmova(r, 10);
+            }
+        } else {
+            shche = false;
+        }
+    }
+}
+
+// Інструкція з імені: або виклик, або присвоєння в змінну, поле чи елемент.
+fn diia(r: &mut R) {
+    let zirka = zisty(r, ZIRKA);
+    shliakh(r);
+    if !zirka && zisty(r, L) {
+        spysok(r, P);
+        treba(r, KRKOMA);
+        return;
+    }
+    sufiksy(r);
+    if pryvlasnennia(r) {
+        dali_(r);
+        vyraz(r, 0, true);
+        treba(r, KRKOMA);
+    } else {
+        vidmova(r, 2);
+    }
 }
 
 fn blok(r: &mut R) {
@@ -534,13 +588,6 @@ fn blok(r: &mut R) {
             vyraz(r, 0, true);
             treba(r, KRKOMA);
         } else if zisty_slovo(r, W_WHILE) {
-            vyraz(r, 0, false);
-            blok(r);
-        } else if zisty_slovo(r, W_FOR) {
-            ogolosyty(r);
-            treba_slovo(r, W_IN);
-            vyraz(r, 0, false);
-            treba(r, DVIKRAPKY);
             vyraz(r, 0, false);
             blok(r);
         } else if slovo(r, W_IF) {
@@ -564,14 +611,7 @@ fn blok(r: &mut R) {
             treba(r, P);
             treba(r, KRKOMA);
         } else {
-            vyraz(r, 0, true);
-            if pryvlasnennia(r) {
-                dali_(r);
-                vyraz(r, 0, true);
-            }
-            if !znak(r, FP) {
-                treba(r, KRKOMA);
-            }
+            diia(r);
         }
     }
     r.hlybyna -= 1;
@@ -607,35 +647,25 @@ fn diia_rivnia(r: &R, riven: u32) -> bool {
         return k == 15677 || k == 15649 || k == 60 || k == 62 || k == 15676 || k == 15678;
     }
     if riven == 3 {
-        return k == 124;
-    }
-    if riven == 4 {
-        return k == 94;
-    }
-    if riven == 5 {
-        return k == 38;
-    }
-    if riven == 6 {
-        return k == 15420 || k == 15934;
-    }
-    if riven == 7 {
         return k == 43 || k == 45;
     }
-    if riven == 8 {
+    if riven == 4 {
         return k == 42 || k == 47 || k == 37;
     }
-    false
+    return false;
 }
 
 fn vyraz(r: &mut R, riven: u32, zapysy: bool) {
-    if riven == 9 {
+    if riven == 5 {
         unarnyi(r, zapysy);
         return;
     }
     vyraz(r, riven + 1, zapysy);
-    while r.pomylka == 0 && diia_rivnia(r, riven) {
+    let mut shche = true;
+    while r.pomylka == 0 && shche && diia_rivnia(r, riven) {
         dali_(r);
         vyraz(r, riven + 1, zapysy);
+        shche = riven != 2;
     }
 }
 
@@ -649,22 +679,7 @@ fn unarnyi(r: &mut R, zapysy: bool) {
         unarnyi(r, zapysy);
     } else {
         pervynnyi(r, zapysy);
-        let mut shche = true;
-        while r.pomylka == 0 && shche {
-            if zisty(r, L) {
-                spysok(r, P);
-            } else if zisty(r, KVL) {
-                vyraz(r, 0, true);
-                treba(r, KVP);
-            } else if zisty(r, KRAPKA) {
-                imia(r);
-                if znak(r, L) {
-                    vidmova(r, 10);
-                }
-            } else {
-                shche = false;
-            }
-        }
+        sufiksy(r);
     }
     r.hlybyna -= 1;
 }
@@ -695,18 +710,23 @@ fn pervynnyi(r: &mut R, zapysy: bool) {
         } else {
             treba(r, KVP);
         }
+    } else if vyd == IMIA && r.kod[r.at] >= W_I8 && r.kod[r.at] <= W_USIZE && r.vyd[r.at + 1] == ZNAKY && r.kod[r.at + 1] == DVIDVOKR {
+        dali_(r);
+        dali_(r);
+        treba_slovo(r, W_FROM);
+        treba(r, L);
+        vyraz(r, 0, true);
+        treba(r, P);
     } else {
-        vzhyty(r);
-        while r.pomylka == 0 && zisty(r, DVIDVOKR) {
-            vzhyty(r);
-        }
-        if zapysy && zisty(r, FL) {
+        shliakh(r);
+        if zisty(r, L) {
+            spysok(r, P);
+        } else if zapysy && zisty(r, FL) {
             let mut shche = true;
             while r.pomylka == 0 && shche && !znak(r, FP) {
                 imia(r);
-                if zisty(r, DVOKR) {
-                    vyraz(r, 0, true);
-                }
+                treba(r, DVOKR);
+                vyraz(r, 0, true);
                 shche = zisty(r, KOMA);
             }
             treba(r, FP);
@@ -734,6 +754,8 @@ fn pokazaty(r: &R) {
         println!("поза ядром, рядок {n}: надто глибока вкладеність");
     } else if r.prychyna == 9 {
         println!("поза ядром, рядок {n}: програма більша за таблиці перевірника");
+    } else if r.prychyna == 11 {
+        println!("поза ядром, рядок {n}: нема fn main()");
     } else {
         println!("поза ядром, рядок {n}: виклик методу не входить у ядро");
     }
@@ -757,6 +779,7 @@ fn main() {
         vzhyto: [0usize; 8192],
         vzhytkiv: 0,
         hlybyna: 0,
+        ye_main: false,
     };
     r.n = chytaty(&mut r.t);
     rozbyty(&mut r);

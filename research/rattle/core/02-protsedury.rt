@@ -1,6 +1,6 @@
 #![dialect(Checked)]
 fn kvadrat(x: u64) -> u64 {
-    x * x
+    return x * x;
 }
 fn zbilshyty(x: &mut u64) {
     *x += 1;

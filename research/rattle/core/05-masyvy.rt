@@ -6,7 +6,7 @@ fn suma(a: &[u32; 4]) -> u32 {
         s += a[i];
         i += 1;
     }
-    s
+    return s;
 }
 fn main() {
     let mut a = [0u32; 4];
