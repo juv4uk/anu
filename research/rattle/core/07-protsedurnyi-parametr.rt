@@ -1,0 +1,10 @@
+#![dialect(Checked)]
+fn podvoity(x: u32) -> u32 {
+    x * 2
+}
+fn zastosuvaty(f: fn(u32) -> u32, x: u32) -> u32 {
+    f(x)
+}
+fn main() {
+    println!("{}", zastosuvaty(podvoity, 21));
+}

@@ -1,0 +1,10 @@
+#![dialect(Checked)]
+mod heometriia {
+    pub fn ploshcha(a: u32, b: u32) -> u32 {
+        a * b
+    }
+}
+use heometriia::ploshcha;
+fn main() {
+    println!("{}", ploshcha(6, 7));
+}

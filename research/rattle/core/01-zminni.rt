@@ -1,0 +1,9 @@
+#![dialect(Checked)]
+const MEZHA: u32 = 10;
+fn main() {
+    let a: u32 = 3;
+    let mut b = a;
+    b += MEZHA;
+    let tak: bool = b > a;
+    println!("{b} {tak}");
+}

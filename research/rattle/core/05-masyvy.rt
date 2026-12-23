@@ -1,0 +1,16 @@
+#![dialect(Checked)]
+fn suma(a: &[u32; 4]) -> u32 {
+    let mut s = 0;
+    let mut i = 0usize;
+    while i < 4 {
+        s += a[i];
+        i += 1;
+    }
+    s
+}
+fn main() {
+    let mut a = [0u32; 4];
+    a[2] = 40;
+    a[0] = 2;
+    println!("{}", suma(&a));
+}
