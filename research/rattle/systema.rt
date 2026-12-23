@@ -1,0 +1,24 @@
+
+// Єдині двері ядра назовні (за Віртом: модуль SYSTEM). Дописується до програми core.sh.
+mod systema {
+    #![dialect(Rust)]
+    use std::io::Read;
+
+    /// Читає весь стандартний ввід у `buf` і повертає кількість байтів.
+    /// Якщо ввід не вміщається, зупиняє програму, а не обрізає мовчки.
+    pub fn chytaty(buf: &mut [u8; 65536]) -> usize {
+        let mut input = std::io::stdin();
+        let mut n = 0;
+        while n < 65536 {
+            let got = input.read(&mut buf[n..]).expect("не вдалося прочитати ввід");
+            if got == 0 {
+                return n;
+            }
+            n += got;
+        }
+        let mut more = [0u8; 1];
+        let got = input.read(&mut more).expect("не вдалося прочитати ввід");
+        assert!(got == 0, "ввід більший за 65536 байтів");
+        n
+    }
+}

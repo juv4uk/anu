@@ -29,6 +29,7 @@ import re
 import sys
 
 INTS = {s + w for s in "iu" for w in ("8", "16", "32", "64", "size")}
+SYSTEM = {"systema", "chytaty"}  # єдині двері назовні: systema.rt
 KEYWORDS = {
     "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum", "extern",
     "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub",
@@ -66,7 +67,7 @@ class Parser:
             position = match.end()
         self.tokens.append(("end", "кінець файла", line))
         self.at = 0
-        self.declared = set()
+        self.declared = set(SYSTEM)
         self.used = []
 
     def peek(self):
@@ -97,7 +98,10 @@ class Parser:
         return self.take()
 
     def declare(self):
-        self.declared.add(self.name())
+        name = self.name()
+        if name in SYSTEM:
+            self.fail(f"ім'я {name!r} належить модулю systema")
+        self.declared.add(name)
 
     def use_name(self):
         line = self.tokens[self.at][2]

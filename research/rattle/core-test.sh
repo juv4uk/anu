@@ -14,6 +14,10 @@ done <<'T'
 06-moduli.rt|42
 07-protsedurnyi-parametr.rt|42
 T
+got=$(bash ../core.sh 08-chytach.rt < 08-chytach.rt 2>/tmp/core.log)
+case $got in "дужки в порядку"*) echo "так  08-chytach.rt (сам себе): $got";; *) echo "НІ   08-chytach.rt: '$got'"; bad=1;; esac
+head -c 70000 /dev/zero | bash ../core.sh 08-chytach.rt >/tmp/big.out 2>&1; c=$?
+if [ $c -ne 0 ]; then echo "так  завеликий ввід зупиняє програму, код $c"; else echo "НІ   завеликий ввід прийнято"; bad=1; fi
 for f in zaboroneno/*.rt; do
   if why=$(python3 -I ../core_check.py "$f" 2>&1); then echo "НІ   $f: прийнято, а мало відхилитись"; bad=1; else echo "так  $f: $why"; fi
 done
