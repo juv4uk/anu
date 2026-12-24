@@ -1,6 +1,6 @@
-# Report of the small core
+# Report of the Anu language
 
-The small core is a subset of Rust: every core program is a Rust program. The
+Anu is a subset of Rust: every core program is a Rust program. The
 form is defined by `hramatyka.ebnf` (shown below), the meaning by this report.
 
 ## 1. Program

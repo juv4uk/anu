@@ -103,6 +103,23 @@ def forma():
     report("--opys містить звіт, граматику й 11 прикладів", "" if ok else "чогось бракує")
 
 
+def command():
+    """Команда anu: check не запускає, відмова показує рядок і стрілку."""
+    anu = os.path.join(HERE, "anu.py")
+    with tempfile.TemporaryDirectory() as folder:
+        for name, program, code, part in (
+                ("check приймає й не запускає", 'fn main() {\n    println!("run");\n}\n', 0, "ok"),
+                ("check: поза ядром", "fn main() {\n    for i in 0..3 { }\n}\n", 1, "\n        for i in 0..3 { }\n        ^"),
+                ("check: відмова компілятора", "fn main() {\n    let x: u32 = true;\n}\n", 2, "u32")):
+            path = os.path.join(folder, "p.rt")
+            with open(path, "w", encoding="utf-8", newline="\n") as target:
+                target.write(program)
+            done = run([sys.executable, anu, "check", path])
+            said = (done.stdout + done.stderr).decode("utf-8", "replace").replace("\r\n", "\n")
+            good = done.returncode == code and part in said and "run\n" not in said
+            report("anu " + name, "" if good else f"код {done.returncode}: {said[:300]!r}")
+
+
 def behaviour():
     paths = sorted(glob.glob(os.path.join(HERE, "semantics", "*.rt")) + glob.glob(os.path.join(HERE, "core", "[01]*.rt")))
     for path in paths:
@@ -273,6 +290,7 @@ if __name__ == "__main__":
     if sys.argv[1:] != ["--forma"]:
         print(f"компілятор: {core.COMPILER}")
         behaviour()
+        command()
         advice()
         if core.COMPILER == "rustc":
             messages()

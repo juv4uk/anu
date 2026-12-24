@@ -40,7 +40,7 @@
 Окремо від компілятора `cml` у [`research/rattle/`](research/rattle/CORE.md) росте мала мова для агентів: підмножина Rust за принципами Вірта ([ADR-007](docs/decisions/2026-12-23-rattle-core-subset.md)). Вона не змінює ні семантику SENS, ні IR чи backend `cml`.
 
 - Основний компілятор - `rustc`, другий - Rattle (чужа мова, Apache-2.0); обидва перевіряються в [CI](.github/workflows/rattle-core.yml).
-- Мова сама розповідає про себе: `python research/rattle/core.py --opys`; типові помилки компілятора дають пораду, як написати правильно.
+- Мова сама розповідає про себе: `python research/rattle/anu.py help`; типові помилки компілятора дають пораду, як написати правильно.
 - Два перевірники (еталон і написаний самим ядром) та випадкове порівняння з обчисленням у Python. Це перевірки, а не доведення.
 - Rattle [доводить](research/rattle/verify/README.md) вимоги й обіцянки малих процедур, записані звичайним `assert!`.
 - Дві задачі із SENS дали той самий результат, що й оригінали: [розстановки D3](research/rattle/sens-d3/README.md) і [розставляч функцій](research/rattle/sens-placer/README.md). Вони нічого не ратифікують.

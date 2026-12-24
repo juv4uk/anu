@@ -1,4 +1,6 @@
-# Мале ядро за принципами Вірта
+# Anu: мале ядро за принципами Вірта
+
+Назва - санскритське अणु, найменше, атом (і «А ну!»). Команда - `anu.py`.
 
 Підмножина мови Rust, яку визначають звіт і граматика, а не компілятор
 ([ADR-007](../../docs/decisions/2026-12-23-rattle-core-subset.md)). Почалося з
@@ -13,15 +15,18 @@
 ## Мова про себе
 
 Одна команда видає повний опис: граматику, чого нема і як писати замість того,
-читання вводу та вісім робочих прикладів. Репозиторій агентові читати не треба.
+читання вводу та робочі приклади. Репозиторій агентові читати не треба.
 
 ```powershell
-python C:/Users/juv4u/Documents/GitHub/cml/research/rattle/core_check.py --opys
+python C:/Users/juv4u/Documents/GitHub/cml/research/rattle/anu.py help
 ```
+
+Перевірити без запуску - `anu.py check програма.rt`. Відмова показує сам рядок і
+стрілку під стовпцем. Коди виходу: 0 - гаразд, 1 - поза ядром, 2 - компілятор.
 
 Повідомлення про помилки - англійською, бо їх читають агенти. Українською:
 `$env:CORE_LANG = "uk"` (Linux: `CORE_LANG=uk`). Перевірник, написаний ядром,
-оточення не читає й говорить лише англійською. Опис (`--opys`) теж
+оточення не читає й говорить лише англійською. Опис (`anu.py help`) теж
 англійський: його звіт - [ZVIT.en.md](ZVIT.en.md), український
 [ZVIT.md](ZVIT.md). Обидва мусять говорити про той самий код, це перевіряє
 `testy.py`.
@@ -78,7 +83,7 @@ python C:/Users/juv4u/Documents/GitHub/cml/research/rattle/testy.py
 Запустити власну програму:
 
 ```powershell
-python C:/Users/juv4u/Documents/GitHub/cml/research/rattle/core.py C:/Users/juv4u/Documents/GitHub/cml/research/rattle/core/01-variables.rt
+python C:/Users/juv4u/Documents/GitHub/cml/research/rattle/anu.py C:/Users/juv4u/Documents/GitHub/cml/research/rattle/core/01-variables.rt
 ```
 
 Другий компілятор, Rattle (лише Linux):

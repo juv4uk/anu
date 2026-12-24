@@ -427,8 +427,12 @@ def describe():
            t("## Чого нема і як писати замість того", "## What is missing and what to write instead"), ""]
     out += [f"- {token}: {t(*advice)}" for token, advice in HINTS.items()]
     out += ["", t("## Як запускати", "## How to run"), "",
-            t("python core.py програма.rt   - перевірити, зібрати, запустити; ввід - зі стандартного входу.",
-              "python core.py program.rt   - check, build, run; input comes from standard input."),
+            t("python anu.py check програма.rt   - лише перевірити (друкує ok); стандартний ввід не читає.",
+              "python anu.py check program.rt   - check only (prints ok); does not read standard input."),
+            t("python anu.py програма.rt   - перевірити, зібрати, запустити; ввід - зі стандартного входу.",
+              "python anu.py program.rt   - check, build, run; input comes from standard input."),
+            t("Коди виходу: 0 - гаразд, 1 - поза ядром, 2 - відмова компілятора, інше - зупинено під час роботи.",
+              "Exit codes: 0 ok, 1 outside core, 2 compiler error, anything else - stopped while running."),
             t("Відмова «поза ядром, рядок N: стовпець M: ...» - від перевірника форми; "
               "інші помилки (типи, позики) - від компілятора.",
               "A refusal \"outside core, line N: column M: ...\" comes from the form checker; "

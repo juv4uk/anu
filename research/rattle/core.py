@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
-"""Перевірити, зібрати й запустити програму ядра.
+"""Anu: перевірити, зібрати й запустити програму.
 
-    core.py програма.rt [аргументи...]   |   core.py --opys (опис мови)
+    anu.py help | anu.py check програма.rt | anu.py програма.rt [аргументи...]
+
+Коди виходу: 0 - гаразд, 1 - поза ядром, 2 - відмова компілятора,
+інше - програму зупинено під час роботи.
 
 Мова не залежить від компілятора. Типовий - rustc; CORE_KOMPILIATOR=rattle
 збирає компілятором Rattle (лише Linux x86-64).
@@ -120,22 +123,36 @@ def run(binary, stdin=None, arguments=(), timeout=None):
     return done.returncode, done.stdout, explain(done.returncode, done.stderr.decode("utf-8", "replace"))
 
 
+def pointed(error, source):
+    """Рядок програми й стрілка під стовпцем: агентові не треба перечитувати файл."""
+    found = re.match(r"(\d+): \D*?(\d+):", str(error))
+    if not found:
+        return ""
+    line = source.split("\n")[int(found[1]) - 1]
+    before = "".join(c if c == "\t" else " " for c in line[: int(found[2]) - 1])
+    return f"\n    {line}\n    {before}^"
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stderr.reconfigure(encoding="utf-8")
     sys.setrecursionlimit(20000)
-    if len(sys.argv) < 2:
-        sys.exit(t("виклик: core.py програма.rt [аргументи...]   або   core.py --opys (опис мови)",
-                   "usage: core.py program.rt [arguments...]   or   core.py --opys (language description)"))
-    if sys.argv[1] == "--opys":
+    arguments = sys.argv[1:]
+    only_check = arguments[:1] == ["check"]
+    if only_check:
+        del arguments[0]
+    if arguments[:1] in (["help"], ["--opys"]) and not only_check:
         print(describe())
         return
-    place = str
+    if not arguments:
+        sys.exit(t("виклик: anu.py help (опис мови) | anu.py check програма.rt | anu.py програма.rt [аргументи...]",
+                   "usage: anu.py help (the language) | anu.py check program.rt | anu.py program.rt [arguments...]"))
+    program, place, source = arguments[0], str, ""
     try:
-        source, place = assemble(sys.argv[1])
+        source, place = assemble(program)
         Parser(source).program()
     except Outside as error:
-        sys.exit(refusal(error, place))
+        sys.exit(refusal(error, place) + pointed(error, source))
     with tempfile.TemporaryDirectory() as folder:
         binary, message = build(source, folder)
         if not binary:
@@ -143,10 +160,13 @@ def main():
             print(re.sub(r"main\.r[st]:(\d+)", lambda m: place(int(m[1])).replace(t(", рядок ", ", line "), ":").replace(t("рядок ", "line "), t("рядок:", "line:")), short(message)), file=sys.stderr)
             if advise(message):
                 print(t("порада: ", "advice: ") + advise(message), file=sys.stderr)
-            sys.exit(1)
-        done = subprocess.run([binary, *sys.argv[2:]], stderr=subprocess.PIPE)
+            sys.exit(2)
+        if only_check:
+            print("ok")
+            return
+        done = subprocess.run([binary, *arguments[1:]], stderr=subprocess.PIPE)
         err = explain(done.returncode, done.stderr.decode("utf-8", "replace"))
-        sys.stderr.write(located(err, os.path.basename(sys.argv[1]), source, place))
+        sys.stderr.write(located(err, os.path.basename(program), source, place))
         sys.exit(done.returncode if done.returncode >= 0 else 128 - done.returncode)
 
 
