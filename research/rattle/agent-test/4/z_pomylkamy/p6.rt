@@ -1,0 +1,21 @@
+// Світлофор: червоний, зелений, жовтий по колу. Має надрукувати стан після 7 кроків: 1
+enum Kolir { Chervonyi, Zelenyi, Zhovtyi }
+
+fn dali(k: Kolir) -> Kolir {
+    match k {
+        Kolir::Chervonyi => Kolir::Zelenyi,
+        Kolir::Zelenyi => Kolir::Zhovtyi,
+        Kolir::Zhovtyi => Kolir::Chervonyi,
+    }
+}
+
+fn main() {
+    let mut k = Kolir::Chervonyi;
+    let mut i = 0u32;
+    loop {
+        if i == 7 { break; }
+        k = dali(k);
+        i += 1;
+    }
+    println!("{}", k as u32);
+}

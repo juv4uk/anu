@@ -1,0 +1,16 @@
+// Має надрукувати abc навпаки: cba
+fn obratno(s: [u8; 3]) -> [u8; 3] {
+    let mut r = [0u8; 3];
+    let mut i = 0usize;
+    while i < 3 {
+        r[i] = s[2 - i];
+        i += 1;
+    }
+    return r;
+}
+
+fn main() {
+    let s = *b"abc";
+    let r = obratno(s);
+    println!("{:?}", r);
+}

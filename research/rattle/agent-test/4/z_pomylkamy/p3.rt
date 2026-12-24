@@ -1,0 +1,17 @@
+// Має надрукувати найбільше з чисел: 9
+fn naibilshe(a: &[u32; 3]) -> u32 {
+    let mut m = 0u32;
+    let mut i = 0usize;
+    while i < a.len() {
+        if a[i] > m {
+            m = a[i];
+        }
+        i += 1;
+    }
+    m
+}
+
+fn main() {
+    let a = [3u32, 9, 2];
+    println!("{}", naibilshe(&a));
+}

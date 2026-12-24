@@ -1,0 +1,10 @@
+// Має надрукувати суму 1..100: 5050
+fn main() {
+    let suma = 0u64;
+    let mut i = 1u32;
+    while i <= 100 {
+        suma += i;
+        i += 1;
+    }
+    println!("{suma}");
+}

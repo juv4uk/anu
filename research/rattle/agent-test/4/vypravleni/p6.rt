@@ -1,0 +1,24 @@
+// Світлофор: червоний, зелений, жовтий по колу. Має надрукувати стан після 7 кроків: 1
+const CHERVONYI: u8 = 0;
+const ZELENYI: u8 = 1;
+const ZHOVTYI: u8 = 2;
+
+fn dali(k: u8) -> u8 {
+    if k == CHERVONYI {
+        return ZELENYI;
+    } else if k == ZELENYI {
+        return ZHOVTYI;
+    } else {
+        return CHERVONYI;
+    }
+}
+
+fn main() {
+    let mut k = CHERVONYI;
+    let mut i = 0u32;
+    while i < 7 {
+        k = dali(k);
+        i += 1;
+    }
+    println!("{}", u32::from(k));
+}

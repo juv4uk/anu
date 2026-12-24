@@ -1,0 +1,10 @@
+// Має надрукувати факторіал 10: 3628800
+fn main() {
+    let mut f = 1u64;
+    let mut i = 1u64;
+    while i < 11 {
+        f = f * i;
+        i += 1;
+    }
+    println!("{f}");
+}

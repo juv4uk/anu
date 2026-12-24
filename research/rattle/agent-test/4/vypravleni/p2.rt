@@ -1,0 +1,12 @@
+// Має надрукувати суму кодів знаків abc: 294
+const SLOVO: [u8; 3] = *b"abc";
+
+fn main() {
+    let mut suma = 0u32;
+    let mut i = 0usize;
+    while i < 3 {
+        suma += u32::from(SLOVO[i]);
+        i += 1;
+    }
+    println!("{suma}");
+}

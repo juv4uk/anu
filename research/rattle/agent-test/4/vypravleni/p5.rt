@@ -1,0 +1,30 @@
+// Має надрукувати два рядки: 30 і 3
+struct Sklad {
+    mistsia: [u32; 4],
+    k: usize,
+}
+
+fn poklasty(s: &mut Sklad, x: u32) {
+    s.mistsia[s.k] = x;
+    s.k += 1;
+}
+
+fn suma(s: &Sklad) -> u32 {
+    let mut r = 0u32;
+    let mut i = 0usize;
+    while i < s.k {
+        r += s.mistsia[i];
+        i += 1;
+    }
+    return r;
+}
+
+fn main() {
+    let mut s = Sklad { mistsia: [0u32; 4], k: 0 };
+    poklasty(&mut s, 5);
+    poklasty(&mut s, 10);
+    let t = suma(&s);
+    poklasty(&mut s, t);
+    println!("{}", suma(&s));
+    println!("{}", s.k);
+}

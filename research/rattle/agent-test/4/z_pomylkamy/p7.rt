@@ -1,0 +1,6 @@
+// Має надрукувати abc навпаки: cba
+fn main() {
+    let s = String::from("abc");
+    let r: String = s.chars().rev().collect();
+    println!("{r}");
+}
