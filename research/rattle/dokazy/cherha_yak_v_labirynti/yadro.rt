@@ -1,0 +1,27 @@
+// Черга з лабіринту, який написав агент (agent-test/3), з тими самими вимогами.
+const MISTKIST: usize = 10000;
+
+struct Cherha {
+    dani: [usize; MISTKIST],
+    holova: usize,
+    khvist: usize,
+}
+
+fn dodaty(q: &mut Cherha, x: usize) {
+    assert!(q.khvist < MISTKIST);
+    q.dani[q.khvist] = x;
+    q.khvist += 1;
+}
+
+fn vziaty(q: &mut Cherha) -> usize {
+    assert!(q.holova < q.khvist);
+    let x = q.dani[q.holova];
+    q.holova += 1;
+    return x;
+}
+
+fn main() {
+    let mut q = Cherha { dani: [0usize; MISTKIST], holova: 0, khvist: 0 };
+    dodaty(&mut q, 7);
+    println!("{}", vziaty(&mut q));
+}
