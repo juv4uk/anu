@@ -2,7 +2,7 @@ name: Докази Rattle (дослід)
 
 on:
   push:
-    paths: ['research/rattle/dokazy/**', 'research/rattle/dokaz.py', 'research/rattle/core*.py', '.github/workflows/rattle-proofs.yml']
+    paths: ['research/rattle/dokazy/**', 'research/rattle/dokaz.py', 'research/rattle/kontrpryklad.py', 'research/rattle/core*.py', '.github/workflows/rattle-proofs.yml']
   workflow_dispatch:
 
 permissions:
@@ -58,3 +58,10 @@ jobs:
             echo "::group::$name"; grep -vE '^\s*$' $name.log | tail -n 40; echo "::endgroup::"
           done
           cat result.md; cat result.md >> "$GITHUB_STEP_SUMMARY"
+          # де й на яких значеннях не доведено: видно з `gh run view`, без журналу
+          shopt -s nullglob
+          python3 "$GITHUB_WORKSPACE/research/rattle/kontrpryklad.py" *.log > kontrpryklady.txt
+          if [ -s kontrpryklady.txt ]; then
+            { echo; echo '```'; cat kontrpryklady.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice title=Контрприклади::$(sed 's/%/%25/g' kontrpryklady.txt | sed -z 's/\n/%0A/g')"
+          fi

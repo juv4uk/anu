@@ -20,6 +20,7 @@ failed = []
 sys.path.insert(0, HERE)
 import core  # noqa: E402
 import dokaz  # noqa: E402
+import kontrpryklad  # noqa: E402
 from core_check import advise, assemble  # noqa: E402
 
 
@@ -65,6 +66,22 @@ def witnesses():
         report("свідок " + " ; ".join(conditions), "" if got == expected else f"чекали {expected}, маємо {got}")
     types, plain = dokaz.parameters("struct V { a: u32, b: u32 }", "(v: &mut V)", ["v.a <= v.b"])
     report("свідок для полів запису", "" if dokaz.witness(plain, types) else "нема свідка для v.a <= v.b")
+
+
+def counterexample():
+    """Контрприклад із журналу Rattle мусить читатися одним рядком (ADR-008)."""
+    log = "\n".join([
+        "error: `dilyty` has goals that its tactic doesn't prove",
+        " --> nema/lib.rt:4:1",
+        "    goal nonzero_div-result, line 5 : 0 < args.b",
+        "      -- fails, at `known.args.b` = `0`, `Prim.div known.args.x 2` = `7`",
+        "      -- at `known.args.a` = `3`",
+        "    if a goal is false, fix the code",
+        "      -- `known.args.z` = `9`",
+    ])
+    expected = ["dilyty, lib.rt:5 (nonzero_div-result): хибно, коли b = 0, a = 3"]
+    got = list(kontrpryklad.lines(log))
+    report("контрприклад одним рядком", "" if got == expected else f"маємо {got}")
 
 
 def forma():
@@ -143,6 +160,7 @@ if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     forma()
     witnesses()
+    counterexample()
     if sys.argv[1:] != ["--forma"]:
         print(f"компілятор: {core.COMPILER}")
         behaviour()
