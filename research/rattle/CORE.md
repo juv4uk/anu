@@ -69,8 +69,8 @@ wsl -d kali-linux -- env CORE_KOMPILIATOR=rattle python3 /mnt/c/Users/juv4u/Docu
 
 [fuzz.py](fuzz.py) будує випадкові програми й окремо рахує в Python, що вони
 мусять надрукувати і на якій дії зупинитися. Охоплено цілі типи, дії `+ - * / %`,
-порівняння, `if`, `while`, масив, `from`. Записи, позики, модулі й виклики тут
-не перевіряються.
+порівняння, `if`, `while`, масив, `from`, виклики процедур, записи та їх копії,
+позики `&mut`, `assert!`. Модулі, рекурсія й текст тут не перевіряються.
 
 ```powershell
 wsl -d kali-linux -- bash -c "cd /mnt/c/Users/juv4u/Documents/GitHub/cml/research/rattle && env CORE_KOMPILIATOR=rattle python3 fuzz.py 300 1"

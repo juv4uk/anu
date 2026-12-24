@@ -61,6 +61,29 @@ class Gen:
         self.vars = {f"v{i}": self.rng.choice(list(TYPES)) for i in range(self.rng.randint(4, 8))}
         self.array_type = self.rng.choice(list(TYPES))
         self.length = self.rng.randint(2, 5)
+        self.fields = {f"f{i}": self.rng.choice(list(TYPES)) for i in range(self.rng.randint(2, 3))}
+        self.pure, self.mutators = {}, {}  # процедури: f(x, y) -> T і m(&mut S, x)
+        self.items = []
+        for i in range(self.rng.randint(1, 3)):
+            t = self.rng.choice(list(TYPES))
+            source, node = self.body({"x": t, "y": t}, t)
+            self.items += [f"fn h{i}(x: {t}, y: {t}) -> {t} {{", f"    return {source};", "}"]
+            self.pure[f"h{i}"] = (t, node)
+        for i in range(self.rng.randint(1, 2)):
+            field = self.rng.choice(list(self.fields))
+            t = self.fields[field]
+            inner = {f"p.{f}": ft for f, ft in self.fields.items()} | {"x": t}
+            source, node = self.body(inner, t)
+            self.items += [f"fn m{i}(p: &mut S, x: {t}) {{", f"    p.{field} = {source};", "}"]
+            self.mutators[f"m{i}"] = (field, t, node)
+        self.vars.update({f"s.{f}": t for f, t in self.fields.items()})
+
+    def body(self, inner, t):
+        """Вираз усередині процедури: видно лише її параметри."""
+        outer, self.vars, self.inside = self.vars, inner, True
+        result = self.expr(t, 0)
+        self.vars, self.inside = outer, False
+        return result
 
     def literal(self, t):
         low, high = bounds(t)
@@ -89,7 +112,15 @@ class Gen:
             if narrow:
                 name = self.rng.choice(narrow)
                 return f"{t}::from({name})", ("var", name)
-        if choice < 0.52 and t == self.array_type:
+        inside = getattr(self, "inside", False)
+        if not inside and 0.4 <= choice < 0.48:
+            calls = [n for n, (rt, _) in self.pure.items() if rt == t]
+            if calls:
+                name = self.rng.choice(calls)
+                left, l = self.expr(t, depth + 1)
+                right, r = self.expr(t, depth + 1)
+                return f"{name}({left}, {right})", ("call", self.pure[name][1], l, r)
+        if not inside and choice < 0.52 and t == self.array_type:
             index = self.rng.randrange(self.length + (self.rng.random() < 0.03))
             return f"a[pick({index}usize)]", ("elem", index)
         if choice < 0.57 and TYPES[t][0] and same:
@@ -123,6 +154,26 @@ class Gen:
                 source, node = self.expr(t, 0)
                 text.append(f"{name} {op} {source};")
                 nodes.append(("assign", name, op, node, t))
+            elif kind < 0.49:
+                call = self.rng.choice(list(self.mutators))
+                field, ft, body = self.mutators[call]
+                source, node = self.expr(ft, 1)
+                # аргумент обчислюється заздалегідь: поки s позичений, читати його не можна
+                temp = f"t{self.rng.randrange(10**6)}"
+                text += [f"let {temp} = {source};", f"{call}(&mut s, {temp});"]
+                nodes.append(("mutate", field, list(self.fields), body, node))
+            elif kind < 0.52:
+                # копія запису: її зміна не чіпає оригінал
+                field = self.rng.choice(list(self.fields))
+                source, node = self.expr(self.fields[field], 1)
+                copy = f"c{self.rng.randrange(10**6)}"
+                text += [f"let mut {copy} = s;", f"{copy}.{field} = {source};",
+                         f'println!("{{}} {{}}", {copy}.{field}, s.{field});']
+                nodes.append(("copy", field, node))
+            elif kind < 0.535:
+                c, cn = self.cond(0)
+                text.append(f"assert!({c});")
+                nodes.append(("assert", cn))
             elif kind < 0.55:
                 index = self.rng.randrange(self.length)
                 source, node = self.expr(self.array_type, 0)
@@ -150,9 +201,11 @@ class Gen:
         start = {name: self.literal(t) for name, t in self.vars.items()}
         items = [self.literal(self.array_type) for _ in range(self.length)]
         body, nodes = self.statements(0, self.rng.randint(6, 16))
-        lines = ["fn pick(i: usize) -> usize {", "    return i;", "}",
-                 "fn main() {"]
-        lines += [f"    let mut {n}: {t} = {start[n][0]};" for n, t in self.vars.items()]
+        lines = ["#[derive(Clone, Copy)]", "struct S {"]
+        lines += [f"    {f}: {t}," for f, t in self.fields.items()]
+        lines += ["}", "fn pick(i: usize) -> usize {", "    return i;", "}"] + self.items + ["fn main() {"]
+        lines += [f"    let mut {n}: {t} = {start[n][0]};" for n, t in self.vars.items() if "." not in n]
+        lines.append("    let mut s = S { " + ", ".join(f"{f}: {start['s.' + f][0]}" for f in self.fields) + " };")
         lines.append(f"    let mut a: [{self.array_type}; {self.length}] = [{', '.join(x[0] for x in items)}];")
         lines += ["    " + x for x in body]
         for name in self.vars:
@@ -176,6 +229,9 @@ def value(node, env, array):
         return node[1]
     if kind == "var":
         return env[node[1]]
+    if kind == "call":
+        left = value(node[2], env, array)
+        return value(node[1], {"x": left, "y": value(node[3], env, array)}, array)
     if kind == "elem":
         if node[1] >= len(array):
             raise Panic("index out of bounds")
@@ -200,6 +256,18 @@ def execute(nodes, env, array, out):
             _, name, op, source, t = node
             result = value(source, env, array)
             env[name] = result if op == "=" else arith(op[0], env[name], result, t)
+        elif kind == "mutate":
+            _, field, fields, body, argument = node
+            inner = {f"p.{f}": env[f"s.{f}"] for f in fields}
+            inner["x"] = value(argument, env, array)
+            env[f"s.{field}"] = value(body, inner, array)
+        elif kind == "copy":
+            _, field, source = node
+            copied = value(source, env, array)
+            out += [str(copied), str(env[f"s.{field}"])]
+        elif kind == "assert":
+            if not value(node[1], env, array):
+                raise Panic("assertion failed")
         elif kind == "store":
             array[node[1]] = value(node[2], env, array)
         elif kind == "if":
