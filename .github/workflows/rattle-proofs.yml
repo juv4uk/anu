@@ -52,6 +52,8 @@ jobs:
             name=$(basename "$d"); expected=$(cat "$d/ochikuvano"); start=$SECONDS
             if bazel build --disk_cache=$HOME/.cache/rattle-disk --repository_cache=$HOME/.cache/rattle-repos //dokazy/$name:$name > $name.log 2>&1; then got=довести; else got=відхилити; fi
             if grep -qE 'missing input file|no such (target|package)|Error in ' $name.log; then got=помилка-збірки; fi
+            # вимоги, яким нічого не відповідає, роблять доказ порожнім
+            if [ "$got" = довести ] && [ -f "$d/bez_svidka" ]; then got="не перевірено"; fi
             echo "| $name | $expected | $got | $((SECONDS-start)) |" >> result.md
             echo "::group::$name"; grep -vE '^\s*$' $name.log | tail -n 40; echo "::endgroup::"
           done

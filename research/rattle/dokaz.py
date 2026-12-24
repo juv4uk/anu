@@ -3,6 +3,10 @@
 
     dokaz.py            згенерувати крейти для всіх dokazy/*/yadro.rt
 
+Доказ із суперечливими вимогами порожній, тож для кожної процедури з вимогами
+шукається свідок: значення параметрів, на яких усі вимоги істинні. Нема свідка -
+пишеться файл bez_svidka, і CI не каже "довести".
+
 Правила перекладу, і більше нічого:
   * кожна процедура стає #[total] (не панікує й завершується);
   * assert! на самому початку процедури стають вимогами requires;
@@ -14,7 +18,10 @@
     Інваріант один, бо "і" тут з Prelude не взяти. Вигадане
     перекладачем Rattle теж перевіряє, тож хибного так не довести.
 """
+import ast
 import glob
+import itertools
+import operator
 import os
 import re
 import sys
@@ -131,7 +138,102 @@ def invariants(name, found):
     return text
 
 
-def translate(source, found=None):
+OPERATORS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
+             ast.Lt: operator.lt, ast.LtE: operator.le, ast.Gt: operator.gt, ast.GtE: operator.ge,
+             ast.Eq: operator.eq, ast.NotEq: operator.ne}
+
+
+def witness(conditions, types, constants=None):
+    """Значення параметрів, на яких усі умови істинні, або None, якщо таких не знайдено.
+
+    types: {параметр: тип}. Відповідь None безпечна: тоді доказ не зараховується.
+    Уміє числа, параметри, константи, порівняння, + - *, && ||; решту - ні.
+    """
+    constants = constants or {}
+    trees, names, numbers = [], set(), {0, 1, 2, 3}
+    for condition in conditions:
+        text = re.sub(r"\b(\d+)(?:[ui](?:8|16|32|64|size))\b", r"\1", condition)
+        if re.search(r"!(?!=)|[^\w\s()<>=!&|+*-]", text):
+            return None
+        try:
+            tree = ast.parse(" ".join(text.replace("&&", " and ").replace("||", " or ").split()), mode="eval").body
+        except SyntaxError:
+            return None
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Name) and node.id not in constants:
+                names.add(node.id)
+            if isinstance(node, ast.Constant):
+                numbers.add(node.value)
+        trees.append(tree)
+    numbers |= set(constants.values())
+    ranges = {}
+    for name in names:
+        kind = re.fullmatch(r"([ui])(8|16|32|64|size)|bool", types.get(name, ""))
+        if not kind:
+            return None
+        if types[name] == "bool":
+            ranges[name] = (False, True)
+            continue
+        width = 64 if kind[2] == "size" else int(kind[2])
+        ranges[name] = (0, 2 ** width - 1) if kind[1] == "u" else (-2 ** (width - 1), 2 ** (width - 1) - 1)
+    # проміжні результати мусять вміщатися в найвужчий тип: інакше це переповнення, а не свідок
+    low = max((r[0] for r in ranges.values() if r[1] is not True), default=-2 ** 63)
+    high = min((r[1] for r in ranges.values() if r[1] is not True), default=2 ** 64 - 1)
+
+    def value(node, env):
+        if isinstance(node, ast.Constant):
+            return node.value
+        if isinstance(node, ast.Name):
+            return env[node.id] if node.id in env else constants[node.id]
+        if isinstance(node, ast.BoolOp):
+            combine = all if isinstance(node.op, ast.And) else any
+            return combine(value(v, env) for v in node.values)
+        if isinstance(node, ast.BinOp):
+            result = OPERATORS[type(node.op)](value(node.left, env), value(node.right, env))
+            if not low <= result <= high:
+                raise OverflowError
+            return result
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+            return -value(node.operand, env)
+        if isinstance(node, ast.Compare) and len(node.ops) == 1:
+            return OPERATORS[type(node.ops[0])](value(node.left, env), value(node.comparators[0], env))
+        raise KeyError(node)
+
+    order = sorted(names)
+    candidates = []
+    for name in order:
+        least, most = ranges[name]
+        if most is True:
+            candidates.append([False, True])
+            continue
+        near = {n + d for n in numbers for d in (-1, 0, 1)} | {least, least + 1, most - 1, most}
+        candidates.append(sorted((v for v in near if least <= v <= most), key=abs))
+    for values in itertools.islice(itertools.product(*candidates), 200000):
+        env = dict(zip(order, values))
+        try:
+            if all(value(tree, env) is True for tree in trees):
+                return env
+        except OverflowError:
+            continue
+        except KeyError:
+            return None
+    return None
+
+
+def parameters(source, signature, conditions):
+    """Типи параметрів і умови, де поле запису v.a стало окремою змінною v__a."""
+    structs = {name: dict(re.findall(r"(\w+)\s*:\s*(\w+)", body))
+               for name, body in re.findall(r"\bstruct\s+(\w+)\s*\{([^}]*)\}", source)}
+    types = {}
+    for name, kind in re.findall(r"(\w+)\s*:\s*(?:&\s*(?:mut\s+)?)?(\w+)", signature):
+        types[name] = kind
+        for field, inner in structs.get(kind, {}).items():
+            types[f"{name}__{field}"] = inner
+            conditions = [re.sub(rf"\b{name}\.{field}\b", f"{name}__{field}", c) for c in conditions]
+    return types, conditions
+
+
+def translate(source, found=None, unwitnessed=None):
     Parser(source).program()  # перекладаємо лише те, що є в ядрі
     source = for_rattle(source)  # спершу це: далі з'являться знаки, яких ядро не знає
     starts = [0] + [m.end() for m in re.finditer("\n", source)]
@@ -150,13 +252,19 @@ def translate(source, found=None):
             continue
         unsigned = {tokens[k][0] for k in range(i + 3, body - 2)
                     if tokens[k + 1][0] == ":" and re.fullmatch(r"u(8|16|32|64|size)", tokens[k + 2][0])}
-        requires, j = "", body + 1
+        requires, j, conditions = "", body + 1, []
         while [t[0] for t in tokens[j:j + 3]] == ["assert", "!", "("]:
             condition, j = condition_of(source, tokens, j)
+            conditions.append(condition)
             requires += "".join(f"    requires {{ {clause} }}\n" for clause in clauses(condition, unsigned))
         if tokens[body - 2][0] == "->" and re.fullmatch(r"u(8|16|32|64|size)", tokens[body - 1][0]):
             unsigned |= {"result"}
         requires += "".join(f"    ensures {{ {clause} }}\n" for clause in promises(source, tokens, j, end, unsigned))
+        if conditions and unwitnessed is not None:
+            types, plain = parameters(source, source[tokens[i + 2][1]:tokens[body][1]], conditions)
+            constants = {n: int(v) for n, v in re.findall(r"\bconst (\w+)\s*:\s*\w+\s*=\s*(\d+)", source)}
+            if witness(plain, types, constants) is None:
+                unwitnessed.append(tokens[i + 1][0])
         loop = invariant_of(source, tokens, body, end)
         if loop and found is not None:
             found[tokens[i + 1][0]] = loop
@@ -178,8 +286,14 @@ def main():
     for path in sorted(glob.glob(os.path.join(HERE, "dokazy", "*", "yadro.rt"))):
         folder = os.path.dirname(path)
         name = os.path.basename(folder)
-        found = {}
-        write(os.path.join(folder, "src", "lib.rt"), translate(assemble(path)[0], found))
+        found, unwitnessed = {}, []
+        write(os.path.join(folder, "src", "lib.rt"), translate(assemble(path)[0], found, unwitnessed))
+        mark = os.path.join(folder, "bez_svidka")
+        if unwitnessed:
+            write(mark, "".join(f"{f}\n" for f in unwitnessed))
+            print(f"НЕ ПЕРЕВІРЕНО {name}: нема значень, на яких вимоги істинні: {', '.join(unwitnessed)}")
+        elif os.path.exists(mark):
+            os.remove(mark)
         written = os.path.join(folder, "proofs", "Invariants.antt")
         if found:
             write(written, invariants(name, found))

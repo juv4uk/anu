@@ -19,6 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 failed = []
 sys.path.insert(0, HERE)
 import core  # noqa: E402
+import dokaz  # noqa: E402
 from core_check import advise, assemble  # noqa: E402
 
 
@@ -51,6 +52,19 @@ def report(name, problem):
 
 def check(path):
     return run([sys.executable, os.path.join(HERE, "core_check.py"), path])
+
+
+def witnesses():
+    """Свідок вимог: порожні вимоги не мусять ставати доказом (ADR-008)."""
+    u = {"x": "u32", "y": "u32", "a": "[u32;4]"}
+    cases = [(["x < 1", "1 < x"], None), (["x < 1"], {"x": 0}), (["x > 98 && x < 100"], {"x": 99}),
+             (["x < y", "y < 2"], {"x": 0, "y": 1}), (["x + 10 < 5"], None), (["x > 4294967295"], None),
+             (["x != 0"], {"x": 1}), (["a[0] < 1"], None), (["x == 12345"], {"x": 12345})]
+    for conditions, expected in cases:
+        got = dokaz.witness(conditions, u)
+        report("свідок " + " ; ".join(conditions), "" if got == expected else f"чекали {expected}, маємо {got}")
+    types, plain = dokaz.parameters("struct V { a: u32, b: u32 }", "(v: &mut V)", ["v.a <= v.b"])
+    report("свідок для полів запису", "" if dokaz.witness(plain, types) else "нема свідка для v.a <= v.b")
 
 
 def forma():
@@ -128,6 +142,7 @@ def self_checker():
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     forma()
+    witnesses()
     if sys.argv[1:] != ["--forma"]:
         print(f"компілятор: {core.COMPILER}")
         behaviour()
