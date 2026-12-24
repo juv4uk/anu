@@ -1,0 +1,117 @@
+// Найкоротший шлях у лабіринті: пошук у ширину.
+use systema::read_stdin;
+use systema::write_stdout;
+
+mod cherha {
+    pub const MISTKIST: usize = 10000;
+
+    // Кожна клітинка потрапляє в чергу щонайбільше раз, тож кільце не потрібне.
+    pub struct Cherha {
+        dani: [usize; MISTKIST],
+        holova: usize,
+        khvist: usize,
+    }
+
+    pub fn nova() -> Cherha {
+        return Cherha { dani: [0usize; MISTKIST], holova: 0, khvist: 0 };
+    }
+
+    pub fn porozhnia(q: &Cherha) -> bool {
+        assert!(q.holova <= q.khvist);
+        return q.holova == q.khvist;
+    }
+
+    pub fn dodaty(q: &mut Cherha, x: usize) {
+        assert!(q.khvist < MISTKIST);
+        q.dani[q.khvist] = x;
+        q.khvist += 1;
+    }
+
+    pub fn vziaty(q: &mut Cherha) -> usize {
+        assert!(q.holova < q.khvist);
+        let x = q.dani[q.holova];
+        q.holova += 1;
+        return x;
+    }
+}
+
+use cherha::Cherha;
+use cherha::nova;
+use cherha::porozhnia;
+use cherha::dodaty;
+use cherha::vziaty;
+
+// 100 рядків по 100 знаків і переведення рядка
+const POLE: usize = 10100;
+
+fn prokhidna(c: u8) -> bool {
+    return c == b'.' || c == b'S' || c == b'E';
+}
+
+// batko[p] == 0 - ще не бачили; інакше це попередня клітинка плюс один.
+fn vidvidaty(tekst: &[u8; 65536], umova: fn(u8) -> bool, q: &mut Cherha, batko: &mut [usize; POLE], zvidky: usize, kudy: usize) {
+    if umova(tekst[kudy]) && batko[kudy] == 0 {
+        batko[kudy] = zvidky + 1;
+        dodaty(q, kudy);
+    }
+}
+
+fn main() {
+    let mut tekst = [0u8; 65536];
+    let mut n = read_stdin(&mut tekst);
+    if n > 0 && tekst[n - 1] != b'\n' {
+        tekst[n] = b'\n';
+        n += 1;
+    }
+    let mut krok = 0usize;
+    while krok < n && tekst[krok] != b'\n' {
+        krok += 1;
+    }
+    krok += 1;
+    let mut s = 0usize;
+    let mut e = 0usize;
+    let mut i = 0usize;
+    while i < n {
+        if tekst[i] == b'S' {
+            s = i;
+        } else if tekst[i] == b'E' {
+            e = i;
+        }
+        i += 1;
+    }
+
+    let mut q = nova();
+    let mut batko = [0usize; POLE];
+    batko[s] = s + 1;
+    dodaty(&mut q, s);
+    while !porozhnia(&q) && batko[e] == 0 {
+        let p = vziaty(&mut q);
+        if p > 0 && tekst[p - 1] != b'\n' {
+            vidvidaty(&tekst, prokhidna, &mut q, &mut batko, p, p - 1);
+        }
+        // '\n' непрохідний, тож вправо перевіряти рядок не треба
+        vidvidaty(&tekst, prokhidna, &mut q, &mut batko, p, p + 1);
+        if p >= krok {
+            vidvidaty(&tekst, prokhidna, &mut q, &mut batko, p, p - krok);
+        }
+        if p + krok < n {
+            vidvidaty(&tekst, prokhidna, &mut q, &mut batko, p, p + krok);
+        }
+    }
+
+    if batko[e] == 0 {
+        println!("нема шляху");
+        return;
+    }
+    let mut dovzhyna = 0u32;
+    let mut p = e;
+    while p != s {
+        p = batko[p] - 1;
+        dovzhyna += 1;
+        if p != s {
+            tekst[p] = b'*';
+        }
+    }
+    println!("{dovzhyna}");
+    write_stdout(&tekst, n);
+}
