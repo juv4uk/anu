@@ -37,10 +37,12 @@ def words(text):
     return [w for w in found if len(w) > 1 and w not in STOP]  # одна літера (`f`, `n`) не слово
 
 
-def functions(library):
+def functions(library, skip=None):
     """{(назва, опис)} усіх задокументованих функцій; приклади коду в описі пропущено."""
     found = set()
     for path in glob.glob(os.path.join(library, "**", "*.rs"), recursive=True):
+        if skip and skip in path:
+            continue
         with open(path, encoding="utf-8", errors="replace") as source:
             doc, fenced = [], False
             for line in source:
@@ -60,6 +62,12 @@ def functions(library):
                     if not re.match(r"[\w\"=,()\[\] ]*[\]),]$", text):
                         doc, fenced = [], False
     return found
+
+
+def library_path():
+    """Тека з вихідним кодом стандартної бібліотеки (компонент rust-src)."""
+    root = subprocess.check_output(["rustc", "--print", "sysroot"], text=True).strip()
+    return os.path.join(root, "lib", "rustlib", "src", "rust", "library")
 
 
 class Reader:
@@ -103,9 +111,7 @@ class Reader:
 
 def main():
     check()
-    library = sys.argv[1] if sys.argv[1:] else os.path.join(
-        subprocess.check_output(["rustc", "--print", "sysroot"], text=True).strip(),
-        "lib", "rustlib", "src", "rust", "library")
+    library = sys.argv[1] if sys.argv[1:] else library_path()
     pairs = functions(library)
     if len(pairs) < 1000:
         sys.exit(f"замало описів ({len(pairs)}): чи є компонент rust-src у {library}?")

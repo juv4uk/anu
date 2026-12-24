@@ -2,7 +2,7 @@ name: Слабкий читач (дослід)
 
 on:
   push:
-    paths: ['research/rattle/chytach/*.py', '.github/workflows/slabkyi-chytach.yml']
+    paths: ['research/rattle/chytach/ispyt.py', 'research/rattle/chytach/slovnyk.py', '.github/workflows/slabkyi-chytach.yml']
   workflow_dispatch:
 
 permissions:

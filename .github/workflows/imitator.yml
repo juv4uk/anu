@@ -1,0 +1,43 @@
+name: Імітатор читача (дослід)
+
+on:
+  push:
+    paths: ['research/rattle/chytach/uchytel.py', 'research/rattle/chytach/uchen.py', '.github/workflows/imitator.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  MODEL: Qwen/Qwen2.5-0.5B-Instruct
+  REVISION: 7ae557604adf67be50417f59c2c2f167def9a775
+
+jobs:
+  distil:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Бібліотеки й документація Rust
+        run: |
+          pip install --quiet torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+          pip install --quiet transformers==4.46.3
+          rustup component add rust-src
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-${{ env.REVISION }}
+      - name: Учитель відповідає
+        run: python3 research/rattle/chytach/uchytel.py "$MODEL" "$REVISION" vidpovidi.jsonl
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vidpovidi-uchytelia
+          path: vidpovidi.jsonl
+      - name: Учень вчиться й складає перевірку
+        run: |
+          python3 research/rattle/chytach/uchen.py vidpovidi.jsonl | tee imitator.md
+          cat imitator.md >> "$GITHUB_STEP_SUMMARY"
+        shell: bash -eo pipefail {0}
