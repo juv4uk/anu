@@ -65,3 +65,11 @@ jobs:
             { echo; echo '```'; cat kontrpryklady.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
             echo "::notice title=Контрприклади::$(sed 's/%/%25/g' kontrpryklady.txt | sed -z 's/\n/%0A/g')"
           fi
+          # вироки видно на сторінці запуску без входу; розбіжність із очікуваним валить роботу
+          awk -F'|' 'NR>2 { gsub(/^ +| +$/,"",$2); gsub(/^ +| +$/,"",$3); gsub(/^ +| +$/,"",$4)
+                            printf "%s=%s%s\n", $2, $4, ($3==$4 ? "" : " (чекали " $3 ")") }' result.md > vyroky.txt
+          echo "::notice title=Вироки::$(sed -z 's/\n/; /g' vyroky.txt)"
+          if grep -q 'чекали' vyroky.txt; then
+            echo "::error title=Вирок не той::$(grep 'чекали' vyroky.txt | sed -z 's/\n/; /g')"
+            exit 1
+          fi
