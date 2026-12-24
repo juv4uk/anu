@@ -1,4 +1,4 @@
-// паніка: не вміщається в u32
+// паніка: assertion failed
 use systema::u32_z_usize;
 
 fn main() {
