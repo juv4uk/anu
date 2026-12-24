@@ -30,6 +30,10 @@ program; the operations are `u12_add`, `u12_sub`, `u12_mul`, `u12_div`,
 `u12_rem`, while `u12_new` and `u12_get` create and read (see example
 13-narrow-types.anu).
 
+A packed array is `mod packed_u12x8;`: 8 numbers of 12 bits in 12 bytes, with
+`u12x8_new`, `u12x8_get`, `u12x8_set` (see example 14-packed-array.anu). It saves
+memory, and each operation costs more than with an ordinary array.
+
 Prefer to write the type of a number: `5u32`, `let x: u64 = 5;`.
 
 `b'a'` is one ASCII character as a `u8` number (`b'\n'`, `b'\''`, `b'\x41'`).

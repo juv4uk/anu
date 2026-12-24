@@ -238,6 +238,55 @@ def narrow(name):
     return text
 
 
+def packed(name):
+    """Щільний масив: `mod packed_u12x8;` - 8 чисел по 12 бітів у 12 байтах.
+
+    Ширина 1..57, довжина до 65536, разом не більше 64 КіБ. Звуження в ядрі нема, тож
+    байт і значення складаються з бітів порівняннями; дій у system це не потребує.
+    """
+    found = re.fullmatch(r"packed_u([1-9]\d?)x([1-9]\d{0,4})", name)
+    if not found:
+        return ""
+    bits, count = int(found[1]), int(found[2])
+    size = (bits * count + 7) // 8
+    if bits > 57 or count > 65536 or size > 65536:
+        return ""
+    kind, base = f"u{bits}x{count}", "u" + str(next(w for w in (8, 16, 32, 64) if bits <= w))
+    span = (bits + 14) // 8  # байтів, які зачіпає одне число при зсуві до 7 бітів
+
+    def split(into, width):  # u64 -> вужчий тип, біт за бітом
+        return (f"fn {kind}_{into}(x: u64) -> {into} {{\n    let mut rest = x;\n    let mut out = 0{into};\n"
+                f"    let mut weight = {2 ** (width - 1)}u64;\n    let mut digit = {2 ** (width - 1)}{into};\n"
+                f"    let mut k = 0u32;\n    while k < {width}u32 {{\n        if rest >= weight {{\n"
+                f"            rest -= weight;\n            out += digit;\n        }}\n"
+                f"        weight = weight / 2u64;\n        digit = digit / 2{into};\n        k += 1u32;\n    }}\n"
+                f"    return out;\n}}\n")
+
+    # спільний початок get і set: перевірка, байти числа як одне u64 і вага його першого біта
+    load = (f"    assert!(i < {count}usize);\n    let at = i * {bits}usize / 8usize;\n"
+            f"    let mut end = at + {span}usize;\n    if end > {size}usize {{\n        end = {size}usize;\n    }}\n"
+            f"    let mut word = 0u64;\n    let mut k = end;\n    while k > at {{\n        k -= 1usize;\n"
+            f"        word = word * 256u64 + u64::from(p.bytes[k]);\n    }}\n"
+            f"    let mut place = 1u64;\n    let mut s = 0usize;\n    while s < i * {bits}usize % 8usize {{\n"
+            f"        place = place * 2u64;\n        s += 1usize;\n    }}\n")
+    text = f"#[derive(Clone, Copy)]\npub struct {kind} {{\n    bytes: [u8; {size}],\n}}\n"
+    text += f"pub fn {kind}_new() -> {kind} {{\n    return {kind} {{ bytes: [0u8; {size}] }};\n}}\n"
+    text += split("u8", 8)
+    value = f"word / place % {2 ** bits}u64"
+    if base not in ("u8", "u64"):
+        text += split(base, bits)
+    if base != "u64":
+        value = f"{kind}_{base}({value})"
+    text += f"pub fn {kind}_get(p: &{kind}, i: usize) -> {base} {{\n{load}    return {value};\n}}\n"
+    text += (f"pub fn {kind}_set(p: &mut {kind}, i: usize, v: {base}) {{\n"
+             f"    assert!(u64::from(v) <= {2 ** bits - 1}u64);\n{load}"
+             f"    let old = word / place % {2 ** bits}u64;\n"
+             f"    word = word - old * place + u64::from(v) * place;\n"
+             f"    k = at;\n    while k < end {{\n        p.bytes[k] = {kind}_u8(word % 256u64);\n"
+             f"        word = word / 256u64;\n        k += 1usize;\n    }}\n}}\n")
+    return text
+
+
 def assemble(path):
     """Текст програми разом із модулями з файлів і функція, що називає рядок його файлом.
 
@@ -253,8 +302,9 @@ def assemble(path):
         found = [f for f in (os.path.join(os.path.dirname(os.path.abspath(path)), name + ".anu"),
                              os.path.join(HERE, "lib", name + ".anu")) if os.path.isfile(f)]
         line = text.count("\n", 0, match.start()) + 1
-        if not found and narrow(name):
-            modules.append((name, narrow(name)))
+        generated = "" if found else narrow(name) or packed(name)
+        if generated:
+            modules.append((name, generated))
             return ""
         if not found or name in SYSTEM:
             raise Outside(f"{line}: " + t(f"нема файла {name}.anu ні поруч, ні в lib/",

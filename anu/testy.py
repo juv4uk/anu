@@ -99,8 +99,8 @@ def forma():
         report("відмова " + rel(path), problem)
     described = run([sys.executable, os.path.join(HERE, "core_check.py"), "--opys"]).stdout.decode().replace("\r\n", "\n")
     grammar = read(os.path.join(HERE, "hramatyka.ebnf")).rstrip()
-    ok = grammar in described and described.count("\n### ") == 12 and "# Звіт малого ядра" in described
-    report("--opys містить звіт, граматику й 12 прикладів", "" if ok else "чогось бракує")
+    ok = grammar in described and described.count("\n### ") == 13 and "# Звіт малого ядра" in described
+    report("--opys містить звіт, граматику й 13 прикладів", "" if ok else "чогось бракує")
 
 
 def command():
@@ -174,6 +174,33 @@ def widths():
                 target.write(program + f"fn main() {{\n    let x = {line};\n}}\n")
             done = run([sys.executable, os.path.join(HERE, "anu.py"), path])
             report(f"{kind}: вихід за межі зупиняє", "" if done.returncode == 101 else f"код {done.returncode}: {done.stderr[-300:]!r}")
+
+
+def dense():
+    """Щільний масив поводиться як звичайний: пишемо впереміш і звіряємо кожну клітинку."""
+    for bits, count in ((1, 9), (7, 13), (8, 5), (12, 8), (31, 6), (33, 7), (57, 11)):
+        kind, base = f"u{bits}x{count}", "u" + str(next(w for w in (8, 16, 32, 64) if bits <= w))
+        top = 2 ** bits - 1
+        plain, body = [0] * count, []
+        for step in range(3 * count):
+            at, value = (step * 5 + 1) % count, (step * 0x9E3779B97F4A7C15 + 11) % (top + 1)
+            if step % 7 == 0:
+                value = top
+            plain[at] = value
+            body.append(f"    {kind}_set(&mut p, {at}usize, {value}{base});\n")
+            body += [f"    assert!({kind}_get(&p, {j}usize) == {v}{base});\n" for j, v in enumerate(plain)]
+        head = f"mod packed_{kind};\n" + "".join(f"use packed_{kind}::{kind}_{w};\n" for w in ("new", "get", "set"))
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "d.anu")
+            with open(path, "w", encoding="utf-8", newline="\n") as target:
+                target.write(head + f"fn main() {{\n    let mut p = {kind}_new();\n" + "".join(body) + '    println!("ok");\n}\n')
+            done = run([sys.executable, os.path.join(HERE, "anu.py"), path])
+            report(f"щільний масив {kind}", "" if done.stdout.strip() == b"ok" else done.stderr.decode("utf-8", "replace")[:300])
+            if bits not in (8, 16, 32):
+                with open(path, "w", encoding="utf-8", newline="\n") as target:
+                    target.write(head + f"fn main() {{\n    let mut p = {kind}_new();\n    {kind}_set(&mut p, 0usize, {top + 1}{base});\n}}\n")
+                done = run([sys.executable, os.path.join(HERE, "anu.py"), path])
+                report(f"{kind}: завелике значення зупиняє", "" if done.returncode == 101 else f"код {done.returncode}")
 
 
 def behaviour():
@@ -348,6 +375,7 @@ if __name__ == "__main__":
         behaviour()
         command()
         widths()
+        dense()
         advice()
         if core.COMPILER == "rustc":
             messages()
