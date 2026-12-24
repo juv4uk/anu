@@ -44,6 +44,16 @@ jobs:
       - uses: actions/checkout@v4
       - run: rustc --version
       - run: python research/rattle/testy.py
+      # перша справжня задача проти оригіналу в SENS (зафіксована ревізія)
+      - uses: actions/checkout@v4
+        with:
+          repository: juv4uk/sens
+          ref: aa4dd6330cb1cd3bb03ed64667d051abdf70d681
+          path: .sens
+          sparse-checkout: |
+            contracts
+            experiments/function-placement
+      - run: python research/rattle/sens-d3/zvirka.py .sens
       # компілятор проти незалежного обчислення: щоразу нові випадкові програми
       - run: python research/rattle/fuzz.py 300 ${{ github.run_number }}
 

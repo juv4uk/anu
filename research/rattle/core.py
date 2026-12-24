@@ -60,7 +60,7 @@ def build(source, folder):
     with open(path, "w", encoding="utf-8", newline="\n") as target:
         target.write(adapt(source))
     if COMPILER == "rustc":
-        command = ["rustc", "--edition", "2021", "--crate-name", "prohrama", "-C", "overflow-checks=on", "-o", binary, path]
+        command = ["rustc", "--edition", "2021", "--crate-name", "prohrama", "-C", "overflow-checks=on", "-C", "opt-level=2", "-o", binary, path]
         if os.name == "nt":
             command[1:1] = ["-C", "link-arg=/STACK:8388608"]  # як типовий стек Linux
         env = None
