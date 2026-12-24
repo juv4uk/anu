@@ -14,7 +14,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from core_check import Outside, Parser, describe, lex  # noqa: E402
+from core_check import Outside, Parser, assemble, describe, lex, refusal  # noqa: E402
 
 COMPILER = os.environ.get("CORE_KOMPILIATOR", "rustc")
 
@@ -97,15 +97,17 @@ def main():
     if sys.argv[1] == "--opys":
         print(describe())
         return
-    source = read(sys.argv[1])
+    place = str
     try:
+        source, place = assemble(sys.argv[1])
         Parser(source).program()
     except Outside as error:
-        sys.exit(f"поза ядром, рядок {error}")
+        sys.exit(refusal(error, place))
     with tempfile.TemporaryDirectory() as folder:
         binary, message = build(source, folder)
         if not binary:
-            print(message, file=sys.stderr)
+            # рядки модулів називаємо їхнім файлом
+            print(re.sub(r"main\.r[st]:(\d+)", lambda m: place(int(m[1])).replace(", рядок ", ":").replace("рядок ", "рядок:"), message), file=sys.stderr)
             if "moved" in message:
                 print("підказка: значення вже передане; передавай &x або додай #[derive(Clone, Copy)]", file=sys.stderr)
             sys.exit(1)

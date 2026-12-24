@@ -19,6 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 failed = []
 sys.path.insert(0, HERE)
 import core  # noqa: E402
+from core_check import assemble  # noqa: E402
 
 
 def rel(path):
@@ -79,7 +80,7 @@ def behaviour():
         if name.endswith("08-chytach.rt"):
             stdin = text  # читає сам себе
         with tempfile.TemporaryDirectory() as folder:
-            binary, message = core.build(text, folder)
+            binary, message = core.build(assemble(path)[0], folder)
             if refusal:
                 good = not binary and any(part in message for part in refusal[0].split(" | "))
                 report("значення " + name, "" if good else f"чекали відмову {refusal[0]!r}, а маємо {message.strip()[:200]!r}")

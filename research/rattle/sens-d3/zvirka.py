@@ -15,7 +15,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 import core  # noqa: E402
-from core_check import Parser  # noqa: E402
+from core_check import Parser, assemble  # noqa: E402
 
 SENS = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "..", "..", "..", "..", "sens")
 sys.path.insert(0, os.path.join(SENS, "experiments", "function-placement"))
@@ -47,8 +47,7 @@ for chosen in ([0], [0, 1], [0, 1, 2], [0, 1, 2, 3], [1, 2, 3], [0, 2, 3], [0, 1
 expected += [f"{number(n)} {code}" for n in names for code in sorted({int(p[n], 2) for p in found})]
 python_time = time.time() - started
 
-with open(os.path.join(HERE, "rozstanovka.rt"), encoding="utf-8") as source:
-    text = source.read()
+text = assemble(os.path.join(HERE, "rozstanovka.rt"))[0]
 Parser(text).program()
 with tempfile.TemporaryDirectory() as folder:
     binary, message = core.build(text, folder)

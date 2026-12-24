@@ -74,6 +74,49 @@ def lex(text):
     return tokens
 
 
+def assemble(path):
+    """Текст програми разом із модулями з файлів і функція, що називає рядок його файлом.
+
+    `mod chysla;` на початку рядка бере chysla.rt з теки програми, а коли там
+    нема - з biblioteka/. Модуль дописується в кінець, тож рядки програми на місці.
+    """
+    with open(path, encoding="utf-8") as source:
+        text = source.read().rstrip("\n") + "\n"
+    places = []  # (рядок тексту, з якого починається файл модуля, назва файла)
+
+    def take(match):
+        name = match[1]
+        found = [f for f in (os.path.join(os.path.dirname(os.path.abspath(path)), name + ".rt"),
+                             os.path.join(HERE, "biblioteka", name + ".rt")) if os.path.isfile(f)]
+        line = text.count("\n", 0, match.start()) + 1
+        if not found or name in SYSTEM:
+            raise Outside(f"{line}: нема файла {name}.rt ні поруч, ні в biblioteka/")
+        with open(found[0], encoding="utf-8") as module:
+            modules.append((name, module.read().rstrip("\n") + "\n"))
+        return ""
+
+    modules = []
+    whole = re.sub(r"(?m)^mod (\w+);[ \t]*(?://.*)?$", take, text)
+    for name, module in modules:
+        whole += f"mod {name} {{\n"
+        places.append((whole.count("\n") + 1, name + ".rt"))
+        whole += module + "}\n"
+
+    def place(line):
+        for start, name in reversed(places):
+            if line >= start:
+                return f"{name}, рядок {line - start + 1}"
+        return f"рядок {line}"
+
+    return whole, place
+
+
+def refusal(error, place):
+    """Повідомлення перевірника з назвою файла, якщо рядок із модуля."""
+    line, _, rest = str(error).partition(":")
+    return f"поза ядром, {place(int(line)) if line.isdigit() else line}:{rest}"
+
+
 def hint(token):
     return f" ({HINTS[token]})" if token in HINTS else ""
 
@@ -232,6 +275,9 @@ def describe():
             "python core.py програма.rt   - перевірити, зібрати, запустити; ввід - зі стандартного входу.",
             "Відмова «поза ядром, рядок N: стовпець M: ...» - від перевірника форми; "
             "інші помилки (типи, позики) - від компілятора."]
+    out += ["", "## Бібліотека (підключати: mod назва; use назва::ім'я;)"]
+    for path in sorted(glob.glob(os.path.join(HERE, "biblioteka", "*.rt"))):
+        out += ["", "#### " + os.path.basename(path), "", read(path)]
     out += ["", "## Приклади (кожен працює)"]
     for path in sorted(glob.glob(os.path.join(HERE, "core", "0[1-8]-*.rt")) + glob.glob(os.path.join(HERE, "core", "1*.rt"))):
         out += ["", "### " + os.path.basename(path), "", read(path)]
@@ -247,11 +293,12 @@ def main():
     if sys.argv[1] == "--opys":
         print(describe())
         return
+    place = str
     try:
-        with open(sys.argv[1], encoding="utf-8") as source:
-            Parser(source.read()).program()
+        text, place = assemble(sys.argv[1])
+        Parser(text).program()
     except Outside as error:
-        print(f"поза ядром, рядок {error}", file=sys.stderr)
+        print(refusal(error, place), file=sys.stderr)
         sys.exit(1)
     except RecursionError:
         print("поза ядром: надто глибока вкладеність", file=sys.stderr)

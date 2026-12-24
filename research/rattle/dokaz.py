@@ -16,7 +16,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from core import for_rattle  # noqa: E402
-from core_check import Parser, lex  # noqa: E402
+from core_check import Parser, assemble, lex  # noqa: E402
 
 LEMMAS = "mod proofs {𝓁} where\npub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic\n"
 CLOSE = {"(": ")", "[": "]", "{": "}"}
@@ -97,8 +97,7 @@ def main():
     for path in sorted(glob.glob(os.path.join(HERE, "dokazy", "*", "yadro.rt"))):
         folder = os.path.dirname(path)
         name = os.path.basename(folder)
-        with open(path, encoding="utf-8") as source:
-            write(os.path.join(folder, "src", "lib.rt"), translate(source.read()))
+        write(os.path.join(folder, "src", "lib.rt"), translate(assemble(path)[0]))
         write(os.path.join(folder, "BUILD.bazel"),
               f'load("//bazel:rules.bzl", "rattle_library")\n\nrattle_library(\n    name = "{name}",\n)\n')
         write(os.path.join(folder, "proofs", "Lib.antt"), LEMMAS)

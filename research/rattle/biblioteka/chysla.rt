@@ -1,0 +1,14 @@
+// Числа з вводу. Бере наступне невід'ємне ціле з buf[de..n] і зсуває de за нього.
+// Якщо чисел більше нема, зупиняє програму.
+pub fn chyslo(vvid: &[u8; 65536], n: usize, de: &mut usize) -> usize {
+    while *de < n && (vvid[*de] < b'0' || vvid[*de] > b'9') {
+        *de += 1;
+    }
+    assert!(*de < n);
+    let mut x = 0usize;
+    while *de < n && vvid[*de] >= b'0' && vvid[*de] <= b'9' {
+        x = x * 10 + usize::from(vvid[*de] - b'0');
+        *de += 1;
+    }
+    return x;
+}
