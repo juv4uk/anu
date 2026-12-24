@@ -1,0 +1,28 @@
+// Та сама черга з однією доданою вимогою у pop: хвіст не виходить за місткість.
+const CAPACITY: usize = 10000;
+
+struct Queue {
+    items: [usize; CAPACITY],
+    head: usize,
+    tail: usize,
+}
+
+fn push(q: &mut Queue, x: usize) {
+    assert!(q.tail < CAPACITY);
+    q.items[q.tail] = x;
+    q.tail += 1;
+}
+
+fn pop(q: &mut Queue) -> usize {
+    assert!(q.head < q.tail);
+    assert!(q.tail <= CAPACITY);
+    let x = q.items[q.head];
+    q.head += 1;
+    return x;
+}
+
+fn main() {
+    let mut q = Queue { items: [0usize; CAPACITY], head: 0, tail: 0 };
+    push(&mut q, 7);
+    println!("{}", pop(&mut q));
+}
