@@ -1,16 +1,14 @@
 // Має надрукувати abc навпаки: cba
-fn obratno(s: [u8; 3]) -> [u8; 3] {
-    let mut r = [0u8; 3];
-    let mut i = 0usize;
-    while i < 3 {
-        r[i] = s[2 - i];
-        i += 1;
-    }
-    return r;
+fn rev3(a: [u8; 3]) -> [u8; 3] {
+    return [a[2], a[1], a[0]];
 }
 
 fn main() {
     let s = *b"abc";
-    let r = obratno(s);
-    println!("{:?}", r);
+    let r = rev3(s);
+    let mut buf: [u8; 65536] = [0; 65536];
+    buf[0] = r[0];
+    buf[1] = r[1];
+    buf[2] = r[2];
+    systema::write_stdout(&buf, 3);
 }
