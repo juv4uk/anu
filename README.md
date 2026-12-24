@@ -25,7 +25,7 @@
 
 **Мала мова для агентів · A small language for agents** — अणु, найменше, атом.
 
-[Українська](#українська) · [English](#english) · [Компілятор cml](docs/CML.md)
+[Українська](#українська) · [English](#english) · [Куди подівся cml](#старий-компілятор-cml-переїхав-у-sens)
 
 ## Українська
 
@@ -64,12 +64,14 @@ python anu/anu.py anu/core/01-variables.anu
 [ADR-007](docs/decisions/2026-12-23-rattle-core-subset.md),
 [ADR-008](docs/decisions/2026-12-24-agent-language-properties.md).
 
-### Компілятор cml
+### Старий компілятор cml переїхав у SENS
 
-У цьому ж репозиторії живе `cml` - компілятор для SENS на кілька цілей (C/CPU,
-CUDA, FPGA, x86_64, WASI): [docs/CML.md](docs/CML.md). Назва пакета й команди
-лишається `cml`, тож залежні репозиторії не міняються. Репозиторій раніше звався
-`juv4uk/cml`.
+`cml`, компілятор для SENS на кілька цілей (C/CPU, CUDA, FPGA, x86_64, WASI),
+22 грудня 2026 разом з усією історією переїхав у
+[SENS, тека `compiler/`](https://github.com/juv4uk/sens/tree/main/compiler). Там
+він і живе далі. Тут лишилися його код та [стара сторінка](docs/CML.md), бо на
+них ще посилаються інші репозиторії. Цей репозиторій раніше звався `juv4uk/cml`;
+тепер його справа - Anu.
 
 ## English
 
@@ -82,9 +84,12 @@ instead. Overflow, division by zero and out-of-bounds access stop the program.
 Requirements and promises written as plain `assert!` can be proved with Rattle (a
 separate language, Apache-2.0). Status: research draft.
 
-This repository also holds `cml`, the multi-target compiler for SENS
-([docs/CML.md](docs/CML.md)). The crate and binary keep the name `cml`. The
-repository was previously named `juv4uk/cml`.
+**The old `cml` compiler has moved to SENS.** The multi-target compiler for SENS
+moved, with its whole history, to
+[SENS, folder `compiler/`](https://github.com/juv4uk/sens/tree/main/compiler) on
+22 December 2026, and lives on there. Its code and [old page](docs/CML.md) remain
+here because other repositories still refer to them. This repository was
+previously named `juv4uk/cml`; it is now about Anu.
 
 ## Ліцензія та походження
 

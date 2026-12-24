@@ -1,5 +1,9 @@
 # cml: компілятор SENS
 
+> **Переїхав.** 22 грудня 2026 компілятор разом з усією історією влито до
+> [SENS, тека `compiler/`](https://github.com/juv4uk/sens/tree/main/compiler), там він і живе далі.
+> Нижче - стара сторінка без змін у змісті.
+
 **Автор · Author:** [AHAPXICT](https://github.com/juv4uk)
 
 **Виправлення історичної атрибуції інструментів:** [заява власника](AUTHORSHIP-ATTRIBUTION-CORRECTION-2026-12-23.md).
