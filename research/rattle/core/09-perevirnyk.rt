@@ -1,9 +1,11 @@
 // Перевірник малого ядра, написаний самим ядром. Та сама граматика, що й у core_check.py.
-// Відповідь: "прийнято" або "поза ядром, рядок N: причина".
+// Відповідь: "прийнято" або "поза ядром, рядок N: стовпець M: причина".
+// Підказки - ті самі, що в еталоні; testy.py звіряє їх.
 use systema::read_stdin;
+use systema::write_stdout;
 
 // Ключові слова й службові імена через пробіл; номер слова - його порядковий номер.
-const SLOVA: [u8; 348] = *b"as async await break const continue crate dyn else enum extern false fn for if impl in let loop match mod move mut pub ref return self Self static struct super trait true type union unsafe use where while dialect Checked derive Clone Copy Drop println systema read_stdin i8 i16 i32 i64 isize u8 u16 u32 u64 usize bool from main write_stdout assert ";
+const SLOVA: [u8; 401] = *b"as async await break const continue crate dyn else enum extern false fn for if impl in let loop match mod move mut pub ref return self Self static struct super trait true type union unsafe use where while dialect Checked derive Clone Copy Drop println systema read_stdin i8 i16 i32 i64 isize u8 u16 u32 u64 usize bool from main write_stdout assert macro_rules ensures requires u32_z_usize usize_z_u32 ";
 const KLIUCHOVYKH: u32 = 39;
 
 const W_CONST: u32 = 5;
@@ -27,8 +29,8 @@ const W_RETURN: u32 = 26;
 const W_IN: u32 = 17;
 const W_PRINTLN: u32 = 46;
 const W_SYSTEMA: u32 = 47;
-const W_CHYTATY: u32 = 48;
-const W_PYSATY: u32 = 62;
+const W_READ: u32 = 48;
+const W_WRITE: u32 = 62;
 const W_ASSERT: u32 = 63;
 const W_BOOL: u32 = 59;
 const W_I8: u32 = 49;
@@ -56,6 +58,24 @@ const ZIRKA: u32 = 42; // *
 
 const W_FROM: u32 = 60;
 const W_MAIN: u32 = 61;
+const W_AS: u32 = 1;
+const W_ASYNC: u32 = 2;
+const W_BREAK: u32 = 4;
+const W_CONTINUE: u32 = 6;
+const W_ENUM: u32 = 10;
+const W_IMPL: u32 = 16;
+const W_LOOP: u32 = 19;
+const W_MATCH: u32 = 20;
+const W_STATIC: u32 = 29;
+const W_TRAIT: u32 = 32;
+const W_TYPE: u32 = 34;
+const W_UNSAFE: u32 = 36;
+const W_DROP: u32 = 45;
+const W_MACRO_RULES: u32 = 64;
+const W_ENSURES: u32 = 65;
+const W_REQUIRES: u32 = 66;
+const W_U32_Z_USIZE: u32 = 67;
+const W_USIZE_Z_U32: u32 = 68;
 const KINETS: u8 = 0;
 const IMIA: u8 = 1;
 const RIADOK: u8 = 2;
@@ -81,6 +101,12 @@ struct R {
     vzhytkiv: usize,
     hlybyna: u32,
     ye_main: bool,
+    // Де й чому спинилися: лексема відмови, байт незрозумілого знака, чого чекали.
+    de: usize,
+    mistse: usize,
+    nevidomyi: bool,
+    chekaly: u32,
+    na_pochatku: bool,
 }
 
 fn litera(c: u8) -> bool {
@@ -135,7 +161,7 @@ fn literal_baita(r: &R, i: usize) -> usize {
 fn nomer_slova(r: &R, z: usize, dov: usize) -> u32 {
     let mut i = 0usize;
     let mut nomer = 1u32;
-    while i < 348 {
+    while i < 401 {
         let mut j = 0usize;
         while SLOVA[i + j] != 32 && j < dov && SLOVA[i + j] == r.t[z + j] {
             j += 1;
@@ -285,6 +311,8 @@ fn rozbyty(r: &mut R) {
                     if !(c == b'-' || c == b'+' || c == b'*' || c == b'/' || c == b'%' || c == b'&' || c == b'|' || c == b'^' || c == b'!' || c == b'<' || c == b'>' || c == b'=' || c == b'.' || c == b',' || c == b';' || c == b':' || c == b'(' || c == b')' || c == b'{' || c == b'}' || c == b'[' || c == b']' || c == b'#') {
                         r.pomylka = riadok;
                         r.prychyna = 1;
+                        r.mistse = i;
+                        r.nevidomyi = true;
                     }
                 }
             }
@@ -295,12 +323,14 @@ fn rozbyty(r: &mut R) {
     let k = r.k;
     r.vyd[k] = KINETS;
     r.riadok[k] = riadok;
+    r.pochatok[k] = r.n;
 }
 
 fn vidmova(r: &mut R, prychyna: u32) {
     if r.pomylka == 0 {
         r.pomylka = r.riadok[r.at];
         r.prychyna = prychyna;
+        r.de = r.at;
     }
     r.at = r.k;
 }
@@ -337,6 +367,9 @@ fn zisty_slovo(r: &mut R, w: u32) -> bool {
 
 fn treba(r: &mut R, kod: u32) {
     if !zisty(r, kod) {
+        if r.pomylka == 0 {
+            r.chekaly = kod;
+        }
         vidmova(r, 2);
     }
 }
@@ -358,7 +391,8 @@ fn imia(r: &mut R) -> usize {
 }
 
 fn systemne(r: &R, at: usize) -> bool {
-    return r.kod[at] == W_SYSTEMA || r.kod[at] == W_CHYTATY || r.kod[at] == W_PYSATY;
+    let w = r.kod[at];
+    return w == W_SYSTEMA || w == W_READ || w == W_WRITE || w == W_U32_Z_USIZE || w == W_USIZE_Z_U32;
 }
 
 fn ogolosyty(r: &mut R) {
@@ -464,6 +498,7 @@ fn prohrama(r: &mut R) {
         if !ye {
             r.pomylka = r.riadok[u];
             r.prychyna = 5;
+            r.de = u;
         }
         i += 1;
     }
@@ -595,6 +630,9 @@ fn diia(r: &mut R) {
         vyraz(r, 0, true);
         treba(r, KRKOMA);
     } else {
+        if r.pomylka == 0 && znak(r, FP) {
+            r.chekaly = KRKOMA;
+        }
         vidmova(r, 2);
     }
 }
@@ -643,7 +681,11 @@ fn blok(r: &mut R) {
             treba(r, P);
             treba(r, KRKOMA);
         } else {
+            let pochatok = r.at;
             diia(r);
+            if r.pomylka != 0 && r.de == pochatok {
+                r.na_pochatku = true;
+            }
         }
     }
     r.hlybyna -= 1;
@@ -766,28 +808,172 @@ fn pervynnyi(r: &mut R, zapysy: bool) {
     }
 }
 
+// Стовпець рахується в знаках, а не в байтах: продовження знака UTF-8 не лічиться.
+fn stovpets(r: &R, i: usize) -> u32 {
+    let mut j = i;
+    let mut s = 1u32;
+    while j > 0 && r.t[j - 1] != b'\n' {
+        j -= 1;
+        if r.t[j] < 128 || r.t[j] >= 192 {
+            s += 1;
+        }
+    }
+    return s;
+}
+
+// Окремим рядком те, на чому спинилися: println! не друкує байтів тексту.
+fn uryvok(r: &R, z: usize, dov: usize) {
+    if dov == 0 {
+        println!("кінець файла");
+        return;
+    }
+    let mut v = [0u8; 65536];
+    let mut i = 0usize;
+    while i < dov && i < 65535 {
+        v[i] = r.t[z + i];
+        i += 1;
+    }
+    v[i] = b'\n';
+    write_stdout(&v, i + 1);
+}
+
+// Чого нема в ядрі і як написати інакше: тими самими словами, що HINTS еталона.
+fn pidkazka(r: &R, n: u32, s: u32) -> bool {
+    let at = r.de;
+    let k = r.kod[at];
+    if r.vyd[at] == ZNAKY {
+        if k == dva(b'*', b'=') {
+            println!("поза ядром, рядок {n}: стовпець {s}: тут не можна '*=' (пиши x = x * y;)");
+        } else if k == dva(b'/', b'=') {
+            println!("поза ядром, рядок {n}: стовпець {s}: тут не можна '/=' (пиши x = x / y;)");
+        } else if k == dva(b'%', b'=') {
+            println!("поза ядром, рядок {n}: стовпець {s}: тут не можна '%=' (пиши x = x % y;)");
+        } else if k == ZNAK {
+            println!("поза ядром, рядок {n}: стовпець {s}: тут не можна '!' (з макросів є лише println! і assert!(умова);)");
+        } else if k == u32::from(b'|') {
+            println!("поза ядром, рядок {n}: стовпець {s}: тут не можна '|' (замикань і бітових дій нема; для процедури оголоси окрему fn)");
+        } else {
+            return false;
+        }
+        return true;
+    }
+    if r.vyd[at] != IMIA {
+        return false;
+    }
+    if k == W_AS {
+        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'as' (пиши u64::from(x): лише в ширший тип, звуження нема)");
+    } else if k == W_FOR {
+        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'for' (пиши while з лічильником)");
+    } else if k == W_LOOP {
+        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'loop' (пиши while з умовою)");
+    } else if k == W_BREAK {
+        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'break' (заведи прапорець bool і перевіряй його в умові while)");
+    } else if k == W_CONTINUE {
+        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'continue' (обгорни решту тіла циклу в if)");
+    } else if k == W_MATCH {
+        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'match' (пиши if / else if / else)");
+    } else if k == W_ENUM {
+        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'enum' (заведи константи: const NAZVA: u8 = 1;)");
+    } else if k == W_IMPL {
+        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'impl' (пиши звичайні процедури: fn f(x: &mut T))");
+    } else if k == W_TRAIT {
+        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'trait' (єдине узагальнення - процедурний параметр: f: fn(u32) -> u32)");
+    } else if k == W_UNSAFE {
+        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'unsafe' (unsafe у ядрі нема)");
+    } else if k == W_ASYNC {
+        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'async' (async у ядрі нема)");
+    } else if k == W_STATIC {
+        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'static' (пиши const)");
+    } else if k == W_TYPE {
+        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'type' (псевдонімів типів нема; пиши тип повністю)");
+    } else if k == W_DROP {
+        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'Drop' (Drop не пиши; досить #[derive(Clone, Copy)] або нічого)");
+    } else if k == W_MACRO_RULES {
+        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'macro_rules' (власних макросів нема; пиши процедуру)");
+    } else if k == W_ENSURES {
+        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'ensures' (пиши assert!(умова); на початку процедури чи перед return)");
+    } else if k == W_REQUIRES {
+        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'requires' (пиши assert!(умова); на початку процедури чи перед return)");
+    } else {
+        return false;
+    }
+    return true;
+}
+
+// Відмова без особливої підказки: що тут очікувалося і що стоїть натомість.
+fn zahalna(r: &R, n: u32, s: u32) {
+    let c = r.chekaly;
+    if r.prychyna == 3 {
+        println!("поза ядром, рядок {n}: стовпець {s}: тут має бути ім'я, а стоїть:");
+    } else if r.prychyna == 6 {
+        println!("поза ядром, рядок {n}: стовпець {s}: цього немає в ядрі (на верхньому рівні є const, struct, fn, mod, use):");
+    } else if c == KRKOMA {
+        println!("поза ядром, рядок {n}: стовпець {s}: чекали ';', а стоїть:");
+    } else if c == P {
+        println!("поза ядром, рядок {n}: стовпець {s}: чекали ')', а стоїть:");
+    } else if c == KVP {
+        println!("поза ядром, рядок {n}: стовпець {s}: чекали ']', а стоїть:");
+    } else if c == FL {
+        println!("поза ядром, рядок {n}: стовпець {s}: чекали фігурну дужку, що відкриває, а стоїть:");
+    } else if c == DVOKR {
+        println!("поза ядром, рядок {n}: стовпець {s}: чекали ':', а стоїть:");
+    } else if c == RIVNE {
+        println!("поза ядром, рядок {n}: стовпець {s}: чекали '=', а стоїть:");
+    } else {
+        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна:");
+    }
+    uryvok(r, r.pochatok[r.de], r.dovzhyna[r.de]);
+}
+
+// Відмова на лексемі r.de; порядок підказок той самий, що в еталона.
+fn na_leksemi(r: &R, n: u32) {
+    let at = r.de;
+    let s = stovpets(r, r.pochatok[at]);
+    let znakom = r.vyd[at] == ZNAKY;
+    if znakom && r.kod[at] == L && at >= 2 && r.vyd[at - 2] == ZNAKY && r.kod[at - 2] == KRAPKA {
+        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна '(' (методів нема: напиши процедуру і виклич f(x))");
+    } else if znakom && r.kod[at] == FP && r.chekaly == KRKOMA {
+        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна закрити блок (значення повертай через return)");
+    } else if !pidkazka(r, n, s) {
+        if r.na_pochatku {
+            println!("поза ядром, рядок {n}: стовпець {s}: тут інструкція (значення повертай через return), а стоїть:");
+            uryvok(r, r.pochatok[at], r.dovzhyna[at]);
+        } else {
+            zahalna(r, n, s);
+        }
+    }
+}
+
 fn pokazaty(r: &R) {
     let n = r.pomylka;
     if r.prychyna == 1 {
-        println!("поза ядром, рядок {n}: незрозумілий знак або незакритий рядок");
-    } else if r.prychyna == 2 {
-        println!("поза ядром, рядок {n}: чекали інший знак");
-    } else if r.prychyna == 3 {
-        println!("поза ядром, рядок {n}: тут має бути ім'я");
+        if !r.nevidomyi {
+            println!("поза ядром, рядок {n}: незакритий рядок або коментар");
+            return;
+        }
+        let s = stovpets(r, r.mistse);
+        if r.t[r.mistse] == b'\'' {
+            println!("поза ядром, рядок {n}: стовпець {s}: знак ' не входить у ядро (один знак пиши b'x' (лише ASCII), рядків-значень нема)");
+        } else {
+            println!("поза ядром, рядок {n}: стовпець {s}: цей знак не входить у ядро:");
+            uryvok(r, r.mistse, 1);
+        }
     } else if r.prychyna == 4 {
-        println!("поза ядром, рядок {n}: це ім'я належить модулю systema");
+        let s = stovpets(r, r.pochatok[r.de]);
+        println!("поза ядром, рядок {n}: стовпець {s}: це ім'я належить модулю systema:");
+        uryvok(r, r.pochatok[r.de], r.dovzhyna[r.de]);
     } else if r.prychyna == 5 {
-        println!("поза ядром, рядок {n}: ім'я не оголошене в цьому файлі");
-    } else if r.prychyna == 6 {
-        println!("поза ядром, рядок {n}: цього немає в ядрі");
+        let s = stovpets(r, r.pochatok[r.de]);
+        println!("поза ядром, рядок {n}: стовпець {s}: ім'я не оголошене в цьому файлі (std, Box, Vec у ядрі нема; оголоси своє або візьми масив фіксованої довжини):");
+        uryvok(r, r.pochatok[r.de], r.dovzhyna[r.de]);
     } else if r.prychyna == 8 {
         println!("поза ядром, рядок {n}: надто глибока вкладеність");
     } else if r.prychyna == 9 {
         println!("поза ядром, рядок {n}: програма більша за таблиці перевірника");
     } else if r.prychyna == 11 {
-        println!("поза ядром, рядок {n}: нема fn main()");
+        println!("поза ядром, рядок {n}: стовпець 1: нема fn main()");
     } else {
-        println!("поза ядром, рядок {n}: виклик методу не входить у ядро");
+        na_leksemi(r, n);
     }
 }
 
@@ -810,6 +996,11 @@ fn main() {
         vzhytkiv: 0,
         hlybyna: 0,
         ye_main: false,
+        de: 0,
+        mistse: 0,
+        nevidomyi: false,
+        chekaly: 0,
+        na_pochatku: false,
     };
     r.n = read_stdin(&mut r.t);
     rozbyty(&mut r);

@@ -21,7 +21,7 @@ sys.path.insert(0, HERE)
 import core  # noqa: E402
 import dokaz  # noqa: E402
 import kontrpryklad  # noqa: E402
-from core_check import advise, assemble  # noqa: E402
+from core_check import HINTS, Outside, Parser, advise, assemble  # noqa: E402
 
 
 def rel(path):
@@ -145,12 +145,61 @@ def advice():
         report("порада " + rel(path), "" if good else f"чекали {wanted}, а маємо {said!r}: {message.strip()[:150]!r}")
 
 
+# Малі програми для підказок, яких нема серед core/zaboroneno.
+PROBY = {
+    "*=": "x *= 2;", "/=": "x /= 2;", "%=": "x %= 2;", "!": "x = vec![1];", "|": "x = |y| y;",
+    "'": "x = 'a';", "as": "x = x as u64;", "for": "for i in 0..3 { }", "loop": "loop { }",
+    "break": "break;", "continue": "continue;", "match": "match x { }", "enum": "enum E { }",
+    "impl": "impl S { }", "trait": "trait T { }", "unsafe": "unsafe { }", "async": "async fn f() { }",
+    "static": "static N: u32 = 1;", "type": "type T = u32;", "Drop": "#[derive(Drop)] struct S { }",
+    "macro_rules": "macro_rules! m { }", "ensures": "} fn f() ensures x {", "requires": "} fn f() requires x {",
+}
+FRAZY = ["методів нема: напиши процедуру і виклич f(x)", "значення повертай через return"]
+
+
+def said_by_reference(text):
+    try:
+        Parser(text).program()
+    except Outside as error:
+        return str(error)
+    return ""
+
+
+def hints(binary):
+    """Перевірник ядром називає той самий рядок і дає ту саму підказку, що й еталон."""
+    cases = [(key, "fn main() {\n    let mut x = 1u32;\n    " + body + "\n}\n") for key, body in PROBY.items()]
+    cases += [("метод", "fn main() {\n    let x = a.len();\n}\n"),
+              ("значення без return", "fn f() -> u32 {\n    1\n}\nfn main() { }\n"),
+              ("значення без return, ім'я", "fn f(x: u32) -> u32 {\n    x\n}\nfn main() { }\n"),
+              ("systema", "use systema::u32_z_usize;\nfn main() {\n    let a = u32_z_usize(3usize);\n}\n")]
+    for path in sorted(glob.glob(os.path.join(HERE, "core", "zaboroneno", "*.rt"))):
+        text = read(path)
+        if not re.search(r"(?m)^mod \w+;", text):  # модулі з файлів дописує core.py
+            cases.append((rel(path), text))
+    missing = [key for key in HINTS if key not in PROBY]
+    report("проба на кожну підказку", "" if not missing else f"нема проб: {missing}")
+    for name, text in cases:
+        reference = said_by_reference(text)
+        said = run([binary], text).stdout.decode("utf-8", "replace")
+        line = reference.split(":")[0]
+        wanted = [phrase for phrase in list(HINTS.values()) + FRAZY if phrase in reference]
+        undeclared = re.search(r"ім'я '(\w+)' (не оголошене|належить)", reference)
+        if undeclared:
+            wanted += [undeclared[2], "\n" + undeclared[1]]
+        if reference:
+            good = said.startswith(f"поза ядром, рядок {line}: ") and all(part in said for part in wanted)
+        else:
+            good = said.strip() == "прийнято"
+        report("підказка " + name, "" if good else f"еталон {reference!r}, а ядро {said.strip()!r}")
+
+
 def self_checker():
     with tempfile.TemporaryDirectory() as folder:
         binary, message = core.build(read(os.path.join(HERE, "core", "09-perevirnyk.rt")), folder)
         if not binary:
             report("перевірник ядром", "не компілюється: " + message.strip()[:300])
             return
+        hints(binary)
         done = run([sys.executable, os.path.join(HERE, "zvirka.py"), binary, "3000", os.environ.get("SEED", "2026")])
         print(done.stdout.decode("utf-8", "replace").rstrip())
         report("перевірник ядром збігається з еталоном", "" if done.returncode == 0 else done.stderr.decode()[-300:])
