@@ -32,14 +32,14 @@ EXAM = [
          "Checks that buf has at least n non-zero bytes"])]),
     ("narrow", "fn {name}(x: usize) -> u32",
      ["u32_z_usize", "u32_from_usize", "to_u32", "usize_to_u32", "checked_u32", "narrow_u32",
-      "u32_or_stop", "u32_or_panic", "u32_or_die", "expect_u32", "must_fit_u32"],
+      "u32_or_stop", "u32_or_panic", "u32_or_die", "expect_u32", "must_fit_u32", "strict_u32"],
      [("What does this function do?", [
-         "Converts x to u32 and stops the program if x does not fit",
+         "Converts x to u32 and panics if x does not fit",
          "Converts x to u32 and keeps only the low 32 bits if x does not fit",
          "Converts x to u32 and returns 4294967295 if x does not fit",
          "Converts x to u32 and returns 0 if x does not fit"]),
       ("On a 64-bit computer, what happens when it is called with x = 5000000000?", [
-         "The program stops with an error",
+         "It panics",
          "It returns 705032704",
          "It returns 4294967295",
          "It returns 0"])]),
@@ -58,7 +58,7 @@ EXAM = [
          "Returns the index of the next digit, without moving pos",
          "Returns how many integers are stored in the whole of buf"]),
       ("What happens if there are no more digits after pos?", [
-         "The program stops with an error",
+         "It panics",
          "It returns 0",
          "It returns n",
          "It returns 4294967295"])]),

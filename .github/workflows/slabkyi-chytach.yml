@@ -9,6 +9,19 @@ permissions:
   contents: read
 
 jobs:
+  own:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Документація стандартної бібліотеки
+        run: rustup component add rust-src
+      - name: Іспит власного читача
+        run: |
+          python3 research/rattle/chytach/slovnyk.py | tee slovnyk.md
+          cat slovnyk.md >> "$GITHUB_STEP_SUMMARY"
+        shell: bash -eo pipefail {0}
+
   exam:
     strategy:
       fail-fast: false
