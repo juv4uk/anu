@@ -19,6 +19,11 @@ env:
   RATTLE_RELEASE: rattle-c735baaf8
   RATTLE_SHA256: f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0
 
+# застарілий коміт перевіряти нема чого: новий пуш скасовує попередній запуск
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   forma:
     name: Форма - граматика й відмови (без компілятора)
