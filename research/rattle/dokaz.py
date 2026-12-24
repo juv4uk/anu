@@ -9,8 +9,9 @@
   * assert! прямо перед єдиним `return імʼя;` в кінці стають обіцянками ensures:
     їх доводять тут, а той, хто кличе, ними користується;
   * fn main не доводиться (він друкує);
-  * для лічильного циклу `while i < МЕЖА { ...; i += 1; }` пишеться інваріант
-    i ≤ МЕЖА (плюс перші assert! тіла циклу) і міра МЕЖА - i. Вигадане
+  * для лічильного циклу `while i < МЕЖА { ...; i += 1; }` пишеться міра
+    МЕЖА - i та інваріант: перший assert! тіла циклу, а без нього i ≤ МЕЖА.
+    Інваріант один, бо "і" тут з Prelude не взяти. Вигадане
     перекладачем Rattle теж перевіряє, тож хибного так не довести.
 """
 import glob
@@ -108,13 +109,13 @@ def invariant_of(source, tokens, start, end):
     low, high = term(counter), term(bound)
     if not low or not high:
         return None
-    parts, j = [f"{low} ≤ {high}"], i + 5
-    while [t[0] for t in tokens[j:j + 3]] == ["assert", "!", "("]:
-        condition, j = condition_of(source, tokens, j)
+    invariant, j = f"{low} ≤ {high}", i + 5
+    if [t[0] for t in tokens[j:j + 3]] == ["assert", "!", "("]:
+        condition, _ = condition_of(source, tokens, j)
         simple = re.fullmatch(r"(\w+)\s*(<=|<)\s*(\w+)", condition)
         if simple and term(simple[1]) and term(simple[3]):
-            parts.append(f"{term(simple[1])} {'≤' if simple[2] == '<=' else '<'} {term(simple[3])}")
-    return counter, " ∧ᵖ ".join(parts), f"{high} - {low}"
+            invariant = f"{term(simple[1])} {'≤' if simple[2] == '<=' else '<'} {term(simple[3])}"
+    return counter, invariant, f"{high} - {low}"
 
 
 def invariants(name, found):
@@ -122,7 +123,7 @@ def invariants(name, found):
     text = ("from RattleGenerated.Prelude use ThisTarget\n"
             "mod invariants ⦃this_target : ThisTarget⦄ where\n\n"
             f"from Rattle.{name}.crate.given use " + ", ".join(f"{f}-given" for f in found) + "\n"
-            "from RattleGenerated.Prelude use ℕ, ◌≤◌, ◌<◌, ◌-◌, ◌∧ᵖ◌\n")
+            "from RattleGenerated.Prelude use ℕ, ◌≤◌, ◌<◌, ◌-◌\n")
     for function, (counter, invariant, measure) in found.items():
         text += (f"\nabbrev pub {function} {{𝓁}} : {function}-given {{𝓁, _}}\n{function} = record {{\n"
                  f"  loop-{counter} = λ now. {invariant};\n"
