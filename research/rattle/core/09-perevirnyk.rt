@@ -107,6 +107,7 @@ struct R {
     nevidomyi: bool,
     chekaly: u32,
     na_pochatku: bool,
+    ne_diia: bool,
 }
 
 fn litera(c: u8) -> bool {
@@ -630,8 +631,8 @@ fn diia(r: &mut R) {
         vyraz(r, 0, true);
         treba(r, KRKOMA);
     } else {
-        if r.pomylka == 0 && znak(r, FP) {
-            r.chekaly = KRKOMA;
+        if r.pomylka == 0 {
+            r.ne_diia = true;
         }
         vidmova(r, 2);
     }
@@ -907,8 +908,6 @@ fn zahalna(r: &R, n: u32, s: u32) {
         println!("поза ядром, рядок {n}: стовпець {s}: тут має бути ім'я, а стоїть:");
     } else if r.prychyna == 6 {
         println!("поза ядром, рядок {n}: стовпець {s}: цього немає в ядрі (на верхньому рівні є const, struct, fn, mod, use):");
-    } else if c == KRKOMA {
-        println!("поза ядром, рядок {n}: стовпець {s}: чекали ';', а стоїть:");
     } else if c == P {
         println!("поза ядром, рядок {n}: стовпець {s}: чекали ')', а стоїть:");
     } else if c == KVP {
@@ -932,10 +931,16 @@ fn na_leksemi(r: &R, n: u32) {
     let znakom = r.vyd[at] == ZNAKY;
     if znakom && r.kod[at] == L && at >= 2 && r.vyd[at - 2] == ZNAKY && r.kod[at - 2] == KRAPKA {
         println!("поза ядром, рядок {n}: стовпець {s}: тут не можна '(' (методів нема: напиши процедуру і виклич f(x))");
-    } else if znakom && r.kod[at] == FP && r.chekaly == KRKOMA {
-        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна закрити блок (значення повертай через return)");
     } else if !pidkazka(r, n, s) {
-        if r.na_pochatku {
+        if r.chekaly == KRKOMA && znakom && r.kod[at] == FP {
+            println!("поза ядром, рядок {n}: стовпець {s}: наприкінці блоку бракує ';'; значення процедури повертай через return");
+        } else if r.chekaly == KRKOMA {
+            println!("поза ядром, рядок {n}: стовпець {s}: перед цим бракує ';', а стоїть:");
+            uryvok(r, r.pochatok[at], r.dovzhyna[at]);
+        } else if r.ne_diia {
+            println!("поза ядром, рядок {n}: стовпець {s}: інструкція - це присвоєння або виклик; значення повертай через return; а стоїть:");
+            uryvok(r, r.pochatok[at], r.dovzhyna[at]);
+        } else if r.na_pochatku {
             println!("поза ядром, рядок {n}: стовпець {s}: тут інструкція (значення повертай через return), а стоїть:");
             uryvok(r, r.pochatok[at], r.dovzhyna[at]);
         } else {
@@ -1001,6 +1006,7 @@ fn main() {
         nevidomyi: false,
         chekaly: 0,
         na_pochatku: false,
+        ne_diia: false,
     };
     r.n = read_stdin(&mut r.t);
     rozbyty(&mut r);

@@ -275,9 +275,14 @@ class Parser:
         before = [t[1] for t in self.tokens[max(0, self.far - 2):self.far]]
         if text == "(" and before[:1] == ["."]:
             advice = " (методів нема: напиши процедуру і виклич f(x))"
-        elif text == "}" and "';'" in self.expected:
-            advice = " (значення повертай через return)"
-        elif "'let'" in self.expected and not advice:
+        elif not advice and "';'" in self.expected and "','" not in self.expected:
+            if text == "}":
+                advice = " (наприкінці блоку бракує ';'; значення процедури повертай через return)"
+            else:
+                advice = " (перед цим бракує ';')"
+        elif not advice and "'+='" in self.expected:
+            advice = " (інструкція - це присвоєння або виклик; значення повертай через return)"
+        elif not advice and "'let'" in self.expected:
             advice = " (тут інструкція; значення повертай через return)"
         wanted = " ".join(sorted(self.expected)[:8])
         raise Outside(f"{line}: стовпець {column}: тут не можна {text!r}{advice}; чекали: {wanted}")

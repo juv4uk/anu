@@ -154,7 +154,17 @@ PROBY = {
     "static": "static N: u32 = 1;", "type": "type T = u32;", "Drop": "#[derive(Drop)] struct S { }",
     "macro_rules": "macro_rules! m { }", "ensures": "} fn f() ensures x {", "requires": "} fn f() requires x {",
 }
-FRAZY = ["методів нема: напиши процедуру і виклич f(x)", "значення повертай через return"]
+FRAZY = ["методів нема: напиши процедуру і виклич f(x)", "значення повертай через return",
+         "перед цим бракує ';'", "наприкінці блоку бракує ';'",
+         "інструкція - це присвоєння або виклик"]
+# Пропущена ';' і значення без return: порада мусить бути саме про це.
+BRAKUIE = [
+    ("';' перед '}'", "fn main() {\n    let x = 1u32\n}\n", "наприкінці блоку бракує ';'"),
+    ("';' після return", "fn f(x: u32) -> u32 {\n    return x\n}\nfn main() { }\n", "наприкінці блоку бракує ';'"),
+    ("';' між рядками", "fn main() {\n    let x = 1u32\n    let y = 2u32;\n}\n", "перед цим бракує ';'"),
+    ("значення ім'ям", "fn f(x: u32) -> u32 {\n    x\n}\nfn main() { }\n", "значення повертай через return"),
+    ("значення дією", "fn f(x: u32) -> u32 {\n    x + 1\n}\nfn main() { }\n", "значення повертай через return"),
+]
 
 
 def said_by_reference(text):
@@ -178,6 +188,10 @@ def hints(binary):
             cases.append((rel(path), text))
     missing = [key for key in HINTS if key not in PROBY]
     report("проба на кожну підказку", "" if not missing else f"нема проб: {missing}")
+    for name, text, phrase in BRAKUIE:
+        reference = said_by_reference(text)
+        report("порада " + name, "" if phrase in reference else f"чекали «{phrase}», а маємо {reference!r}")
+        cases.append((name, text))
     for name, text in cases:
         reference = said_by_reference(text)
         said = run([binary], text).stdout.decode("utf-8", "replace")
