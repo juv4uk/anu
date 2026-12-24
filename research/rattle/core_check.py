@@ -11,7 +11,7 @@ import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SYSTEM = {"systema", "chytaty", "pysaty"}  # єдині двері назовні: systema.rt
+SYSTEM = {"systema", "chytaty", "pysaty", "u32_z_usize", "usize_z_u32"}  # єдині двері назовні: systema.rt
 KEYWORDS = {
     "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum", "extern",
     "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub",
@@ -74,7 +74,7 @@ ADVICE = [
     ("вживання переданого значення", r"moved value|may have been moved",
      "значення вже передане; передавай &x або додай перед struct #[derive(Clone, Copy)]"),
     ("звуження чи зміна знаку через from", r"From<",
-     "from лише в ширший тип (таблиця в розділі 5); u32 у usize не перетворюється - індекси тримай в usize"),
+     "from лише в ширший тип (таблиця в розділі 5); між u32 та usize: systema::usize_z_u32 і systema::u32_z_usize"),
     ("число не вміщується в тип", r"literal out of range|number doesn't fit",
      "візьми ширший тип"),
     ("не та кількість аргументів", r"takes \d+ argument",

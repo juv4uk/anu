@@ -5,23 +5,25 @@
 // вживаність; далі для кожного з них скільки сусідів у тілі та їхні номери.
 // Вихід - рядок "ширина код" для номерів 8..F.
 use systema::chytaty;
+use systema::u32_z_usize;
+use systema::usize_z_u32;
 
 struct Dani {
     f: usize,
     vzhyvan: [usize; 4096],
     pochatok: [usize; 4097],
-    chleny: [usize; 20000],
+    chleny: [u32; 20000],
     // обернений список: у яких тілах з'являється функція
     z: [usize; 4097],
-    tila: [usize; 20000],
+    tila: [u32; 20000],
 }
 
 // Зв'язки одного рівня: дитина (номер у рівні), батько (місце за кодом), спільних тіл.
 struct Zviazky {
     n: usize,
-    dytyna: [usize; 80000],
-    batko: [usize; 80000],
-    spilni: [usize; 80000],
+    dytyna: [u32; 80000],
+    batko: [u32; 80000],
+    spilni: [u32; 80000],
     dobutok: [usize; 80000],
 }
 
@@ -71,7 +73,7 @@ fn rozibraty(d: &mut Dani) {
         de += 1;
         let mut j = 0usize;
         while j < k {
-            d.chleny[kilkist] = a[de];
+            d.chleny[kilkist] = u32_z_usize(a[de]);
             d.z[a[de] + 1] += 1;
             kilkist += 1;
             de += 1;
@@ -92,8 +94,8 @@ fn rozibraty(d: &mut Dani) {
     while i < d.f {
         let mut j = d.pochatok[i];
         while j < d.pochatok[i + 1] {
-            let m = d.chleny[j];
-            d.tila[d.z[m] + zapovneno[m]] = i;
+            let m = usize_z_u32(d.chleny[j]);
+            d.tila[d.z[m] + zapovneno[m]] = u32_z_usize(i);
             zapovneno[m] += 1;
             j += 1;
         }
@@ -113,18 +115,18 @@ fn u_tilakh(d: &Dani, f: usize) -> usize {
 
 // Чи зв'язок a сильніший за b: s*s/p порівнюється без дробів.
 fn sylnishyi(l: &Zviazky, a: usize, b: usize) -> bool {
-    let sa = l.spilni[a];
-    let sb = l.spilni[b];
+    let sa = usize_z_u32(l.spilni[a]);
+    let sb = usize_z_u32(l.spilni[b]);
     return sa * sa * l.dobutok[b] > sb * sb * l.dobutok[a];
 }
 
 // Стійке злиття: за рівної сили лишається порядок (ранг дитини, код батька).
-fn vporiadkuvaty(l: &Zviazky, poriadok: &mut [usize; 80000]) {
-    let mut tymch = [0usize; 80000];
+fn vporiadkuvaty(l: &Zviazky, poriadok: &mut [u32; 80000]) {
+    let mut tymch = [0u32; 80000];
     let n = l.n;
     let mut i = 0usize;
     while i < n {
-        poriadok[i] = i;
+        poriadok[i] = u32_z_usize(i);
         i += 1;
     }
     let mut shyryna = 1usize;
@@ -145,7 +147,7 @@ fn vporiadkuvaty(l: &Zviazky, poriadok: &mut [usize; 80000]) {
             while k < pravo {
                 let mut z_prava = a >= seredyna;
                 if a < seredyna && b < pravo {
-                    z_prava = sylnishyi(l, poriadok[b], poriadok[a]);
+                    z_prava = sylnishyi(l, usize_z_u32(poriadok[b]), usize_z_u32(poriadok[a]));
                 }
                 if z_prava {
                     tymch[k] = poriadok[b];
@@ -172,9 +174,9 @@ fn main() {
         f: 0,
         vzhyvan: [0usize; 4096],
         pochatok: [0usize; 4097],
-        chleny: [0usize; 20000],
+        chleny: [0u32; 20000],
         z: [0usize; 4097],
-        tila: [0usize; 20000],
+        tila: [0u32; 20000],
     };
     rozibraty(&mut d);
     let f = d.f;
@@ -217,12 +219,12 @@ fn main() {
     let mut ye_batko = [false; 4096];
     let mut l = Zviazky {
         n: 0,
-        dytyna: [0usize; 80000],
-        batko: [0usize; 80000],
-        spilni: [0usize; 80000],
+        dytyna: [0u32; 80000],
+        batko: [0u32; 80000],
+        spilni: [0u32; 80000],
         dobutok: [0usize; 80000],
     };
-    let mut poriadok = [0usize; 80000];
+    let mut poriadok = [0u32; 80000];
     let mut shyryna = 4usize;
     let mut mistkist = 16usize;
     let mut pochatok = 0usize;
@@ -244,10 +246,10 @@ fn main() {
             let mut spilno = [0usize; 4096];
             let mut t = d.z[dytyna];
             while t < d.z[dytyna + 1] {
-                let tilo = d.tila[t];
+                let tilo = usize_z_u32(d.tila[t]);
                 let mut j = d.pochatok[tilo];
                 while j < d.pochatok[tilo + 1] {
-                    let p = mistse[d.chleny[j]];
+                    let p = mistse[usize_z_u32(d.chleny[j])];
                     if p < 4096 {
                         spilno[p] += 1usize;
                     }
@@ -258,9 +260,9 @@ fn main() {
             let mut p = 0usize;
             while p < kilkist_batkiv {
                 if spilno[p] > 0 {
-                    l.dytyna[l.n] = r - pochatok;
-                    l.batko[l.n] = p;
-                    l.spilni[l.n] = spilno[p];
+                    l.dytyna[l.n] = u32_z_usize(r - pochatok);
+                    l.batko[l.n] = u32_z_usize(p);
+                    l.spilni[l.n] = u32_z_usize(spilno[p]);
                     l.dobutok[l.n] = u_tilakh(&d, dytyna) * u_tilakh(&d, batky[p]);
                     l.n += 1;
                 }
@@ -275,11 +277,11 @@ fn main() {
         let mut skilky = [0usize; 4096];
         i = 0;
         while i < l.n {
-            let x = poriadok[i];
-            let dytyna = cherha[pochatok + l.dytyna[x]];
-            let p = l.batko[x];
+            let x = usize_z_u32(poriadok[i]);
+            let dytyna = cherha[pochatok + usize_z_u32(l.dytyna[x])];
+            let p = usize_z_u32(l.batko[x]);
             if !ye_batko[dytyna] && skilky[p] < 2 {
-                dity[p * 2 + skilky[p]] = l.dytyna[x];
+                dity[p * 2 + skilky[p]] = usize_z_u32(l.dytyna[x]);
                 skilky[p] += 1;
                 ye_batko[dytyna] = true;
             }

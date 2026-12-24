@@ -22,6 +22,17 @@ mod systema {
         n
     }
 
+    /// `usize` у `u32`; якщо не вміщається, зупиняє програму.
+    pub fn u32_z_usize(x: usize) -> u32 {
+        assert!(x <= 4294967295, "число не вміщається в u32");
+        x as u32
+    }
+
+    /// `u32` в `usize`: на 64-бітній цілі вміщається завжди.
+    pub fn usize_z_u32(x: u32) -> usize {
+        x as usize
+    }
+
     /// Друкує перші `n` байтів `buf` як є, без переведення рядка.
     pub fn pysaty(buf: &[u8; 65536], n: usize) {
         let mut output = std::io::stdout();
