@@ -76,6 +76,12 @@ wsl -d kali-linux -- env CORE_KOMPILIATOR=rattle python3 /mnt/c/Users/juv4u/Docu
 wsl -d kali-linux -- bash -c "cd /mnt/c/Users/juv4u/Documents/GitHub/cml/research/rattle && env CORE_KOMPILIATOR=rattle python3 fuzz.py 300 1"
 ```
 
+## Доведення
+
+[dokaz.py](dokaz.py) перекладає програму ядра для Rattle: перші `assert!`
+процедури стають вимогами до того, хто викликає. Приклади й межі -
+[dokazy](dokazy/README.md). Працює в CI (Linux).
+
 ## Два перевірники
 
 [core_check.py](core_check.py) - еталон, що читає граматику з файла.
