@@ -76,8 +76,8 @@ wsl -d kali-linux -- env CORE_KOMPILIATOR=rattle python3 /mnt/c/Users/juv4u/Docu
 wsl -d kali-linux -- bash -c "cd /mnt/c/Users/juv4u/Documents/GitHub/cml/research/rattle && env CORE_KOMPILIATOR=rattle python3 fuzz.py 300 1"
 ```
 
-Скільки це триває (міряно 24.12.2026): у CI повні тести з Rattle - 324 с, з
-`rustc` - 40 с на Linux і 165 с на Windows. Складання самого Rattle - 199 і 94 хв.
+Скільки це триває (міряно 24.12.2026): у CI крок `testy.py` з Rattle - 302 с, з
+`rustc` - 20 с на Linux і 90 с на Windows (майже весь цей час - компіляція). Складання самого Rattle - 199 і 94 хв.
 На ПК власника тести з Rattle 24.12 близько 04:20 не вклалися в 10 хвилин.
 
 ## Доведення
