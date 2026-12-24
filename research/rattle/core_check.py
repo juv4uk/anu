@@ -416,22 +416,35 @@ def describe():
         with open(os.path.join(HERE, *parts), encoding="utf-8") as source:
             return source.read().rstrip()
 
-    out = [read("ZVIT.md"), "", "## Граматика", "", read("hramatyka.ebnf"), "",
-           "## Чого нема і як писати замість того", ""]
+    english = t("", "en") == "en"
+    grammar = read("hramatyka.ebnf")
+    if english:  # пояснення граматики - українською, тож тут його замінює англійське
+        grammar = ("(* \"x\" - a sign or word; NAME NUMBER STRING BYTE BYTES - kinds of token; [x] optional;\n"
+                   "   {x} zero or more; | or (the first that fits); ~x no struct literal here; +x allowed again;\n"
+                   "   def - declares a name; ref - uses a name that must be declared in the file. *)\n"
+                   + re.sub(r"\A\(\*.*?\*\)\s*", "\n", grammar, flags=re.S))
+    out = [read(t("ZVIT.md", "ZVIT.en.md")), "", t("## Граматика", "## Grammar"), "", grammar, "",
+           t("## Чого нема і як писати замість того", "## What is missing and what to write instead"), ""]
     out += [f"- {token}: {t(*advice)}" for token, advice in HINTS.items()]
-    out += ["", "## Як запускати", "",
-            "python core.py програма.rt   - перевірити, зібрати, запустити; ввід - зі стандартного входу.",
-            t("Відмова «поза ядром, рядок N: стовпець M: ...»", "Відмова «outside core, line N: column M: ...»")
-            + " - від перевірника форми; "
-            "інші помилки (типи, позики) - від компілятора."]
-    out += ["", "## Помилки компілятора й як написати правильно", ""]
+    out += ["", t("## Як запускати", "## How to run"), "",
+            t("python core.py програма.rt   - перевірити, зібрати, запустити; ввід - зі стандартного входу.",
+              "python core.py program.rt   - check, build, run; input comes from standard input."),
+            t("Відмова «поза ядром, рядок N: стовпець M: ...» - від перевірника форми; "
+              "інші помилки (типи, позики) - від компілятора.",
+              "A refusal \"outside core, line N: column M: ...\" comes from the form checker; "
+              "other errors (types, borrows) come from the compiler.")]
+    out += ["", t("## Помилки компілятора й як написати правильно", "## Compiler errors and how to write it correctly"), ""]
     out += [f"- {t(what, en_what)}: {t(advice, en)}" for what, _, advice, en_what, en in ADVICE]
-    out += ["", "## Бібліотека (підключати: mod назва; use назва::ім'я;)"]
+    out += ["", t("## Бібліотека (підключати: mod назва; use назва::ім'я;)", "## Library (use it: mod name; use name::item;)")]
     for path in sorted(glob.glob(os.path.join(HERE, "lib", "*.rt"))):
         out += ["", "#### " + os.path.basename(path), "", read(path)]
-    out += ["", "## Приклади (кожен працює)"]
+    out += ["", t("## Приклади (кожен працює)", "## Examples (every one works)")]
     for path in sorted(glob.glob(os.path.join(HERE, "core", "0[1-8]-*.rt")) + glob.glob(os.path.join(HERE, "core", "1*.rt"))):
-        out += ["", "### " + os.path.basename(path), "", read(path)]
+        code = read(path)
+        if english:  # позначки тестів - теж англійською
+            code = (code.replace("// вивід:", "// output:").replace("// ввід:", "// input:")
+                    .replace("// перетворення лише в ширший тип", "// convert only into a wider type"))
+        out += ["", "### " + os.path.basename(path), "", code]
     return "\n".join(out)
 
 

@@ -1,6 +1,6 @@
-// Лічильник: скільки у вводі рядків, слів і байтів
-// ввід: раз два  три
-// вивід: рядків: 1, слів: 3, байтів: 21
+// Counts lines, words and bytes of the input
+// ввід: one two  three
+// вивід: lines: 1, words: 3, bytes: 14
 use system::read_stdin;
 
 fn is_space(c: u8) -> bool {
@@ -27,9 +27,9 @@ fn main() {
         }
         i += 1;
     }
-    // останній рядок без переведення теж рядок
+    // a last line without a newline is a line too
     if n > 0 && text[n - 1] != b'\n' {
         lines += 1;
     }
-    println!("рядків: {lines}, слів: {words}, байтів: {n}");
+    println!("lines: {lines}, words: {words}, bytes: {n}");
 }

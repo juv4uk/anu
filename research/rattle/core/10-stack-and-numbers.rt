@@ -1,4 +1,4 @@
-// Типове: числа з вводу й стек (запис із масивом)
+// Typical: numbers from input and a stack (a struct with an array)
 use system::read_stdin;
 
 struct Stack {

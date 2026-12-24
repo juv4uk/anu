@@ -99,8 +99,8 @@ def forma():
         report("відмова " + rel(path), problem)
     described = run([sys.executable, os.path.join(HERE, "core_check.py"), "--opys"]).stdout.decode().replace("\r\n", "\n")
     grammar = read(os.path.join(HERE, "hramatyka.ebnf")).rstrip()
-    ok = grammar in described and described.count("\n### ") == 10 and "# Звіт малого ядра" in described
-    report("--opys містить звіт, граматику й 10 прикладів", "" if ok else "чогось бракує")
+    ok = grammar in described and described.count("\n### ") == 11 and "# Звіт малого ядра" in described
+    report("--opys містить звіт, граматику й 11 прикладів", "" if ok else "чогось бракує")
 
 
 def behaviour():
@@ -130,7 +130,7 @@ def behaviour():
             elif panic:
                 good = code != 0 and "panicked" in err and panic[0] in err
             else:
-                good = code == 0 and lines[:1] != [] and lines[0].startswith("дужки в порядку")
+                good = code == 0 and lines[:1] != [] and lines[0].startswith("brackets are balanced")
             report("значення " + name, "" if good else f"код {code}, вивід {lines[:3]}, {err.strip()[-200:]!r}")
             if name.endswith("08-reader.rt"):
                 code, out, err = core.run(binary, bytes(70000), timeout=60)
@@ -188,6 +188,15 @@ def english():
     for path in paths:
         said = check(path).stderr.decode()
         report("english " + rel(path), "" if said and not re.search("[а-яіїєґА-ЯІЇЄҐ]", said) else repr(said))
+    opys = run([sys.executable, os.path.join(HERE, "core_check.py"), "--opys"]).stdout.decode("utf-8")
+    cyrillic = [line for line in opys.splitlines() if re.search("[а-яіїєґА-ЯІЇЄҐ]", line)]
+    report("english --opys", "" if "## 8. Input and output" in opys and not cyrillic else repr(cyrillic[:5]))
+    # обидва звіти мусять говорити про той самий код: розділи й приклади коду в тексті
+    both = [read(os.path.join(HERE, name)) for name in ("ZVIT.md", "ZVIT.en.md")]
+    spans = [{s for s in re.findall(r"`([^`\n]+)`", text) if not re.search("[а-яіїєґ]|text|name|cond", s)} for text in both]
+    heads = [re.findall(r"(?m)^## (\d+)", text) for text in both]
+    report("звіти українською й англійською збігаються",
+           "" if spans[0] == spans[1] and heads[0] == heads[1] else f"різниця: {sorted(spans[0] ^ spans[1])}")
     said = [t(*hint) for hint in HINTS.values()]
     said += [advise(m) for m in ("twice to immutable", "cannot be indexed by", "mismatched types")]
     report("english поради", "" if not re.search("[а-яіїєґ]", " ".join(said)) else repr(said))

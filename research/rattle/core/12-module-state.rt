@@ -1,0 +1,50 @@
+// A module that owns its data: private fields, pub constant, constructor, &mut
+// вивід: cab
+use system::write_stdout;
+
+mod stack {
+    pub const CAPACITY: usize = 8;
+
+    // The fields are not pub: only this module can touch them.
+    pub struct Stack {
+        items: [u8; CAPACITY],
+        len: usize,
+    }
+
+    pub fn empty() -> Stack {
+        return Stack { items: [0u8; CAPACITY], len: 0 };
+    }
+
+    pub fn push(s: &mut Stack, x: u8) {
+        assert!(s.len < CAPACITY);
+        s.items[s.len] = x;
+        s.len += 1;
+    }
+
+    pub fn pop(s: &mut Stack) -> u8 {
+        assert!(s.len > 0 && s.len <= CAPACITY);
+        s.len -= 1;
+        return s.items[s.len];
+    }
+}
+
+use stack::Stack;
+use stack::empty;
+use stack::push;
+use stack::pop;
+
+fn main() {
+    let mut s = empty();
+    push(&mut s, b'b');
+    push(&mut s, b'a');
+    push(&mut s, b'c');
+    let mut buf = [0u8; 65536];
+    let mut n = 0usize;
+    while n < 3 {
+        buf[n] = pop(&mut s);
+        n += 1;
+    }
+    buf[n] = b'\n';
+    // write_stdout prints the first n + 1 bytes of buf as they are
+    write_stdout(&buf, n + 1);
+}
