@@ -12,6 +12,7 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -177,6 +178,8 @@ def pointed(error, source):
     if not found:
         return ""
     line = source.split("\n")[int(found[1]) - 1]
+    if not line.strip():  # порожній файл: показувати нічого
+        return ""
     before = "".join(c if c == "\t" else " " for c in line[: int(found[2]) - 1])
     return f"\n    {line}\n    {before}^"
 
@@ -201,6 +204,14 @@ def main():
         Parser(source).program()
     except Outside as error:
         sys.exit(refusal(error, place) + pointed(error, source))
+    except UnicodeDecodeError:
+        sys.exit(t(f"не читається {program}: файл не в UTF-8", f"cannot read {program}: the file is not UTF-8"))
+    except OSError:
+        sys.exit(t(f"не читається {program}: нема такого файла", f"cannot read {program}: no such file"))
+    if not shutil.which("rustc" if COMPILER == "rustc" else "bash"):
+        print(t(f"не знайдено {COMPILER}: постав Rust (rustup) і додай у PATH",
+                f"{COMPILER} not found: install Rust (rustup) and put it on PATH"), file=sys.stderr)
+        sys.exit(2)
     with tempfile.TemporaryDirectory() as folder:
         found = []
         binary, message = build(source, folder, found)

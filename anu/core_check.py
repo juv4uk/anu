@@ -211,7 +211,7 @@ def assemble(path):
     `mod numbers;` на початку рядка бере numbers.anu з теки програми, а коли там
     нема - з lib/. Модуль дописується в кінець, тож рядки програми на місці.
     """
-    with open(path, encoding="utf-8") as source:
+    with open(path, encoding="utf-8-sig") as source:  # позначку BOM пише PowerShell 5.1
         text = source.read().rstrip("\n") + "\n"
     places = []  # (рядок тексту, з якого починається файл модуля, назва файла)
 
@@ -223,7 +223,7 @@ def assemble(path):
         if not found or name in SYSTEM:
             raise Outside(f"{line}: " + t(f"нема файла {name}.anu ні поруч, ні в lib/",
                                           f"no file {name}.anu next to the program or in lib/"))
-        with open(found[0], encoding="utf-8") as module:
+        with open(found[0], encoding="utf-8-sig") as module:
             modules.append((name, module.read().rstrip("\n") + "\n"))
         return ""
 

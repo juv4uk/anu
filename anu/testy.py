@@ -128,6 +128,22 @@ def command():
         good = (done.returncode != 0 and said.startswith("panicked at p.anu, ") and said.endswith("\n    assert!(x > 1);\n")
                 and "thread" not in said)
         report("anu зупинка показує причину й рядок", "" if good else repr(said[:300]))
+        # біда ще до коду: пояснення одним рядком, без сліду Python
+        for name, content, code, part in (
+                ("нема файла", None, 1, "нема такого файла"),
+                ("не UTF-8", b"fn main() { } // \xef\xf0\n", 1, "не в UTF-8"),
+                ("позначка BOM", b"\xef\xbb\xbffn main() { }\n", 0, "ok"),
+                ("порожній файл", b"", 1, "поза ядром")):
+            bad = os.path.join(folder, "bad.anu")
+            if os.path.exists(bad):
+                os.remove(bad)
+            if content is not None:
+                with open(bad, "wb") as target:
+                    target.write(content)
+            done = run([sys.executable, anu, "check", bad])
+            said = (done.stdout + done.stderr).decode("utf-8", "replace")
+            good = done.returncode == code and part in said and "Traceback" not in said and "^" not in said
+            report("anu " + name, "" if good else f"код {done.returncode}: {said[-300:]!r}")
 
 
 def behaviour():
