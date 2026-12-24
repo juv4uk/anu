@@ -9,6 +9,7 @@
 Мова не залежить від компілятора. Типовий - rustc; CORE_KOMPILIATOR=rattle
 збирає компілятором Rattle (лише Linux x86-64).
 """
+import json
 import os
 import re
 import subprocess
@@ -56,14 +57,16 @@ def adapt(source, compiler=COMPILER):
     return "#![allow(warnings, arithmetic_overflow, unconditional_panic)] " + source + "\n" + door
 
 
-def build(source, folder):
-    """Повертає (шлях до програми, "") або (None, повідомлення компілятора)."""
+def build(source, folder, found=None):
+    """Повертає (шлях до програми, "") або (None, повідомлення компілятора).
+
+    Розібрані помилки rustc дописуються в found, коли його дано."""
     path = os.path.join(folder, "main.rs" if COMPILER == "rustc" else "main.rt")
     binary = os.path.join(folder, "main.exe" if os.name == "nt" else "main")
     with open(path, "w", encoding="utf-8", newline="\n") as target:
         target.write(adapt(source))
     if COMPILER == "rustc":
-        command = ["rustc", "--edition", "2021", "--crate-name", "prohrama", "-C", "overflow-checks=on", "-C", "opt-level=2", "-o", binary, path]
+        command = ["rustc", "--edition", "2021", "--crate-name", "prohrama", "-C", "overflow-checks=on", "-C", "opt-level=2", "--error-format=json", "-o", binary, path]
         if os.name == "nt":
             command[1:1] = ["-C", "link-arg=/STACK:8388608"]  # як типовий стек Linux
         env = None
@@ -72,7 +75,13 @@ def build(source, folder):
         env = dict(os.environ, CHECKED_OUT=binary)
     done = subprocess.run(command, capture_output=True, env=env, timeout=900)
     if done.returncode:
-        return None, done.stderr.decode("utf-8", "replace").replace(folder + os.sep, "")
+        said = done.stderr.decode("utf-8", "replace")
+        if COMPILER == "rustc":
+            records = [json.loads(line) for line in said.splitlines() if line.startswith("{")]
+            if found is not None:
+                found.extend(records)
+            said = "".join(r["rendered"] or "" for r in records) or said
+        return None, said.replace(folder + os.sep, "")
     return binary, ""
 
 
@@ -92,6 +101,40 @@ def short(message):
             part.append(line)
     close()
     return "\n".join(kept).rstrip()
+
+
+def compact(records, name, source, place):
+    """Помилки компілятора тим самим виглядом, що й відмова перевірника: місце, причина, рядок, стрілка."""
+    lines = source.split("\n")
+    prefix = len(adapt("", "rustc").split("\n")[0])  # дописане в перший рядок перед програмою
+
+    def spot(line):
+        if line > len(lines):
+            return t("модуль system", "module system")
+        where = place(line)
+        return f"{name}, {where}" if where.startswith(t("рядок", "line")) else where
+
+    out = []
+    for record in records:
+        spans = sorted(record["spans"], key=lambda s: not s["is_primary"])
+        if record["level"] != "error" or not spans:
+            continue
+        first = spans[0]
+        line, column = first["line_start"], first["column_start"] - (prefix if first["line_start"] == 1 else 0)
+        said = record["message"]
+        words = set(said.replace("`", "").split())
+        if first["label"] and not set(first["label"].replace("`", "").split()) <= words:  # не повторюй те саме
+            said += f": {first['label']}"
+        out.append(t("компілятор", "compiler") + f", {spot(line)}: " + t("стовпець", "column") + f" {column}: {said}")
+        if line <= len(lines):
+            out += [f"    {lines[line - 1]}", "    " + " " * (column - 1) + "^"]
+        out += [f"    {spot(s['line_start'])}: {s['label']}" for s in spans[1:]
+                if s["label"] and not s["label"].startswith("expected")]
+        for child in record["children"]:
+            if child["level"] == "help" and not any("rustlib" in s["file_name"] for s in child["spans"]):
+                fix = [s["suggested_replacement"] for s in child["spans"] if s.get("suggested_replacement")]
+                out.append(f"    help: {child['message']}" + (f": `{fix[0].strip()}`" if fix and fix[0].strip() else ""))
+    return "\n".join(out)
 
 
 def located(err, name, source, place):
@@ -159,10 +202,11 @@ def main():
     except Outside as error:
         sys.exit(refusal(error, place) + pointed(error, source))
     with tempfile.TemporaryDirectory() as folder:
-        binary, message = build(source, folder)
+        found = []
+        binary, message = build(source, folder, found)
         if not binary:
             # рядки модулів називаємо їхнім файлом
-            print(re.sub(r"main\.r[st]:(\d+)", lambda m: place(int(m[1])).replace(t(", рядок ", ", line "), ":").replace(t("рядок ", "line "), t("рядок:", "line:")), short(message)), file=sys.stderr)
+            print(compact(found, os.path.basename(program), source, place) or re.sub(r"main\.r[st]:(\d+)", lambda m: place(int(m[1])).replace(t(", рядок ", ", line "), ":").replace(t("рядок ", "line "), t("рядок:", "line:")), short(message)), file=sys.stderr)
             if advise(message):
                 print(t("порада: ", "advice: ") + advise(message), file=sys.stderr)
             sys.exit(2)

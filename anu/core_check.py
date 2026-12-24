@@ -172,9 +172,9 @@ ADVICE = [
      "printing an array or struct",
      "println! prints only numbers and bool; print text with system::write_stdout(&buf, n), where buf: [u8; 65536]"),
     ("типи не збігаються", r"mismatched types|expected `[^`]+`, found `",
-     "числові типи не змішуються: перетвори в ширший, наприклад u64::from(x)",
+     "типи різні, само нічого не перетворюється; між числами - лише в ширший: u64::from(x)",
      "types do not match",
-     "numeric types do not mix: widen one, for example u64::from(x)"),
+     "the types differ and nothing converts by itself; between numbers only widen: u64::from(x)"),
 ]
 
 

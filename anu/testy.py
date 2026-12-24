@@ -110,7 +110,10 @@ def command():
         for name, program, code, part in (
                 ("check приймає й не запускає", 'fn main() {\n    println!("run");\n}\n', 0, "ok"),
                 ("check: поза ядром", "fn main() {\n    for i in 0..3 { }\n}\n", 1, "\n        for i in 0..3 { }\n        ^"),
-                ("check: відмова компілятора", "fn main() {\n    let x: u32 = true;\n}\n", 2, "u32")):
+                ("check: відмова компілятора", "fn main() {\n    let x: u32 = true;\n}\n", 2,
+                 "компілятор, p.anu, рядок 2: стовпець 18: mismatched types: expected `u32`, found `bool`\n"
+                 "        let x: u32 = true;\n" + " " * 21 + "^"),
+                ("check: стовпець у першому рядку", "fn main() { let x: u32 = true; }\n", 2, "рядок 1: стовпець 26:")):
             path = os.path.join(folder, "p.anu")
             with open(path, "w", encoding="utf-8", newline="\n") as target:
                 target.write(program)
