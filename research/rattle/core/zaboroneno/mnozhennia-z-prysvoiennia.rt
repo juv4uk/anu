@@ -1,0 +1,6 @@
+fn main() {
+    let mut x = 2u32;
+    x *= 3;
+    println!("{x}");
+}
+// відмова: пиши x = x * y
