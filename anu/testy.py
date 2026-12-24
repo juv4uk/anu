@@ -119,6 +119,8 @@ def command():
                 target.write(program)
             done = run([sys.executable, anu, "check", path])
             said = (done.stdout + done.stderr).decode("utf-8", "replace").replace("\r\n", "\n")
+            if code == 2 and core.COMPILER != "rustc":
+                part = "u32"  # Rattle пише свої помилки по-своєму; короткий вигляд є лише з rustc
             good = done.returncode == code and part in said and "run\n" not in said
             report("anu " + name, "" if good else f"код {done.returncode}: {said[:300]!r}")
         with open(path, "w", encoding="utf-8", newline="\n") as target:
@@ -127,6 +129,8 @@ def command():
         said = done.stderr.decode("utf-8", "replace").replace("\r\n", "\n")
         good = (done.returncode != 0 and said.startswith("panicked at p.anu, ") and said.endswith("\n    assert!(x > 1);\n")
                 and "thread" not in said)
+        if core.COMPILER != "rustc":  # Rattle зупиняє на assert! без слів і без місця
+            good = done.returncode != 0 and said == "panicked: assertion failed\n"
         report("anu зупинка показує причину й рядок", "" if good else repr(said[:300]))
         # біда ще до коду: пояснення одним рядком, без сліду Python
         for name, content, code, part in (
@@ -144,6 +148,11 @@ def command():
             said = (done.stdout + done.stderr).decode("utf-8", "replace")
             good = done.returncode == code and part in said and "Traceback" not in said and "^" not in said
             report("anu " + name, "" if good else f"код {done.returncode}: {said[-300:]!r}")
+
+
+def stopped(done):
+    """Програму зупинено під час роботи: компілятори кажуть це різними кодами."""
+    return done.returncode > 2 and b"panicked" in done.stderr
 
 
 def widths():
@@ -173,7 +182,7 @@ def widths():
             with open(path, "w", encoding="utf-8", newline="\n") as target:
                 target.write(program + f"fn main() {{\n    let x = {line};\n}}\n")
             done = run([sys.executable, os.path.join(HERE, "anu.py"), path])
-            report(f"{kind}: вихід за межі зупиняє", "" if done.returncode == 101 else f"код {done.returncode}: {done.stderr[-300:]!r}")
+            report(f"{kind}: вихід за межі зупиняє", "" if stopped(done) else f"код {done.returncode}: {done.stderr[-300:]!r}")
 
 
 def dense():
@@ -200,7 +209,7 @@ def dense():
                 with open(path, "w", encoding="utf-8", newline="\n") as target:
                     target.write(head + f"fn main() {{\n    let mut p = {kind}_new();\n    {kind}_set(&mut p, 0usize, {top + 1}{base});\n}}\n")
                 done = run([sys.executable, os.path.join(HERE, "anu.py"), path])
-                report(f"{kind}: завелике значення зупиняє", "" if done.returncode == 101 else f"код {done.returncode}")
+                report(f"{kind}: завелике значення зупиняє", "" if stopped(done) else f"код {done.returncode}")
 
 
 def behaviour():

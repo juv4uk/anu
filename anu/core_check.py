@@ -163,7 +163,7 @@ ADVICE = [
      "такого поля в struct нема: перевір ім'я",
      "unknown field",
      "the struct has no such field: check the name"),
-    ("приховане поле", r"field `\w+` of struct `\w+` is private|private field",
+    ("приховане поле", r"field `\w+` of struct `\w+` is private|private field|a field here is private",
      "поле приховане навмисне: створюй і читай значення функціями модуля, pub не дописуй",
      "a private field",
      "the field is private on purpose: create and read the value with the module's functions, do not add pub"),
