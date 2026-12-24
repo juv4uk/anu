@@ -1,0 +1,40 @@
+name: Слабкий читач (дослід)
+
+on:
+  push:
+    paths: ['research/rattle/chytach/*.py', '.github/workflows/slabkyi-chytach.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  exam:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - model: Qwen/Qwen2.5-0.5B-Instruct
+            revision: 7ae557604adf67be50417f59c2c2f167def9a775
+          - model: HuggingFaceTB/SmolLM2-1.7B-Instruct
+            revision: 31b70e2e869a7173562077fd711b654946d38674
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Бібліотеки
+        run: |
+          pip install --quiet torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+          pip install --quiet transformers==4.46.3
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-${{ matrix.revision }}
+      - name: Іспит
+        run: |
+          python3 research/rattle/chytach/ispyt.py "${{ matrix.model }}" "${{ matrix.revision }}" | tee ispyt.md
+          cat ispyt.md >> "$GITHUB_STEP_SUMMARY"
+        shell: bash -eo pipefail {0}
