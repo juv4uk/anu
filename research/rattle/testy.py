@@ -154,11 +154,13 @@ PROBY = {
     "static": "static N: u32 = 1;", "type": "type T = u32;", "Drop": "#[derive(Drop)] struct S { }",
     "macro_rules": "macro_rules! m { }", "ensures": "} fn f() ensures x {", "requires": "} fn f() requires x {",
 }
-FRAZY = ["методів нема: напиши процедуру і виклич f(x)", "значення повертай через return",
+FRAZY = ["методів нема: напиши процедуру і виклич f(x); довжина масиву [T; N] відома з типу - це N", "рядків-значень нема; байти бери з *b-літерала, а текст друкуй systema::write_stdout з буфера [u8; 65536]",
+         "значення повертай через return",
          "перед цим бракує ';'", "наприкінці блоку бракує ';'",
          "інструкція - це присвоєння або виклик"]
 # Пропущена ';' і значення без return: порада мусить бути саме про це.
 BRAKUIE = [
+    ("рядок-значення", "fn main() {\n    let s = \"abc\";\n}\n", "рядків-значень нема"),
     ("';' перед '}'", "fn main() {\n    let x = 1u32\n}\n", "наприкінці блоку бракує ';'"),
     ("';' після return", "fn f(x: u32) -> u32 {\n    return x\n}\nfn main() { }\n", "наприкінці блоку бракує ';'"),
     ("';' між рядками", "fn main() {\n    let x = 1u32\n    let y = 2u32;\n}\n", "перед цим бракує ';'"),
@@ -207,6 +209,21 @@ def hints(binary):
         report("підказка " + name, "" if good else f"еталон {reference!r}, а ядро {said.strip()!r}")
 
 
+def messages():
+    """Те, що бачить агент: без бібліотек компілятора, а паніка - з іменем його файла."""
+    body = {"shum": "let mut s = 0u64;\n    let i = 1u32;\n    s += i;",
+            "panika": "let a = [1u8; 2];\n    let mut i = 2usize;\n    println!(\"{}\", a[i]);"}
+    with tempfile.TemporaryDirectory() as folder:
+        for name, text in body.items():
+            path = os.path.join(folder, name + ".rt")
+            with open(path, "w", encoding="utf-8") as target:
+                target.write("fn main() {\n    " + text + "\n}\n")
+            said = run([sys.executable, os.path.join(HERE, "core.py"), path]).stderr.decode("utf-8", "replace")
+            good = "rustlib" not in said and "main.r" + "s:" not in said and "RUST_BACKTRACE" not in said
+            good = good and ("порада: " in said if name == "shum" else "panicked at panika.rt, рядок 4:" in said)
+            report("повідомлення " + name, "" if good else repr(said[:600]))
+
+
 def self_checker():
     with tempfile.TemporaryDirectory() as folder:
         binary, message = core.build(read(os.path.join(HERE, "core", "09-perevirnyk.rt")), folder)
@@ -228,6 +245,8 @@ if __name__ == "__main__":
         print(f"компілятор: {core.COMPILER}")
         behaviour()
         advice()
+        if core.COMPILER == "rustc":
+            messages()
         self_checker()
     print(f"невдач: {len(failed)}")
     sys.exit(1 if failed else 0)

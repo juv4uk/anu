@@ -930,7 +930,10 @@ fn na_leksemi(r: &R, n: u32) {
     let s = stovpets(r, r.pochatok[at]);
     let znakom = r.vyd[at] == ZNAKY;
     if znakom && r.kod[at] == L && at >= 2 && r.vyd[at - 2] == ZNAKY && r.kod[at - 2] == KRAPKA {
-        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна '(' (методів нема: напиши процедуру і виклич f(x))");
+        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна '(' (методів нема: напиши процедуру і виклич f(x); довжина масиву [T; N] відома з типу - це N)");
+    } else if r.vyd[at] == RIADOK {
+        println!("поза ядром, рядок {n}: стовпець {s}: рядків-значень нема; байти бери з *b-літерала, а текст друкуй systema::write_stdout з буфера [u8; 65536]; а стоїть:");
+        uryvok(r, r.pochatok[at], r.dovzhyna[at]);
     } else if !pidkazka(r, n, s) {
         if r.chekaly == KRKOMA && znakom && r.kod[at] == FP {
             println!("поза ядром, рядок {n}: стовпець {s}: наприкінці блоку бракує ';'; значення процедури повертай через return");

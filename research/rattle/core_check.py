@@ -56,6 +56,9 @@ HINTS = {
 }
 
 
+METHODS = "методів нема: напиши процедуру і виклич f(x); довжина масиву [T; N] відома з типу - це N"
+STRINGS = "рядків-значень нема; байти бери з *b-літерала, а текст друкуй systema::write_stdout з буфера [u8; 65536]"
+
 # Помилки компіляторів: (про що це, що каже rustc або Rattle, як написати правильно).
 # Перший збіг перемагає. Ті самі поради йдуть і в опис мови.
 ADVICE = [
@@ -68,7 +71,7 @@ ADVICE = [
     ("читання під час позики &mut", r"because it was mutably borrowed|read while it is mutably borrowed",
      "спершу збережи значення: let x = s.a; а тоді f(&mut s, x);"),
     ("дві позики &mut разом", r"mutable more than once|already borrowed",
-     "закінчи з першою позикою, перш ніж брати другу"),
+     "спершу поклади результат в окрему змінну: let x = g(&s); а тоді f(&mut s, x);"),
     ("позика &mut від незмінної", r"as it is not declared as mutable|can't be borrowed as mutable",
      "щоб позичати як &mut, оголоси: let mut x = ...;"),
     ("вживання переданого значення", r"moved value|may have been moved",
@@ -85,6 +88,8 @@ ADVICE = [
      "такого поля в struct нема: перевір ім'я"),
     ("приватне ім'я з модуля", r"is private",
      "допиши pub перед тим, що береш із модуля"),
+    ("друк масиву чи запису", r"doesn't implement (`std::fmt::)?Display",
+     "println! друкує лише числа й bool; текст друкуй systema::write_stdout(&buf, n), де buf: [u8; 65536]"),
     ("типи не збігаються", r"mismatched types|expected `[^`]+`, found `",
      "числові типи не змішуються: перетвори в ширший, наприклад u64::from(x)"),
 ]
@@ -274,7 +279,9 @@ class Parser:
         advice = hint(text)
         before = [t[1] for t in self.tokens[max(0, self.far - 2):self.far]]
         if text == "(" and before[:1] == ["."]:
-            advice = " (методів нема: напиши процедуру і виклич f(x))"
+            advice = f" ({METHODS})"
+        elif self.tokens[self.far][0] == "STRING":
+            advice = f" ({STRINGS})"
         elif not advice and "';'" in self.expected and "','" not in self.expected:
             if text == "}":
                 advice = " (наприкінці блоку бракує ';'; значення процедури повертай через return)"

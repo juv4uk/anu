@@ -73,6 +73,37 @@ def build(source, folder):
     return binary, ""
 
 
+def short(message):
+    """Без розділів help/note про бібліотеки самого компілятора: агентові вони лише шум."""
+    kept, part = [], []
+
+    def close():
+        if not any("rustlib" in line for line in part):
+            kept.extend(part)
+        part.clear()
+
+    for line in message.splitlines():
+        if re.match(r"(error|warning|help|note)\b", line):
+            close()
+        if not line.startswith("For more information about"):
+            part.append(line)
+    close()
+    return "\n".join(kept).rstrip()
+
+
+def located(err, name, source, place):
+    """Паніку називаємо файлом і рядком програми, а не тимчасовим main.rs."""
+    last = source.count("\n") + 1
+
+    def where(found):
+        line = int(found[1])
+        spot = "модуль systema" if line > last else place(line)
+        return f"panicked at {name}, {spot}:" if spot.startswith("рядок") else f"panicked at {spot}:"
+
+    err = re.sub(r"panicked at .*?main\.r[st]:(\d+):\d+:", where, err)
+    return re.sub(r"(?m)^note: run with `RUST_BACKTRACE.*\n?", "", err)
+
+
 def explain(code, err):
     """Вичерпаний стек і хибне твердження компілятори називають по-різному чи мовчать - тут однаково."""
     if "has overflowed its stack" in err or code in (-5, -11, 0xC00000FD):
@@ -107,12 +138,13 @@ def main():
         binary, message = build(source, folder)
         if not binary:
             # рядки модулів називаємо їхнім файлом
-            print(re.sub(r"main\.r[st]:(\d+)", lambda m: place(int(m[1])).replace(", рядок ", ":").replace("рядок ", "рядок:"), message), file=sys.stderr)
+            print(re.sub(r"main\.r[st]:(\d+)", lambda m: place(int(m[1])).replace(", рядок ", ":").replace("рядок ", "рядок:"), short(message)), file=sys.stderr)
             if advise(message):
                 print("порада: " + advise(message), file=sys.stderr)
             sys.exit(1)
         done = subprocess.run([binary, *sys.argv[2:]], stderr=subprocess.PIPE)
-        sys.stderr.write(explain(done.returncode, done.stderr.decode("utf-8", "replace")))
+        err = explain(done.returncode, done.stderr.decode("utf-8", "replace"))
+        sys.stderr.write(located(err, os.path.basename(sys.argv[1]), source, place))
         sys.exit(done.returncode if done.returncode >= 0 else 128 - done.returncode)
 
 
