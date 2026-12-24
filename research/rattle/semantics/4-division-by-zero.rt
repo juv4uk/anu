@@ -1,0 +1,5 @@
+// паніка: attempt to divide by zero
+fn main() {
+    let from_at = 0u32;
+    println!("{}", 10 / from_at);
+}

@@ -1,0 +1,1024 @@
+// Перевірник малого ядра, написаний самим ядром. Та сама граматика, що й у core_check.py.
+// Відповідь: "прийнято" або "поза ядром, рядок N: стовпець M: причина".
+// Підказки - ті самі, що в еталоні; testy.py звіряє їх.
+use system::read_stdin;
+use system::write_stdout;
+
+// Ключові слова й службові імена через пробіл; номер слова - його порядковий номер.
+const WORDS: [u8; 406] = *b"as async await break const continue crate dyn else enum extern false fn for if impl in let loop match mod move mut pub ref return self Self static struct super trait true type union unsafe use where while dialect Checked derive Clone Copy Drop println system read_stdin i8 i16 i32 i64 isize u8 u16 u32 u64 usize bool from main write_stdout assert macro_rules ensures requires u32_from_usize usize_from_u32 ";
+const KEYWORD_COUNT: u32 = 39;
+
+const W_CONST: u32 = 5;
+const W_DERIVE: u32 = 42;
+const W_CLONE: u32 = 43;
+const W_COPY: u32 = 44;
+const W_MOD: u32 = 21;
+const W_FN: u32 = 13;
+const W_STRUCT: u32 = 30;
+const W_USE: u32 = 37;
+const W_PUB: u32 = 24;
+const W_MUT: u32 = 23;
+const W_TRUE: u32 = 33;
+const W_FALSE: u32 = 12;
+const W_LET: u32 = 18;
+const W_WHILE: u32 = 39;
+const W_FOR: u32 = 14;
+const W_IF: u32 = 15;
+const W_ELSE: u32 = 9;
+const W_RETURN: u32 = 26;
+const W_IN: u32 = 17;
+const W_PRINTLN: u32 = 46;
+const W_SYSTEM: u32 = 47;
+const W_READ: u32 = 48;
+const W_WRITE: u32 = 62;
+const W_ASSERT: u32 = 63;
+const W_BOOL: u32 = 59;
+const W_I8: u32 = 49;
+const W_USIZE: u32 = 58;
+
+const HASH: u32 = 35; // #
+const BANG: u32 = 33; // !
+const LBRACKET: u32 = 91; // [
+const RBRACKET: u32 = 93; // ]
+const LPAREN: u32 = 40; // (
+const RPAREN: u32 = 41; // )
+const LBRACE: u32 = 123; // {
+const RBRACE: u32 = 125; // }
+const COLON: u32 = 58; // :
+const COMMA: u32 = 44; // ,
+const SEMI: u32 = 59; // ;
+const EQUALS: u32 = 61; // =
+const ARROW: u32 = 15917; // ->
+const PATH_SEP: u32 = 14906; // ::
+const DOT_DOT: u32 = 11822; // ..
+const DOT: u32 = 46; // .
+const AMP: u32 = 38; // &
+const MINUS: u32 = 45; // -
+const STAR: u32 = 42; // *
+
+const W_FROM: u32 = 60;
+const W_MAIN: u32 = 61;
+const W_AS: u32 = 1;
+const W_ASYNC: u32 = 2;
+const W_BREAK: u32 = 4;
+const W_CONTINUE: u32 = 6;
+const W_ENUM: u32 = 10;
+const W_IMPL: u32 = 16;
+const W_LOOP: u32 = 19;
+const W_MATCH: u32 = 20;
+const W_STATIC: u32 = 29;
+const W_TRAIT: u32 = 32;
+const W_TYPE: u32 = 34;
+const W_UNSAFE: u32 = 36;
+const W_DROP: u32 = 45;
+const W_MACRO_RULES: u32 = 64;
+const W_ENSURES: u32 = 65;
+const W_REQUIRES: u32 = 66;
+const W_U32_FROM_USIZE: u32 = 67;
+const W_USIZE_FROM_U32: u32 = 68;
+const END: u8 = 0;
+const NAME: u8 = 1;
+const STRING: u8 = 2;
+const NUMBER: u8 = 3;
+const SIGN: u8 = 4;
+const BYTES_LIT: u8 = 5;
+
+struct R {
+    t: [u8; 65536],
+    n: usize,
+    kind: [u8; 16384],
+    code: [u32; 16384],
+    start: [usize; 16384],
+    span: [usize; 16384],
+    line: [u32; 16384],
+    k: usize,
+    at: usize,
+    error_line: u32,
+    reason: u32,
+    declared: [usize; 4096],
+    declared_count: usize,
+    used: [usize; 8192],
+    used_count: usize,
+    depth: u32,
+    has_main: bool,
+    // Де й чому спинилися: лексема відмови, байт незрозумілого знака, чого чекали.
+    de: usize,
+    place: usize,
+    unknown_byte: bool,
+    expected: u32,
+    at_start: bool,
+    not_statement: bool,
+}
+
+fn is_letter(c: u8) -> bool {
+    return (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') || c == b'_' || c >= 128;
+}
+
+fn is_digit(c: u8) -> bool {
+    return c >= b'0' && c <= b'9';
+}
+
+fn is_hex(c: u8) -> bool {
+    return is_digit(c) || (c >= b'a' && c <= b'f') || (c >= b'A' && c <= b'F');
+}
+
+fn is_blank(c: u8) -> bool {
+    return c == b' ' || (c >= b'\t' && c <= b'\r');
+}
+
+// Код лексеми з двох знаків: так їх пакує sign_code.
+fn pair(a: u8, b: u8) -> u32 {
+    return u32::from(a) + u32::from(b) * 256;
+}
+
+// Довжина літерала байта b'x' з місця i, або 0, якщо там не він.
+fn byte_literal(r: &R, i: usize) -> usize {
+    if i + 3 >= r.n || r.t[i] != b'b' || r.t[i + 1] != b'\'' {
+        return 0;
+    }
+    let c = r.t[i + 2];
+    let mut stop = i + 3;
+    if c == b'\\' {
+        let e = r.t[i + 3];
+        if e == b'x' {
+            if i + 5 >= r.n || !is_hex(r.t[i + 4]) || !is_hex(r.t[i + 5]) {
+                return 0;
+            }
+            stop = i + 6;
+        } else if e == b'n' || e == b't' || e == b'r' || e == b'0' || e == b'\\' || e == b'\'' || e == b'"' {
+            stop = i + 4;
+        } else {
+            return 0;
+        }
+    } else if c == b'\'' || c < b' ' || c > b'~' {
+        return 0;
+    }
+    if stop < r.n && r.t[stop] == b'\'' {
+        return stop + 1 - i;
+    }
+    return 0;
+}
+
+fn word_number(r: &R, from_at: usize, length: usize) -> u32 {
+    let mut i = 0usize;
+    let mut index_no = 1u32;
+    while i < 406 {
+        let mut j = 0usize;
+        while WORDS[i + j] != 32 && j < length && WORDS[i + j] == r.t[from_at + j] {
+            j += 1;
+        }
+        if j == length && WORDS[i + j] == 32 {
+            return index_no;
+        }
+        while WORDS[i] != 32 {
+            i += 1;
+        }
+        i += 1;
+        index_no += 1;
+    }
+    return 0;
+}
+
+fn add_token(r: &mut R, kind: u8, code: u32, from_at: usize, end: usize, line: u32) {
+    if r.k >= 16383 {
+        if r.error_line == 0 {
+            r.error_line = line;
+            r.reason = 9;
+        }
+        return;
+    }
+    let k = r.k;
+    r.kind[k] = kind;
+    r.code[k] = code;
+    r.start[k] = from_at;
+    r.span[k] = end - from_at;
+    r.line[k] = line;
+    r.k += 1;
+}
+
+fn word_end(r: &R, from_at: usize) -> usize {
+    let mut i = from_at;
+    while i < r.n && (is_letter(r.t[i]) || is_digit(r.t[i])) {
+        i += 1;
+    }
+    return i;
+}
+
+fn sign_code(r: &R, i: usize, length: usize) -> u32 {
+    if i + length > r.n {
+        return 0;
+    }
+    let mut code = 0u32;
+    let mut j = length;
+    while j > 0 {
+        j -= 1;
+        let mut b = 0u32;
+        let mut x = r.t[i + j];
+        while x > 0 {
+            x -= 1;
+            b += 1;
+        }
+        code = code * 256 + b;
+    }
+    return code;
+}
+
+fn tokenize(r: &mut R) {
+    let mut i = 0usize;
+    let mut line = 1u32;
+    while i < r.n && r.error_line == 0 {
+        let c = r.t[i];
+        let mut next_byte = 0u8;
+        if i + 1 < r.n {
+            next_byte = r.t[i + 1];
+        }
+        let from_at = i;
+        if is_blank(c) {
+            if c == b'\n' {
+                line += 1;
+            }
+            i += 1;
+        } else if c == b'/' && next_byte == b'/' {
+            while i < r.n && r.t[i] != b'\n' {
+                i += 1;
+            }
+        } else if c == b'/' && next_byte == b'*' {
+            i += 2;
+            while i + 1 < r.n && !(r.t[i] == b'*' && r.t[i + 1] == b'/') {
+                if r.t[i] == b'\n' {
+                    line += 1;
+                }
+                i += 1;
+            }
+            if i + 1 >= r.n {
+                r.error_line = line;
+                r.reason = 1;
+            }
+            i += 2;
+        } else if c == b'"' || (c == b'b' && next_byte == b'"') {
+            let mut kind = STRING;
+            if c == b'b' {
+                kind = BYTES_LIT;
+            }
+            let first = line;
+            if c == b'b' {
+                i += 1;
+            }
+            i += 1;
+            while i < r.n && r.t[i] != b'"' {
+                if r.t[i] == b'\\' {
+                    i += 1;
+                }
+                if i < r.n && r.t[i] == b'\n' {
+                    line += 1;
+                }
+                i += 1;
+            }
+            if i >= r.n {
+                r.error_line = first;
+                r.reason = 1;
+            } else {
+                i += 1;
+                add_token(r, kind, 0, from_at, i, first);
+            }
+        } else if byte_literal(r, i) > 0 {
+            i += byte_literal(r, i);
+            add_token(r, NUMBER, 0, from_at, i, line);
+        } else if is_digit(c) {
+            while i < r.n && (is_digit(r.t[i]) || r.t[i] == b'_') {
+                i += 1;
+            }
+            let end = word_end(r, i);
+            if end > i {
+                let w = word_number(r, i, end - i);
+                if w >= W_I8 && w <= W_USIZE {
+                    i = end;
+                }
+            }
+            add_token(r, NUMBER, 0, from_at, i, line);
+        } else if is_letter(c) {
+            i = word_end(r, i);
+            let w = word_number(r, from_at, i - from_at);
+            add_token(r, NAME, w, from_at, i, line);
+        } else {
+            let mut length = 3usize;
+            let mut code = sign_code(r, i, 3);
+            if !(code == pair(b'<', b'<') + 65536 * u32::from(b'=') || code == pair(b'>', b'>') + 65536 * u32::from(b'=')) {
+                length = 2;
+                code = sign_code(r, i, 2);
+                if !(code == pair(b'.', b'.') || code == pair(b':', b':') || code == pair(b'-', b'>') || code == pair(b'=', b'=') || code == pair(b'!', b'=') || code == pair(b'<', b'=') || code == pair(b'>', b'=') || code == pair(b'&', b'&') || code == pair(b'|', b'|') || code == pair(b'<', b'<') || code == pair(b'>', b'>') || code == pair(b'+', b'=') || code == pair(b'-', b'=') || code == pair(b'*', b'=') || code == pair(b'/', b'=') || code == pair(b'%', b'=') || code == pair(b'&', b'=') || code == pair(b'|', b'=') || code == pair(b'^', b'=')) {
+                    length = 1;
+                    code = sign_code(r, i, 1);
+                    if !(c == b'-' || c == b'+' || c == b'*' || c == b'/' || c == b'%' || c == b'&' || c == b'|' || c == b'^' || c == b'!' || c == b'<' || c == b'>' || c == b'=' || c == b'.' || c == b',' || c == b';' || c == b':' || c == b'(' || c == b')' || c == b'{' || c == b'}' || c == b'[' || c == b']' || c == b'#') {
+                        r.error_line = line;
+                        r.reason = 1;
+                        r.place = i;
+                        r.unknown_byte = true;
+                    }
+                }
+            }
+            i += length;
+            add_token(r, SIGN, code, from_at, i, line);
+        }
+    }
+    let k = r.k;
+    r.kind[k] = END;
+    r.line[k] = line;
+    r.start[k] = r.n;
+}
+
+fn refuse(r: &mut R, reason: u32) {
+    if r.error_line == 0 {
+        r.error_line = r.line[r.at];
+        r.reason = reason;
+        r.de = r.at;
+    }
+    r.at = r.k;
+}
+
+fn is_sign(r: &R, code: u32) -> bool {
+    return r.kind[r.at] == SIGN && r.code[r.at] == code;
+}
+
+fn is_word(r: &R, w: u32) -> bool {
+    return r.kind[r.at] == NAME && r.code[r.at] == w;
+}
+
+fn advance(r: &mut R) {
+    if r.at < r.k {
+        r.at += 1;
+    }
+}
+
+fn eat(r: &mut R, code: u32) -> bool {
+    if is_sign(r, code) {
+        advance(r);
+        return true;
+    }
+    return false;
+}
+
+fn eat_word(r: &mut R, w: u32) -> bool {
+    if is_word(r, w) {
+        advance(r);
+        return true;
+    }
+    return false;
+}
+
+fn require(r: &mut R, code: u32) {
+    if !eat(r, code) {
+        if r.error_line == 0 {
+            r.expected = code;
+        }
+        refuse(r, 2);
+    }
+}
+
+fn require_word(r: &mut R, w: u32) {
+    if !eat_word(r, w) {
+        refuse(r, 2);
+    }
+}
+
+fn name_at(r: &mut R) -> usize {
+    let at = r.at;
+    if r.kind[at] != NAME || (r.code[at] >= 1 && r.code[at] <= KEYWORD_COUNT) {
+        refuse(r, 3);
+    } else {
+        advance(r);
+    }
+    return at;
+}
+
+fn is_reserved(r: &R, at: usize) -> bool {
+    let w = r.code[at];
+    return w == W_SYSTEM || w == W_READ || w == W_WRITE || w == W_U32_FROM_USIZE || w == W_USIZE_FROM_U32;
+}
+
+fn declare(r: &mut R) {
+    let at = name_at(r);
+    if r.error_line != 0 {
+        return;
+    }
+    if is_reserved(r, at) {
+        refuse(r, 4);
+    } else if r.declared_count >= 4096 {
+        refuse(r, 9);
+    } else {
+        let i = r.declared_count;
+        r.declared[i] = at;
+        r.declared_count += 1;
+    }
+}
+
+fn use_name(r: &mut R) {
+    let at = name_at(r);
+    if r.error_line != 0 || is_reserved(r, at) {
+        return;
+    }
+    if r.used_count >= 8192 {
+        refuse(r, 9);
+    } else {
+        let i = r.used_count;
+        r.used[i] = at;
+        r.used_count += 1;
+    }
+}
+
+fn same_name(r: &R, a: usize, b: usize) -> bool {
+    if r.span[a] != r.span[b] {
+        return false;
+    }
+    let mut j = 0usize;
+    while j < r.span[a] {
+        if r.t[r.start[a] + j] != r.t[r.start[b] + j] {
+            return false;
+        }
+        j += 1;
+    }
+    return true;
+}
+
+fn deeper(r: &mut R) {
+    r.depth += 1;
+    if r.depth > 200 {
+        refuse(r, 8);
+    }
+}
+
+fn parse_type(r: &mut R) {
+    deeper(r);
+    if eat(r, AMP) {
+        eat_word(r, W_MUT);
+        parse_type(r);
+    } else if eat(r, LBRACKET) {
+        parse_type(r);
+        require(r, SEMI);
+        expression(r, 0, true);
+        require(r, RBRACKET);
+    } else if eat_word(r, W_FN) {
+        require(r, LPAREN);
+        while r.error_line == 0 && !eat(r, RPAREN) {
+            parse_type(r);
+            if !eat(r, COMMA) {
+                require(r, RPAREN);
+                if r.error_line == 0 {
+                    if eat(r, ARROW) {
+                        parse_type(r);
+                    }
+                    r.depth -= 1;
+                    return;
+                }
+            }
+        }
+        if eat(r, ARROW) {
+            parse_type(r);
+        }
+    } else if r.kind[r.at] == NAME && r.code[r.at] >= W_I8 && r.code[r.at] <= W_BOOL {
+        advance(r);
+    } else {
+        use_name(r);
+    }
+    r.depth -= 1;
+}
+
+fn program(r: &mut R) {
+    while r.error_line == 0 && r.kind[r.at] != END {
+        item(r);
+    }
+    let mut i = 0usize;
+    while r.error_line == 0 && i < r.used_count {
+        let u = r.used[i];
+        let mut j = 0usize;
+        let mut found = false;
+        while j < r.declared_count && !found {
+            found = same_name(r, u, r.declared[j]);
+            j += 1;
+        }
+        if !found {
+            r.error_line = r.line[u];
+            r.reason = 5;
+            r.de = u;
+        }
+        i += 1;
+    }
+    if r.error_line == 0 && !r.has_main {
+        r.error_line = 1;
+        r.reason = 11;
+    }
+}
+
+fn item(r: &mut R) {
+    deeper(r);
+    let derived = is_sign(r, HASH);
+    if derived {
+        advance(r);
+        require(r, LBRACKET);
+        require_word(r, W_DERIVE);
+        require(r, LPAREN);
+        let mut more = true;
+        while r.error_line == 0 && more {
+            if !eat_word(r, W_CLONE) && !eat_word(r, W_COPY) {
+                refuse(r, 2);
+            }
+            more = eat(r, COMMA);
+        }
+        require(r, RPAREN);
+        require(r, RBRACKET);
+    }
+    let is_public = eat_word(r, W_PUB);
+    if derived && !is_word(r, W_STRUCT) {
+        refuse(r, 6);
+    }
+    if eat_word(r, W_CONST) {
+        declare(r);
+        require(r, COLON);
+        parse_type(r);
+        require(r, EQUALS);
+        expression(r, 0, true);
+        require(r, SEMI);
+    } else if eat_word(r, W_STRUCT) {
+        declare(r);
+        require(r, LBRACE);
+        let mut more = true;
+        while r.error_line == 0 && more && !is_sign(r, RBRACE) {
+            eat_word(r, W_PUB);
+            name_at(r);
+            require(r, COLON);
+            parse_type(r);
+            more = eat(r, COMMA);
+        }
+        require(r, RBRACE);
+    } else if eat_word(r, W_FN) {
+        if r.depth == 1 && is_word(r, W_MAIN) && r.kind[r.at + 1] == SIGN && r.code[r.at + 1] == LPAREN
+            && r.kind[r.at + 2] == SIGN && r.code[r.at + 2] == RPAREN {
+            r.has_main = true;
+        }
+        declare(r);
+        require(r, LPAREN);
+        let mut more = true;
+        while r.error_line == 0 && more && !is_sign(r, RPAREN) {
+            declare(r);
+            require(r, COLON);
+            parse_type(r);
+            more = eat(r, COMMA);
+        }
+        require(r, RPAREN);
+        if eat(r, ARROW) {
+            parse_type(r);
+        }
+        block(r);
+    } else if eat_word(r, W_MOD) {
+        declare(r);
+        require(r, LBRACE);
+        while r.error_line == 0 && !eat(r, RBRACE) {
+            item(r);
+        }
+    } else if !is_public && eat_word(r, W_USE) {
+        use_name(r);
+        while r.error_line == 0 && eat(r, PATH_SEP) {
+            use_name(r);
+        }
+        require(r, SEMI);
+    } else {
+        refuse(r, 6);
+    }
+    r.depth -= 1;
+}
+
+fn is_assignment(r: &R) -> bool {
+    let k = r.code[r.at];
+    return r.kind[r.at] == SIGN && (k == u32::from(b'=') || k == pair(b'+', b'=') || k == pair(b'-', b'='));
+}
+
+fn path(r: &mut R) {
+    use_name(r);
+    while r.error_line == 0 && eat(r, PATH_SEP) {
+        use_name(r);
+    }
+}
+
+fn suffixes(r: &mut R) {
+    let mut more = true;
+    while r.error_line == 0 && more {
+        if eat(r, LBRACKET) {
+            expression(r, 0, true);
+            require(r, RBRACKET);
+        } else if eat(r, DOT) {
+            name_at(r);
+            if is_sign(r, LPAREN) {
+                refuse(r, 10);
+            }
+        } else {
+            more = false;
+        }
+    }
+}
+
+// Інструкція з імені: або виклик, або присвоєння в змінну, поле чи елемент.
+fn statement(r: &mut R) {
+    let star = eat(r, STAR);
+    path(r);
+    if !star && eat(r, LPAREN) {
+        list_items(r, RPAREN);
+        require(r, SEMI);
+        return;
+    }
+    suffixes(r);
+    if is_assignment(r) {
+        advance(r);
+        expression(r, 0, true);
+        require(r, SEMI);
+    } else {
+        if r.error_line == 0 {
+            r.not_statement = true;
+        }
+        refuse(r, 2);
+    }
+}
+
+fn block(r: &mut R) {
+    deeper(r);
+    require(r, LBRACE);
+    while r.error_line == 0 && !eat(r, RBRACE) {
+        if eat_word(r, W_LET) {
+            eat_word(r, W_MUT);
+            declare(r);
+            if eat(r, COLON) {
+                parse_type(r);
+            }
+            require(r, EQUALS);
+            expression(r, 0, true);
+            require(r, SEMI);
+        } else if eat_word(r, W_WHILE) {
+            expression(r, 0, false);
+            block(r);
+        } else if is_word(r, W_IF) {
+            if_statement(r);
+        } else if eat_word(r, W_RETURN) {
+            if !is_sign(r, SEMI) {
+                expression(r, 0, true);
+            }
+            require(r, SEMI);
+        } else if is_word(r, W_PRINTLN) && r.kind[r.at + 1] == SIGN && r.code[r.at + 1] == BANG {
+            advance(r);
+            advance(r);
+            require(r, LPAREN);
+            if r.kind[r.at] != STRING {
+                refuse(r, 2);
+            }
+            advance(r);
+            while r.error_line == 0 && eat(r, COMMA) {
+                expression(r, 0, true);
+            }
+            require(r, RPAREN);
+            require(r, SEMI);
+        } else if is_word(r, W_ASSERT) && r.kind[r.at + 1] == SIGN && r.code[r.at + 1] == BANG {
+            advance(r);
+            advance(r);
+            require(r, LPAREN);
+            expression(r, 0, true);
+            require(r, RPAREN);
+            require(r, SEMI);
+        } else {
+            let start = r.at;
+            statement(r);
+            if r.error_line != 0 && r.de == start {
+                r.at_start = true;
+            }
+        }
+    }
+    r.depth -= 1;
+}
+
+fn if_statement(r: &mut R) {
+    deeper(r);
+    require_word(r, W_IF);
+    expression(r, 0, false);
+    block(r);
+    if eat_word(r, W_ELSE) {
+        if is_word(r, W_IF) {
+            if_statement(r);
+        } else {
+            block(r);
+        }
+    }
+    r.depth -= 1;
+}
+
+fn level_operator(r: &R, level: u32) -> bool {
+    if r.kind[r.at] != SIGN {
+        return false;
+    }
+    let k = r.code[r.at];
+    if level == 0 {
+        return k == pair(b'|', b'|');
+    }
+    if level == 1 {
+        return k == pair(b'&', b'&');
+    }
+    if level == 2 {
+        return k == pair(b'=', b'=') || k == pair(b'!', b'=') || k == u32::from(b'<') || k == u32::from(b'>') || k == pair(b'<', b'=') || k == pair(b'>', b'=');
+    }
+    if level == 3 {
+        return k == u32::from(b'+') || k == u32::from(b'-');
+    }
+    if level == 4 {
+        return k == u32::from(b'*') || k == u32::from(b'/') || k == u32::from(b'%');
+    }
+    return false;
+}
+
+fn expression(r: &mut R, level: u32, records: bool) {
+    if level == 5 {
+        unary(r, records);
+        return;
+    }
+    expression(r, level + 1, records);
+    let mut more = true;
+    while r.error_line == 0 && more && level_operator(r, level) {
+        advance(r);
+        expression(r, level + 1, records);
+        more = level != 2;
+    }
+}
+
+fn unary(r: &mut R, records: bool) {
+    deeper(r);
+    if is_sign(r, MINUS) || is_sign(r, BANG) || is_sign(r, STAR) {
+        advance(r);
+        unary(r, records);
+    } else if eat(r, AMP) {
+        eat_word(r, W_MUT);
+        unary(r, records);
+    } else {
+        primary(r, records);
+        suffixes(r);
+    }
+    r.depth -= 1;
+}
+
+fn list_items(r: &mut R, closer: u32) {
+    let mut more = true;
+    while r.error_line == 0 && more && !is_sign(r, closer) {
+        expression(r, 0, true);
+        more = eat(r, COMMA);
+    }
+    require(r, closer);
+}
+
+fn primary(r: &mut R, records: bool) {
+    let kind = r.kind[r.at];
+    if kind == NUMBER || kind == BYTES_LIT || is_word(r, W_TRUE) || is_word(r, W_FALSE) {
+        advance(r);
+    } else if eat(r, LPAREN) {
+        expression(r, 0, true);
+        require(r, RPAREN);
+    } else if eat(r, LBRACKET) {
+        expression(r, 0, true);
+        if eat(r, SEMI) {
+            expression(r, 0, true);
+            require(r, RBRACKET);
+        } else if eat(r, COMMA) {
+            list_items(r, RBRACKET);
+        } else {
+            require(r, RBRACKET);
+        }
+    } else if kind == NAME && r.code[r.at] >= W_I8 && r.code[r.at] <= W_USIZE && r.kind[r.at + 1] == SIGN && r.code[r.at + 1] == PATH_SEP {
+        advance(r);
+        advance(r);
+        require_word(r, W_FROM);
+        require(r, LPAREN);
+        expression(r, 0, true);
+        require(r, RPAREN);
+    } else {
+        path(r);
+        if eat(r, LPAREN) {
+            list_items(r, RPAREN);
+        } else if records && eat(r, LBRACE) {
+            let mut more = true;
+            while r.error_line == 0 && more && !is_sign(r, RBRACE) {
+                name_at(r);
+                require(r, COLON);
+                expression(r, 0, true);
+                more = eat(r, COMMA);
+            }
+            require(r, RBRACE);
+        }
+    }
+}
+
+// Стовпець рахується в знаках, а не в байтах: продовження знака UTF-8 не лічиться.
+fn column(r: &R, i: usize) -> u32 {
+    let mut j = i;
+    let mut s = 1u32;
+    while j > 0 && r.t[j - 1] != b'\n' {
+        j -= 1;
+        if r.t[j] < 128 || r.t[j] >= 192 {
+            s += 1;
+        }
+    }
+    return s;
+}
+
+// Окремим рядком те, на чому спинилися: println! не друкує байтів тексту.
+fn print_slice(r: &R, from_at: usize, length: usize) {
+    if length == 0 {
+        println!("кінець файла");
+        return;
+    }
+    let mut v = [0u8; 65536];
+    let mut i = 0usize;
+    while i < length && i < 65535 {
+        v[i] = r.t[from_at + i];
+        i += 1;
+    }
+    v[i] = b'\n';
+    write_stdout(&v, i + 1);
+}
+
+// Чого нема в ядрі і як написати інакше: тими самими словами, що HINTS еталона.
+fn print_hint(r: &R, n: u32, s: u32) -> bool {
+    let at = r.de;
+    let k = r.code[at];
+    if r.kind[at] == SIGN {
+        if k == pair(b'*', b'=') {
+            println!("поза ядром, рядок {n}: стовпець {s}: тут не можна '*=' (пиши x = x * y;)");
+        } else if k == pair(b'/', b'=') {
+            println!("поза ядром, рядок {n}: стовпець {s}: тут не можна '/=' (пиши x = x / y;)");
+        } else if k == pair(b'%', b'=') {
+            println!("поза ядром, рядок {n}: стовпець {s}: тут не можна '%=' (пиши x = x % y;)");
+        } else if k == BANG {
+            println!("поза ядром, рядок {n}: стовпець {s}: тут не можна '!' (з макросів є лише println! і assert!(умова);)");
+        } else if k == u32::from(b'|') {
+            println!("поза ядром, рядок {n}: стовпець {s}: тут не можна '|' (замикань і бітових дій нема; для процедури оголоси окрему fn)");
+        } else {
+            return false;
+        }
+        return true;
+    }
+    if r.kind[at] != NAME {
+        return false;
+    }
+    if k == W_AS {
+        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'as' (пиши u64::from(x): лише в ширший тип, звуження нема)");
+    } else if k == W_FOR {
+        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'for' (пиши while з лічильником)");
+    } else if k == W_LOOP {
+        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'loop' (пиши while з умовою)");
+    } else if k == W_BREAK {
+        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'break' (заведи прапорець bool і перевіряй його в умові while)");
+    } else if k == W_CONTINUE {
+        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'continue' (обгорни решту тіла циклу в if)");
+    } else if k == W_MATCH {
+        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'match' (пиши if / else if / else)");
+    } else if k == W_ENUM {
+        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'enum' (заведи константи: const NAME: u8 = 1;)");
+    } else if k == W_IMPL {
+        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'impl' (пиши звичайні процедури: fn f(x: &mut T))");
+    } else if k == W_TRAIT {
+        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'trait' (єдине узагальнення - процедурний параметр: f: fn(u32) -> u32)");
+    } else if k == W_UNSAFE {
+        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'unsafe' (unsafe у ядрі нема)");
+    } else if k == W_ASYNC {
+        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'async' (async у ядрі нема)");
+    } else if k == W_STATIC {
+        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'static' (пиши const)");
+    } else if k == W_TYPE {
+        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'type' (псевдонімів типів нема; пиши тип повністю)");
+    } else if k == W_DROP {
+        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'Drop' (Drop не пиши; досить #[derive(Clone, Copy)] або нічого)");
+    } else if k == W_MACRO_RULES {
+        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'macro_rules' (власних макросів нема; пиши процедуру)");
+    } else if k == W_ENSURES {
+        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'ensures' (пиши assert!(умова); на початку процедури чи перед return)");
+    } else if k == W_REQUIRES {
+        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'requires' (пиши assert!(умова); на початку процедури чи перед return)");
+    } else {
+        return false;
+    }
+    return true;
+}
+
+// Відмова без особливої підказки: що тут очікувалося і що стоїть натомість.
+fn report_general(r: &R, n: u32, s: u32) {
+    let c = r.expected;
+    if r.reason == 3 {
+        println!("поза ядром, рядок {n}: стовпець {s}: тут має бути ім'я, а стоїть:");
+    } else if r.reason == 6 {
+        println!("поза ядром, рядок {n}: стовпець {s}: цього немає в ядрі (на верхньому рівні є const, struct, fn, mod, use):");
+    } else if c == RPAREN {
+        println!("поза ядром, рядок {n}: стовпець {s}: чекали ')', а стоїть:");
+    } else if c == RBRACKET {
+        println!("поза ядром, рядок {n}: стовпець {s}: чекали ']', а стоїть:");
+    } else if c == LBRACE {
+        println!("поза ядром, рядок {n}: стовпець {s}: чекали фігурну дужку, що відкриває, а стоїть:");
+    } else if c == COLON {
+        println!("поза ядром, рядок {n}: стовпець {s}: чекали ':', а стоїть:");
+    } else if c == EQUALS {
+        println!("поза ядром, рядок {n}: стовпець {s}: чекали '=', а стоїть:");
+    } else {
+        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна:");
+    }
+    print_slice(r, r.start[r.de], r.span[r.de]);
+}
+
+// Відмова на лексемі r.de; порядок підказок той самий, що в еталона.
+fn at_token(r: &R, n: u32) {
+    let at = r.de;
+    let s = column(r, r.start[at]);
+    let is_symbol = r.kind[at] == SIGN;
+    if is_symbol && r.code[at] == LPAREN && at >= 2 && r.kind[at - 2] == SIGN && r.code[at - 2] == DOT {
+        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна '(' (методів нема: напиши процедуру і виклич f(x); довжина масиву [T; N] відома з типу - це N)");
+    } else if r.kind[at] == STRING {
+        println!("поза ядром, рядок {n}: стовпець {s}: рядків-значень нема; байти бери з *b-літерала, а текст друкуй system::write_stdout з буфера [u8; 65536]; а стоїть:");
+        print_slice(r, r.start[at], r.span[at]);
+    } else if !print_hint(r, n, s) {
+        if r.expected == SEMI && is_symbol && r.code[at] == RBRACE {
+            println!("поза ядром, рядок {n}: стовпець {s}: наприкінці блоку бракує ';'; значення процедури повертай через return");
+        } else if r.expected == SEMI {
+            println!("поза ядром, рядок {n}: стовпець {s}: перед цим бракує ';', а стоїть:");
+            print_slice(r, r.start[at], r.span[at]);
+        } else if r.not_statement {
+            println!("поза ядром, рядок {n}: стовпець {s}: інструкція - це присвоєння або виклик; значення повертай через return; а стоїть:");
+            print_slice(r, r.start[at], r.span[at]);
+        } else if r.at_start {
+            println!("поза ядром, рядок {n}: стовпець {s}: тут інструкція (значення повертай через return), а стоїть:");
+            print_slice(r, r.start[at], r.span[at]);
+        } else {
+            report_general(r, n, s);
+        }
+    }
+}
+
+fn report(r: &R) {
+    let n = r.error_line;
+    if r.reason == 1 {
+        if !r.unknown_byte {
+            println!("поза ядром, рядок {n}: незакритий рядок або коментар");
+            return;
+        }
+        let s = column(r, r.place);
+        if r.t[r.place] == b'\'' {
+            println!("поза ядром, рядок {n}: стовпець {s}: знак ' не входить у ядро (один знак пиши b'x' (лише ASCII), рядків-значень нема)");
+        } else {
+            println!("поза ядром, рядок {n}: стовпець {s}: цей знак не входить у ядро:");
+            print_slice(r, r.place, 1);
+        }
+    } else if r.reason == 4 {
+        let s = column(r, r.start[r.de]);
+        println!("поза ядром, рядок {n}: стовпець {s}: це ім'я належить модулю system:");
+        print_slice(r, r.start[r.de], r.span[r.de]);
+    } else if r.reason == 5 {
+        let s = column(r, r.start[r.de]);
+        println!("поза ядром, рядок {n}: стовпець {s}: ім'я не оголошене в цьому файлі (std, Box, Vec у ядрі нема; оголоси своє або візьми масив фіксованої довжини):");
+        print_slice(r, r.start[r.de], r.span[r.de]);
+    } else if r.reason == 8 {
+        println!("поза ядром, рядок {n}: надто глибока вкладеність");
+    } else if r.reason == 9 {
+        println!("поза ядром, рядок {n}: програма більша за таблиці перевірника");
+    } else if r.reason == 11 {
+        println!("поза ядром, рядок {n}: стовпець 1: нема fn main()");
+    } else {
+        at_token(r, n);
+    }
+}
+
+fn main() {
+    let mut r = R {
+        t: [0u8; 65536],
+        n: 0,
+        kind: [0u8; 16384],
+        code: [0u32; 16384],
+        start: [0usize; 16384],
+        span: [0usize; 16384],
+        line: [0u32; 16384],
+        k: 0,
+        at: 0,
+        error_line: 0,
+        reason: 0,
+        declared: [0usize; 4096],
+        declared_count: 0,
+        used: [0usize; 8192],
+        used_count: 0,
+        depth: 0,
+        has_main: false,
+        de: 0,
+        place: 0,
+        unknown_byte: false,
+        expected: 0,
+        at_start: false,
+        not_statement: false,
+    };
+    r.n = read_stdin(&mut r.t);
+    tokenize(&mut r);
+    if r.error_line == 0 {
+        program(&mut r);
+    }
+    if r.error_line == 0 {
+        println!("прийнято");
+    } else {
+        report(&r);
+    }
+}

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Звіряє rozstanovka.rt з оригіналом: sens/experiments/function-placement/place.py.
+"""Звіряє placement.rt з оригіналом: sens/experiments/function-placement/place.py.
 
     zvirka.py [шлях-до-sens]     типово - поруч із cml
 
@@ -47,7 +47,7 @@ for chosen in ([0], [0, 1], [0, 1, 2], [0, 1, 2, 3], [1, 2, 3], [0, 2, 3], [0, 1
 expected += [f"{number(n)} {code}" for n in names for code in sorted({int(p[n], 2) for p in found})]
 python_time = time.time() - started
 
-text = assemble(os.path.join(HERE, "rozstanovka.rt"))[0]
+text = assemble(os.path.join(HERE, "placement.rt"))[0]
 Parser(text).program()
 with tempfile.TemporaryDirectory() as folder:
     binary, message = core.build(text, folder)

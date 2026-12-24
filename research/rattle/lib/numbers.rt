@@ -1,0 +1,14 @@
+// Числа з вводу. Бере наступне невід'ємне ціле з buf[de..n] і зсуває de за нього.
+// Якщо чисел більше нема, зупиняє програму.
+pub fn number(input_data: &[u8; 65536], n: usize, de: &mut usize) -> usize {
+    while *de < n && (input_data[*de] < b'0' || input_data[*de] > b'9') {
+        *de += 1;
+    }
+    assert!(*de < n);
+    let mut x = 0usize;
+    while *de < n && input_data[*de] >= b'0' && input_data[*de] <= b'9' {
+        x = x * 10 + usize::from(input_data[*de] - b'0');
+        *de += 1;
+    }
+    return x;
+}

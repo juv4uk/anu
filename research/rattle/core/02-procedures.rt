@@ -1,0 +1,12 @@
+fn square(x: u64) -> u64 {
+    return x * x;
+}
+fn increment(x: &mut u64) {
+    *x += 1;
+}
+fn main() {
+    let mut n = square(7);
+    increment(&mut n);
+    println!("{n}");
+}
+// вивід: 50

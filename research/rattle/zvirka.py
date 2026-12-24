@@ -94,7 +94,7 @@ def cost(node, rules, seen):
 def main():
     binary, count = sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 3000
     sys.setrecursionlimit(20000)
-    files = sorted(glob.glob(os.path.join(HERE, "core", "*.rt")) + glob.glob(os.path.join(HERE, "core", "zaboroneno", "*.rt")))
+    files = sorted(glob.glob(os.path.join(HERE, "core", "*.rt")) + glob.glob(os.path.join(HERE, "core", "forbidden", "*.rt")))
     texts = [open(f, encoding="utf-8").read() for f in files]
     seed = int(sys.argv[3]) if len(sys.argv) > 3 else 2026
     print(f"зерно випадковості: {seed}")

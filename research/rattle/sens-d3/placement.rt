@@ -1,0 +1,179 @@
+// Перебір усіх розстановок восьми функцій D3 по восьми місцях за законами,
+// перекладеними в sens/experiments/function-placement/place.py. Нічого не
+// ратифікує. Самих функцій і пар тут нема: вони приходять на вхід з запису SENS.
+use system::read_stdin;
+mod numbers;
+use numbers::number;
+
+#[derive(Clone, Copy)]
+struct Laws {
+    recorded: [usize; 8],
+    couples: [usize; 8],
+    dual: [usize; 8],
+    spine: [usize; 4],
+    empty: usize,
+}
+
+struct Totals {
+    place: [usize; 8],
+    occupied: [bool; 8],
+    placements: u32,
+    seen: [bool; 64],
+    matches_record: bool,
+}
+
+// Чи тримаються ввімкнені закони L1, L2, L4, L5.
+fn holds(from_at: &Laws, p: &[usize; 8], enabled: [bool; 4]) -> bool {
+    if enabled[0] && p[from_at.empty] != 0 {
+        return false;
+    }
+    let mut i = 0usize;
+    while i < 8 {
+        // пара має спільний двобітний префікс
+        if enabled[1] && p[from_at.couples[i]] / 2 != p[from_at.couples[i + 1]] / 2 {
+            return false;
+        }
+        // двоїсті: x XOR 111, для трьох бітів це сума 7
+        if enabled[2] && p[from_at.dual[i]] + p[from_at.dual[i + 1]] != 7 {
+            return false;
+        }
+        i += 2;
+    }
+    if enabled[3] {
+        let mut k = 0usize;
+        while k < 4 {
+            if p[from_at.spine[k]] % 2 != 0 {
+                return false;
+            }
+            if k > 0 && p[from_at.spine[k - 1]] >= p[from_at.spine[k]] {
+                return false;
+            }
+            k += 1;
+        }
+    }
+    return true;
+}
+
+fn remember(from_at: &Laws, s: &mut Totals) {
+    s.placements += 1;
+    let mut equally = true;
+    let mut f = 0usize;
+    while f < 8 {
+        s.seen[f * 8 + s.place[f]] = true;
+        if s.place[f] != from_at.recorded[f] {
+            equally = false;
+        }
+        f += 1;
+    }
+    if equally {
+        s.matches_record = true;
+    }
+}
+
+fn try_all(from_at: &Laws, s: &mut Totals, f: usize, enabled: [bool; 4]) {
+    if f == 8 {
+        if holds(from_at, &s.place, enabled) {
+            remember(from_at, s);
+        }
+        return;
+    }
+    let mut m = 0usize;
+    while m < 8 {
+        if !s.occupied[m] {
+            s.occupied[m] = true;
+            s.place[f] = m;
+            try_all(from_at, s, f + 1, enabled);
+            s.occupied[m] = false;
+        }
+        m += 1;
+    }
+}
+
+fn possible(s: &Totals, f: usize) -> u32 {
+    let mut n = 0u32;
+    let mut m = 0usize;
+    while m < 8 {
+        if s.seen[f * 8 + m] {
+            n += 1;
+        }
+        m += 1;
+    }
+    return n;
+}
+
+// Друкує: кількість розстановок, функцій з єдиним місцем, чи є серед них записана.
+fn attempt(from_at: &Laws, enabled: [bool; 4], slots: bool) {
+    let mut s = Totals {
+        place: [0usize; 8],
+        occupied: [false; 8],
+        placements: 0,
+        seen: [false; 64],
+        matches_record: false,
+    };
+    try_all(from_at, &mut s, 0, enabled);
+    let mut unique = 0u32;
+    let mut f = 0usize;
+    while f < 8 {
+        if possible(&s, f) == 1 {
+            unique += 1;
+        }
+        f += 1;
+    }
+    println!("{} {} {}", s.placements, unique, s.matches_record);
+    if slots {
+        let mut g = 0usize;
+        while g < 8 {
+            let mut m = 0usize;
+            while m < 8 {
+                if s.seen[g * 8 + m] {
+                    println!("{g} {m}");
+                }
+                m += 1;
+            }
+            g += 1;
+        }
+    }
+}
+
+fn read_laws(input_data: &[u8; 65536], n: usize) -> Laws {
+    let mut de = 0usize;
+    let mut from_at = Laws { recorded: [0usize; 8], couples: [0usize; 8], dual: [0usize; 8], spine: [0usize; 4], empty: 0 };
+    let mut i = 0usize;
+    while i < 8 {
+        from_at.recorded[i] = number(input_data, n, &mut de);
+        i += 1;
+    }
+    i = 0;
+    while i < 8 {
+        from_at.couples[i] = number(input_data, n, &mut de);
+        i += 1;
+    }
+    i = 0;
+    while i < 8 {
+        from_at.dual[i] = number(input_data, n, &mut de);
+        i += 1;
+    }
+    i = 0;
+    while i < 4 {
+        from_at.spine[i] = number(input_data, n, &mut de);
+        i += 1;
+    }
+    from_at.empty = number(input_data, n, &mut de);
+    return from_at;
+}
+
+fn main() {
+    let mut input_data = [0u8; 65536];
+    let n = read_stdin(&mut input_data);
+    let from_at = read_laws(&input_data, n);
+    // додаємо закони по одному
+    attempt(&from_at, [true, false, false, false], false);
+    attempt(&from_at, [true, true, false, false], false);
+    attempt(&from_at, [true, true, true, false], false);
+    attempt(&from_at, [true, true, true, true], false);
+    // без одного закону
+    attempt(&from_at, [false, true, true, true], false);
+    attempt(&from_at, [true, false, true, true], false);
+    attempt(&from_at, [true, true, false, true], false);
+    attempt(&from_at, [true, true, true, false], true);
+}

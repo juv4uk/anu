@@ -1,8 +1,0 @@
-// паніка: assertion failed
-fn dilyty(a: u32, b: u32) -> u32 {
-    assert!(b != 0);
-    return a / b;
-}
-fn main() {
-    println!("{}", dilyty(1, 0));
-}

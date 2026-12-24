@@ -1,0 +1,10 @@
+fn tally(n: usize) -> usize {
+    let mut i = 0usize;
+    while i < n {
+        assert!(i < 3);
+        i += 1;
+    }
+    return i;
+}
+
+fn main() {}

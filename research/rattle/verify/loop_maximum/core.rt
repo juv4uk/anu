@@ -1,0 +1,13 @@
+fn maximum(a: &[u32; 8]) -> u32 {
+    let mut m = 0u32;
+    let mut i = 0usize;
+    while i < 8 {
+        if a[i] > m {
+            m = a[i];
+        }
+        i += 1;
+    }
+    return m;
+}
+
+fn main() {}

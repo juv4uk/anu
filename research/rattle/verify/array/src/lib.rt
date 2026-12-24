@@ -1,0 +1,8 @@
+// SPDX-License-Identifier: LicenseRef-VOLNOSTI
+
+#[total]
+pub fn pop(a: [u32; 4], i: usize) -> u32
+    requires { i < 4 }
+{
+    return a[i];
+}

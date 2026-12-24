@@ -1,0 +1,7 @@
+// паніка: assertion failed
+use system::u32_from_usize;
+
+fn main() {
+    let x = 4294967296usize;
+    println!("{}", u32_from_usize(x));
+}

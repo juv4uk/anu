@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Програма ядра -> крейт, який Rattle може довести.
 
-    dokaz.py            згенерувати крейти для всіх dokazy/*/yadro.rt
+    dokaz.py            згенерувати крейти для всіх verify/*/core.rt
 
 Доказ із суперечливими вимогами порожній, тож для кожної процедури з вимогами
 шукається свідок: значення параметрів, на яких усі вимоги істинні. Нема свідка -
-пишеться файл bez_svidka, і CI не каже "довести".
+пишеться файл no_witness, і CI не каже "довести".
 
 Правила перекладу, і більше нічого:
   * кожна процедура стає #[total] (не панікує й завершується);
@@ -283,12 +283,12 @@ def write(path, text):
 
 
 def main():
-    for path in sorted(glob.glob(os.path.join(HERE, "dokazy", "*", "yadro.rt"))):
+    for path in sorted(glob.glob(os.path.join(HERE, "verify", "*", "core.rt"))):
         folder = os.path.dirname(path)
         name = os.path.basename(folder)
         found, unwitnessed = {}, []
         write(os.path.join(folder, "src", "lib.rt"), translate(assemble(path)[0], found, unwitnessed))
-        mark = os.path.join(folder, "bez_svidka")
+        mark = os.path.join(folder, "no_witness")
         if unwitnessed:
             write(mark, "".join(f"{f}\n" for f in unwitnessed))
             print(f"НЕ ПЕРЕВІРЕНО {name}: нема значень, на яких вимоги істинні: {', '.join(unwitnessed)}")

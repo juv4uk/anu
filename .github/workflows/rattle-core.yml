@@ -55,7 +55,7 @@ jobs:
             experiments/function-placement
             lib
       - run: python research/rattle/sens-d3/zvirka.py .sens
-      - run: python research/rattle/sens-rozstavliach/zvirka.py .sens
+      - run: python research/rattle/sens-placer/zvirka.py .sens
       # компілятор проти незалежного обчислення: щоразу нові випадкові програми
       - run: python research/rattle/fuzz.py 300 ${{ github.run_number }}
 

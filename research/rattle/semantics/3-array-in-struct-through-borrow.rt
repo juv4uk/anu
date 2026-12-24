@@ -1,0 +1,18 @@
+// вивід: 2 2
+struct S {
+    d: [u32; 4],
+    v: usize,
+}
+fn push(s: &mut S, x: u32) {
+    s.d[s.v] = x;
+    s.v += 1;
+}
+fn pair(s: &mut S) {
+    push(s, 1);
+    push(s, 2);
+}
+fn main() {
+    let mut s = S { d: [0u32; 4], v: 0 };
+    pair(&mut s);
+    println!("{} {}", s.d[1], s.v);
+}

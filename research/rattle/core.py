@@ -45,7 +45,7 @@ def for_rattle(source):
 
 def adapt(source, compiler=COMPILER):
     """Текст для компілятора. Дописане стоїть у першому рядку й у кінці: номери рядків не зсуваються."""
-    door = read(os.path.join(HERE, "systema.rt"))
+    door = read(os.path.join(HERE, "system.rt"))
     if compiler == "rattle":
         return "#![dialect(Checked)] " + for_rattle(source) + "\n" + door
     door = door.replace("    #![dialect(Rust)]\n", "")
@@ -97,7 +97,7 @@ def located(err, name, source, place):
 
     def where(found):
         line = int(found[1])
-        spot = "модуль systema" if line > last else place(line)
+        spot = "модуль system" if line > last else place(line)
         return f"panicked at {name}, {spot}:" if spot.startswith("рядок") else f"panicked at {spot}:"
 
     err = re.sub(r"panicked at .*?main\.r[st]:(\d+):\d+:", where, err)

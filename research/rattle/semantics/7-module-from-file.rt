@@ -1,0 +1,14 @@
+// ввід: 12 30
+// вивід: 42
+use system::read_stdin;
+mod numbers;
+use numbers::number;
+
+fn main() {
+    let mut input_data = [0u8; 65536];
+    let n = read_stdin(&mut input_data);
+    let mut de = 0usize;
+    let a = number(&input_data, n, &mut de);
+    let b = number(&input_data, n, &mut de);
+    println!("{}", a + b);
+}

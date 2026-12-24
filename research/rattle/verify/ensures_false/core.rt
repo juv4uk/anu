@@ -1,0 +1,15 @@
+fn successor(x: u32) -> u32 {
+    assert!(x < 100);
+    let r = x + 1;
+    assert!(r > 5);
+    return r;
+}
+
+fn split(a: u32, b: u32) -> u32 {
+    assert!(b < 100);
+    return a / successor(b);
+}
+
+fn main() {
+    println!("{}", split(10, 1));
+}

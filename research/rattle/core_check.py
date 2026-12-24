@@ -2,7 +2,7 @@
 """Еталонний перевірник малого ядра Rattle.
 
 Граматики в коді нема: її читано з hramatyka.ebnf. Понад граматику тут лише
-три правила: кожне вжите ім'я оголошене у файлі; імена модуля systema зайняті;
+три правила: кожне вжите ім'я оголошене у файлі; імена модуля system зайняті;
 на верхньому рівні є fn main().
 """
 import glob
@@ -11,7 +11,7 @@ import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SYSTEM = {"systema", "read_stdin", "write_stdout", "u32_z_usize", "usize_z_u32"}  # єдині двері назовні: systema.rt
+SYSTEM = {"system", "read_stdin", "write_stdout", "u32_from_usize", "usize_from_u32"}  # єдині двері назовні: system.rt
 KEYWORDS = {
     "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum", "extern",
     "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub",
@@ -41,7 +41,7 @@ HINTS = {
     "break": "заведи прапорець bool і перевіряй його в умові while",
     "continue": "обгорни решту тіла циклу в if",
     "match": "пиши if / else if / else",
-    "enum": "заведи константи: const NAZVA: u8 = 1;",
+    "enum": "заведи константи: const NAME: u8 = 1;",
     "impl": "пиши звичайні процедури: fn f(x: &mut T)",
     "trait": "єдине узагальнення - процедурний параметр: f: fn(u32) -> u32",
     "unsafe": "unsafe у ядрі нема",
@@ -57,7 +57,7 @@ HINTS = {
 
 
 METHODS = "методів нема: напиши процедуру і виклич f(x); довжина масиву [T; N] відома з типу - це N"
-STRINGS = "рядків-значень нема; байти бери з *b-літерала, а текст друкуй systema::write_stdout з буфера [u8; 65536]"
+STRINGS = "рядків-значень нема; байти бери з *b-літерала, а текст друкуй system::write_stdout з буфера [u8; 65536]"
 
 # Помилки компіляторів: (про що це, що каже rustc або Rattle, як написати правильно).
 # Перший збіг перемагає. Ті самі поради йдуть і в опис мови.
@@ -77,7 +77,7 @@ ADVICE = [
     ("вживання переданого значення", r"moved value|may have been moved",
      "значення вже передане; передавай &x або додай перед struct #[derive(Clone, Copy)]"),
     ("звуження чи зміна знаку через from", r"From<",
-     "from лише в ширший тип (таблиця в розділі 5); між u32 та usize: systema::usize_z_u32 і systema::u32_z_usize"),
+     "from лише в ширший тип (таблиця в розділі 5); між u32 та usize: system::usize_from_u32 і system::u32_from_usize"),
     ("число не вміщується в тип", r"literal out of range|number doesn't fit",
      "візьми ширший тип"),
     ("не та кількість аргументів", r"takes \d+ argument",
@@ -89,7 +89,7 @@ ADVICE = [
     ("приватне ім'я з модуля", r"is private",
      "допиши pub перед тим, що береш із модуля"),
     ("друк масиву чи запису", r"doesn't implement (`std::fmt::)?Display",
-     "println! друкує лише числа й bool; текст друкуй systema::write_stdout(&buf, n), де buf: [u8; 65536]"),
+     "println! друкує лише числа й bool; текст друкуй system::write_stdout(&buf, n), де buf: [u8; 65536]"),
     ("типи не збігаються", r"mismatched types|expected `[^`]+`, found `",
      "числові типи не змішуються: перетвори в ширший, наприклад u64::from(x)"),
 ]
@@ -123,8 +123,8 @@ def lex(text):
 def assemble(path):
     """Текст програми разом із модулями з файлів і функція, що називає рядок його файлом.
 
-    `mod chysla;` на початку рядка бере chysla.rt з теки програми, а коли там
-    нема - з biblioteka/. Модуль дописується в кінець, тож рядки програми на місці.
+    `mod numbers;` на початку рядка бере numbers.rt з теки програми, а коли там
+    нема - з lib/. Модуль дописується в кінець, тож рядки програми на місці.
     """
     with open(path, encoding="utf-8") as source:
         text = source.read().rstrip("\n") + "\n"
@@ -133,10 +133,10 @@ def assemble(path):
     def take(match):
         name = match[1]
         found = [f for f in (os.path.join(os.path.dirname(os.path.abspath(path)), name + ".rt"),
-                             os.path.join(HERE, "biblioteka", name + ".rt")) if os.path.isfile(f)]
+                             os.path.join(HERE, "lib", name + ".rt")) if os.path.isfile(f)]
         line = text.count("\n", 0, match.start()) + 1
         if not found or name in SYSTEM:
-            raise Outside(f"{line}: нема файла {name}.rt ні поруч, ні в biblioteka/")
+            raise Outside(f"{line}: нема файла {name}.rt ні поруч, ні в lib/")
         with open(found[0], encoding="utf-8") as module:
             modules.append((name, module.read().rstrip("\n") + "\n"))
         return ""
@@ -302,7 +302,7 @@ class Parser:
         declared = {t[1] for t in names["def"]}
         for _, name, line, column in names["def"]:
             if name in SYSTEM:
-                raise Outside(f"{line}: стовпець {column}: ім'я {name!r} належить модулю systema")
+                raise Outside(f"{line}: стовпець {column}: ім'я {name!r} належить модулю system")
         for _, name, line, column in names["ref"]:
             if name not in declared | SYSTEM:
                 raise Outside(f"{line}: стовпець {column}: ім'я {name!r} не оголошене в цьому файлі "
@@ -331,7 +331,7 @@ def describe():
     out += ["", "## Помилки компілятора й як написати правильно", ""]
     out += [f"- {what}: {advice}" for what, _, advice in ADVICE]
     out += ["", "## Бібліотека (підключати: mod назва; use назва::ім'я;)"]
-    for path in sorted(glob.glob(os.path.join(HERE, "biblioteka", "*.rt"))):
+    for path in sorted(glob.glob(os.path.join(HERE, "lib", "*.rt"))):
         out += ["", "#### " + os.path.basename(path), "", read(path)]
     out += ["", "## Приклади (кожен працює)"]
     for path in sorted(glob.glob(os.path.join(HERE, "core", "0[1-8]-*.rt")) + glob.glob(os.path.join(HERE, "core", "1*.rt"))):

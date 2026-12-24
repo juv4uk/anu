@@ -1,0 +1,10 @@
+#[derive(Clone, Copy)]
+struct Segment {
+    a: u32,
+    b: u32,
+}
+fn span(v: Segment) -> u32 {
+    assert!(v.a <= v.b);
+    return v.b - v.a;
+}
+fn main() {}

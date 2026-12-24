@@ -1,0 +1,35 @@
+// Лічильник: скільки у вводі рядків, слів і байтів
+// ввід: раз два  три
+// вивід: рядків: 1, слів: 3, байтів: 21
+use system::read_stdin;
+
+fn is_space(c: u8) -> bool {
+    return c == b' ' || c == b'\n' || c == b'\t' || c == b'\r';
+}
+
+fn main() {
+    let mut text = [0u8; 65536];
+    let n = read_stdin(&mut text);
+    let mut lines = 0usize;
+    let mut words = 0usize;
+    let mut in_word = false;
+    let mut i = 0usize;
+    while i < n {
+        let c = text[i];
+        if c == b'\n' {
+            lines += 1;
+        }
+        if is_space(c) {
+            in_word = false;
+        } else if !in_word {
+            in_word = true;
+            words += 1;
+        }
+        i += 1;
+    }
+    // останній рядок без переведення теж рядок
+    if n > 0 && text[n - 1] != b'\n' {
+        lines += 1;
+    }
+    println!("рядків: {lines}, слів: {words}, байтів: {n}");
+}

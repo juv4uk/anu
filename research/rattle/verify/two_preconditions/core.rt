@@ -1,0 +1,6 @@
+fn pop(a: [u32; 4], i: usize, j: usize) -> u32 {
+    assert!(i < 4);
+    assert!(j < 4);
+    return a[i] / 2 + a[j] / 2;
+}
+fn main() {}

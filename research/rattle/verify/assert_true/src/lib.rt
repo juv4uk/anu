@@ -1,0 +1,8 @@
+// SPDX-License-Identifier: LicenseRef-VOLNOSTI
+
+#[total]
+pub fn half(x: u32) -> u32 {
+    let r = x / 2;
+    assert!(r <= x);
+    return r;
+}

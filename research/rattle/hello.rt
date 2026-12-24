@@ -1,0 +1,8 @@
+#![dialect(Rust)]
+fn main() {
+    let mut sum = 0u64;
+    for i in 1..=100u64 {
+        sum += i;
+    }
+    println!("привіт! сума 1..100 = {sum}");
+}

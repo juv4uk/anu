@@ -12,7 +12,7 @@ https://github.com/juv4uk/rattle; він лежить у `sens/compiler/external
 Тільки Linux x86-64. З PowerShell на Windows:
 
 ```powershell
-wsl -d kali-linux -- bash /mnt/c/Users/juv4u/Documents/GitHub/cml/research/rattle/rattle.sh /mnt/c/Users/juv4u/Documents/GitHub/cml/research/rattle/pryvit.rt
+wsl -d kali-linux -- bash /mnt/c/Users/juv4u/Documents/GitHub/cml/research/rattle/rattle.sh /mnt/c/Users/juv4u/Documents/GitHub/cml/research/rattle/hello.rt
 ```
 
 Збірка йде без доказів, тому **починайте файл з `#![dialect(Rust)]`**.
@@ -47,7 +47,7 @@ wsl -d kali-linux -- bash /mnt/c/Users/juv4u/Documents/GitHub/cml/research/rattl
 Anthropic PBC, Apache 2.0; змінений рядок позначено `Modified`).
 
 ```powershell
-wsl -d kali-linux -- bash /mnt/c/Users/juv4u/Documents/GitHub/cml/research/rattle/checked.sh /mnt/c/Users/juv4u/Documents/GitHub/cml/research/rattle/pastka.rt
+wsl -d kali-linux -- bash /mnt/c/Users/juv4u/Documents/GitHub/cml/research/rattle/checked.sh /mnt/c/Users/juv4u/Documents/GitHub/cml/research/rattle/trap.rt
 ```
 
 Перший запуск сам будує компілятор (на цій машині близько 4 хвилин), далі

@@ -1,9 +1,0 @@
-// вивід: 5
-fn polovyna(x: u32) -> u32 {
-    let r = x / 2;
-    assert!(r <= x);
-    return r;
-}
-fn main() {
-    println!("{}", polovyna(10));
-}

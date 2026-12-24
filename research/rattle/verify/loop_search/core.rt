@@ -1,0 +1,12 @@
+fn find(a: &[u32; 8], what: u32) -> usize {
+    let mut i = 0usize;
+    while i < 8 {
+        if a[i] == what {
+            return i;
+        }
+        i += 1;
+    }
+    return 8;
+}
+
+fn main() {}

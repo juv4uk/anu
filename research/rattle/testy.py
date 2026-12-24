@@ -2,7 +2,7 @@
 """Тести малого ядра.
 
     testy.py --forma      лише перевірник (без компілятора): приклади, відмови з причиною, --opys
-    testy.py              те саме і запуск: твердження ZVIT.md (semantika/), приклади, звірка перевірників.
+    testy.py              те саме і запуск: твердження ZVIT.md (semantics/), приклади, звірка перевірників.
                           Компілятор - CORE_KOMPILIATOR (rustc типово, або rattle).
 
 Очікуване записане в самих програмах рядками `// вивід:`, `// паніка:`,
@@ -85,11 +85,11 @@ def counterexample():
 
 
 def forma():
-    for path in sorted(glob.glob(os.path.join(HERE, "core", "*.rt")) + glob.glob(os.path.join(HERE, "semantika", "*.rt"))
-                       + glob.glob(os.path.join(HERE, "core", "pomylky", "*.rt"))):
+    for path in sorted(glob.glob(os.path.join(HERE, "core", "*.rt")) + glob.glob(os.path.join(HERE, "semantics", "*.rt"))
+                       + glob.glob(os.path.join(HERE, "core", "errors", "*.rt"))):
         result = check(path)
         report("форма " + rel(path), result.stderr.decode().strip() if result.returncode else "")
-    for path in sorted(glob.glob(os.path.join(HERE, "core", "zaboroneno", "*.rt"))):
+    for path in sorted(glob.glob(os.path.join(HERE, "core", "forbidden", "*.rt"))):
         result, why = check(path), marks(read(path), "відмова")
         said = result.stderr.decode().strip()
         problem = "" if result.returncode == 1 and why and why[0] in said else f"чекали відмову «{why}», а маємо: {said!r}"
@@ -101,15 +101,15 @@ def forma():
 
 
 def behaviour():
-    paths = sorted(glob.glob(os.path.join(HERE, "semantika", "*.rt")) + glob.glob(os.path.join(HERE, "core", "[01]*.rt")))
+    paths = sorted(glob.glob(os.path.join(HERE, "semantics", "*.rt")) + glob.glob(os.path.join(HERE, "core", "[01]*.rt")))
     for path in paths:
         name = rel(path)
-        if name.endswith("09-perevirnyk.rt"):
+        if name.endswith("09-checker.rt"):
             continue
         text = read(path)
         stdin = "".join(marks(text, "ввід"))
         output, panic, refusal = marks(text, "вивід"), marks(text, "паніка"), marks(text, "не компілюється")
-        if name.endswith("08-chytach.rt"):
+        if name.endswith("08-reader.rt"):
             stdin = text  # читає сам себе
         with tempfile.TemporaryDirectory() as folder:
             binary, message = core.build(assemble(path)[0], folder)
@@ -129,14 +129,14 @@ def behaviour():
             else:
                 good = code == 0 and lines[:1] != [] and lines[0].startswith("дужки в порядку")
             report("значення " + name, "" if good else f"код {code}, вивід {lines[:3]}, {err.strip()[-200:]!r}")
-            if name.endswith("08-chytach.rt"):
+            if name.endswith("08-reader.rt"):
                 code, out, err = core.run(binary, bytes(70000), timeout=60)
                 report("завеликий ввід зупиняє програму", "" if code != 0 else "прийнято")
 
 
 def advice():
     """Кожна типова помилка компілятора дає пораду, однакову для обох."""
-    for path in sorted(glob.glob(os.path.join(HERE, "core", "pomylky", "*.rt"))):
+    for path in sorted(glob.glob(os.path.join(HERE, "core", "errors", "*.rt"))):
         wanted = marks(read(path), "порада")
         with tempfile.TemporaryDirectory() as folder:
             binary, message = core.build(assemble(path)[0], folder)
@@ -145,7 +145,7 @@ def advice():
         report("порада " + rel(path), "" if good else f"чекали {wanted}, а маємо {said!r}: {message.strip()[:150]!r}")
 
 
-# Малі програми для підказок, яких нема серед core/zaboroneno.
+# Малі програми для підказок, яких нема серед core/forbidden.
 PROBY = {
     "*=": "x *= 2;", "/=": "x /= 2;", "%=": "x %= 2;", "!": "x = vec![1];", "|": "x = |y| y;",
     "'": "x = 'a';", "as": "x = x as u64;", "for": "for i in 0..3 { }", "loop": "loop { }",
@@ -154,7 +154,7 @@ PROBY = {
     "static": "static N: u32 = 1;", "type": "type T = u32;", "Drop": "#[derive(Drop)] struct S { }",
     "macro_rules": "macro_rules! m { }", "ensures": "} fn f() ensures x {", "requires": "} fn f() requires x {",
 }
-FRAZY = ["методів нема: напиши процедуру і виклич f(x); довжина масиву [T; N] відома з типу - це N", "рядків-значень нема; байти бери з *b-літерала, а текст друкуй systema::write_stdout з буфера [u8; 65536]",
+FRAZY = ["методів нема: напиши процедуру і виклич f(x); довжина масиву [T; N] відома з типу - це N", "рядків-значень нема; байти бери з *b-літерала, а текст друкуй system::write_stdout з буфера [u8; 65536]",
          "значення повертай через return",
          "перед цим бракує ';'", "наприкінці блоку бракує ';'",
          "інструкція - це присвоєння або виклик"]
@@ -183,8 +183,8 @@ def hints(binary):
     cases += [("метод", "fn main() {\n    let x = a.len();\n}\n"),
               ("значення без return", "fn f() -> u32 {\n    1\n}\nfn main() { }\n"),
               ("значення без return, ім'я", "fn f(x: u32) -> u32 {\n    x\n}\nfn main() { }\n"),
-              ("systema", "use systema::u32_z_usize;\nfn main() {\n    let a = u32_z_usize(3usize);\n}\n")]
-    for path in sorted(glob.glob(os.path.join(HERE, "core", "zaboroneno", "*.rt"))):
+              ("system", "use system::u32_from_usize;\nfn main() {\n    let a = u32_from_usize(3usize);\n}\n")]
+    for path in sorted(glob.glob(os.path.join(HERE, "core", "forbidden", "*.rt"))):
         text = read(path)
         if not re.search(r"(?m)^mod \w+;", text):  # модулі з файлів дописує core.py
             cases.append((rel(path), text))
@@ -226,7 +226,7 @@ def messages():
 
 def self_checker():
     with tempfile.TemporaryDirectory() as folder:
-        binary, message = core.build(read(os.path.join(HERE, "core", "09-perevirnyk.rt")), folder)
+        binary, message = core.build(read(os.path.join(HERE, "core", "09-checker.rt")), folder)
         if not binary:
             report("перевірник ядром", "не компілюється: " + message.strip()[:300])
             return

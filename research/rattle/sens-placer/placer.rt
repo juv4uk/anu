@@ -1,0 +1,345 @@
+// Розставляч згори вниз, переписаний з sens/experiments/function-placement/placer_top.py:
+// домен визначає вживаність, батько - спільна появa в тілах. Нічого не ратифікує.
+//
+// Вхід - числа: F (8 функцій D3 і решта, номери за абеткою); для номерів 8..F
+// вживаність; далі для кожного з них скільки сусідів у тілі та їхні номери.
+// Вихід - рядок "ширина код" для номерів 8..F.
+use system::read_stdin;
+use system::u32_from_usize;
+use system::usize_from_u32;
+
+struct Data {
+    f: usize,
+    usages: [usize; 4096],
+    start: [usize; 4097],
+    members: [u32; 20000],
+    // обернений список: у яких тілах з'являється функція
+    from_at: [usize; 4097],
+    bodies: [u32; 20000],
+}
+
+// Зв'язки одного рівня: дитина (номер у рівні), батько (місце за кодом), спільних тіл.
+struct Links {
+    n: usize,
+    child: [u32; 80000],
+    parent: [u32; 80000],
+    shared: [u32; 80000],
+    product: [usize; 80000],
+}
+
+// Усі числа вводу підряд; повертає, скільки їх.
+fn read_numbers(a: &mut [usize; 30000]) -> usize {
+    let mut input_data = [0u8; 65536];
+    let span = read_stdin(&mut input_data);
+    let mut n = 0usize;
+    let mut x = 0usize;
+    let mut in_number = false;
+    let mut i = 0usize;
+    while i < span {
+        if input_data[i] >= b'0' && input_data[i] <= b'9' {
+            x = x * 10usize + usize::from(input_data[i] - b'0');
+            in_number = true;
+        } else if in_number {
+            a[n] = x;
+            n += 1usize;
+            x = 0usize;
+            in_number = false;
+        }
+        i += 1usize;
+    }
+    if in_number {
+        a[n] = x;
+        n += 1usize;
+    }
+    return n;
+}
+
+fn parse(d: &mut Data) {
+    let mut a = [0usize; 30000];
+    let n = read_numbers(&mut a);
+    d.f = a[0];
+    let mut de = 1usize;
+    let mut i = 8usize;
+    while i < d.f {
+        d.usages[i] = a[de];
+        de += 1;
+        i += 1;
+    }
+    let mut count = 0usize;
+    i = 8;
+    while i < d.f {
+        d.start[i] = count;
+        let k = a[de];
+        de += 1;
+        let mut j = 0usize;
+        while j < k {
+            d.members[count] = u32_from_usize(a[de]);
+            d.from_at[a[de] + 1] += 1;
+            count += 1;
+            de += 1;
+            j += 1;
+        }
+        i += 1;
+    }
+    d.start[d.f] = count;
+    assert!(de == n);
+    // обернений список
+    i = 0;
+    while i < d.f {
+        d.from_at[i + 1] += d.from_at[i];
+        i += 1;
+    }
+    let mut filled = [0usize; 4096];
+    i = 8;
+    while i < d.f {
+        let mut j = d.start[i];
+        while j < d.start[i + 1] {
+            let m = usize_from_u32(d.members[j]);
+            d.bodies[d.from_at[m] + filled[m]] = u32_from_usize(i);
+            filled[m] += 1;
+            j += 1;
+        }
+        i += 1;
+    }
+}
+
+fn in_bodies(d: &Data, f: usize) -> usize {
+    let mut n = 0usize;
+    let mut j = d.from_at[f];
+    while j < d.from_at[f + 1] {
+        n += 1;
+        j += 1;
+    }
+    return n;
+}
+
+// Чи зв'язок a сильніший за b: s*s/p порівнюється без дробів.
+fn stronger(l: &Links, a: usize, b: usize) -> bool {
+    let sa = usize_from_u32(l.shared[a]);
+    let sb = usize_from_u32(l.shared[b]);
+    return sa * sa * l.product[b] > sb * sb * l.product[a];
+}
+
+// Стійке злиття: за рівної сили лишається порядок (ранг дитини, код батька).
+fn sort_all(l: &Links, order: &mut [u32; 80000]) {
+    let mut temp = [0u32; 80000];
+    let n = l.n;
+    let mut i = 0usize;
+    while i < n {
+        order[i] = u32_from_usize(i);
+        i += 1;
+    }
+    let mut width = 1usize;
+    while width < n {
+        let mut left_side = 0usize;
+        while left_side < n {
+            let mut middle = left_side + width;
+            if middle > n {
+                middle = n;
+            }
+            let mut right_side = middle + width;
+            if right_side > n {
+                right_side = n;
+            }
+            let mut a = left_side;
+            let mut b = middle;
+            let mut k = left_side;
+            while k < right_side {
+                let mut from_right = a >= middle;
+                if a < middle && b < right_side {
+                    from_right = stronger(l, usize_from_u32(order[b]), usize_from_u32(order[a]));
+                }
+                if from_right {
+                    temp[k] = order[b];
+                    b += 1;
+                } else {
+                    temp[k] = order[a];
+                    a += 1;
+                }
+                k += 1;
+            }
+            left_side = right_side;
+        }
+        i = 0;
+        while i < n {
+            order[i] = temp[i];
+            i += 1;
+        }
+        width += width;
+    }
+}
+
+fn main() {
+    let mut d = Data {
+        f: 0,
+        usages: [0usize; 4096],
+        start: [0usize; 4097],
+        members: [0u32; 20000],
+        from_at: [0usize; 4097],
+        bodies: [0u32; 20000],
+    };
+    parse(&mut d);
+    let f = d.f;
+
+    // порядок: вживаність спадно, далі абетка
+    let mut queue = [0usize; 4096];
+    let mut largest = 0usize;
+    let mut i = 8usize;
+    while i < f {
+        if d.usages[i] > largest {
+            largest = d.usages[i];
+        }
+        i += 1;
+    }
+    let mut in_queue = 0usize;
+    let mut usage_level = largest + 1;
+    while usage_level > 0 {
+        usage_level -= 1usize;
+        i = 8;
+        while i < f {
+            if d.usages[i] == usage_level {
+                queue[in_queue] = i;
+                in_queue += 1;
+            }
+            i += 1;
+        }
+    }
+
+    let mut code = [0usize; 4096];
+    let mut code_width = [0usize; 4096];
+    let mut parents = [0usize; 4096];
+    let mut parent_count = 8usize;
+    i = 0;
+    while i < 8 {
+        parents[i] = i;
+        code[i] = i;
+        i += 1;
+    }
+    let mut place = [4096usize; 4096];
+    let mut has_parent = [false; 4096];
+    let mut l = Links {
+        n: 0,
+        child: [0u32; 80000],
+        parent: [0u32; 80000],
+        shared: [0u32; 80000],
+        product: [0usize; 80000],
+    };
+    let mut order = [0u32; 80000];
+    let mut width = 4usize;
+    let mut capacity = 16usize;
+    let mut start = 0usize;
+    while start < in_queue {
+        let mut end_of = start + capacity;
+        if end_of > in_queue {
+            end_of = in_queue;
+        }
+        i = 0;
+        while i < parent_count {
+            place[parents[i]] = i;
+            i += 1;
+        }
+        // зв'язки кожної дитини з батьками попереднього рівня
+        l.n = 0;
+        let mut r = start;
+        while r < end_of {
+            let child = queue[r];
+            let mut together = [0usize; 4096];
+            let mut t = d.from_at[child];
+            while t < d.from_at[child + 1] {
+                let body = usize_from_u32(d.bodies[t]);
+                let mut j = d.start[body];
+                while j < d.start[body + 1] {
+                    let p = place[usize_from_u32(d.members[j])];
+                    if p < 4096 {
+                        together[p] += 1usize;
+                    }
+                    j += 1;
+                }
+                t += 1;
+            }
+            let mut p = 0usize;
+            while p < parent_count {
+                if together[p] > 0 {
+                    l.child[l.n] = u32_from_usize(r - start);
+                    l.parent[l.n] = u32_from_usize(p);
+                    l.shared[l.n] = u32_from_usize(together[p]);
+                    l.product[l.n] = in_bodies(&d, child) * in_bodies(&d, parents[p]);
+                    l.n += 1;
+                }
+                p += 1;
+            }
+            r += 1;
+        }
+        sort_all(&l, &mut order);
+
+        // двоє дітей у кожного, спершу найсильніші
+        let mut children = [0usize; 8192];
+        let mut how_many = [0usize; 4096];
+        i = 0;
+        while i < l.n {
+            let x = usize_from_u32(order[i]);
+            let child = queue[start + usize_from_u32(l.child[x])];
+            let p = usize_from_u32(l.parent[x]);
+            if !has_parent[child] && how_many[p] < 2 {
+                children[p * 2 + how_many[p]] = usize_from_u32(l.child[x]);
+                how_many[p] += 1;
+                has_parent[child] = true;
+            }
+            i += 1;
+        }
+        // решта - за порядком
+        let mut following = start;
+        let mut p = 0usize;
+        while p < parent_count {
+            while how_many[p] < 2 && following < end_of {
+                if !has_parent[queue[following]] {
+                    children[p * 2 + how_many[p]] = following - start;
+                    how_many[p] += 1;
+                }
+                following += 1;
+            }
+            p += 1;
+        }
+        // біт 0 - вищому в черзі; наступні батьки - ці діти в порядку кодів
+        let mut fresh = [0usize; 4096];
+        let mut new_count = 0usize;
+        p = 0;
+        while p < parent_count {
+            if how_many[p] == 2 && children[p * 2] > children[p * 2 + 1] {
+                let t = children[p * 2];
+                children[p * 2] = children[p * 2 + 1];
+                children[p * 2 + 1] = t;
+            }
+            let mut bit = 0usize;
+            while bit < how_many[p] {
+                let child = queue[start + children[p * 2 + bit]];
+                code[child] = code[parents[p]] * 2usize + bit;
+                code_width[child] = width;
+                fresh[new_count] = child;
+                new_count += 1;
+                bit += 1;
+            }
+            p += 1;
+        }
+        i = 0;
+        while i < parent_count {
+            place[parents[i]] = 4096;
+            i += 1;
+        }
+        i = 0;
+        while i < new_count {
+            parents[i] = fresh[i];
+            i += 1;
+        }
+        parent_count = new_count;
+        start = end_of;
+        capacity += capacity;
+        width += 1usize;
+    }
+
+    i = 8;
+    while i < f {
+        println!("{} {}", code_width[i], code[i]);
+        i += 1;
+    }
+}

@@ -1,0 +1,14 @@
+#[derive(Clone, Copy)]
+struct Point {
+    x: i64,
+    y: i64,
+}
+fn shift(t: &mut Point, dx: i64) {
+    t.x += dx;
+}
+fn main() {
+    let mut t = Point { x: 1, y: 2 };
+    shift(&mut t, 5);
+    println!("{} {}", t.x, t.y);
+}
+// вивід: 6 2

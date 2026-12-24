@@ -1,7 +1,0 @@
-// паніка: assertion failed
-use systema::u32_z_usize;
-
-fn main() {
-    let x = 4294967296usize;
-    println!("{}", u32_z_usize(x));
-}

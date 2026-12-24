@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: LicenseRef-VOLNOSTI
+
+#[total]
+pub fn wrong(x: u8, y: u8) -> u8
+    ensures { result ≡ x }
+{
+    if x < y {
+        return y;
+    }
+    return x;
+}

@@ -1,0 +1,6 @@
+fn main() {
+    let n: u64 = 3;
+    let b = u8::from(n);
+    println!("{b}");
+}
+// порада: from лише в ширший тип (таблиця в розділі 5); між u32 та usize: system::usize_from_u32 і system::u32_from_usize

@@ -1,0 +1,44 @@
+// Типове: числа з вводу й стек (запис із масивом)
+use system::read_stdin;
+
+struct Stack {
+    data: [u64; 64],
+    height: usize,
+}
+
+fn put(s: &mut Stack, x: u64) {
+    s.data[s.height] = x;
+    s.height += 1;
+}
+
+fn take(s: &mut Stack) -> u64 {
+    s.height -= 1;
+    return s.data[s.height];
+}
+
+fn main() {
+    let mut input_data = [0u8; 65536];
+    let n = read_stdin(&mut input_data);
+    let mut s = Stack { data: [0u64; 64], height: 0 };
+    let mut number = 0u64;
+    let mut found = false;
+    let mut i = 0usize;
+    while i <= n {
+        if i < n && input_data[i] >= b'0' && input_data[i] <= b'9' {
+            number = number * 10 + u64::from(input_data[i] - b'0');
+            found = true;
+        } else if found {
+            put(&mut s, number);
+            number = 0;
+            found = false;
+        }
+        i += 1;
+    }
+    while s.height > 0 {
+        println!("{}", take(&mut s));
+    }
+}
+// ввід: 3 10 7
+// вивід: 7
+// вивід: 10
+// вивід: 3

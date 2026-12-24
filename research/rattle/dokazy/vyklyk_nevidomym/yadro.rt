@@ -1,8 +1,0 @@
-fn dilyty(a: u32, b: u32) -> u32 {
-    assert!(b != 0);
-    return a / b;
-}
-fn pohano(x: u32, y: u32) -> u32 {
-    return dilyty(x, y);
-}
-fn main() {}
