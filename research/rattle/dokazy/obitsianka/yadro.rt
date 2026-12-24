@@ -1,0 +1,15 @@
+fn nastupne(x: u32) -> u32 {
+    assert!(x < 100);
+    let r = x + 1;
+    assert!(r != 0);
+    return r;
+}
+
+fn podilyty(a: u32, b: u32) -> u32 {
+    assert!(b < 100);
+    return a / nastupne(b);
+}
+
+fn main() {
+    println!("{}", podilyty(10, 1));
+}

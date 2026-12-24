@@ -6,6 +6,8 @@
 Правила перекладу, і більше нічого:
   * кожна процедура стає #[total] (не панікує й завершується);
   * assert! на самому початку процедури стають вимогами requires;
+  * assert! прямо перед єдиним `return імʼя;` в кінці стають обіцянками ensures:
+    їх доводять тут, а той, хто кличе, ними користується;
   * fn main не доводиться (він друкує).
 """
 import glob
@@ -33,9 +35,9 @@ def matching(tokens, i):
 
 
 def clauses(condition, unsigned):
-    """Умова Rust -> умови контракту. У мові контрактів нема != <= >= >, а && - це дві вимоги."""
+    """Умова Rust -> умови контракту. У мові контрактів нема != <= >= > ==, а && - це дві умови."""
     for part in (p.strip() for p in condition.split("&&")):
-        compare = re.fullmatch(r"([^<>=!|]+?)\s*(<=|>=|!=|<|>)\s*([^<>=!|]+)", part)
+        compare = re.fullmatch(r"([^<>=!|]+?)\s*(==|<=|>=|!=|<|>)\s*([^<>=!|]+)", part)
         if not compare:
             yield part  # чого не вмію перекласти, те відхилить сам Rattle з поясненням
             continue
@@ -44,6 +46,8 @@ def clauses(condition, unsigned):
             yield f"0 < {left}"
         elif sign == "!=":
             yield part
+        elif sign == "==":
+            yield f"{left} ≡ {right}"
         elif sign == "<=":
             yield f"{left} ≤ {right}"
         elif sign == ">=":
@@ -52,6 +56,32 @@ def clauses(condition, unsigned):
             yield f"{right} < {left}"
         else:
             yield part
+
+
+def condition_of(source, tokens, i):
+    """Умова assert!, що починається в tokens[i], і номер першого знака після неї."""
+    close = matching(tokens, i + 2)
+    return source[tokens[i + 2][1] + 1:tokens[close][1]].strip(), close + 2  # ")" та ";"
+
+
+def promises(source, tokens, start, end, unsigned):
+    """Обіцянки: assert! поспіль перед єдиним `return імʼя;` в кінці тіла tokens[start:end]."""
+    words = [t[0] for t in tokens[start:end]]
+    if words.count("return") != 1 or words[-3:-2] != ["return"] or "result" in words:
+        return []
+    name, at = words[-2], end - 3
+    if not re.fullmatch(r"[A-Za-z_]\w*", name):
+        return []
+    ends = {}  # де кінчається assert! -> його умова й де він починається
+    for i in range(start, end - 3):
+        if [t[0] for t in tokens[i:i + 3]] == ["assert", "!", "("]:
+            condition, after = condition_of(source, tokens, i)
+            ends[after] = (i, condition)
+    found = []
+    while at in ends:
+        at, condition = ends[at]
+        found = list(clauses(re.sub(rf"\b{name}\b", "result", condition), unsigned)) + found
+    return found
 
 
 def translate(source):
@@ -75,10 +105,11 @@ def translate(source):
                     if tokens[k + 1][0] == ":" and re.fullmatch(r"u(8|16|32|64|size)", tokens[k + 2][0])}
         requires, j = "", body + 1
         while [t[0] for t in tokens[j:j + 3]] == ["assert", "!", "("]:
-            close = matching(tokens, j + 2)
-            condition = source[tokens[j + 2][1] + 1:tokens[close][1]].strip()
+            condition, j = condition_of(source, tokens, j)
             requires += "".join(f"    requires {{ {clause} }}\n" for clause in clauses(condition, unsigned))
-            j = close + 2  # ")" та ";"
+        if tokens[body - 2][0] == "->" and re.fullmatch(r"u(8|16|32|64|size)", tokens[body - 1][0]):
+            unsigned |= {"result"}
+        requires += "".join(f"    ensures {{ {clause} }}\n" for clause in promises(source, tokens, j, end, unsigned))
         edits.append((tokens[first][1], tokens[first][1], "#[total]\n"))
         if requires:
             edits.append((tokens[body][1], tokens[body][1], "\n" + requires))
