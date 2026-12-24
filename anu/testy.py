@@ -118,6 +118,13 @@ def command():
             said = (done.stdout + done.stderr).decode("utf-8", "replace").replace("\r\n", "\n")
             good = done.returncode == code and part in said and "run\n" not in said
             report("anu " + name, "" if good else f"код {done.returncode}: {said[:300]!r}")
+        with open(path, "w", encoding="utf-8", newline="\n") as target:
+            target.write("fn main() {\n    let x = 1u32;\n    assert!(x > 1);\n}\n")
+        done = run([sys.executable, anu, path])
+        said = done.stderr.decode("utf-8", "replace").replace("\r\n", "\n")
+        good = (done.returncode != 0 and said.startswith("panicked at p.anu, ") and said.endswith("\n    assert!(x > 1);\n")
+                and "thread" not in said)
+        report("anu зупинка показує причину й рядок", "" if good else repr(said[:300]))
 
 
 def behaviour():

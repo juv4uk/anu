@@ -95,16 +95,21 @@ def short(message):
 
 
 def located(err, name, source, place):
-    """Паніку називаємо файлом і рядком програми, а не тимчасовим main.rs."""
+    """Зупинку називаємо файлом і рядком програми, а не тимчасовим main.rs, і показуємо рядок."""
     last = source.count("\n") + 1
+    shown = []
 
     def where(found):
         line = int(found[1])
         spot = t("модуль system", "module system") if line > last else place(line)
+        if line <= last:
+            shown.append(source.split("\n")[line - 1].strip())
         return f"panicked at {name}, {spot}:" if spot.startswith(t("рядок", "line")) else f"panicked at {spot}:"
 
     err = re.sub(r"panicked at .*?main\.r[st]:(\d+):\d+:", where, err)
-    return re.sub(r"(?m)^note: run with `RUST_BACKTRACE.*\n?", "", err)
+    err = re.sub(r"(?m)^thread '.*?' (?:\(\d+\) )?(?=panicked at )", "", err)  # ім'я й номер нитки - шум
+    err = re.sub(r"(?m)^note: run with `RUST_BACKTRACE.*\n?", "", err).lstrip("\n")
+    return err.rstrip("\n") + f"\n    {shown[0]}\n" if shown else err
 
 
 def explain(code, err):
