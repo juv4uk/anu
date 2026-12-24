@@ -113,6 +113,18 @@ The place of `assert!` matters: at the start of a function it is a requirement o
 the caller, before the last `return name;` it is a promise to the caller
 (`assert!(r > 0); return r;`).
 
+A function should require everything it needs to be safe on its own, not only
+with today's caller. Every index `i` into `[T; N]` needs `i < N`, and when `i` is
+a struct field, the requirement is about that field:
+
+```rust
+pub fn pop(s: &mut Stack) -> u8 {
+    assert!(s.len > 0 && s.len <= CAPACITY);   // without the second part items[s.len] is unguarded
+    s.len -= 1;
+    return s.items[s.len];
+}
+```
+
 ## 7. Modules
 
 `mod m { pub fn f() {} }` hides everything not marked `pub`. `use m::f;` makes a
