@@ -163,6 +163,10 @@ ADVICE = [
      "такого поля в struct нема: перевір ім'я",
      "unknown field",
      "the struct has no such field: check the name"),
+    ("приховане поле", r"field `\w+` of struct `\w+` is private|private field",
+     "поле приховане навмисне: створюй і читай значення функціями модуля, pub не дописуй",
+     "a private field",
+     "the field is private on purpose: create and read the value with the module's functions, do not add pub"),
     ("приватне ім'я з модуля", r"is private",
      "допиши pub перед тим, що береш із модуля",
      "private name from a module",
@@ -205,6 +209,35 @@ def lex(text):
     return tokens
 
 
+def narrow(name):
+    """Модуль вузького числа: `mod bits_u12;`, `mod bits_i1;` - будь-яка ширина від 1 до 63 бітів.
+
+    Файла на диску нема: текст складається тут. Значення живе в найменшому вбудованому типі,
+    поле приховане, тож поза межами його не створити; кожна дія перевіряє межі.
+    """
+    found = re.fullmatch(r"bits_([ui])([1-9]\d?)", name)
+    if not found:
+        return ""
+    sign, bits = found[1], int(found[2])
+    if bits > 63 or bits in (8, 16, 32):  # ці ширини вбудовані
+        return ""
+    kind, base = f"{sign}{bits}", sign + str(next(w for w in (8, 16, 32, 64) if bits < w))
+    top = 2 ** (bits - (sign == "i")) - 1
+    limits = {f"{kind.upper()}_MAX": top}
+    guard = f"v <= {kind.upper()}_MAX"
+    if sign == "i":
+        limits[f"{kind.upper()}_MIN"] = -top - 1
+        guard = f"v >= {kind.upper()}_MIN && " + guard
+    text = f"#[derive(Clone, Copy)]\npub struct {kind} {{\n    v: {base},\n}}\n"
+    text += "".join(f"pub const {n}: {base} = {v}{base};\n" for n, v in limits.items())
+    text += f"pub fn {kind}_new(v: {base}) -> {kind} {{\n    assert!({guard});\n    return {kind} {{ v: v }};\n}}\n"
+    text += f"pub fn {kind}_get(x: {kind}) -> {base} {{\n    return x.v;\n}}\n"
+    for word, sign_of in (("add", "+"), ("sub", "-"), ("mul", "*"), ("div", "/"), ("rem", "%")):
+        text += (f"pub fn {kind}_{word}(a: {kind}, b: {kind}) -> {kind} {{\n"
+                 f"    return {kind}_new(a.v {sign_of} b.v);\n}}\n")
+    return text
+
+
 def assemble(path):
     """Текст програми разом із модулями з файлів і функція, що називає рядок його файлом.
 
@@ -220,6 +253,9 @@ def assemble(path):
         found = [f for f in (os.path.join(os.path.dirname(os.path.abspath(path)), name + ".anu"),
                              os.path.join(HERE, "lib", name + ".anu")) if os.path.isfile(f)]
         line = text.count("\n", 0, match.start()) + 1
+        if not found and narrow(name):
+            modules.append((name, narrow(name)))
+            return ""
         if not found or name in SYSTEM:
             raise Outside(f"{line}: " + t(f"нема файла {name}.anu ні поруч, ні в lib/",
                                           f"no file {name}.anu next to the program or in lib/"))
@@ -397,6 +433,12 @@ class Parser:
                                               f"column {column}: name {name!r} belongs to module system"))
         for _, name, line, column in names["ref"]:
             if name not in declared | SYSTEM:
+                width = re.fullmatch(r"([ui]\d+)(_\w+)?", name)
+                if width and narrow(f"bits_{width[1]}"):
+                    kind = width[1]
+                    how = f"mod bits_{kind}; use bits_{kind}::{name};"
+                    raise Outside(f"{line}: " + t(f"стовпець {column}: ім'я {name!r} беруть з модуля: {how}",
+                                                  f"column {column}: name {name!r} comes from a module: {how}"))
                 raise Outside(f"{line}: " + t(
                     f"стовпець {column}: ім'я {name!r} не оголошене в цьому файлі "
                     "(std, Box, Vec у ядрі нема; оголоси своє або візьми масив фіксованої довжини)",

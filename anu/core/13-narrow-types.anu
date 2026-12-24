@@ -1,0 +1,20 @@
+// Numbers of any width, 1..63 bits: mod bits_uN; or mod bits_iN; (8, 16, 32 are built in)
+// вивід: 4095
+// вивід: -1
+mod bits_u12;
+mod bits_i1;
+
+use bits_u12::u12;
+use bits_u12::u12_new;
+use bits_u12::u12_add;
+use bits_u12::u12_get;
+use bits_i1::i1_new;
+use bits_i1::i1_get;
+
+fn main() {
+    let a: u12 = u12_new(4000u16);
+    // also u12_sub, u12_mul, u12_div, u12_rem; a result outside 0..4095 stops the program
+    let c = u12_add(a, u12_new(95u16));
+    println!("{}", u12_get(c));
+    println!("{}", i1_get(i1_new(-1i8)));
+}

@@ -24,6 +24,12 @@ names. Numbers are decimal only; `_` may separate digits: `1_000`. There is no
 | `&T`, `&mut T` | borrow: read; read and change |
 | `fn(A, B) -> R` | a function as a value |
 
+Other widths, 1 to 63 bits, come from a module: `mod bits_u12;`, `mod bits_i1;`.
+The type `u12` is stored in a `u16`, and a value outside its range stops the
+program; the operations are `u12_add`, `u12_sub`, `u12_mul`, `u12_div`,
+`u12_rem`, while `u12_new` and `u12_get` create and read (see example
+13-narrow-types.anu).
+
 Prefer to write the type of a number: `5u32`, `let x: u64 = 5;`.
 
 `b'a'` is one ASCII character as a `u8` number (`b'\n'`, `b'\''`, `b'\x41'`).

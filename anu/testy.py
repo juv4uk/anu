@@ -99,8 +99,8 @@ def forma():
         report("відмова " + rel(path), problem)
     described = run([sys.executable, os.path.join(HERE, "core_check.py"), "--opys"]).stdout.decode().replace("\r\n", "\n")
     grammar = read(os.path.join(HERE, "hramatyka.ebnf")).rstrip()
-    ok = grammar in described and described.count("\n### ") == 11 and "# Звіт малого ядра" in described
-    report("--opys містить звіт, граматику й 11 прикладів", "" if ok else "чогось бракує")
+    ok = grammar in described and described.count("\n### ") == 12 and "# Звіт малого ядра" in described
+    report("--opys містить звіт, граматику й 12 прикладів", "" if ok else "чогось бракує")
 
 
 def command():
@@ -144,6 +144,36 @@ def command():
             said = (done.stdout + done.stderr).decode("utf-8", "replace")
             good = done.returncode == code and part in said and "Traceback" not in said and "^" not in said
             report("anu " + name, "" if good else f"код {done.returncode}: {said[-300:]!r}")
+
+
+def widths():
+    """Кожна вузька ширина збирається, а крайні значення й вихід за них поводяться як слід."""
+    from core_check import narrow
+    names = [f"bits_{s}{n}" for s in "ui" for n in range(1, 64) if narrow(f"bits_{s}{n}")]
+    body, uses = [], []
+    for name in names:
+        kind = name[5:]
+        uses.append(f"mod {name};\n" + "".join(f"use {name}::{kind}_{w};\n" for w in ("new", "get"))
+                    + f"use {name}::{kind.upper()}_MAX;\n")
+        body.append(f"    assert!({kind}_get({kind}_new({kind.upper()}_MAX)) == {kind.upper()}_MAX);\n")
+    program = "".join(uses) + "fn main() {\n" + "".join(body) + '    println!("ok");\n}\n'
+    with tempfile.TemporaryDirectory() as folder:
+        path = os.path.join(folder, "w.anu")
+        with open(path, "w", encoding="utf-8", newline="\n") as target:
+            target.write(program)
+        done = run([sys.executable, os.path.join(HERE, "anu.py"), path])
+        good = len(names) == 120 and done.stdout.strip() == b"ok"
+        report("усі 120 вузьких ширин", "" if good else f"{len(names)}: {done.stderr.decode('utf-8', 'replace')[:300]}")
+        for kind, line in (("u1", "u1_add(u1_new(1u8), u1_new(1u8))"), ("u12", "u12_sub(u12_new(0u16), u12_new(1u16))"),
+                           ("i1", "i1_mul(i1_new(-1i8), i1_new(-1i8))"), ("i12", "i12_div(i12_new(-2048i16), i12_new(-1i16))"),
+                           ("u63", "u63_mul(u63_new(U63_MAX), u63_new(U63_MAX))")):
+            program = f"mod bits_{kind};\n" + "".join(f"use bits_{kind}::{kind}_{w};\n" for w in ("new", "add", "sub", "mul", "div"))
+            if "MAX" in line:
+                program += f"use bits_{kind}::{kind.upper()}_MAX;\n"
+            with open(path, "w", encoding="utf-8", newline="\n") as target:
+                target.write(program + f"fn main() {{\n    let x = {line};\n}}\n")
+            done = run([sys.executable, os.path.join(HERE, "anu.py"), path])
+            report(f"{kind}: вихід за межі зупиняє", "" if done.returncode == 101 else f"код {done.returncode}: {done.stderr[-300:]!r}")
 
 
 def behaviour():
@@ -317,6 +347,7 @@ if __name__ == "__main__":
         print(f"компілятор: {core.COMPILER}")
         behaviour()
         command()
+        widths()
         advice()
         if core.COMPILER == "rustc":
             messages()

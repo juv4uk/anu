@@ -1,0 +1,3 @@
+fn f(x: u12) { }
+fn main() { }
+// відмова: mod bits_u12; use bits_u12::u12;
