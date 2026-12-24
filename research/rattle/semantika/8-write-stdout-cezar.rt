@@ -1,10 +1,10 @@
 // ввід: abc xyz
 // вивід: def abc
-use systema::chytaty;
-use systema::pysaty;
+use systema::read_stdin;
+use systema::write_stdout;
 fn main() {
     let mut buf = [0u8; 65536];
-    let n = chytaty(&mut buf);
+    let n = read_stdin(&mut buf);
     let mut i = 0usize;
     while i < n {
         if buf[i] >= b'a' && buf[i] <= b'z' {
@@ -12,5 +12,5 @@ fn main() {
         }
         i += 1;
     }
-    pysaty(&buf, n);
+    write_stdout(&buf, n);
 }

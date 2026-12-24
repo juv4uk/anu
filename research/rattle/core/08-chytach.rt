@@ -1,5 +1,5 @@
 // Перший шматок перевірника, написаний самим ядром: читає програму й перевіряє дужки.
-use systema::chytaty;
+use systema::read_stdin;
 
 fn vidkryvna(c: u8) -> bool {
     return c == b'(' || c == b'[' || c == b'{';
@@ -12,7 +12,7 @@ fn para(vidkryta: u8, zakryta: u8) -> bool {
 
 fn main() {
     let mut tekst = [0u8; 65536];
-    let n = chytaty(&mut tekst);
+    let n = read_stdin(&mut tekst);
     let mut stek = [0u8; 256];
     let mut hlybyna = 0usize;
     let mut riadok = 1u32;

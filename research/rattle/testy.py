@@ -96,8 +96,8 @@ def forma():
         report("відмова " + rel(path), problem)
     described = run([sys.executable, os.path.join(HERE, "core_check.py"), "--opys"]).stdout.decode().replace("\r\n", "\n")
     grammar = read(os.path.join(HERE, "hramatyka.ebnf")).rstrip()
-    ok = grammar in described and described.count("\n### ") == 9 and "# Звіт малого ядра" in described
-    report("--opys містить звіт, граматику й 9 прикладів", "" if ok else "чогось бракує")
+    ok = grammar in described and described.count("\n### ") == 10 and "# Звіт малого ядра" in described
+    report("--opys містить звіт, граматику й 10 прикладів", "" if ok else "чогось бракує")
 
 
 def behaviour():

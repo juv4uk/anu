@@ -4,7 +4,7 @@
 // Вхід - числа: F (8 функцій D3 і решта, номери за абеткою); для номерів 8..F
 // вживаність; далі для кожного з них скільки сусідів у тілі та їхні номери.
 // Вихід - рядок "ширина код" для номерів 8..F.
-use systema::chytaty;
+use systema::read_stdin;
 use systema::u32_z_usize;
 use systema::usize_z_u32;
 
@@ -30,7 +30,7 @@ struct Zviazky {
 // Усі числа вводу підряд; повертає, скільки їх.
 fn chytaty_chysla(a: &mut [usize; 30000]) -> usize {
     let mut vvid = [0u8; 65536];
-    let dovzhyna = chytaty(&mut vvid);
+    let dovzhyna = read_stdin(&mut vvid);
     let mut n = 0usize;
     let mut x = 0usize;
     let mut u_chysli = false;

@@ -6,7 +6,7 @@ mod systema {
 
     /// Читає весь стандартний ввід у `buf` і повертає кількість байтів.
     /// Якщо ввід не вміщається, зупиняє програму, а не обрізає мовчки.
-    pub fn chytaty(buf: &mut [u8; 65536]) -> usize {
+    pub fn read_stdin(buf: &mut [u8; 65536]) -> usize {
         let mut input = std::io::stdin();
         let mut n = 0;
         while n < 65536 {
@@ -34,7 +34,7 @@ mod systema {
     }
 
     /// Друкує перші `n` байтів `buf` як є, без переведення рядка.
-    pub fn pysaty(buf: &[u8; 65536], n: usize) {
+    pub fn write_stdout(buf: &[u8; 65536], n: usize) {
         let mut output = std::io::stdout();
         output.write_all(&buf[..n]).expect("не вдалося записати вивід");
         output.flush().expect("не вдалося записати вивід");

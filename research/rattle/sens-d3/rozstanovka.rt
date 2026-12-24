@@ -1,7 +1,7 @@
 // Перебір усіх розстановок восьми функцій D3 по восьми місцях за законами,
 // перекладеними в sens/experiments/function-placement/place.py. Нічого не
 // ратифікує. Самих функцій і пар тут нема: вони приходять на вхід з запису SENS.
-use systema::chytaty;
+use systema::read_stdin;
 mod chysla;
 use chysla::chyslo;
 
@@ -164,7 +164,7 @@ fn chytaty_zakony(vvid: &[u8; 65536], n: usize) -> Zakony {
 
 fn main() {
     let mut vvid = [0u8; 65536];
-    let n = chytaty(&mut vvid);
+    let n = read_stdin(&mut vvid);
     let z = chytaty_zakony(&vvid, n);
     // додаємо закони по одному
     sprobuvaty(&z, [true, false, false, false], false);

@@ -1,12 +1,12 @@
 // ввід: 12 30
 // вивід: 42
-use systema::chytaty;
+use systema::read_stdin;
 mod chysla;
 use chysla::chyslo;
 
 fn main() {
     let mut vvid = [0u8; 65536];
-    let n = chytaty(&mut vvid);
+    let n = read_stdin(&mut vvid);
     let mut de = 0usize;
     let a = chyslo(&vvid, n, &mut de);
     let b = chyslo(&vvid, n, &mut de);

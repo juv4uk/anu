@@ -1,5 +1,5 @@
 // Типове: числа з вводу й стек (запис із масивом)
-use systema::chytaty;
+use systema::read_stdin;
 
 struct Stek {
     dani: [u64; 64],
@@ -18,7 +18,7 @@ fn zniaty(s: &mut Stek) -> u64 {
 
 fn main() {
     let mut vvid = [0u8; 65536];
-    let n = chytaty(&mut vvid);
+    let n = read_stdin(&mut vvid);
     let mut s = Stek { dani: [0u64; 64], vysota: 0 };
     let mut chyslo = 0u64;
     let mut ye = false;

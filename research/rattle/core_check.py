@@ -11,7 +11,7 @@ import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SYSTEM = {"systema", "chytaty", "pysaty", "u32_z_usize", "usize_z_u32"}  # єдині двері назовні: systema.rt
+SYSTEM = {"systema", "read_stdin", "write_stdout", "u32_z_usize", "usize_z_u32"}  # єдині двері назовні: systema.rt
 KEYWORDS = {
     "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum", "extern",
     "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub",
