@@ -1,0 +1,14 @@
+fn porakhuvaty(a: &[u32; 8]) -> usize {
+    let mut n = 0usize;
+    let mut i = 0usize;
+    while i < 8 {
+        assert!(n <= i);
+        if a[i] > 0 {
+            n += 1;
+        }
+        i += 1;
+    }
+    return n;
+}
+
+fn main() {}

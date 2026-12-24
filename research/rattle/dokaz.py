@@ -8,7 +8,10 @@
   * assert! на самому початку процедури стають вимогами requires;
   * assert! прямо перед єдиним `return імʼя;` в кінці стають обіцянками ensures:
     їх доводять тут, а той, хто кличе, ними користується;
-  * fn main не доводиться (він друкує).
+  * fn main не доводиться (він друкує);
+  * для лічильного циклу `while i < МЕЖА { ...; i += 1; }` пишеться інваріант
+    i ≤ МЕЖА (плюс перші assert! тіла циклу) і міра МЕЖА - i. Вигадане
+    перекладачем Rattle теж перевіряє, тож хибного так не довести.
 """
 import glob
 import os
@@ -84,7 +87,50 @@ def promises(source, tokens, start, end, unsigned):
     return found
 
 
-def translate(source):
+def invariant_of(source, tokens, start, end):
+    """(лічильник, інваріант, міра) єдиного лічильного циклу в тілі, або None."""
+    loops = [i for i in range(start, end) if tokens[i][0] == "while"]
+    if len(loops) != 1:
+        return None
+    i = loops[0]
+    counter, sign, bound, brace = (tokens[i + k][0] for k in (1, 2, 3, 4))
+    if sign != "<" or brace != "{":
+        return None
+    close = matching(tokens, i + 4)
+    step = [t[0] for t in tokens[close - 4:close]]
+    if step[:2] != [counter, "+="] or not re.fullmatch(r"1(u\w+)?", step[2]):
+        return None
+
+    def term(word):
+        number = re.fullmatch(r"(\d+)(u\w+|i\w+)?", word)
+        return number[1] if number else f"now.{word}" if re.fullmatch(r"[A-Za-z_]\w*", word) else None
+
+    low, high = term(counter), term(bound)
+    if not low or not high:
+        return None
+    parts, j = [f"{low} ≤ {high}"], i + 5
+    while [t[0] for t in tokens[j:j + 3]] == ["assert", "!", "("]:
+        condition, j = condition_of(source, tokens, j)
+        simple = re.fullmatch(r"(\w+)\s*(<=|<)\s*(\w+)", condition)
+        if simple and term(simple[1]) and term(simple[3]):
+            parts.append(f"{term(simple[1])} {'≤' if simple[2] == '<=' else '<'} {term(simple[3])}")
+    return counter, " ∧ᵖ ".join(parts), f"{high} - {low}"
+
+
+def invariants(name, found):
+    """Файл proofs/Invariants.antt крейта name: {функція: (лічильник, інваріант, міра)}."""
+    text = ("from RattleGenerated.Prelude use ThisTarget\n"
+            "mod invariants ⦃this_target : ThisTarget⦄ where\n\n"
+            f"from Rattle.{name}.crate.given use " + ", ".join(f"{f}-given" for f in found) + "\n"
+            "from RattleGenerated.Prelude use ℕ, ◌≤◌, ◌<◌, ◌-◌, ◌∧ᵖ◌\n")
+    for function, (counter, invariant, measure) in found.items():
+        text += (f"\nabbrev pub {function} {{𝓁}} : {function}-given {{𝓁, _}}\n{function} = record {{\n"
+                 f"  loop-{counter} = λ now. {invariant};\n"
+                 f"  loop-{counter}-measure = λ now. {measure};\n}}\n")
+    return text
+
+
+def translate(source, found=None):
     Parser(source).program()  # перекладаємо лише те, що є в ядрі
     source = for_rattle(source)  # спершу це: далі з'являться знаки, яких ядро не знає
     starts = [0] + [m.end() for m in re.finditer("\n", source)]
@@ -110,6 +156,9 @@ def translate(source):
         if tokens[body - 2][0] == "->" and re.fullmatch(r"u(8|16|32|64|size)", tokens[body - 1][0]):
             unsigned |= {"result"}
         requires += "".join(f"    ensures {{ {clause} }}\n" for clause in promises(source, tokens, j, end, unsigned))
+        loop = invariant_of(source, tokens, body, end)
+        if loop and found is not None:
+            found[tokens[i + 1][0]] = loop
         edits.append((tokens[first][1], tokens[first][1], "#[total]\n"))
         if requires:
             edits.append((tokens[body][1], tokens[body][1], "\n" + requires))
@@ -128,7 +177,13 @@ def main():
     for path in sorted(glob.glob(os.path.join(HERE, "dokazy", "*", "yadro.rt"))):
         folder = os.path.dirname(path)
         name = os.path.basename(folder)
-        write(os.path.join(folder, "src", "lib.rt"), translate(assemble(path)[0]))
+        found = {}
+        write(os.path.join(folder, "src", "lib.rt"), translate(assemble(path)[0], found))
+        written = os.path.join(folder, "proofs", "Invariants.antt")
+        if found:
+            write(written, invariants(name, found))
+        elif os.path.exists(written):
+            os.remove(written)
         write(os.path.join(folder, "BUILD.bazel"),
               f'load("//bazel:rules.bzl", "rattle_library")\n\nrattle_library(\n    name = "{name}",\n)\n')
         write(os.path.join(folder, "proofs", "Lib.antt"), LEMMAS)
