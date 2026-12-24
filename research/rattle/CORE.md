@@ -79,7 +79,8 @@ wsl -d kali-linux -- bash -c "cd /mnt/c/Users/juv4u/Documents/GitHub/cml/researc
 ## Доведення
 
 [dokaz.py](dokaz.py) перекладає програму ядра для Rattle: перші `assert!`
-процедури стають вимогами до того, хто викликає. Приклади й межі -
+процедури стають вимогами до того, хто викликає, а `assert!` перед останнім
+`return імʼя;` - обіцянками, якими той користується. Приклади й межі -
 [dokazy](dokazy/README.md). Працює в CI (Linux).
 
 ## Два перевірники
