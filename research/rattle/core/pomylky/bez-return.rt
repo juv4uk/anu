@@ -1,0 +1,9 @@
+fn f(x: u32) -> u32 {
+    if x > 0 {
+        return 1;
+    }
+}
+fn main() {
+    println!("{}", f(1));
+}
+// порада: кожен шлях мусить кінчатися return: допиши return після if чи while

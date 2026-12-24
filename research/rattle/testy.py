@@ -19,7 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 failed = []
 sys.path.insert(0, HERE)
 import core  # noqa: E402
-from core_check import assemble  # noqa: E402
+from core_check import advise, assemble  # noqa: E402
 
 
 def rel(path):
@@ -54,7 +54,8 @@ def check(path):
 
 
 def forma():
-    for path in sorted(glob.glob(os.path.join(HERE, "core", "*.rt")) + glob.glob(os.path.join(HERE, "semantika", "*.rt"))):
+    for path in sorted(glob.glob(os.path.join(HERE, "core", "*.rt")) + glob.glob(os.path.join(HERE, "semantika", "*.rt"))
+                       + glob.glob(os.path.join(HERE, "core", "pomylky", "*.rt"))):
         result = check(path)
         report("форма " + rel(path), result.stderr.decode().strip() if result.returncode else "")
     for path in sorted(glob.glob(os.path.join(HERE, "core", "zaboroneno", "*.rt"))):
@@ -102,6 +103,17 @@ def behaviour():
                 report("завеликий ввід зупиняє програму", "" if code != 0 else "прийнято")
 
 
+def advice():
+    """Кожна типова помилка компілятора дає пораду, однакову для обох."""
+    for path in sorted(glob.glob(os.path.join(HERE, "core", "pomylky", "*.rt"))):
+        wanted = marks(read(path), "порада")
+        with tempfile.TemporaryDirectory() as folder:
+            binary, message = core.build(assemble(path)[0], folder)
+        said = advise(message)
+        good = not binary and wanted and wanted[0] == said
+        report("порада " + rel(path), "" if good else f"чекали {wanted}, а маємо {said!r}: {message.strip()[:150]!r}")
+
+
 def self_checker():
     with tempfile.TemporaryDirectory() as folder:
         binary, message = core.build(read(os.path.join(HERE, "core", "09-perevirnyk.rt")), folder)
@@ -119,6 +131,7 @@ if __name__ == "__main__":
     if sys.argv[1:] != ["--forma"]:
         print(f"компілятор: {core.COMPILER}")
         behaviour()
+        advice()
         self_checker()
     print(f"невдач: {len(failed)}")
     sys.exit(1 if failed else 0)

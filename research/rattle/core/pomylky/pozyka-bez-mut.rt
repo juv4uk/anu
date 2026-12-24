@@ -1,0 +1,6 @@
+fn f(x: &mut u32) {}
+fn main() {
+    let a = 1u32;
+    f(&mut a);
+}
+// порада: щоб позичати як &mut, оголоси: let mut x = ...;

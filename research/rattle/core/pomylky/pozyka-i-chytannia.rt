@@ -1,0 +1,10 @@
+#[derive(Clone, Copy)]
+struct S {
+    a: u32,
+}
+fn f(p: &mut S, x: u32) {}
+fn main() {
+    let mut s = S { a: 2 };
+    f(&mut s, s.a);
+}
+// порада: спершу збережи значення: let x = s.a; а тоді f(&mut s, x);

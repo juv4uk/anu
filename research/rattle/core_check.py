@@ -46,11 +46,49 @@ HINTS = {
     "static": "пиши const",
     "type": "псевдонімів типів нема; пиши тип повністю",
     "macro_rules": "власних макросів нема; пиши процедуру",
-    "ensures": "контракти в ядрі нема: без доказів вони не перевіряються",
-    "requires": "контракти в ядрі нема: перевір умову звичайним if",
+    "ensures": "пиши assert!(умова); на початку процедури чи перед return",
+    "requires": "пиши assert!(умова); на початку процедури чи перед return",
     "!": "з макросів є лише println! і assert!(умова);",
     "|": "замикань і бітових дій нема; для процедури оголоси окрему fn",
 }
+
+
+# Помилки компіляторів: (про що це, що каже rustc або Rattle, як написати правильно).
+# Перший збіг перемагає. Ті самі поради йдуть і в опис мови.
+ADVICE = [
+    ("зміна незмінної змінної", r"twice to immutable|isn't `mut` is assigned twice",
+     "щоб змінювати, оголоси: let mut x = ...;"),
+    ("процедура не завжди вертає значення", r"missing an `else`|found `\(\)`",
+     "кожен шлях мусить кінчатися return: допиши return після if чи while"),
+    ("масив проіндексовано не usize", r"cannot be indexed by|expected `usize`, found",
+     "індекс масиву має тип usize: let i = 0usize;"),
+    ("читання під час позики &mut", r"because it was mutably borrowed|read while it is mutably borrowed",
+     "спершу збережи значення: let x = s.a; а тоді f(&mut s, x);"),
+    ("дві позики &mut разом", r"mutable more than once|already borrowed",
+     "закінчи з першою позикою, перш ніж брати другу"),
+    ("позика &mut від незмінної", r"as it is not declared as mutable|can't be borrowed as mutable",
+     "щоб позичати як &mut, оголоси: let mut x = ...;"),
+    ("вживання переданого значення", r"moved value|may have been moved",
+     "значення вже передане; передавай &x або додай перед struct #[derive(Clone, Copy)]"),
+    ("звуження чи зміна знаку через from", r"From<",
+     "from лише в ширший тип (таблиця в розділі 5); звуження нема"),
+    ("число не вміщується в тип", r"literal out of range|number doesn't fit",
+     "візьми ширший тип"),
+    ("не та кількість аргументів", r"takes \d+ argument",
+     "передай стільки аргументів, скільки параметрів у fn"),
+    ("бракує полів запису", r"missing field|fields are missing",
+     "задай усі поля: S { a: 1, b: 2 }"),
+    ("невідоме поле", r"no field|has no visible field",
+     "такого поля в struct нема: перевір ім'я"),
+    ("приватне ім'я з модуля", r"is private",
+     "допиши pub перед тим, що береш із модуля"),
+    ("типи не збігаються", r"mismatched types|expected `[^`]+`, found `",
+     "числові типи не змішуються: перетвори в ширший, наприклад u64::from(x)"),
+]
+
+
+def advise(message):
+    return next((advice for _, pattern, advice in ADVICE if re.search(pattern, message)), "")
 
 
 class Outside(Exception):
@@ -275,6 +313,8 @@ def describe():
             "python core.py програма.rt   - перевірити, зібрати, запустити; ввід - зі стандартного входу.",
             "Відмова «поза ядром, рядок N: стовпець M: ...» - від перевірника форми; "
             "інші помилки (типи, позики) - від компілятора."]
+    out += ["", "## Помилки компілятора й як написати правильно", ""]
+    out += [f"- {what}: {advice}" for what, _, advice in ADVICE]
     out += ["", "## Бібліотека (підключати: mod назва; use назва::ім'я;)"]
     for path in sorted(glob.glob(os.path.join(HERE, "biblioteka", "*.rt"))):
         out += ["", "#### " + os.path.basename(path), "", read(path)]

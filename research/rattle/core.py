@@ -14,7 +14,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from core_check import Outside, Parser, assemble, describe, lex, refusal  # noqa: E402
+from core_check import Outside, Parser, advise, assemble, describe, lex, refusal  # noqa: E402
 
 COMPILER = os.environ.get("CORE_KOMPILIATOR", "rustc")
 
@@ -108,8 +108,8 @@ def main():
         if not binary:
             # рядки модулів називаємо їхнім файлом
             print(re.sub(r"main\.r[st]:(\d+)", lambda m: place(int(m[1])).replace(", рядок ", ":").replace("рядок ", "рядок:"), message), file=sys.stderr)
-            if "moved" in message:
-                print("підказка: значення вже передане; передавай &x або додай #[derive(Clone, Copy)]", file=sys.stderr)
+            if advise(message):
+                print("порада: " + advise(message), file=sys.stderr)
             sys.exit(1)
         done = subprocess.run([binary, *sys.argv[2:]], stderr=subprocess.PIPE)
         sys.stderr.write(explain(done.returncode, done.stderr.decode("utf-8", "replace")))

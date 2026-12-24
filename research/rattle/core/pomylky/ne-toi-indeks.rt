@@ -1,0 +1,6 @@
+fn main() {
+    let a = [1u32, 2];
+    let i = 1u32;
+    println!("{}", a[i]);
+}
+// порада: індекс масиву має тип usize: let i = 0usize;
