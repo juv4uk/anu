@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+"""Anu: перевірити, зібрати й запустити програму.
+
+    anu.py help | anu.py check програма.anu | anu.py програма.anu [аргументи...]
+
+Коди виходу: 0 - гаразд, 1 - поза ядром, 2 - відмова компілятора,
+інше - програму зупинено під час роботи.
+
+Мова не залежить від компілятора. Типовий - rustc; CORE_KOMPILIATOR=rattle
+збирає компілятором Rattle (лише Linux x86-64).
+"""
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from core_check import Outside, Parser, advise, assemble, describe, lex, refusal, t  # noqa: E402
+
+COMPILER = os.environ.get("CORE_KOMPILIATOR", "rustc")
+
+
+def read(path):
+    with open(path, encoding="utf-8") as source:
+        return source.read()
+
+
+def for_rattle(source):
+    """Rattle вимагає derive(Drop) у кожного запису; у мові цього нема, тож дописуємо тут."""
+    starts = [0] + [m.end() for m in re.finditer("\n", source)]
+    tokens = [(text, starts[line - 1] + column - 1) for _, text, line, column in lex(source)[:-1]]
+    edits = []
+    for i, (text, at) in enumerate(tokens):
+        if text != "struct":
+            continue
+        if i and tokens[i - 1][0] == "pub":
+            i, at = i - 1, tokens[i - 1][1]
+        if i and tokens[i - 1][0] == "]":
+            edits.append((tokens[i - 2][1], ", Drop"))  # перед ")" у derive(...)
+        else:
+            edits.append((at, "#[derive(Drop)] "))
+    for at, text in reversed(edits):
+        source = source[:at] + text + source[at:]
+    return source
+
+
+def adapt(source, compiler=COMPILER):
+    """Текст для компілятора. Дописане стоїть у першому рядку й у кінці: номери рядків не зсуваються."""
+    door = read(os.path.join(HERE, "system.anu"))
+    if compiler == "rattle":
+        return "#![dialect(Checked)] " + for_rattle(source) + "\n" + door
+    door = door.replace("    #![dialect(Rust)]\n", "")
+    # переповнення, яке rustc бачить заздалегідь, теж має зупиняти програму під час роботи
+    return "#![allow(warnings, arithmetic_overflow, unconditional_panic)] " + source + "\n" + door
+
+
+def build(source, folder):
+    """Повертає (шлях до програми, "") або (None, повідомлення компілятора)."""
+    path = os.path.join(folder, "main.rs" if COMPILER == "rustc" else "main.rt")
+    binary = os.path.join(folder, "main.exe" if os.name == "nt" else "main")
+    with open(path, "w", encoding="utf-8", newline="\n") as target:
+        target.write(adapt(source))
+    if COMPILER == "rustc":
+        command = ["rustc", "--edition", "2021", "--crate-name", "prohrama", "-C", "overflow-checks=on", "-C", "opt-level=2", "-o", binary, path]
+        if os.name == "nt":
+            command[1:1] = ["-C", "link-arg=/STACK:8388608"]  # як типовий стек Linux
+        env = None
+    else:
+        command = ["bash", os.path.join(HERE, "checked.sh"), path]
+        env = dict(os.environ, CHECKED_OUT=binary)
+    done = subprocess.run(command, capture_output=True, env=env, timeout=900)
+    if done.returncode:
+        return None, done.stderr.decode("utf-8", "replace").replace(folder + os.sep, "")
+    return binary, ""
+
+
+def short(message):
+    """Без розділів help/note про бібліотеки самого компілятора: агентові вони лише шум."""
+    kept, part = [], []
+
+    def close():
+        if not any("rustlib" in line for line in part):
+            kept.extend(part)
+        part.clear()
+
+    for line in message.splitlines():
+        if re.match(r"(error|warning|help|note)\b", line):
+            close()
+        if not line.startswith("For more information about"):
+            part.append(line)
+    close()
+    return "\n".join(kept).rstrip()
+
+
+def located(err, name, source, place):
+    """Паніку називаємо файлом і рядком програми, а не тимчасовим main.rs."""
+    last = source.count("\n") + 1
+
+    def where(found):
+        line = int(found[1])
+        spot = t("модуль system", "module system") if line > last else place(line)
+        return f"panicked at {name}, {spot}:" if spot.startswith(t("рядок", "line")) else f"panicked at {spot}:"
+
+    err = re.sub(r"panicked at .*?main\.r[st]:(\d+):\d+:", where, err)
+    return re.sub(r"(?m)^note: run with `RUST_BACKTRACE.*\n?", "", err)
+
+
+def explain(code, err):
+    """Вичерпаний стек і хибне твердження компілятори називають по-різному чи мовчать - тут однаково."""
+    if "has overflowed its stack" in err or code in (-5, -11, 0xC00000FD):
+        err += "panicked: " + t("стек вичерпано (надто глибока рекурсія або завеликий масив)",
+                              "stack exhausted (recursion too deep or array too big)") + "\n"
+    elif COMPILER == "rattle" and code == -4 and "panicked" not in err:
+        err += "panicked: assertion failed\n"  # SIGILL без слів: так Rattle зупиняє на assert!
+    return err
+
+
+def run(binary, stdin=None, arguments=(), timeout=None):
+    """(код, stdout, stderr)."""
+    done = subprocess.run([binary, *arguments], input=stdin, capture_output=True, timeout=timeout)
+    return done.returncode, done.stdout, explain(done.returncode, done.stderr.decode("utf-8", "replace"))
+
+
+def pointed(error, source):
+    """Рядок програми й стрілка під стовпцем: агентові не треба перечитувати файл."""
+    found = re.match(r"(\d+): \D*?(\d+):", str(error))
+    if not found:
+        return ""
+    line = source.split("\n")[int(found[1]) - 1]
+    before = "".join(c if c == "\t" else " " for c in line[: int(found[2]) - 1])
+    return f"\n    {line}\n    {before}^"
+
+
+def main():
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
+    sys.setrecursionlimit(20000)
+    arguments = sys.argv[1:]
+    only_check = arguments[:1] == ["check"]
+    if only_check:
+        del arguments[0]
+    if arguments[:1] in (["help"], ["--opys"]) and not only_check:
+        print(describe())
+        return
+    if not arguments:
+        sys.exit(t("виклик: anu.py help (опис мови) | anu.py check програма.anu | anu.py програма.anu [аргументи...]",
+                   "usage: anu.py help (the language) | anu.py check program.anu | anu.py program.anu [arguments...]"))
+    program, place, source = arguments[0], str, ""
+    try:
+        source, place = assemble(program)
+        Parser(source).program()
+    except Outside as error:
+        sys.exit(refusal(error, place) + pointed(error, source))
+    with tempfile.TemporaryDirectory() as folder:
+        binary, message = build(source, folder)
+        if not binary:
+            # рядки модулів називаємо їхнім файлом
+            print(re.sub(r"main\.r[st]:(\d+)", lambda m: place(int(m[1])).replace(t(", рядок ", ", line "), ":").replace(t("рядок ", "line "), t("рядок:", "line:")), short(message)), file=sys.stderr)
+            if advise(message):
+                print(t("порада: ", "advice: ") + advise(message), file=sys.stderr)
+            sys.exit(2)
+        if only_check:
+            print("ok")
+            return
+        done = subprocess.run([binary, *arguments[1:]], stderr=subprocess.PIPE)
+        err = explain(done.returncode, done.stderr.decode("utf-8", "replace"))
+        sys.stderr.write(located(err, os.path.basename(program), source, place))
+        sys.exit(done.returncode if done.returncode >= 0 else 128 - done.returncode)
+
+
+if __name__ == "__main__":
+    main()

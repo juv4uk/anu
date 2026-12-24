@@ -2,7 +2,7 @@ name: Слабкий читач (дослід)
 
 on:
   push:
-    paths: ['research/rattle/chytach/ispyt.py', 'research/rattle/chytach/slovnyk.py', '.github/workflows/slabkyi-chytach.yml']
+    paths: ['anu/chytach/ispyt.py', 'anu/chytach/slovnyk.py', '.github/workflows/slabkyi-chytach.yml']
   workflow_dispatch:
 
 permissions:
@@ -18,7 +18,7 @@ jobs:
         run: rustup component add rust-src
       - name: Іспит власного читача
         run: |
-          python3 research/rattle/chytach/slovnyk.py | tee slovnyk.md
+          python3 anu/chytach/slovnyk.py | tee slovnyk.md
           cat slovnyk.md >> "$GITHUB_STEP_SUMMARY"
         shell: bash -eo pipefail {0}
 
@@ -48,6 +48,6 @@ jobs:
           key: hf-${{ matrix.revision }}
       - name: Іспит
         run: |
-          python3 research/rattle/chytach/ispyt.py "${{ matrix.model }}" "${{ matrix.revision }}" | tee ispyt.md
+          python3 anu/chytach/ispyt.py "${{ matrix.model }}" "${{ matrix.revision }}" | tee ispyt.md
           cat ispyt.md >> "$GITHUB_STEP_SUMMARY"
         shell: bash -eo pipefail {0}

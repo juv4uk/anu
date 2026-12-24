@@ -1,3 +1,0 @@
-mod no_such_module;
-fn main() {}
-// відмова: нема файла no_such_module.rt

@@ -1,0 +1,299 @@
+#!/usr/bin/env python3
+"""Тести малого ядра.
+
+    testy.py --forma      лише перевірник (без компілятора): приклади, відмови з причиною, --opys
+    testy.py              те саме і запуск: твердження ZVIT.md (semantics/), приклади, звірка перевірників.
+                          Компілятор - CORE_KOMPILIATOR (rustc типово, або rattle).
+
+Очікуване записане в самих програмах рядками `// вивід:`, `// паніка:`,
+`// не компілюється:`, `// ввід:`, `// відмова:`.
+"""
+import glob
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+failed = []
+sys.path.insert(0, HERE)
+import core  # noqa: E402
+import dokaz  # noqa: E402
+import kontrpryklad  # noqa: E402
+from core_check import HINTS, Outside, Parser, advise, assemble, t  # noqa: E402
+
+# Очікуване в програмах записане українською; англійські повідомлення перевіряються окремо.
+os.environ["CORE_LANG"] = "uk"
+
+
+def rel(path):
+    return os.path.relpath(path, HERE).replace(os.sep, "/")
+
+
+def read(path):
+    with open(path, encoding="utf-8") as source:
+        return source.read()
+
+
+def marks(text, key):
+    return re.findall(rf"^// {key}: (.*)$", text, re.M)
+
+
+def run(args, stdin=""):
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+    env["PYTHONIOENCODING"] = "utf-8"
+    return subprocess.run(args, input=stdin.encode(), capture_output=True, timeout=1800, env=env)
+
+
+def report(name, problem):
+    if problem:
+        failed.append(name)
+        print(f"НІ   {name}: {problem}")
+    else:
+        print(f"так  {name}")
+
+
+def check(path):
+    return run([sys.executable, os.path.join(HERE, "core_check.py"), path])
+
+
+def witnesses():
+    """Свідок вимог: порожні вимоги не мусять ставати доказом (ADR-008)."""
+    u = {"x": "u32", "y": "u32", "a": "[u32;4]"}
+    cases = [(["x < 1", "1 < x"], None), (["x < 1"], {"x": 0}), (["x > 98 && x < 100"], {"x": 99}),
+             (["x < y", "y < 2"], {"x": 0, "y": 1}), (["x + 10 < 5"], None), (["x > 4294967295"], None),
+             (["x != 0"], {"x": 1}), (["a[0] < 1"], None), (["x == 12345"], {"x": 12345})]
+    for conditions, expected in cases:
+        got = dokaz.witness(conditions, u)
+        report("свідок " + " ; ".join(conditions), "" if got == expected else f"чекали {expected}, маємо {got}")
+    types, plain = dokaz.parameters("struct V { a: u32, b: u32 }", "(v: &mut V)", ["v.a <= v.b"])
+    report("свідок для полів запису", "" if dokaz.witness(plain, types) else "нема свідка для v.a <= v.b")
+
+
+def counterexample():
+    """Контрприклад із журналу Rattle мусить читатися одним рядком (ADR-008)."""
+    log = "\n".join([
+        "error: `dilyty` has goals that its tactic doesn't prove",
+        " --> nema/lib.rt:4:1",
+        "    goal nonzero_div-result, line 5 : 0 < args.b",
+        "      -- fails, at `known.args.b` = `0`, `Prim.div known.args.x 2` = `7`",
+        "      -- at `known.args.a` = `3`",
+        "    if a goal is false, fix the code",
+        "      -- `known.args.z` = `9`",
+    ])
+    expected = ["dilyty, lib.rt:5 (nonzero_div-result): хибно, коли b = 0, a = 3"]
+    got = list(kontrpryklad.lines(log))
+    report("контрприклад одним рядком", "" if got == expected else f"маємо {got}")
+
+
+def forma():
+    for path in sorted(glob.glob(os.path.join(HERE, "core", "*.anu")) + glob.glob(os.path.join(HERE, "semantics", "*.anu"))
+                       + glob.glob(os.path.join(HERE, "core", "errors", "*.anu"))):
+        result = check(path)
+        report("форма " + rel(path), result.stderr.decode().strip() if result.returncode else "")
+    for path in sorted(glob.glob(os.path.join(HERE, "core", "forbidden", "*.anu"))):
+        result, why = check(path), marks(read(path), "відмова")
+        said = result.stderr.decode().strip()
+        problem = "" if result.returncode == 1 and why and why[0] in said else f"чекали відмову «{why}», а маємо: {said!r}"
+        report("відмова " + rel(path), problem)
+    described = run([sys.executable, os.path.join(HERE, "core_check.py"), "--opys"]).stdout.decode().replace("\r\n", "\n")
+    grammar = read(os.path.join(HERE, "hramatyka.ebnf")).rstrip()
+    ok = grammar in described and described.count("\n### ") == 11 and "# Звіт малого ядра" in described
+    report("--opys містить звіт, граматику й 11 прикладів", "" if ok else "чогось бракує")
+
+
+def command():
+    """Команда anu: check не запускає, відмова показує рядок і стрілку."""
+    anu = os.path.join(HERE, "anu.py")
+    with tempfile.TemporaryDirectory() as folder:
+        for name, program, code, part in (
+                ("check приймає й не запускає", 'fn main() {\n    println!("run");\n}\n', 0, "ok"),
+                ("check: поза ядром", "fn main() {\n    for i in 0..3 { }\n}\n", 1, "\n        for i in 0..3 { }\n        ^"),
+                ("check: відмова компілятора", "fn main() {\n    let x: u32 = true;\n}\n", 2, "u32")):
+            path = os.path.join(folder, "p.anu")
+            with open(path, "w", encoding="utf-8", newline="\n") as target:
+                target.write(program)
+            done = run([sys.executable, anu, "check", path])
+            said = (done.stdout + done.stderr).decode("utf-8", "replace").replace("\r\n", "\n")
+            good = done.returncode == code and part in said and "run\n" not in said
+            report("anu " + name, "" if good else f"код {done.returncode}: {said[:300]!r}")
+
+
+def behaviour():
+    paths = sorted(glob.glob(os.path.join(HERE, "semantics", "*.anu")) + glob.glob(os.path.join(HERE, "core", "[01]*.anu")))
+    for path in paths:
+        name = rel(path)
+        if name.endswith("09-checker.anu"):
+            continue
+        text = read(path)
+        stdin = "".join(marks(text, "ввід"))
+        output, panic, refusal = marks(text, "вивід"), marks(text, "паніка"), marks(text, "не компілюється")
+        if name.endswith("08-reader.anu"):
+            stdin = text  # читає сам себе
+        with tempfile.TemporaryDirectory() as folder:
+            binary, message = core.build(assemble(path)[0], folder)
+            if refusal:
+                good = not binary and any(part in message for part in refusal[0].split(" | "))
+                report("значення " + name, "" if good else f"чекали відмову {refusal[0]!r}, а маємо {message.strip()[:200]!r}")
+                continue
+            if not binary:
+                report("значення " + name, "не компілюється: " + message.strip()[:200])
+                continue
+            code, out, err = core.run(binary, stdin.encode(), timeout=120)
+            lines = out.decode("utf-8", "replace").splitlines()
+            if output:
+                good = code == 0 and lines == output
+            elif panic:
+                good = code != 0 and "panicked" in err and panic[0] in err
+            else:
+                good = code == 0 and lines[:1] != [] and lines[0].startswith("brackets are balanced")
+            report("значення " + name, "" if good else f"код {code}, вивід {lines[:3]}, {err.strip()[-200:]!r}")
+            if name.endswith("08-reader.anu"):
+                code, out, err = core.run(binary, bytes(70000), timeout=60)
+                report("завеликий ввід зупиняє програму", "" if code != 0 else "прийнято")
+
+
+def advice():
+    """Кожна типова помилка компілятора дає пораду, однакову для обох."""
+    for path in sorted(glob.glob(os.path.join(HERE, "core", "errors", "*.anu"))):
+        wanted = marks(read(path), "порада")
+        with tempfile.TemporaryDirectory() as folder:
+            binary, message = core.build(assemble(path)[0], folder)
+        said = advise(message)
+        good = not binary and wanted and wanted[0] == said
+        report("порада " + rel(path), "" if good else f"чекали {wanted}, а маємо {said!r}: {message.strip()[:150]!r}")
+
+
+# Малі програми для підказок, яких нема серед core/forbidden.
+PROBY = {
+    "*=": "x *= 2;", "/=": "x /= 2;", "%=": "x %= 2;", "!": "x = vec![1];", "|": "x = |y| y;",
+    "'": "x = 'a';", "as": "x = x as u64;", "for": "for i in 0..3 { }", "loop": "loop { }",
+    "break": "break;", "continue": "continue;", "match": "match x { }", "enum": "enum E { }",
+    "impl": "impl S { }", "trait": "trait T { }", "unsafe": "unsafe { }", "async": "async fn f() { }",
+    "static": "static N: u32 = 1;", "type": "type T = u32;", "Drop": "#[derive(Drop)] struct S { }",
+    "macro_rules": "macro_rules! m { }", "ensures": "} fn f() ensures x {", "requires": "} fn f() requires x {",
+}
+# Перевірник ядром говорить англійською, тож і еталон тут питаємо англійською.
+FRAZY = ["there are no methods: write a function and call f(x); the length of [T; N] is known from its type - it is N",
+         "there are no string values; take bytes from a *b literal and print text with system::write_stdout from a [u8; 65536] buffer",
+         "return a value with return", "';' is missing before this",
+         "';' is missing at the end of the block",
+         "a statement is an assignment or a call"]
+# Пропущена ';' і значення без return: порада мусить бути саме про це.
+BRAKUIE = [
+    ("рядок-значення", "fn main() {\n    let s = \"abc\";\n}\n", "there are no string values"),
+    ("';' перед '}'", "fn main() {\n    let x = 1u32\n}\n", "';' is missing at the end of the block"),
+    ("';' після return", "fn f(x: u32) -> u32 {\n    return x\n}\nfn main() { }\n", "';' is missing at the end of the block"),
+    ("';' між рядками", "fn main() {\n    let x = 1u32\n    let y = 2u32;\n}\n", "';' is missing before this"),
+    ("значення ім'ям", "fn f(x: u32) -> u32 {\n    x\n}\nfn main() { }\n", "return a value with return"),
+    ("значення дією", "fn f(x: u32) -> u32 {\n    x + 1\n}\nfn main() { }\n", "return a value with return"),
+]
+
+def said_by_reference(text):
+    try:
+        Parser(text).program()
+    except Outside as error:
+        return str(error)
+    return ""
+
+
+def english():
+    """Без CORE_LANG=uk в повідомленнях нема жодної української літери."""
+    os.environ.pop("CORE_LANG", None)
+    paths = sorted(glob.glob(os.path.join(HERE, "core", "forbidden", "*.anu")))
+    for path in paths:
+        said = check(path).stderr.decode()
+        report("english " + rel(path), "" if said and not re.search("[а-яіїєґА-ЯІЇЄҐ]", said) else repr(said))
+    opys = run([sys.executable, os.path.join(HERE, "core_check.py"), "--opys"]).stdout.decode("utf-8")
+    cyrillic = [line for line in opys.splitlines() if re.search("[а-яіїєґА-ЯІЇЄҐ]", line)]
+    report("english --opys", "" if "## 8. Input and output" in opys and not cyrillic else repr(cyrillic[:5]))
+    # обидва звіти мусять говорити про той самий код: розділи й приклади коду в тексті
+    both = [read(os.path.join(HERE, name)) for name in ("ZVIT.md", "ZVIT.en.md")]
+    spans = [{s for s in re.findall(r"`([^`\n]+)`", text) if not re.search("[а-яіїєґ]|text|name|cond", s)} for text in both]
+    heads = [re.findall(r"(?m)^## (\d+)", text) for text in both]
+    report("звіти українською й англійською збігаються",
+           "" if spans[0] == spans[1] and heads[0] == heads[1] else f"різниця: {sorted(spans[0] ^ spans[1])}")
+    said = [t(*hint) for hint in HINTS.values()]
+    said += [advise(m) for m in ("twice to immutable", "cannot be indexed by", "mismatched types")]
+    report("english поради", "" if not re.search("[а-яіїєґ]", " ".join(said)) else repr(said))
+    os.environ["CORE_LANG"] = "uk"
+
+
+def hints(binary):
+    """Перевірник ядром називає той самий рядок і дає ту саму підказку, що й еталон."""
+    os.environ.pop("CORE_LANG", None)
+    cases = [(key, "fn main() {\n    let mut x = 1u32;\n    " + body + "\n}\n") for key, body in PROBY.items()]
+    cases += [("метод", "fn main() {\n    let x = a.len();\n}\n"),
+              ("значення без return", "fn f() -> u32 {\n    1\n}\nfn main() { }\n"),
+              ("значення без return, ім'я", "fn f(x: u32) -> u32 {\n    x\n}\nfn main() { }\n"),
+              ("system", "use system::u32_from_usize;\nfn main() {\n    let a = u32_from_usize(3usize);\n}\n")]
+    for path in sorted(glob.glob(os.path.join(HERE, "core", "forbidden", "*.anu"))):
+        text = read(path)
+        if not re.search(r"(?m)^mod \w+;", text):  # модулі з файлів дописує core.py
+            cases.append((rel(path), text))
+    missing = [key for key in HINTS if key not in PROBY]
+    report("проба на кожну підказку", "" if not missing else f"нема проб: {missing}")
+    for name, text, phrase in BRAKUIE:
+        reference = said_by_reference(text)
+        report("порада " + name, "" if phrase in reference else f"чекали «{phrase}», а маємо {reference!r}")
+        cases.append((name, text))
+    for name, text in cases:
+        reference = said_by_reference(text)
+        said = run([binary], text).stdout.decode("utf-8", "replace")
+        line = reference.split(":")[0]
+        wanted = [phrase for phrase in [t(*hint) for hint in HINTS.values()] + FRAZY if phrase in reference]
+        undeclared = re.search(r"name '(\w+)' (is not declared|belongs)", reference)
+        if undeclared:
+            wanted += [undeclared[2], "\n" + undeclared[1]]
+        if reference:
+            good = said.startswith(f"outside core, line {line}: ") and all(part in said for part in wanted)
+        else:
+            good = said.strip() == "accepted"
+        report("підказка " + name, "" if good else f"еталон {reference!r}, а ядро {said.strip()!r}")
+    os.environ["CORE_LANG"] = "uk"
+
+
+def messages():
+    """Те, що бачить агент: без бібліотек компілятора, а паніка - з іменем його файла."""
+    body = {"shum": "let mut s = 0u64;\n    let i = 1u32;\n    s += i;",
+            "panika": "let a = [1u8; 2];\n    let mut i = 2usize;\n    println!(\"{}\", a[i]);"}
+    with tempfile.TemporaryDirectory() as folder:
+        for name, text in body.items():
+            path = os.path.join(folder, name + ".anu")
+            with open(path, "w", encoding="utf-8") as target:
+                target.write("fn main() {\n    " + text + "\n}\n")
+            said = run([sys.executable, os.path.join(HERE, "core.py"), path]).stderr.decode("utf-8", "replace")
+            good = "rustlib" not in said and "main.r" + "s:" not in said and "RUST_BACKTRACE" not in said
+            good = good and ("порада: " in said if name == "shum" else "panicked at panika.anu, рядок 4:" in said)
+            report("повідомлення " + name, "" if good else repr(said[:600]))
+
+
+def self_checker():
+    with tempfile.TemporaryDirectory() as folder:
+        binary, message = core.build(read(os.path.join(HERE, "core", "09-checker.anu")), folder)
+        if not binary:
+            report("перевірник ядром", "не компілюється: " + message.strip()[:300])
+            return
+        hints(binary)
+        done = run([sys.executable, os.path.join(HERE, "zvirka.py"), binary, "3000", os.environ.get("SEED", "2026")])
+        print(done.stdout.decode("utf-8", "replace").rstrip())
+        report("перевірник ядром збігається з еталоном", "" if done.returncode == 0 else done.stderr.decode()[-300:])
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    forma()
+    english()
+    witnesses()
+    counterexample()
+    if sys.argv[1:] != ["--forma"]:
+        print(f"компілятор: {core.COMPILER}")
+        behaviour()
+        command()
+        advice()
+        if core.COMPILER == "rustc":
+            messages()
+        self_checker()
+    print(f"невдач: {len(failed)}")
+    sys.exit(1 if failed else 0)

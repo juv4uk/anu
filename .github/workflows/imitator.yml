@@ -2,7 +2,7 @@ name: Імітатор читача (дослід)
 
 on:
   push:
-    paths: ['research/rattle/chytach/uchytel.py', 'research/rattle/chytach/uchen.py', '.github/workflows/imitator.yml']
+    paths: ['anu/chytach/uchytel.py', 'anu/chytach/uchen.py', '.github/workflows/imitator.yml']
   workflow_dispatch:
 
 permissions:
@@ -31,13 +31,13 @@ jobs:
           path: ~/.cache/huggingface
           key: hf-${{ env.REVISION }}
       - name: Учитель відповідає
-        run: python3 research/rattle/chytach/uchytel.py "$MODEL" "$REVISION" vidpovidi.jsonl
+        run: python3 anu/chytach/uchytel.py "$MODEL" "$REVISION" vidpovidi.jsonl
       - uses: actions/upload-artifact@v4
         with:
           name: vidpovidi-uchytelia
           path: vidpovidi.jsonl
       - name: Учень вчиться й складає перевірку
         run: |
-          python3 research/rattle/chytach/uchen.py vidpovidi.jsonl | tee imitator.md
+          python3 anu/chytach/uchen.py vidpovidi.jsonl | tee imitator.md
           cat imitator.md >> "$GITHUB_STEP_SUMMARY"
         shell: bash -eo pipefail {0}

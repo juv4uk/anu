@@ -2,9 +2,9 @@ name: Мале ядро
 
 on:
   push:
-    paths: ['research/rattle/**', '.github/workflows/rattle-core.yml']
+    paths: ['anu/**', '.github/workflows/rattle-core.yml']
   pull_request:
-    paths: ['research/rattle/**', '.github/workflows/rattle-core.yml']
+    paths: ['anu/**', '.github/workflows/rattle-core.yml']
   workflow_dispatch:
   # щотижня: тримає компілятор у кеші й ловить гниття
   schedule:
@@ -26,7 +26,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - run: python3 research/rattle/testy.py --forma
+      - run: python3 anu/testy.py --forma
 
   rustc:
     name: Значення на rustc
@@ -43,7 +43,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustc --version
-      - run: python research/rattle/testy.py
+      - run: python anu/testy.py
       # перша справжня задача проти оригіналу в SENS (зафіксована ревізія)
       - uses: actions/checkout@v4
         with:
@@ -54,10 +54,10 @@ jobs:
             contracts
             experiments/function-placement
             lib
-      - run: python research/rattle/sens-d3/zvirka.py .sens
-      - run: python research/rattle/sens-placer/zvirka.py .sens
+      - run: python anu/sens-d3/zvirka.py .sens
+      - run: python anu/sens-placer/zvirka.py .sens
       # компілятор проти незалежного обчислення: щоразу нові випадкові програми
-      - run: python research/rattle/fuzz.py 300 ${{ github.run_number }}
+      - run: python anu/fuzz.py 300 ${{ github.run_number }}
 
   rattle:
     name: Значення на Rattle
@@ -100,5 +100,5 @@ jobs:
           RATTLE_FORK: ${{ github.workspace }}/.rattle-fork
           SEED: ${{ github.run_number }}
         run: |
-          python3 research/rattle/testy.py
-          python3 research/rattle/fuzz.py 100 ${{ github.run_number }}
+          python3 anu/testy.py
+          python3 anu/fuzz.py 100 ${{ github.run_number }}

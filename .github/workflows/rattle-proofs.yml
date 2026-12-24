@@ -2,7 +2,7 @@ name: Докази Rattle (дослід)
 
 on:
   push:
-    paths: ['research/rattle/verify/**', 'research/rattle/dokaz.py', 'research/rattle/kontrpryklad.py', 'research/rattle/core*.py', '.github/workflows/rattle-proofs.yml']
+    paths: ['anu/verify/**', 'anu/dokaz.py', 'anu/kontrpryklad.py', 'anu/core*.py', '.github/workflows/rattle-proofs.yml']
   workflow_dispatch:
 
 permissions:
@@ -41,10 +41,10 @@ jobs:
           key: rattle-proofs-${{ github.run_id }}
           restore-keys: rattle-proofs-
       - name: Перекласти програми ядра
-        run: python3 research/rattle/dokaz.py
+        run: python3 anu/dokaz.py
       - name: Довести кожен приклад
         run: |
-          cp -r research/rattle/verify fork/rattle/verify
+          cp -r anu/verify fork/rattle/verify
           cd fork/rattle
           echo "| приклад | чекали | маємо | секунд |" > result.md
           echo "|---|---|---|---|" >> result.md
@@ -60,7 +60,7 @@ jobs:
           cat result.md; cat result.md >> "$GITHUB_STEP_SUMMARY"
           # де й на яких значеннях не доведено: видно з `gh run view`, без журналу
           shopt -s nullglob
-          python3 "$GITHUB_WORKSPACE/research/rattle/kontrpryklad.py" *.log > kontrpryklady.txt
+          python3 "$GITHUB_WORKSPACE/anu/kontrpryklad.py" *.log > kontrpryklady.txt
           if [ -s kontrpryklady.txt ]; then
             { echo; echo '```'; cat kontrpryklady.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
             echo "::notice title=Контрприклади::$(sed 's/%/%25/g' kontrpryklady.txt | sed -z 's/\n/%0A/g')"
