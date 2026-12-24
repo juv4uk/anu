@@ -69,6 +69,15 @@ def clauses(condition, unsigned):
             yield part
 
 
+def contract(clause, borrowed, constants):
+    """Умова тіла -> умова контракту."""
+    for name in borrowed:
+        clause = re.sub(rf"(?<![\w.]){name}\.", f"{name}.old.", clause)
+    for name in constants:
+        clause = re.sub(rf"(?<![\w.]){name}\b", f"types.{name}", clause)
+    return clause
+
+
 def condition_of(source, tokens, i):
     """Умова assert!, що починається в tokens[i], і номер першого знака після неї."""
     close = matching(tokens, i + 2)
@@ -239,6 +248,7 @@ def translate(source, found=None, unwitnessed=None):
     starts = [0] + [m.end() for m in re.finditer("\n", source)]
     tokens = [(text, starts[line - 1] + column - 1) for _, text, line, column in lex(source)[:-1]]
     edits = []  # (звідки, докуди, чим)
+    constants = {n: int(v) for n, v in re.findall(r"\bconst (\w+)\s*:\s*\w+\s*=\s*(\d+)", source)}
     for i, (text, at) in enumerate(tokens):
         if text != "fn" or tokens[i + 1][0] == "(":
             continue
@@ -253,16 +263,19 @@ def translate(source, found=None, unwitnessed=None):
         unsigned = {tokens[k][0] for k in range(i + 3, body - 2)
                     if tokens[k + 1][0] == ":" and re.fullmatch(r"u(8|16|32|64|size)", tokens[k + 2][0])}
         requires, j, conditions = "", body + 1, []
+        # У контракті параметр &mut має значення до виклику (q.old), а константи - у types.
+        signature = source[tokens[i + 2][1]:tokens[body][1]]
+        borrowed = re.findall(r"(\w+)\s*:\s*&\s*mut\b", signature)
         while [t[0] for t in tokens[j:j + 3]] == ["assert", "!", "("]:
             condition, j = condition_of(source, tokens, j)
             conditions.append(condition)
-            requires += "".join(f"    requires {{ {clause} }}\n" for clause in clauses(condition, unsigned))
+            requires += "".join(f"    requires {{ {contract(clause, borrowed, constants)} }}\n"
+                                for clause in clauses(condition, unsigned))
         if tokens[body - 2][0] == "->" and re.fullmatch(r"u(8|16|32|64|size)", tokens[body - 1][0]):
             unsigned |= {"result"}
         requires += "".join(f"    ensures {{ {clause} }}\n" for clause in promises(source, tokens, j, end, unsigned))
         if conditions and unwitnessed is not None:
             types, plain = parameters(source, source[tokens[i + 2][1]:tokens[body][1]], conditions)
-            constants = {n: int(v) for n, v in re.findall(r"\bconst (\w+)\s*:\s*\w+\s*=\s*(\d+)", source)}
             if witness(plain, types, constants) is None:
                 unwitnessed.append(tokens[i + 1][0])
         loop = invariant_of(source, tokens, body, end)

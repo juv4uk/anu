@@ -1,11 +1,11 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.loop_by_hand.crate.given use lichyty-given
+from Rattle.loop_by_hand.crate.given use count_all-given
 from RattleGenerated.Prelude use ℕ, ◌≤◌, ◌-◌
 
-abbrev pub lichyty {𝓁} : lichyty-given {𝓁, _}
-lichyty = record {
+abbrev pub count_all {𝓁} : count_all-given {𝓁, _}
+count_all = record {
   loop-i = λ now. now.i ≤ now.n;
   loop-i-measure = λ now. now.n - now.i;
 }
