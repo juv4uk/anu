@@ -14,7 +14,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from core_check import Outside, Parser, advise, assemble, describe, lex, refusal  # noqa: E402
+from core_check import Outside, Parser, advise, assemble, describe, lex, refusal, t  # noqa: E402
 
 COMPILER = os.environ.get("CORE_KOMPILIATOR", "rustc")
 
@@ -97,8 +97,8 @@ def located(err, name, source, place):
 
     def where(found):
         line = int(found[1])
-        spot = "модуль system" if line > last else place(line)
-        return f"panicked at {name}, {spot}:" if spot.startswith("рядок") else f"panicked at {spot}:"
+        spot = t("модуль system", "module system") if line > last else place(line)
+        return f"panicked at {name}, {spot}:" if spot.startswith(t("рядок", "line")) else f"panicked at {spot}:"
 
     err = re.sub(r"panicked at .*?main\.r[st]:(\d+):\d+:", where, err)
     return re.sub(r"(?m)^note: run with `RUST_BACKTRACE.*\n?", "", err)
@@ -107,7 +107,8 @@ def located(err, name, source, place):
 def explain(code, err):
     """Вичерпаний стек і хибне твердження компілятори називають по-різному чи мовчать - тут однаково."""
     if "has overflowed its stack" in err or code in (-5, -11, 0xC00000FD):
-        err += "panicked: стек вичерпано (надто глибока рекурсія або завеликий масив)\n"
+        err += "panicked: " + t("стек вичерпано (надто глибока рекурсія або завеликий масив)",
+                              "stack exhausted (recursion too deep or array too big)") + "\n"
     elif COMPILER == "rattle" and code == -4 and "panicked" not in err:
         err += "panicked: assertion failed\n"  # SIGILL без слів: так Rattle зупиняє на assert!
     return err
@@ -124,7 +125,8 @@ def main():
     sys.stderr.reconfigure(encoding="utf-8")
     sys.setrecursionlimit(20000)
     if len(sys.argv) < 2:
-        sys.exit("виклик: core.py програма.rt [аргументи...]   або   core.py --opys (опис мови)")
+        sys.exit(t("виклик: core.py програма.rt [аргументи...]   або   core.py --opys (опис мови)",
+                   "usage: core.py program.rt [arguments...]   or   core.py --opys (language description)"))
     if sys.argv[1] == "--opys":
         print(describe())
         return
@@ -138,9 +140,9 @@ def main():
         binary, message = build(source, folder)
         if not binary:
             # рядки модулів називаємо їхнім файлом
-            print(re.sub(r"main\.r[st]:(\d+)", lambda m: place(int(m[1])).replace(", рядок ", ":").replace("рядок ", "рядок:"), short(message)), file=sys.stderr)
+            print(re.sub(r"main\.r[st]:(\d+)", lambda m: place(int(m[1])).replace(t(", рядок ", ", line "), ":").replace(t("рядок ", "line "), t("рядок:", "line:")), short(message)), file=sys.stderr)
             if advise(message):
-                print("порада: " + advise(message), file=sys.stderr)
+                print(t("порада: ", "advice: ") + advise(message), file=sys.stderr)
             sys.exit(1)
         done = subprocess.run([binary, *sys.argv[2:]], stderr=subprocess.PIPE)
         err = explain(done.returncode, done.stderr.decode("utf-8", "replace"))

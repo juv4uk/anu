@@ -13,6 +13,9 @@ import os
 import re
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from core_check import t  # noqa: E402
+
 ERROR = re.compile(r"error: `([^`]+)` has goals")
 PLACE = re.compile(r"^\s*--> (.+?):\d+:\d+")
 GOAL = re.compile(r"^\s*goal (.+?), line (\d+) :")
@@ -56,9 +59,10 @@ def goals(log):
 def lines(log):
     for function, path, number, goal, values in goals(log):
         code = source_line(path, number)
-        where = f"{os.path.basename(path)}:{number}" if path else f"рядок {number}"
+        where = f"{os.path.basename(path)}:{number}" if path else t("рядок", "line") + f" {number}"
         shown = ", ".join(f"{name} = {value}" for name, value in values.items())
-        verdict = f"хибно, коли {shown}" if shown else "не доведено, значень Rattle не назвав"
+        verdict = (t("хибно, коли ", "false when ") + shown if shown
+                   else t("не доведено, значень Rattle не назвав", "not proved; Rattle named no values"))
         yield f"{function}, {where} {f'`{code}` ' if code else ''}({goal}): {verdict}"
 
 

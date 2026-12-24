@@ -21,7 +21,10 @@ sys.path.insert(0, HERE)
 import core  # noqa: E402
 import dokaz  # noqa: E402
 import kontrpryklad  # noqa: E402
-from core_check import HINTS, Outside, Parser, advise, assemble  # noqa: E402
+from core_check import HINTS, Outside, Parser, advise, assemble, t  # noqa: E402
+
+# Очікуване в програмах записане українською; англійські повідомлення перевіряються окремо.
+os.environ["CORE_LANG"] = "uk"
 
 
 def rel(path):
@@ -154,20 +157,21 @@ PROBY = {
     "static": "static N: u32 = 1;", "type": "type T = u32;", "Drop": "#[derive(Drop)] struct S { }",
     "macro_rules": "macro_rules! m { }", "ensures": "} fn f() ensures x {", "requires": "} fn f() requires x {",
 }
-FRAZY = ["методів нема: напиши процедуру і виклич f(x); довжина масиву [T; N] відома з типу - це N", "рядків-значень нема; байти бери з *b-літерала, а текст друкуй system::write_stdout з буфера [u8; 65536]",
-         "значення повертай через return",
-         "перед цим бракує ';'", "наприкінці блоку бракує ';'",
-         "інструкція - це присвоєння або виклик"]
+# Перевірник ядром говорить англійською, тож і еталон тут питаємо англійською.
+FRAZY = ["there are no methods: write a function and call f(x); the length of [T; N] is known from its type - it is N",
+         "there are no string values; take bytes from a *b literal and print text with system::write_stdout from a [u8; 65536] buffer",
+         "return a value with return", "';' is missing before this",
+         "';' is missing at the end of the block",
+         "a statement is an assignment or a call"]
 # Пропущена ';' і значення без return: порада мусить бути саме про це.
 BRAKUIE = [
-    ("рядок-значення", "fn main() {\n    let s = \"abc\";\n}\n", "рядків-значень нема"),
-    ("';' перед '}'", "fn main() {\n    let x = 1u32\n}\n", "наприкінці блоку бракує ';'"),
-    ("';' після return", "fn f(x: u32) -> u32 {\n    return x\n}\nfn main() { }\n", "наприкінці блоку бракує ';'"),
-    ("';' між рядками", "fn main() {\n    let x = 1u32\n    let y = 2u32;\n}\n", "перед цим бракує ';'"),
-    ("значення ім'ям", "fn f(x: u32) -> u32 {\n    x\n}\nfn main() { }\n", "значення повертай через return"),
-    ("значення дією", "fn f(x: u32) -> u32 {\n    x + 1\n}\nfn main() { }\n", "значення повертай через return"),
+    ("рядок-значення", "fn main() {\n    let s = \"abc\";\n}\n", "there are no string values"),
+    ("';' перед '}'", "fn main() {\n    let x = 1u32\n}\n", "';' is missing at the end of the block"),
+    ("';' після return", "fn f(x: u32) -> u32 {\n    return x\n}\nfn main() { }\n", "';' is missing at the end of the block"),
+    ("';' між рядками", "fn main() {\n    let x = 1u32\n    let y = 2u32;\n}\n", "';' is missing before this"),
+    ("значення ім'ям", "fn f(x: u32) -> u32 {\n    x\n}\nfn main() { }\n", "return a value with return"),
+    ("значення дією", "fn f(x: u32) -> u32 {\n    x + 1\n}\nfn main() { }\n", "return a value with return"),
 ]
-
 
 def said_by_reference(text):
     try:
@@ -177,8 +181,22 @@ def said_by_reference(text):
     return ""
 
 
+def english():
+    """Без CORE_LANG=uk в повідомленнях нема жодної української літери."""
+    os.environ.pop("CORE_LANG", None)
+    paths = sorted(glob.glob(os.path.join(HERE, "core", "forbidden", "*.rt")))
+    for path in paths:
+        said = check(path).stderr.decode()
+        report("english " + rel(path), "" if said and not re.search("[а-яіїєґА-ЯІЇЄҐ]", said) else repr(said))
+    said = [t(*hint) for hint in HINTS.values()]
+    said += [advise(m) for m in ("twice to immutable", "cannot be indexed by", "mismatched types")]
+    report("english поради", "" if not re.search("[а-яіїєґ]", " ".join(said)) else repr(said))
+    os.environ["CORE_LANG"] = "uk"
+
+
 def hints(binary):
     """Перевірник ядром називає той самий рядок і дає ту саму підказку, що й еталон."""
+    os.environ.pop("CORE_LANG", None)
     cases = [(key, "fn main() {\n    let mut x = 1u32;\n    " + body + "\n}\n") for key, body in PROBY.items()]
     cases += [("метод", "fn main() {\n    let x = a.len();\n}\n"),
               ("значення без return", "fn f() -> u32 {\n    1\n}\nfn main() { }\n"),
@@ -198,15 +216,16 @@ def hints(binary):
         reference = said_by_reference(text)
         said = run([binary], text).stdout.decode("utf-8", "replace")
         line = reference.split(":")[0]
-        wanted = [phrase for phrase in list(HINTS.values()) + FRAZY if phrase in reference]
-        undeclared = re.search(r"ім'я '(\w+)' (не оголошене|належить)", reference)
+        wanted = [phrase for phrase in [t(*hint) for hint in HINTS.values()] + FRAZY if phrase in reference]
+        undeclared = re.search(r"name '(\w+)' (is not declared|belongs)", reference)
         if undeclared:
             wanted += [undeclared[2], "\n" + undeclared[1]]
         if reference:
-            good = said.startswith(f"поза ядром, рядок {line}: ") and all(part in said for part in wanted)
+            good = said.startswith(f"outside core, line {line}: ") and all(part in said for part in wanted)
         else:
-            good = said.strip() == "прийнято"
+            good = said.strip() == "accepted"
         report("підказка " + name, "" if good else f"еталон {reference!r}, а ядро {said.strip()!r}")
+    os.environ["CORE_LANG"] = "uk"
 
 
 def messages():
@@ -239,6 +258,7 @@ def self_checker():
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     forma()
+    english()
     witnesses()
     counterexample()
     if sys.argv[1:] != ["--forma"]:

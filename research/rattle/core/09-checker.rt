@@ -1,5 +1,5 @@
 // Перевірник малого ядра, написаний самим ядром. Та сама граматика, що й у core_check.py.
-// Відповідь: "прийнято" або "поза ядром, рядок N: стовпець M: причина".
+// Відповідь англійською: "accepted" або "outside core, line N: column M: причина".
 // Підказки - ті самі, що в еталоні; testy.py звіряє їх.
 use system::read_stdin;
 use system::write_stdout;
@@ -825,7 +825,7 @@ fn column(r: &R, i: usize) -> u32 {
 // Окремим рядком те, на чому спинилися: println! не друкує байтів тексту.
 fn print_slice(r: &R, from_at: usize, length: usize) {
     if length == 0 {
-        println!("кінець файла");
+        println!("end of file");
         return;
     }
     let mut v = [0u8; 65536];
@@ -844,15 +844,15 @@ fn print_hint(r: &R, n: u32, s: u32) -> bool {
     let k = r.code[at];
     if r.kind[at] == SIGN {
         if k == pair(b'*', b'=') {
-            println!("поза ядром, рядок {n}: стовпець {s}: тут не можна '*=' (пиши x = x * y;)");
+            println!("outside core, line {n}: column {s}: '*=' is not allowed here (write x = x * y;)");
         } else if k == pair(b'/', b'=') {
-            println!("поза ядром, рядок {n}: стовпець {s}: тут не можна '/=' (пиши x = x / y;)");
+            println!("outside core, line {n}: column {s}: '/=' is not allowed here (write x = x / y;)");
         } else if k == pair(b'%', b'=') {
-            println!("поза ядром, рядок {n}: стовпець {s}: тут не можна '%=' (пиши x = x % y;)");
+            println!("outside core, line {n}: column {s}: '%=' is not allowed here (write x = x % y;)");
         } else if k == BANG {
-            println!("поза ядром, рядок {n}: стовпець {s}: тут не можна '!' (з макросів є лише println! і assert!(умова);)");
+            println!("outside core, line {n}: column {s}: '!' is not allowed here (the only macros are println! and assert!(condition);)");
         } else if k == u32::from(b'|') {
-            println!("поза ядром, рядок {n}: стовпець {s}: тут не можна '|' (замикань і бітових дій нема; для процедури оголоси окрему fn)");
+            println!("outside core, line {n}: column {s}: '|' is not allowed here (there are no closures or bit operations; declare a separate fn)");
         } else {
             return false;
         }
@@ -862,39 +862,39 @@ fn print_hint(r: &R, n: u32, s: u32) -> bool {
         return false;
     }
     if k == W_AS {
-        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'as' (пиши u64::from(x): лише в ширший тип, звуження нема)");
+        println!("outside core, line {n}: column {s}: 'as' is not allowed here (write u64::from(x): widening only, no narrowing)");
     } else if k == W_FOR {
-        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'for' (пиши while з лічильником)");
+        println!("outside core, line {n}: column {s}: 'for' is not allowed here (write while with a counter)");
     } else if k == W_LOOP {
-        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'loop' (пиши while з умовою)");
+        println!("outside core, line {n}: column {s}: 'loop' is not allowed here (write while with a condition)");
     } else if k == W_BREAK {
-        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'break' (заведи прапорець bool і перевіряй його в умові while)");
+        println!("outside core, line {n}: column {s}: 'break' is not allowed here (use a bool flag and test it in the while condition)");
     } else if k == W_CONTINUE {
-        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'continue' (обгорни решту тіла циклу в if)");
+        println!("outside core, line {n}: column {s}: 'continue' is not allowed here (wrap the rest of the loop body in if)");
     } else if k == W_MATCH {
-        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'match' (пиши if / else if / else)");
+        println!("outside core, line {n}: column {s}: 'match' is not allowed here (write if / else if / else)");
     } else if k == W_ENUM {
-        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'enum' (заведи константи: const NAME: u8 = 1;)");
+        println!("outside core, line {n}: column {s}: 'enum' is not allowed here (use constants: const NAME: u8 = 1;)");
     } else if k == W_IMPL {
-        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'impl' (пиши звичайні процедури: fn f(x: &mut T))");
+        println!("outside core, line {n}: column {s}: 'impl' is not allowed here (write plain functions: fn f(x: &mut T))");
     } else if k == W_TRAIT {
-        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'trait' (єдине узагальнення - процедурний параметр: f: fn(u32) -> u32)");
+        println!("outside core, line {n}: column {s}: 'trait' is not allowed here (the only generic form is a function parameter: f: fn(u32) -> u32)");
     } else if k == W_UNSAFE {
-        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'unsafe' (unsafe у ядрі нема)");
+        println!("outside core, line {n}: column {s}: 'unsafe' is not allowed here (there is no unsafe in the core)");
     } else if k == W_ASYNC {
-        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'async' (async у ядрі нема)");
+        println!("outside core, line {n}: column {s}: 'async' is not allowed here (there is no async in the core)");
     } else if k == W_STATIC {
-        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'static' (пиши const)");
+        println!("outside core, line {n}: column {s}: 'static' is not allowed here (write const)");
     } else if k == W_TYPE {
-        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'type' (псевдонімів типів нема; пиши тип повністю)");
+        println!("outside core, line {n}: column {s}: 'type' is not allowed here (there are no type aliases; write the full type)");
     } else if k == W_DROP {
-        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'Drop' (Drop не пиши; досить #[derive(Clone, Copy)] або нічого)");
+        println!("outside core, line {n}: column {s}: 'Drop' is not allowed here (do not write Drop; #[derive(Clone, Copy)] or nothing is enough)");
     } else if k == W_MACRO_RULES {
-        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'macro_rules' (власних макросів нема; пиши процедуру)");
+        println!("outside core, line {n}: column {s}: 'macro_rules' is not allowed here (there are no user macros; write a function)");
     } else if k == W_ENSURES {
-        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'ensures' (пиши assert!(умова); на початку процедури чи перед return)");
+        println!("outside core, line {n}: column {s}: 'ensures' is not allowed here (write assert!(condition); at the start of the function or before return)");
     } else if k == W_REQUIRES {
-        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна 'requires' (пиши assert!(умова); на початку процедури чи перед return)");
+        println!("outside core, line {n}: column {s}: 'requires' is not allowed here (write assert!(condition); at the start of the function or before return)");
     } else {
         return false;
     }
@@ -905,21 +905,21 @@ fn print_hint(r: &R, n: u32, s: u32) -> bool {
 fn report_general(r: &R, n: u32, s: u32) {
     let c = r.expected;
     if r.reason == 3 {
-        println!("поза ядром, рядок {n}: стовпець {s}: тут має бути ім'я, а стоїть:");
+        println!("outside core, line {n}: column {s}: a name is expected here, but found:");
     } else if r.reason == 6 {
-        println!("поза ядром, рядок {n}: стовпець {s}: цього немає в ядрі (на верхньому рівні є const, struct, fn, mod, use):");
+        println!("outside core, line {n}: column {s}: this is not part of the core (the top level has const, struct, fn, mod, use):");
     } else if c == RPAREN {
-        println!("поза ядром, рядок {n}: стовпець {s}: чекали ')', а стоїть:");
+        println!("outside core, line {n}: column {s}: expected ')', but found:");
     } else if c == RBRACKET {
-        println!("поза ядром, рядок {n}: стовпець {s}: чекали ']', а стоїть:");
+        println!("outside core, line {n}: column {s}: expected ']', but found:");
     } else if c == LBRACE {
-        println!("поза ядром, рядок {n}: стовпець {s}: чекали фігурну дужку, що відкриває, а стоїть:");
+        println!("outside core, line {n}: column {s}: expected an opening curly brace, but found:");
     } else if c == COLON {
-        println!("поза ядром, рядок {n}: стовпець {s}: чекали ':', а стоїть:");
+        println!("outside core, line {n}: column {s}: expected ':', but found:");
     } else if c == EQUALS {
-        println!("поза ядром, рядок {n}: стовпець {s}: чекали '=', а стоїть:");
+        println!("outside core, line {n}: column {s}: expected '=', but found:");
     } else {
-        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна:");
+        println!("outside core, line {n}: column {s}: this is not allowed here:");
     }
     print_slice(r, r.start[r.de], r.span[r.de]);
 }
@@ -930,21 +930,21 @@ fn at_token(r: &R, n: u32) {
     let s = column(r, r.start[at]);
     let is_symbol = r.kind[at] == SIGN;
     if is_symbol && r.code[at] == LPAREN && at >= 2 && r.kind[at - 2] == SIGN && r.code[at - 2] == DOT {
-        println!("поза ядром, рядок {n}: стовпець {s}: тут не можна '(' (методів нема: напиши процедуру і виклич f(x); довжина масиву [T; N] відома з типу - це N)");
+        println!("outside core, line {n}: column {s}: '(' is not allowed here (there are no methods: write a function and call f(x); the length of [T; N] is known from its type - it is N)");
     } else if r.kind[at] == STRING {
-        println!("поза ядром, рядок {n}: стовпець {s}: рядків-значень нема; байти бери з *b-літерала, а текст друкуй system::write_stdout з буфера [u8; 65536]; а стоїть:");
+        println!("outside core, line {n}: column {s}: there are no string values; take bytes from a *b literal and print text with system::write_stdout from a [u8; 65536] buffer; found:");
         print_slice(r, r.start[at], r.span[at]);
     } else if !print_hint(r, n, s) {
         if r.expected == SEMI && is_symbol && r.code[at] == RBRACE {
-            println!("поза ядром, рядок {n}: стовпець {s}: наприкінці блоку бракує ';'; значення процедури повертай через return");
+            println!("outside core, line {n}: column {s}: ';' is missing at the end of the block; return a function value with return");
         } else if r.expected == SEMI {
-            println!("поза ядром, рядок {n}: стовпець {s}: перед цим бракує ';', а стоїть:");
+            println!("outside core, line {n}: column {s}: ';' is missing before this; found:");
             print_slice(r, r.start[at], r.span[at]);
         } else if r.not_statement {
-            println!("поза ядром, рядок {n}: стовпець {s}: інструкція - це присвоєння або виклик; значення повертай через return; а стоїть:");
+            println!("outside core, line {n}: column {s}: a statement is an assignment or a call; return a value with return; found:");
             print_slice(r, r.start[at], r.span[at]);
         } else if r.at_start {
-            println!("поза ядром, рядок {n}: стовпець {s}: тут інструкція (значення повертай через return), а стоїть:");
+            println!("outside core, line {n}: column {s}: a statement is expected here (return a value with return); found:");
             print_slice(r, r.start[at], r.span[at]);
         } else {
             report_general(r, n, s);
@@ -956,30 +956,30 @@ fn report(r: &R) {
     let n = r.error_line;
     if r.reason == 1 {
         if !r.unknown_byte {
-            println!("поза ядром, рядок {n}: незакритий рядок або коментар");
+            println!("outside core, line {n}: unterminated string or comment");
             return;
         }
         let s = column(r, r.place);
         if r.t[r.place] == b'\'' {
-            println!("поза ядром, рядок {n}: стовпець {s}: знак ' не входить у ядро (один знак пиши b'x' (лише ASCII), рядків-значень нема)");
+            println!("outside core, line {n}: column {s}: character ' is not part of the core (a single character is b'x' (ASCII only); there are no string values)");
         } else {
-            println!("поза ядром, рядок {n}: стовпець {s}: цей знак не входить у ядро:");
+            println!("outside core, line {n}: column {s}: this character is not part of the core:");
             print_slice(r, r.place, 1);
         }
     } else if r.reason == 4 {
         let s = column(r, r.start[r.de]);
-        println!("поза ядром, рядок {n}: стовпець {s}: це ім'я належить модулю system:");
+        println!("outside core, line {n}: column {s}: this name belongs to module system:");
         print_slice(r, r.start[r.de], r.span[r.de]);
     } else if r.reason == 5 {
         let s = column(r, r.start[r.de]);
-        println!("поза ядром, рядок {n}: стовпець {s}: ім'я не оголошене в цьому файлі (std, Box, Vec у ядрі нема; оголоси своє або візьми масив фіксованої довжини):");
+        println!("outside core, line {n}: column {s}: name is not declared in this file (there is no std, Box or Vec; declare your own or use a fixed-length array):");
         print_slice(r, r.start[r.de], r.span[r.de]);
     } else if r.reason == 8 {
-        println!("поза ядром, рядок {n}: надто глибока вкладеність");
+        println!("outside core, line {n}: nesting is too deep");
     } else if r.reason == 9 {
-        println!("поза ядром, рядок {n}: програма більша за таблиці перевірника");
+        println!("outside core, line {n}: the program is larger than the checker's tables");
     } else if r.reason == 11 {
-        println!("поза ядром, рядок {n}: стовпець 1: нема fn main()");
+        println!("outside core, line {n}: column 1: no fn main()");
     } else {
         at_token(r, n);
     }
@@ -1017,7 +1017,7 @@ fn main() {
         program(&mut r);
     }
     if r.error_line == 0 {
-        println!("прийнято");
+        println!("accepted");
     } else {
         report(&r);
     }

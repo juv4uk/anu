@@ -20,7 +20,7 @@ from core_check import TOKEN, Outside, Parser, load_grammar  # noqa: E402
 def reference(text):
     try:
         Parser(text).program()
-        return "прийнято"
+        return "accepted"
     except Outside as error:
         return "рядок " + str(error).split(":")[0]
     except RecursionError:
@@ -30,9 +30,9 @@ def reference(text):
 def own(binary, text):
     out = subprocess.run([binary], input=text.encode(), capture_output=True, timeout=20)
     answer = out.stdout.decode().strip()
-    if answer == "прийнято":
+    if answer == "accepted":
         return answer
-    found = re.match(r"поза ядром, рядок (\d+)", answer)
+    found = re.match(r"outside core, line (\d+)", answer)
     return f"рядок {found[1]}" if found else f"аварія {out.returncode}: {out.stderr.decode()[:100]}"
 
 
@@ -109,10 +109,10 @@ def main():
     differ, lines_differ, accepted, refused_generated = [], 0, 0, []
     for index, text in enumerate(cases):
         a, b = reference(text), own(binary, text)
-        accepted += a == "прийнято"
-        if index >= len(cases) - len(generated) and a != "прийнято":
+        accepted += a == "accepted"
+        if index >= len(cases) - len(generated) and a != "accepted":
             refused_generated.append((a, b, text))
-        if (a == "прийнято") != (b == "прийнято") or b.startswith("аварія"):
+        if (a == "accepted") != (b == "accepted") or b.startswith("аварія"):
             differ.append((a, b, text))
         else:
             lines_differ += a != b

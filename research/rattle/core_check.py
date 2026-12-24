@@ -30,73 +30,156 @@ TOKEN = re.compile(
 )
 # Чого нема в ядрі і як написати інакше. Ці самі рядки йдуть і у відмови, і в опис.
 HINTS = {
-    "*=": "пиши x = x * y;",
-    "/=": "пиши x = x / y;",
-    "%=": "пиши x = x % y;",
-    "'": "один знак пиши b'x' (лише ASCII), рядків-значень нема",
-    "Drop": "Drop не пиши; досить #[derive(Clone, Copy)] або нічого",
-    "as": "пиши u64::from(x): лише в ширший тип, звуження нема",
-    "for": "пиши while з лічильником",
-    "loop": "пиши while з умовою",
-    "break": "заведи прапорець bool і перевіряй його в умові while",
-    "continue": "обгорни решту тіла циклу в if",
-    "match": "пиши if / else if / else",
-    "enum": "заведи константи: const NAME: u8 = 1;",
-    "impl": "пиши звичайні процедури: fn f(x: &mut T)",
-    "trait": "єдине узагальнення - процедурний параметр: f: fn(u32) -> u32",
-    "unsafe": "unsafe у ядрі нема",
-    "async": "async у ядрі нема",
-    "static": "пиши const",
-    "type": "псевдонімів типів нема; пиши тип повністю",
-    "macro_rules": "власних макросів нема; пиши процедуру",
-    "ensures": "пиши assert!(умова); на початку процедури чи перед return",
-    "requires": "пиши assert!(умова); на початку процедури чи перед return",
-    "!": "з макросів є лише println! і assert!(умова);",
-    "|": "замикань і бітових дій нема; для процедури оголоси окрему fn",
+    "*=": (
+        "пиши x = x * y;",
+        "write x = x * y;"),
+    "/=": (
+        "пиши x = x / y;",
+        "write x = x / y;"),
+    "%=": (
+        "пиши x = x % y;",
+        "write x = x % y;"),
+    "'": (
+        "один знак пиши b'x' (лише ASCII), рядків-значень нема",
+        "a single character is b'x' (ASCII only); there are no string values"),
+    "Drop": (
+        "Drop не пиши; досить #[derive(Clone, Copy)] або нічого",
+        "do not write Drop; #[derive(Clone, Copy)] or nothing is enough"),
+    "as": (
+        "пиши u64::from(x): лише в ширший тип, звуження нема",
+        "write u64::from(x): widening only, no narrowing"),
+    "for": (
+        "пиши while з лічильником",
+        "write while with a counter"),
+    "loop": (
+        "пиши while з умовою",
+        "write while with a condition"),
+    "break": (
+        "заведи прапорець bool і перевіряй його в умові while",
+        "use a bool flag and test it in the while condition"),
+    "continue": (
+        "обгорни решту тіла циклу в if",
+        "wrap the rest of the loop body in if"),
+    "match": (
+        "пиши if / else if / else",
+        "write if / else if / else"),
+    "enum": (
+        "заведи константи: const NAME: u8 = 1;",
+        "use constants: const NAME: u8 = 1;"),
+    "impl": (
+        "пиши звичайні процедури: fn f(x: &mut T)",
+        "write plain functions: fn f(x: &mut T)"),
+    "trait": (
+        "єдине узагальнення - процедурний параметр: f: fn(u32) -> u32",
+        "the only generic form is a function parameter: f: fn(u32) -> u32"),
+    "unsafe": (
+        "unsafe у ядрі нема",
+        "there is no unsafe in the core"),
+    "async": (
+        "async у ядрі нема",
+        "there is no async in the core"),
+    "static": (
+        "пиши const",
+        "write const"),
+    "type": (
+        "псевдонімів типів нема; пиши тип повністю",
+        "there are no type aliases; write the full type"),
+    "macro_rules": (
+        "власних макросів нема; пиши процедуру",
+        "there are no user macros; write a function"),
+    "ensures": (
+        "пиши assert!(умова); на початку процедури чи перед return",
+        "write assert!(condition); at the start of the function or before return"),
+    "requires": (
+        "пиши assert!(умова); на початку процедури чи перед return",
+        "write assert!(condition); at the start of the function or before return"),
+    "!": (
+        "з макросів є лише println! і assert!(умова);",
+        "the only macros are println! and assert!(condition);"),
+    "|": (
+        "замикань і бітових дій нема; для процедури оголоси окрему fn",
+        "there are no closures or bit operations; declare a separate fn"),
 }
 
 
-METHODS = "методів нема: напиши процедуру і виклич f(x); довжина масиву [T; N] відома з типу - це N"
-STRINGS = "рядків-значень нема; байти бери з *b-літерала, а текст друкуй system::write_stdout з буфера [u8; 65536]"
+def t(uk, en):
+    """Мова повідомлень: англійська типово, українська за CORE_LANG=uk."""
+    return uk if os.environ.get("CORE_LANG") == "uk" else en
+
+
+METHODS = ("методів нема: напиши процедуру і виклич f(x); довжина масиву [T; N] відома з типу - це N",
+           "there are no methods: write a function and call f(x); the length of [T; N] is known from its type - it is N")
+STRINGS = ("рядків-значень нема; байти бери з *b-літерала, а текст друкуй system::write_stdout з буфера [u8; 65536]",
+           "there are no string values; take bytes from a *b literal and print text with system::write_stdout from a [u8; 65536] buffer")
 
 # Помилки компіляторів: (про що це, що каже rustc або Rattle, як написати правильно).
 # Перший збіг перемагає. Ті самі поради йдуть і в опис мови.
 ADVICE = [
     ("зміна незмінної змінної", r"twice to immutable|isn't `mut` is assigned twice",
-     "щоб змінювати, оголоси: let mut x = ...;"),
+     "щоб змінювати, оголоси: let mut x = ...;",
+     "changing an immutable variable",
+     "to change it, declare: let mut x = ...;"),
     ("процедура не завжди вертає значення", r"missing an `else`|found `\(\)`",
-     "кожен шлях мусить кінчатися return: допиши return після if чи while"),
+     "кожен шлях мусить кінчатися return: допиши return після if чи while",
+     "a function does not always return a value",
+     "every path must end with return: add return after the if or while"),
     ("масив проіндексовано не usize", r"cannot be indexed by|expected `usize`, found",
-     "індекс масиву має тип usize: let i = 0usize;"),
+     "індекс масиву має тип usize: let i = 0usize;",
+     "array indexed by something other than usize",
+     "an array index has type usize: let i = 0usize;"),
     ("читання під час позики &mut", r"because it was mutably borrowed|read while it is mutably borrowed",
-     "спершу збережи значення: let x = s.a; а тоді f(&mut s, x);"),
+     "спершу збережи значення: let x = s.a; а тоді f(&mut s, x);",
+     "reading while borrowed as &mut",
+     "save the value first: let x = s.a; then f(&mut s, x);"),
     ("дві позики &mut разом", r"mutable more than once|already borrowed",
-     "спершу поклади результат в окрему змінну: let x = g(&s); а тоді f(&mut s, x);"),
+     "спершу поклади результат в окрему змінну: let x = g(&s); а тоді f(&mut s, x);",
+     "two &mut borrows at once",
+     "put the result in its own variable first: let x = g(&s); then f(&mut s, x);"),
     ("позика &mut від незмінної", r"as it is not declared as mutable|can't be borrowed as mutable",
-     "щоб позичати як &mut, оголоси: let mut x = ...;"),
+     "щоб позичати як &mut, оголоси: let mut x = ...;",
+     "&mut borrow of an immutable variable",
+     "to borrow as &mut, declare: let mut x = ...;"),
     ("вживання переданого значення", r"moved value|may have been moved",
-     "значення вже передане; передавай &x або додай перед struct #[derive(Clone, Copy)]"),
+     "значення вже передане; передавай &x або додай перед struct #[derive(Clone, Copy)]",
+     "use of a moved value",
+     "the value was already passed on; pass &x or add #[derive(Clone, Copy)] before the struct"),
     ("звуження чи зміна знаку через from", r"From<",
-     "from лише в ширший тип (таблиця в розділі 5); між u32 та usize: system::usize_from_u32 і system::u32_from_usize"),
+     "from лише в ширший тип (таблиця в розділі 5); між u32 та usize: system::usize_from_u32 і system::u32_from_usize",
+     "narrowing or sign change through from",
+     "from only widens; between u32 and usize: system::usize_from_u32 and system::u32_from_usize"),
     ("число не вміщується в тип", r"literal out of range|number doesn't fit",
-     "візьми ширший тип"),
+     "візьми ширший тип",
+     "a number does not fit its type",
+     "use a wider type"),
     ("не та кількість аргументів", r"takes \d+ argument",
-     "передай стільки аргументів, скільки параметрів у fn"),
+     "передай стільки аргументів, скільки параметрів у fn",
+     "wrong number of arguments",
+     "pass as many arguments as fn has parameters"),
     ("бракує полів запису", r"missing field|fields are missing",
-     "задай усі поля: S { a: 1, b: 2 }"),
+     "задай усі поля: S { a: 1, b: 2 }",
+     "missing struct fields",
+     "set every field: S { a: 1, b: 2 }"),
     ("невідоме поле", r"no field|has no visible field",
-     "такого поля в struct нема: перевір ім'я"),
+     "такого поля в struct нема: перевір ім'я",
+     "unknown field",
+     "the struct has no such field: check the name"),
     ("приватне ім'я з модуля", r"is private",
-     "допиши pub перед тим, що береш із модуля"),
+     "допиши pub перед тим, що береш із модуля",
+     "private name from a module",
+     "add pub to what you take from the module"),
     ("друк масиву чи запису", r"doesn't implement (`std::fmt::)?Display",
-     "println! друкує лише числа й bool; текст друкуй system::write_stdout(&buf, n), де buf: [u8; 65536]"),
+     "println! друкує лише числа й bool; текст друкуй system::write_stdout(&buf, n), де buf: [u8; 65536]",
+     "printing an array or struct",
+     "println! prints only numbers and bool; print text with system::write_stdout(&buf, n), where buf: [u8; 65536]"),
     ("типи не збігаються", r"mismatched types|expected `[^`]+`, found `",
-     "числові типи не змішуються: перетвори в ширший, наприклад u64::from(x)"),
+     "числові типи не змішуються: перетвори в ширший, наприклад u64::from(x)",
+     "types do not match",
+     "numeric types do not mix: widen one, for example u64::from(x)"),
 ]
 
 
 def advise(message):
-    return next((advice for _, pattern, advice in ADVICE if re.search(pattern, message)), "")
+    return next((t(uk, en) for _, pattern, uk, _, en in ADVICE if re.search(pattern, message)), "")
 
 
 class Outside(Exception):
@@ -108,7 +191,9 @@ def lex(text):
     while position < len(text):
         match = TOKEN.match(text, position)
         if not match:
-            raise Outside(f"{line}: знак {text[position]!r} не входить у ядро{hint(text[position])}")
+            raise Outside(f"{line}: " + t(f"знак {text[position]!r} не входить у ядро",
+                                              f"character {text[position]!r} is not part of the core")
+                          + hint(text[position]))
         if match.lastgroup != "skip":
             tokens.append((match.lastgroup, match.group(), line, position - start + 1))
         newlines = match.group().count("\n")
@@ -116,7 +201,7 @@ def lex(text):
             line += newlines
             start = position + match.group().rindex("\n") + 1
         position = match.end()
-    tokens.append(("END", "кінець файла", line, 1))
+    tokens.append(("END", t("кінець файла", "end of file"), line, 1))
     return tokens
 
 
@@ -136,7 +221,8 @@ def assemble(path):
                              os.path.join(HERE, "lib", name + ".rt")) if os.path.isfile(f)]
         line = text.count("\n", 0, match.start()) + 1
         if not found or name in SYSTEM:
-            raise Outside(f"{line}: нема файла {name}.rt ні поруч, ні в lib/")
+            raise Outside(f"{line}: " + t(f"нема файла {name}.rt ні поруч, ні в lib/",
+                                          f"no file {name}.rt next to the program or in lib/"))
         with open(found[0], encoding="utf-8") as module:
             modules.append((name, module.read().rstrip("\n") + "\n"))
         return ""
@@ -151,8 +237,8 @@ def assemble(path):
     def place(line):
         for start, name in reversed(places):
             if line >= start:
-                return f"{name}, рядок {line - start + 1}"
-        return f"рядок {line}"
+                return f"{name}, " + t("рядок", "line") + f" {line - start + 1}"
+        return t("рядок", "line") + f" {line}"
 
     return whole, place
 
@@ -160,11 +246,11 @@ def assemble(path):
 def refusal(error, place):
     """Повідомлення перевірника з назвою файла, якщо рядок із модуля."""
     line, _, rest = str(error).partition(":")
-    return f"поза ядром, {place(int(line)) if line.isdigit() else line}:{rest}"
+    return t("поза ядром", "outside core") + f", {place(int(line)) if line.isdigit() else line}:{rest}"
 
 
 def hint(token):
-    return f" ({HINTS[token]})" if token in HINTS else ""
+    return f" ({t(*HINTS[token])})" if token in HINTS else ""
 
 
 def load_grammar(path=os.path.join(HERE, "hramatyka.ebnf")):
@@ -234,7 +320,8 @@ class Parser:
             kind, text = self.tokens[at][:2]
             if kind == node[1] and text not in KEYWORDS:
                 return at + 1, ()
-            self.missed(at, {"NAME": "ім'я", "STRING": "рядок", "NUMBER": "число", "BYTE": "b'x'", "BYTES": 'b"..."'}[node[1]])
+            self.missed(at, {"NAME": t("ім'я", "a name"), "STRING": t("рядок", "a string"), "NUMBER": t("число", "a number"),
+                             "BYTE": "b'x'", "BYTES": 'b"..."'}[node[1]])
         elif what == "rule":
             return self.rule(node[1], at, records)
         elif what == "records":
@@ -279,20 +366,24 @@ class Parser:
         advice = hint(text)
         before = [t[1] for t in self.tokens[max(0, self.far - 2):self.far]]
         if text == "(" and before[:1] == ["."]:
-            advice = f" ({METHODS})"
+            advice = f" ({t(*METHODS)})"
         elif self.tokens[self.far][0] == "STRING":
-            advice = f" ({STRINGS})"
+            advice = f" ({t(*STRINGS)})"
         elif not advice and "';'" in self.expected and "','" not in self.expected:
             if text == "}":
-                advice = " (наприкінці блоку бракує ';'; значення процедури повертай через return)"
+                advice = t(" (наприкінці блоку бракує ';'; значення процедури повертай через return)",
+                           " (';' is missing at the end of the block; return a function value with return)")
             else:
-                advice = " (перед цим бракує ';')"
+                advice = t(" (перед цим бракує ';')", " (';' is missing before this)")
         elif not advice and "'+='" in self.expected:
-            advice = " (інструкція - це присвоєння або виклик; значення повертай через return)"
+            advice = t(" (інструкція - це присвоєння або виклик; значення повертай через return)",
+                       " (a statement is an assignment or a call; return a value with return)")
         elif not advice and "'let'" in self.expected:
-            advice = " (тут інструкція; значення повертай через return)"
+            advice = t(" (тут інструкція; значення повертай через return)",
+                       " (a statement is expected here (return a value with return))")
         wanted = " ".join(sorted(self.expected)[:8])
-        raise Outside(f"{line}: стовпець {column}: тут не можна {text!r}{advice}; чекали: {wanted}")
+        raise Outside(f"{line}: " + t(f"стовпець {column}: тут не можна {text!r}{advice}; чекали: {wanted}",
+                                      f"column {column}: {text!r} is not allowed here{advice}; expected: {wanted}"))
 
     def program(self):
         found = self.rule("program", 0, True)
@@ -302,17 +393,21 @@ class Parser:
         declared = {t[1] for t in names["def"]}
         for _, name, line, column in names["def"]:
             if name in SYSTEM:
-                raise Outside(f"{line}: стовпець {column}: ім'я {name!r} належить модулю system")
+                raise Outside(f"{line}: " + t(f"стовпець {column}: ім'я {name!r} належить модулю system",
+                                              f"column {column}: name {name!r} belongs to module system"))
         for _, name, line, column in names["ref"]:
             if name not in declared | SYSTEM:
-                raise Outside(f"{line}: стовпець {column}: ім'я {name!r} не оголошене в цьому файлі "
-                              "(std, Box, Vec у ядрі нема; оголоси своє або візьми масив фіксованої довжини)")
+                raise Outside(f"{line}: " + t(
+                    f"стовпець {column}: ім'я {name!r} не оголошене в цьому файлі "
+                    "(std, Box, Vec у ядрі нема; оголоси своє або візьми масив фіксованої довжини)",
+                    f"column {column}: name {name!r} is not declared in this file "
+                    "(there is no std, Box or Vec; declare your own or use a fixed-length array)"))
         depth = 0
         for i, (_, text, _, _) in enumerate(self.tokens):
             depth += {"{": 1, "}": -1}.get(text, 0)
             if depth == 0 and text == "fn" and [t[1] for t in self.tokens[i + 1:i + 4]] == ["main", "(", ")"]:
                 return
-        raise Outside("1: стовпець 1: нема fn main()")
+        raise Outside(t("1: стовпець 1: нема fn main()", "1: column 1: no fn main()"))
 
 
 def describe():
@@ -323,13 +418,14 @@ def describe():
 
     out = [read("ZVIT.md"), "", "## Граматика", "", read("hramatyka.ebnf"), "",
            "## Чого нема і як писати замість того", ""]
-    out += [f"- {token}: {advice}" for token, advice in HINTS.items()]
+    out += [f"- {token}: {t(*advice)}" for token, advice in HINTS.items()]
     out += ["", "## Як запускати", "",
             "python core.py програма.rt   - перевірити, зібрати, запустити; ввід - зі стандартного входу.",
-            "Відмова «поза ядром, рядок N: стовпець M: ...» - від перевірника форми; "
+            t("Відмова «поза ядром, рядок N: стовпець M: ...»", "Відмова «outside core, line N: column M: ...»")
+            + " - від перевірника форми; "
             "інші помилки (типи, позики) - від компілятора."]
     out += ["", "## Помилки компілятора й як написати правильно", ""]
-    out += [f"- {what}: {advice}" for what, _, advice in ADVICE]
+    out += [f"- {t(what, en_what)}: {t(advice, en)}" for what, _, advice, en_what, en in ADVICE]
     out += ["", "## Бібліотека (підключати: mod назва; use назва::ім'я;)"]
     for path in sorted(glob.glob(os.path.join(HERE, "lib", "*.rt"))):
         out += ["", "#### " + os.path.basename(path), "", read(path)]
@@ -344,7 +440,8 @@ def main():
     sys.stderr.reconfigure(encoding="utf-8")
     sys.setrecursionlimit(20000)
     if len(sys.argv) != 2:
-        sys.exit("виклик: core_check.py програма.rt   або   core_check.py --opys")
+        sys.exit(t("виклик: core_check.py програма.rt   або   core_check.py --opys",
+                   "usage: core_check.py program.rt   or   core_check.py --opys"))
     if sys.argv[1] == "--opys":
         print(describe())
         return
@@ -356,7 +453,7 @@ def main():
         print(refusal(error, place), file=sys.stderr)
         sys.exit(1)
     except RecursionError:
-        print("поза ядром: надто глибока вкладеність", file=sys.stderr)
+        print(t("поза ядром: надто глибока вкладеність", "outside core: nesting is too deep"), file=sys.stderr)
         sys.exit(1)
 
 
