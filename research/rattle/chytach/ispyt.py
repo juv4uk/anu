@@ -31,7 +31,8 @@ EXAM = [
          "Prints the number n as decimal text",
          "Checks that buf has at least n non-zero bytes"])]),
     ("narrow", "fn {name}(x: usize) -> u32",
-     ["u32_z_usize", "u32_from_usize", "to_u32", "usize_to_u32", "checked_u32", "narrow_u32"],
+     ["u32_z_usize", "u32_from_usize", "to_u32", "usize_to_u32", "checked_u32", "narrow_u32",
+      "u32_or_stop", "u32_or_panic", "u32_or_die", "expect_u32", "must_fit_u32"],
      [("What does this function do?", [
          "Converts x to u32 and stops the program if x does not fit",
          "Converts x to u32 and keeps only the low 32 bits if x does not fit",
