@@ -452,8 +452,62 @@ fn main() {
 const LATER: u32 = 1000;
 """
 
+# u8, usize, байтові літерали й масиви з перевіркою меж.
+FOR_ARRAYS = """const SIZE: usize = 100;
+fn count(limit: usize) -> u32 {
+    let mut composite = [false; SIZE];
+    let mut found = 0u32;
+    let mut i = 2usize;
+    while i < limit {
+        if !composite[i] {
+            found += 1;
+            let mut j = i * i;
+            while j < limit {
+                composite[j] = true;
+                j += i;
+            }
+        }
+        i += 1;
+    }
+    return found;
+}
+fn letter(x: u8) -> u8 {
+    return x + 1;
+}
+fn main() {
+    println!("{}", count(SIZE));
+    let mut text: [u8; 5] = [b'a'; 5];
+    let mut k = 1usize;
+    while k < 5 {
+        text[k] = letter(text[k - 1]);
+        k += 1;
+    }
+    text[0] += 25;
+    println!("{}", text[0]);
+    println!("{}", text[4]);
+    println!("{}", u32::from(text[1]) * 1000);
+    println!("{}", u32::from(b'\\n') + u32::from(b'\\x41'));
+    let mut sums = [0u32; 3];
+    sums[2] += 3000000000u32;
+    sums[1] = sums[2] / 7;
+    sums[2] -= 5;
+    println!("{}", sums[0] + sums[1] + sums[2]);
+    let mut wide = [1usize; 4];
+    wide[3] = 4000000000usize * 3000000000usize;
+    println!("{}", wide[3] + wide[0]);
+    println!("{}", wide[3] % 1000000007usize);
+    let small = 200u8;
+    let mut n = 0u8;
+    n = small / 3;
+    println!("{}", n);
+    let end = usize::from(small);
+    println!("{}", sums[end]);
+}
+"""
+
 # Кожна з цих програм мусить зупинитися.
-STOPS = [("sub", "1u32 - 2"), ("mul", "65536u32 * 65536"), ("divide", "1u32 / 0"), ("divide", "1u32 % 0")]
+STOPS = [("sub", "1u32 - 2"), ("mul", "65536u32 * 65536"), ("divide", "1u32 / 0"), ("divide", "1u32 % 0"),
+         ("add", "200u8 + 100"), ("mul", "20u8 * 20"), ("sub", "1usize - 2")]
 
 
 def linux_runner(folder):
@@ -533,7 +587,7 @@ def own_compiler():
             return ((done.returncode, done.stdout.split(), done.stderr.decode("utf-8", "replace")),
                     (want[0], want[1].split(), want[2]))
 
-        programs = [("main", "add", FOR_COMPILER)]
+        programs = [("main", "add", FOR_COMPILER), ("arrays", "bounds", FOR_ARRAYS)]
         programs += [(f"stop{n}", word, f"fn main() {{\n    println!(\"{{}}\", {what});\n}}\n")
                      for n, (word, what) in enumerate(STOPS)]
         wrong = []
