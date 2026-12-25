@@ -1006,6 +1006,30 @@ def self_hosting(compiler, source, folder):
         detail = f"не перевірено жодної програми (rustc відхилив {skipped})"
     report(f"compiler покоління 1 узгоджується з rustc на {checked} випадкових програмах", detail)
 
+    checker_source = read(glob.glob(os.path.join(HERE, "core", "09-checker.*"))[0])
+    checker_built = subprocess.run(runner + [stage1], input=checker_source.encode(),
+                                   capture_output=True, timeout=60)
+    if checker_built.returncode or not checker_built.stdout.startswith(b"\x7fELF"):
+        detail = checker_built.stderr.decode("utf-8", "replace") or repr(checker_built.stdout[:200])
+        report("compiler покоління 1 збирає core/09-checker.ану", detail[:300])
+        return
+    report("compiler покоління 1 збирає core/09-checker.ану", "")
+
+    checker = os.path.join(folder, "stage1-checker")
+    with open(checker, "wb") as output:
+        output.write(checker_built.stdout)
+    os.chmod(checker, 0o755)
+    checker_script = os.path.join(HERE, "zvirka.py")
+    if runner:
+        checker = "/mnt/" + checker[0].lower() + checker[2:].replace("\\", "/")
+        checker_script = "/mnt/" + checker_script[0].lower() + checker_script[2:].replace("\\", "/")
+    checked = subprocess.run(runner + ["python3", checker_script, checker, "100",
+                                       os.environ.get("SEED", "2026")],
+                             capture_output=True, timeout=180)
+    print(checked.stdout.decode("utf-8", "replace").rstrip())
+    detail = "" if checked.returncode == 0 else checked.stderr.decode("utf-8", "replace")[-300:]
+    report("перевірник, зібраний поколінням 1, збігається з еталоном", detail)
+
 
 # Масиви списком: типи за першим значенням чи оголошенням, кома в кінці, старе імʼя у значенні.
 LIST = """fn main() {
