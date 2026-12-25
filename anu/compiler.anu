@@ -2293,6 +2293,7 @@ fn define_struct(c: &mut C, k: usize) {
     let slot = declare(c, k, kind, 0, false);
     // імʼя ще не видиме значенням полів
     c.local_count -= 1;
+    let mut assigned = [false; 128];
     while !sign(c, b'}') && c.at < c.count {
         let f = name(c);
         let i = find_field(c, kind, f);
@@ -2300,6 +2301,8 @@ fn define_struct(c: &mut C, k: usize) {
         if i == c.field_count {
             refuse(c);
         } else {
+            if assigned[i] { refuse(c); }
+            assigned[i] = true;
             see_field(c, f, c.fields[i]);
             let array = sign(c, b'[');
             if array {
@@ -2328,6 +2331,13 @@ fn define_struct(c: &mut C, k: usize) {
         }
     }
     expect(c, b'}');
+    let mut field = 0usize;
+    while field < c.field_count {
+        if c.owners[field] == kind && !assigned[field] {
+            refuse(c);
+        }
+        field += 1;
+    }
     expect(c, b';');
     c.local_count += 1;
 }
