@@ -1040,6 +1040,14 @@ fn read_type(c: &mut C) {
         advance(c);
         let mut kind = type_at(c, c.at);
         if kind == ANY {
+            // [Запис; N]: елемент масиву - запис
+            kind = struct_type(c, c.at);
+            if kind != ANY {
+                let named = find_struct(c, c.at);
+                see(c, c.at, c.structs[named]);
+            }
+        }
+        if kind == ANY {
             refuse(c);
             kind = U8;
         }
@@ -1854,13 +1862,26 @@ fn primary(c: &mut C) -> u32 {
             return builtin(c, k);
         }
         call(c, k);
-        push(c);
         if c.results_length[i] != 0 {
+            push(c);
             c.address_kind = c.results[i];
             c.address_length = c.results_length[i];
             c.address_mode = 0;
             return ADDRESS;
         }
+        if c.results[i] >= STRUCT && c.results[i] < ADDRESS {
+            // запис у результаті: копія одразу, бо кадр викликаного зараз зітреться
+            let slot = declare(c, k, c.results[i], 0, false);
+            c.local_count -= 1;
+            copy_from_rax(c, slot, c.results[i], 0);
+            address_of(c, slot);
+            push(c);
+            c.address_kind = c.results[i];
+            c.address_length = 0;
+            c.address_mode = 0;
+            return ADDRESS;
+        }
+        push(c);
         return c.results[i];
     }
     let slot = find_local(c, c.start[k], c.span[k]);
@@ -2417,7 +2438,11 @@ fn define_list(c: &mut C, k: usize, first: u32, want: u32) {
     while sign(c, b',') {
         advance(c);
         if !sign(c, b']') {
-            let found = expression(c);
+            let mut found = expression(c);
+            // запис у списку: на стеку його адреса, а вид запису - в address_kind
+            if found == ADDRESS && c.address_mode == 0 && c.address_length == 0 && is_struct_kind(c, c.address_kind) {
+                found = c.address_kind;
+            }
             if kind == ANY {
                 kind = found;
             } else {
@@ -2428,7 +2453,7 @@ fn define_list(c: &mut C, k: usize, first: u32, want: u32) {
     }
     expect(c, b']');
     expect(c, b';');
-    if kind == ANY || kind >= STRUCT || (want != 0 && want != length) {
+    if kind == ANY || (kind >= STRUCT && !is_struct_kind(c, kind)) || (want != 0 && want != length) {
         refuse(c);
         kind = U32;
     }
@@ -2439,8 +2464,16 @@ fn define_list(c: &mut C, k: usize, first: u32, want: u32) {
         i -= 1;
         put3(c, b'\x48', b'\x8D', b'\x85'); // lea rax, [rbp+..]
         put_number(c, negative(c.offsets[slot] - i * size), 4);
-        put(c, b'\x59'); // pop rcx: значення
-        move_to(c, kind);
+        if is_struct_kind(c, kind) {
+            put(c, b'\x5E'); // pop rsi: адреса елемента
+            put3(c, b'\x48', b'\x89', b'\xC7'); // mov rdi, rax
+            put(c, b'\xB9');
+            put_number(c, size, 4);
+            put2(c, b'\xF3', b'\xA4'); // rep movsb
+        } else {
+            put(c, b'\x59'); // pop rcx: значення
+            move_to(c, kind);
+        }
     }
 }
 
@@ -2571,7 +2604,11 @@ fn define(c: &mut C) {
         advance(c);
     }
     let value = c.at;
-    let found = expression(c);
+    let mut found = expression(c);
+    // запис у виразі: на стеку його адреса, а вид запису - в address_kind
+    if found == ADDRESS && c.address_mode == 0 && c.address_length == 0 && is_struct_kind(c, c.address_kind) {
+        found = c.address_kind;
+    }
     need(c, kind, found);
     if kind == ANY {
         kind = found;
@@ -2707,11 +2744,15 @@ fn return_struct(c: &mut C) {
         advance(c);
         expect(c, b';');
     } else {
-        // виклик процедури з таким самим результатом
+        // виклик процедури з таким самим результатом або адреса запису з виразу
         let kind = expression(c);
-        need(c, c.result, kind);
-        if kind != c.result {
-            refuse(c);
+        if kind == ADDRESS && c.address_mode == 0 && c.address_length == 0 && c.address_kind == c.result {
+            // адреса вже в rax після pop
+        } else {
+            need(c, c.result, kind);
+            if kind != c.result {
+                refuse(c);
+            }
         }
         pop(c);
         expect(c, b';');

@@ -652,6 +652,32 @@ fn main() {
 }
 """
 
+# Список записів: літерали, змінна й виклик, a[i].поле й цикл.
+LIST_STRUCTS = """struct S {
+    x: u32,
+    y: u8,
+}
+fn made(v: u32) -> S {
+    return S { x: v, y: 9u8 };
+}
+fn main() {
+    let a = [S { x: 1u32, y: 2u8 }, S { x: 2u32, y: 3u8 }];
+    println!("{} {}", a[0usize].x, a[1usize].y);
+    let b: [S; 2] = [S { x: 7u32, y: 8u8 }, S { x: 9u32, y: 10u8 }];
+    println!("{} {}", b[0usize].x, b[1usize].x);
+    let s = S { x: 5u32, y: 6u8 };
+    let c = [s, made(4u32)];
+    println!("{} {}", c[0usize].y, c[1usize].x);
+    let mut i = 0usize;
+    let mut total = 0u32;
+    while i < 2 {
+        total += a[i].x;
+        i += 1;
+    }
+    println!("{}", total);
+}
+"""
+
 SIGNED_I64 = """fn main() {
     let value = 0i64 - 1i64;
     if value < 0i64 {
@@ -1205,6 +1231,7 @@ def own_compiler():
         programs.append(("fn-parameter", "", read(fn_source)))
         programs.append(("derived-copy", "", COPY_STRUCT))
         programs.append(("nested-struct", "", NESTED_STRUCT))
+        programs.append(("list-structs", "", LIST_STRUCTS))
         programs.append(("signed-i64", "", SIGNED_I64))
         programs.append(("signed-division", "", SIGNED_DIVISION))
         programs.append(("narrow", "", NARROW))
