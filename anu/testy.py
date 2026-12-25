@@ -394,6 +394,7 @@ HABITS = [
     ("let x: f64 = 1;", "no fractions"), ("let x = u32::MAX;", "no u32::MAX"), ("let x: u32;", "always has a value"),
     ("let a = [1u8; 4]; let s = &a[0..2];", "no slices"), ("let x = if true { 1u32 };", "if gives no value"),
     ("println!();", "always takes a string"), ("let yield = 1u32;", "reserved Rust word"),
+    ("let gen = 1u32;", "reserved Rust word"),
 ]
 
 
@@ -411,12 +412,6 @@ def habits():
             said = done.stderr.decode("utf-8", "replace")
             if phrase not in said:
                 wrong.append(f"{text.splitlines()[-2 if text.startswith('fn main') else 0]!r}: {said.splitlines()[0] if said else 'прийнято'}")
-        # gen - звичайне імʼя в edition 2021: відмовляти нема чому
-        with open(path, "w", encoding="utf-8") as target:
-            target.write('fn main() {\n    let gen = 1u32;\n    println!("{}", gen);\n}\n')
-        done = subprocess.run([sys.executable, os.path.join(HERE, "anu.py"), "check", path], capture_output=True, env=env)
-        if done.returncode:
-            wrong.append("імʼя gen: " + done.stderr.decode("utf-8", "replace")[:200])
         report("відмови на звички з Rust кажуть, що писати", "; ".join(wrong))
 
 

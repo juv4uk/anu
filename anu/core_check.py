@@ -202,7 +202,8 @@ def placeholders(text, line, column):
 
 
 # Слова, які Rust залишив за собою: rustc відхилив би їх пізніше й порадив r#, чого в ядрі нема.
-KEPT = {"try", "final", "yield"}  # gen - слово лише з edition 2024, а Anu звіряється з 2021
+# gen rustc 2021 приймає, а Rattle - ні: прийнята програма мусить збиратися обома.
+KEPT = {"try", "gen", "final", "yield"}
 
 
 def habit(tokens, at):
