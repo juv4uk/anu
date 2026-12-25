@@ -725,7 +725,8 @@ MUST_REFUSE = [
     ("порівняння масивів", "fn main() { let a = [1u32; 3]; let b = [1u32; 3]; let s = a == b; }"),
     ("порівняння текстів", 'fn main() { let s = b"ab" == b"ab"; }'),
     ("копія масиву", "fn main() { let a = [1u32; 3]; let b = a; }"),
-    ("&число в параметрі", "fn f(x: &u32) -> u32 { return 1u32; } fn main() {}"),
+    ("запис крізь &", "fn f(x: &u32) { *x = 5u32; } fn main() {}"),
+    ("& у &mut", "fn f(x: &mut u32) {} fn g(y: &u32) { f(y); } fn main() {}"),
     ("масив у результаті", "fn f() -> [u32; 2] { return [1u32; 2]; } fn main() {}"),
     ("u32 у u8", "fn main() { let x: u8 = 300u32; }"),
     ("літерал не вміщується", "fn main() { let x = 300u8; }"),
@@ -910,6 +911,27 @@ fn main() {
 """
 
 
+# & на числа: читати, передавати далі, &mut туди ж; писати крізь & не можна.
+READ_REFERENCES = """fn value(x: &u32) -> u32 {
+    return *x;
+}
+fn sum(a: &u32, b: &u32) -> u32 {
+    return *a + *b;
+}
+fn both(x: &u32) -> u32 {
+    return sum(x, x) + value(x);
+}
+fn main() {
+    let n = 5u32;
+    let mut m = 7u32;
+    println!("{} {}", value(&n), both(&n));
+    println!("{} {}", value(&mut m), sum(&n, &mut m));
+    let small = 200u8;
+    println!("{}", value(&small));
+}
+"""
+
+
 # Модулі: use і повний шлях, стала й запис із відкритими полями, виклик усередині модуля.
 MODULES = """mod shapes {
     pub const SIDE: usize = 3;
@@ -1084,6 +1106,7 @@ def own_compiler():
         programs.append(("order", "", ORDER))
         programs.append(("list", "", LIST))
         programs.append(("references", "", REFERENCES))
+        programs.append(("read-references", "", READ_REFERENCES))
         programs.append(("modules", "", MODULES))
         programs.append(("results", "", RESULTS))
         programs.append(("core-structs", "", read(structs_source)))

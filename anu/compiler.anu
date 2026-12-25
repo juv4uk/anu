@@ -2831,10 +2831,6 @@ fn function(c: &mut C) {
         if reference && is_function_kind(c.type_kind) {
             refuse(c);
         }
-        // з посилань на числа compiler.anu вміє лише &mut
-        if reference && c.type_length == 0 && c.type_kind < STRUCT && !c.mutable_next {
-            refuse(c);
-        }
         declare(c, parameter, c.type_kind, c.type_length, reference);
         if sign(c, b',') {
             advance(c);
