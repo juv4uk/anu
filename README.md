@@ -33,6 +33,10 @@ Anu - підмножина мови Rust за принципами Вірта: �
 програмою Rust. Одна дія - один спосіб запису, нічого мовчазного, і все про себе
 мова каже сама.
 
+> **25 грудня 2026: anuc зібрав сам себе.** Компілятор Anu, написаний на Anu,
+> пише машинний код x86-64 без C, асемблера й компонувальника; друге покоління
+> збіглося з першим байт у байт. [Як це було і як перевірити](anu/SAMOZBIRANNIA.md).
+
 ```powershell
 python anu/anu.py help
 ```
@@ -74,6 +78,10 @@ python anu/anu.py anu/core/01-variables.anu
 тепер його справа - Anu.
 
 ## English
+
+> **25 December 2026: anuc compiled itself.** The Anu compiler, written in Anu,
+> emits x86-64 machine code with no C, assembler or linker; the second generation
+> matched the first byte for byte. [Record and how to check it](anu/SAMOZBIRANNIA.md) (Ukrainian).
 
 Anu is a subset of Rust designed on Wirth's principles: every Anu program is a
 Rust program. One thing has one way to be written, nothing happens silently, and

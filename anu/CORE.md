@@ -124,7 +124,7 @@ wsl -d kali-linux -- bash -c "cd /mnt/c/Users/juv4u/Documents/GitHub/cml/anu && 
 програму для Linux x86-64: заголовок ELF і команди, без C, асемблера й
 компонувальника.
 
-**Збирає сам себе** (25.12.2026): те, що зібрав `rustc`, компілює `anuc.anu`;
+**Збирає сам себе** ([25.12.2026](SAMOZBIRANNIA.md)): те, що зібрав `rustc`, компілює `anuc.anu`;
 одержане компілює `anuc.anu` ще раз і дає той самий файл байт у байт. Це звіряє
 `testy.py` (на Windows через WSL).
 
