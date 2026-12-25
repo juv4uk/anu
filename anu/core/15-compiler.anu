@@ -1,12 +1,14 @@
 // Перший крок до самозбирання: компілятор малої частини ядра, написаний самим ядром.
-// Читає програму, пише C. Перевіряє лише те, без чого не перекласти: вхід мусить
-// уже приймати перевірник і компілятор Rust.
+// Читає програму, пише готову програму для Linux x86-64: заголовок ELF і команди,
+// без C, асемблера й компонувальника. Перевіряє лише те, без чого не перекласти:
+// вхід мусить уже приймати перевірник і компілятор Rust.
 //
 // Уміє: const і fn з u32 та bool, let, = += -=, while, if, else, return, виклики,
 // + - * / % (переповнення зупиняє програму), порівняння, && || !, println!("{}", x).
-// Чого не вміє, про те пише "#error", і C з такого не збирається.
+// Чого не вміє, про те каже "not yet supported" і програми не пише.
 //
-// Вирази лягають на стек, тож таблиці імен і типів не потрібні.
+// Значення виразу лежить на стеку процесора, змінні - у кадрі процедури.
+// Розкладку заголовка звірено з src/elf64.rs цього репозиторію.
 use system::read_stdin;
 use system::write_stdout;
 
@@ -27,9 +29,30 @@ struct C {
     at: usize,
     failed: bool,
     depth: u32,
+    // Готова програма: тут її збирають, переходи вперед дописують пізніше.
     out: [u8; 65536],
     length: usize,
+    // Імена - це номери лексем. Видимі змінні: номер у таблиці = місце в кадрі.
+    locals: [usize; 256],
+    local_count: usize,
+    most_locals: usize,
+    constants: [usize; 256],
+    values: [u32; 256],
+    constant_count: usize,
+    functions: [usize; 256],
+    addresses: [usize; 256],
+    function_count: usize,
+    calls: [usize; 2048],
+    called: [usize; 2048],
+    call_count: usize,
+    print: usize,
+    add_stop: usize,
+    sub_stop: usize,
+    mul_stop: usize,
+    div_stop: usize,
 }
+
+const MESSAGES: [u8; 94] = *b"panicked: add overflow\npanicked: sub overflow\npanicked: mul overflow\npanicked: divide by zero\n";
 
 fn is_letter(c: u8) -> bool {
     return (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') || c == b'_';
@@ -110,7 +133,7 @@ fn refuse(c: &mut C) {
     if !c.failed {
         c.failed = true;
         let n = c.line[c.at];
-        println!("#error not yet supported, line {n}");
+        println!("not yet supported, line {n}");
     }
     c.at = c.count;
 }
@@ -162,34 +185,289 @@ fn name(c: &mut C) -> usize {
     return k;
 }
 
+// ---- Байти й команди ----
+
 fn put(c: &mut C, b: u8) {
     c.out[c.length] = b;
     c.length += 1;
 }
 
-fn put_token(c: &mut C, k: usize) {
-    let mut i = 0usize;
-    while i < c.span[k] {
-        let b = c.t[c.start[k] + i];
-        put(c, b);
+fn put2(c: &mut C, a: u8, b: u8) {
+    put(c, a);
+    put(c, b);
+}
+
+fn put3(c: &mut C, a: u8, b: u8, d: u8) {
+    put(c, a);
+    put(c, b);
+    put(c, d);
+}
+
+// Звузити u32 до u8 ядро не вміє, тож молодший байт доводиться відлічити.
+fn low(value: u32) -> u8 {
+    let mut left = value % 256;
+    let mut byte = 0u8;
+    while left > 0 {
+        byte += 1;
+        left -= 1;
+    }
+    return byte;
+}
+
+// size байтів числа, молодші спереду.
+fn put_number(c: &mut C, value: u32, size: u32) {
+    let mut rest = value;
+    let mut i = 0u32;
+    while i < size {
+        put(c, low(rest));
+        rest = rest / 256;
         i += 1;
     }
 }
 
-fn flush(c: &mut C) {
-    put(c, b'\n');
-    write_stdout(&c.out, c.length);
-    c.length = 0;
+fn zeros(c: &mut C, count: u32) {
+    let mut i = 0u32;
+    while i < count {
+        put(c, b'\x00');
+        i += 1;
+    }
 }
 
-// "v_" і "f_" відокремлюють імена програми від імен C.
-fn put_name(c: &mut C, letter: u8, k: usize) {
-    put(c, letter);
-    put(c, b'_');
-    put_token(c, k);
+// Відстань назад записується доповненням: 2^32 - відстань.
+fn negative(distance: u32) -> u32 {
+    if distance == 0 {
+        return 0;
+    }
+    return 4294967295 - (distance - 1);
 }
 
-// Тип: лише u32 і bool, обидва в C - uint32_t.
+// Дописати в чотири байти at відстань від їхнього кінця до target.
+fn patch(c: &mut C, at: usize, target: usize) {
+    let from_at = system::u32_from_usize(at + 4);
+    let to = system::u32_from_usize(target);
+    let mut value = 0u32;
+    if to >= from_at {
+        value = to - from_at;
+    } else {
+        value = negative(from_at - to);
+    }
+    let end = c.length;
+    c.length = at;
+    put_number(c, value, 4);
+    c.length = end;
+}
+
+// Чотири порожні байти переходу; повертає, де вони.
+fn hole(c: &mut C) -> usize {
+    let at = c.length;
+    zeros(c, 4);
+    return at;
+}
+
+fn jump_to(c: &mut C, target: usize) {
+    let at = hole(c);
+    patch(c, at, target);
+}
+
+fn push_value(c: &mut C, value: u32) {
+    put(c, b'\xB8'); // mov eax, value
+    put_number(c, value, 4);
+    put(c, b'\x50'); // push rax
+}
+
+fn pop_eax(c: &mut C) {
+    put(c, b'\x58');
+}
+
+fn test_eax(c: &mut C) {
+    put2(c, b'\x85', b'\xC0');
+}
+
+fn syscall(c: &mut C) {
+    put2(c, b'\x0F', b'\x05');
+}
+
+fn set_eax(c: &mut C, value: u32) {
+    put(c, b'\xB8');
+    put_number(c, value, 4);
+}
+
+fn set_edi(c: &mut C, value: u32) {
+    put(c, b'\xBF');
+    put_number(c, value, 4);
+}
+
+// Місце змінної або параметра відносно rbp: mov rax, [..] і mov [..], rax.
+fn load(c: &mut C, offset: u32) {
+    put3(c, b'\x48', b'\x8B', b'\x85');
+    put_number(c, offset, 4);
+}
+
+fn store(c: &mut C, offset: u32) {
+    put3(c, b'\x48', b'\x89', b'\x85');
+    put_number(c, offset, 4);
+}
+
+fn slot_offset(slot: usize) -> u32 {
+    return negative(8 * (system::u32_from_usize(slot) + 1));
+}
+
+fn leave(c: &mut C) {
+    put3(c, b'\x48', b'\x89', b'\xEC'); // mov rsp, rbp
+    put2(c, b'\x5D', b'\xC3'); // pop rbp; ret
+}
+
+// ---- Незмінна частина кожної програми ----
+
+fn elf_header(c: &mut C) {
+    put(c, b'\x7F');
+    put3(c, b'E', b'L', b'F');
+    put3(c, b'\x02', b'\x01', b'\x01'); // 64 біти, молодші спереду, версія 1
+    zeros(c, 9);
+    put_number(c, 2, 2); // виконуваний файл
+    put_number(c, 62, 2); // x86-64
+    put_number(c, 1, 4);
+    put_number(c, 4194424, 4); // вхід: 0x400000 + 120
+    zeros(c, 4);
+    put_number(c, 64, 4); // таблиця частин іде одразу за заголовком
+    zeros(c, 4);
+    zeros(c, 8); // розділів нема
+    zeros(c, 4);
+    put_number(c, 64, 2);
+    put_number(c, 56, 2);
+    put_number(c, 1, 2); // одна частина
+    put_number(c, 64, 2);
+    zeros(c, 4);
+    put_number(c, 1, 4); // завантажити
+    put_number(c, 5, 4); // читати й виконувати
+    zeros(c, 8);
+    put_number(c, 4194304, 4); // 0x400000
+    zeros(c, 4);
+    put_number(c, 4194304, 4);
+    zeros(c, 4);
+    zeros(c, 16); // довжини у файлі й пам'яті: дописуються наприкінці
+    put_number(c, 4096, 4);
+    zeros(c, 4);
+}
+
+// Написати повідомлення в stderr і вийти з кодом 101.
+fn stop_routine(c: &mut C, from_at: usize, length: usize) -> usize {
+    let here = c.length;
+    set_eax(c, 1);
+    set_edi(c, 2);
+    put3(c, b'\x48', b'\x8D', b'\x35'); // lea rsi, [повідомлення]
+    put_number(c, 19, 4);
+    put(c, b'\xBA'); // mov edx, довжина
+    put_number(c, system::u32_from_usize(length), 4);
+    syscall(c);
+    set_edi(c, 101);
+    set_eax(c, 60);
+    syscall(c);
+    let mut i = 0usize;
+    while i < length {
+        put(c, MESSAGES[from_at + i]);
+        i += 1;
+    }
+    return here;
+}
+
+// Надрукувати eax десятковим числом і переведення рядка.
+fn print_routine(c: &mut C) {
+    c.print = c.length;
+    put3(c, b'\x48', b'\x83', b'\xEC'); // sub rsp, 32
+    put(c, b'\x20');
+    put3(c, b'\x48', b'\x8D', b'\x74'); // lea rsi, [rsp+32]
+    put2(c, b'\x24', b'\x20');
+    put3(c, b'\x48', b'\xFF', b'\xCE'); // dec rsi
+    put3(c, b'\xC6', b'\x06', b'\x0A'); // mov byte [rsi], '\n'
+    put(c, b'\xB9'); // mov ecx, 10
+    put_number(c, 10, 4);
+    put2(c, b'\x31', b'\xD2'); // коло: xor edx, edx
+    put2(c, b'\xF7', b'\xF1'); // div ecx
+    put3(c, b'\x80', b'\xC2', b'0'); // add dl, '0'
+    put3(c, b'\x48', b'\xFF', b'\xCE'); // dec rsi
+    put2(c, b'\x88', b'\x16'); // mov [rsi], dl
+    test_eax(c);
+    put2(c, b'\x75', b'\xF0'); // jnz на початок кола
+    put3(c, b'\x48', b'\x8D', b'\x54'); // lea rdx, [rsp+32]
+    put2(c, b'\x24', b'\x20');
+    put3(c, b'\x48', b'\x29', b'\xF2'); // sub rdx, rsi
+    set_eax(c, 1);
+    set_edi(c, 1);
+    syscall(c);
+    put3(c, b'\x48', b'\x83', b'\xC4'); // add rsp, 32
+    put(c, b'\x20');
+    put(c, b'\xC3');
+}
+
+// ---- Імена ----
+
+fn same(c: &C, a: usize, b: usize) -> bool {
+    if c.span[a] != c.span[b] {
+        return false;
+    }
+    let mut i = 0usize;
+    while i < c.span[a] && c.t[c.start[a] + i] == c.t[c.start[b] + i] {
+        i += 1;
+    }
+    return i == c.span[a];
+}
+
+// Місце останньої видимої змінної з іменем k, або 256.
+fn local(c: &C, k: usize) -> usize {
+    let mut i = c.local_count;
+    while i > 0 {
+        i -= 1;
+        if same(c, c.locals[i], k) {
+            return i;
+        }
+    }
+    return 256;
+}
+
+fn declare(c: &mut C, k: usize) -> usize {
+    assert!(c.local_count < 256);
+    let slot = c.local_count;
+    c.locals[slot] = k;
+    c.local_count += 1;
+    if c.local_count > c.most_locals {
+        c.most_locals = c.local_count;
+    }
+    return slot;
+}
+
+// Значення змінної чи сталої на стек.
+fn value_of(c: &mut C, k: usize) {
+    let slot = local(c, k);
+    if slot < 256 {
+        load(c, slot_offset(slot));
+        put(c, b'\x50');
+        return;
+    }
+    let mut i = 0usize;
+    while i < c.constant_count {
+        if same(c, c.constants[i], k) {
+            push_value(c, c.values[i]);
+            return;
+        }
+        i += 1;
+    }
+    refuse(c);
+}
+
+fn assign(c: &mut C, k: usize) {
+    let slot = local(c, k);
+    if slot < 256 {
+        pop_eax(c);
+        store(c, slot_offset(slot));
+    } else {
+        refuse(c);
+    }
+}
+
+// ---- Переклад ----
+
+// Тип: лише u32 і bool.
 fn kind_of(c: &mut C) {
     if is(c, b"u32     ", 3) || is(c, b"bool    ", 4) {
         advance(c);
@@ -198,33 +476,58 @@ fn kind_of(c: &mut C) {
     }
 }
 
-fn number(c: &mut C) {
+fn number(c: &mut C) -> u32 {
     let k = c.at;
     let mut length = c.span[k];
     if length > 3 && c.t[c.start[k] + length - 3] == b'u' && c.t[c.start[k] + length - 2] == b'3' && c.t[c.start[k] + length - 1] == b'2' {
         length -= 3;
     }
-    let mut value = 0u64;
+    let mut value = 0u32;
     let mut i = 0usize;
     while i < length && !c.failed {
         let b = c.t[c.start[k] + i];
         if is_digit(b) {
-            value = value * 10 + u64::from(b - b'0');
-            if value > 4294967295 {
+            let digit = u32::from(b - b'0');
+            if value > 429496729 || (value == 429496729 && digit > 5) {
                 refuse(c);
+            } else {
+                value = value * 10 + digit;
             }
         } else if b != b'_' {
             refuse(c);
         }
         i += 1;
     }
-    println!("push({value}u);");
     advance(c);
+    return value;
+}
+
+// Аргументи лишаються на стеку, доки процедура не повернеться; результат у eax.
+fn call(c: &mut C, k: usize) {
+    let mut count = 0u32;
+    expect(c, b'(');
+    while !sign(c, b')') && c.at < c.count {
+        expression(c);
+        count += 1;
+        if sign(c, b',') {
+            advance(c);
+        }
+    }
+    expect(c, b')');
+    put(c, b'\xE8');
+    assert!(c.call_count < 2048);
+    let i = c.call_count;
+    c.calls[i] = hole(c);
+    c.called[i] = k;
+    c.call_count += 1;
+    put3(c, b'\x48', b'\x81', b'\xC4'); // add rsp, 8 * count
+    put_number(c, 8 * count, 4);
 }
 
 fn primary(c: &mut C) {
     if c.kind[c.at] == NUMBER {
-        number(c);
+        let value = number(c);
+        push_value(c, value);
     } else if sign(c, b'(') {
         advance(c);
         expression(c);
@@ -232,46 +535,53 @@ fn primary(c: &mut C) {
     } else if sign(c, b'!') {
         advance(c);
         primary(c);
-        println!("not_();");
+        pop_eax(c);
+        put3(c, b'\x83', b'\xF0', b'\x01'); // xor eax, 1
+        put(c, b'\x50');
     } else if is(c, b"true    ", 4) {
         advance(c);
-        println!("push(1u);");
+        push_value(c, 1);
     } else if is(c, b"false   ", 5) {
         advance(c);
-        println!("push(0u);");
+        push_value(c, 0);
     } else {
         let k = name(c);
         if c.failed {
         } else if sign(c, b'(') {
-            arguments(c);
-            put_name(c, b'f', k);
-            put(c, b'(');
-            put(c, b')');
-            put(c, b';');
-            flush(c);
+            call(c, k);
+            put(c, b'\x50');
         } else {
-            put(c, b'p');
-            put(c, b'u');
-            put(c, b's');
-            put(c, b'h');
-            put(c, b'(');
-            put_name(c, b'v', k);
-            put(c, b')');
-            put(c, b';');
-            flush(c);
+            value_of(c, k);
         }
     }
 }
 
-fn arguments(c: &mut C) {
-    expect(c, b'(');
-    while !sign(c, b')') && c.at < c.count {
-        expression(c);
-        if sign(c, b',') {
-            advance(c);
+// Дві верхні величини стека -> eax дія ecx -> назад на стек.
+fn arithmetic(c: &mut C, op: u8) {
+    put2(c, b'\x59', b'\x58'); // pop rcx; pop rax
+    if op == b'+' {
+        put2(c, b'\x01', b'\xC8'); // add eax, ecx
+        put2(c, b'\x0F', b'\x82'); // jc
+        jump_to(c, c.add_stop);
+    } else if op == b'-' {
+        put2(c, b'\x29', b'\xC8'); // sub eax, ecx
+        put2(c, b'\x0F', b'\x82');
+        jump_to(c, c.sub_stop);
+    } else if op == b'*' {
+        put2(c, b'\xF7', b'\xE1'); // mul ecx
+        put2(c, b'\x0F', b'\x82');
+        jump_to(c, c.mul_stop);
+    } else {
+        put2(c, b'\x85', b'\xC9'); // test ecx, ecx
+        put2(c, b'\x0F', b'\x84'); // jz
+        jump_to(c, c.div_stop);
+        put2(c, b'\x31', b'\xD2'); // xor edx, edx
+        put2(c, b'\xF7', b'\xF1'); // div ecx
+        if op == b'%' {
+            put2(c, b'\x89', b'\xD0'); // mov eax, edx
         }
     }
-    expect(c, b')');
+    put(c, b'\x50');
 }
 
 fn product(c: &mut C) {
@@ -280,13 +590,7 @@ fn product(c: &mut C) {
         let op = c.t[c.start[c.at]];
         advance(c);
         primary(c);
-        if op == b'*' {
-            println!("mul();");
-        } else if op == b'/' {
-            println!("div_();");
-        } else {
-            println!("rem_();");
-        }
+        arithmetic(c, op);
     }
 }
 
@@ -296,38 +600,61 @@ fn sum(c: &mut C) {
         let op = c.t[c.start[c.at]];
         advance(c);
         product(c);
-        if op == b'+' {
-            println!("add();");
-        } else {
-            println!("sub();");
-        }
+        arithmetic(c, op);
     }
+}
+
+// Код умови для беззнакових чисел (другий байт команди set..), або 0.
+fn condition(c: &C) -> u8 {
+    if sign(c, b'<') {
+        return b'\x92';
+    } else if sign(c, b'>') {
+        return b'\x97';
+    } else if double(c, b'=', b'=') {
+        return b'\x94';
+    } else if double(c, b'!', b'=') {
+        return b'\x95';
+    } else if double(c, b'<', b'=') {
+        return b'\x96';
+    } else if double(c, b'>', b'=') {
+        return b'\x93';
+    }
+    return b'\x00';
 }
 
 fn comparison(c: &mut C) {
     sum(c);
-    let k = c.at;
-    if sign(c, b'<') || sign(c, b'>') || double(c, b'=', b'=') || double(c, b'!', b'=') || double(c, b'<', b'=') || double(c, b'>', b'=') {
+    let code = condition(c);
+    if code != b'\x00' {
         advance(c);
         sum(c);
-        put(c, b'O');
-        put(c, b'P');
-        put(c, b'(');
-        put_token(c, k);
-        put(c, b')');
-        put(c, b';');
-        flush(c);
+        put2(c, b'\x59', b'\x58'); // pop rcx; pop rax
+        put2(c, b'\x39', b'\xC8'); // cmp eax, ecx
+        put3(c, b'\x0F', code, b'\xC0'); // set.. al
+        put3(c, b'\x0F', b'\xB6', b'\xC0'); // movzx eax, al
+        put(c, b'\x50');
     }
 }
 
-// Праву частину && та || обчислюємо лише тоді, коли ліва не вирішила.
+// Праву частину && та || виконуємо лише тоді, коли ліва не вирішила.
+// jump - другий байт переходу через неї: jz для &&, jnz для ||.
+fn short_circuit(c: &mut C, jump: u8) -> usize {
+    put3(c, b'\x8B', b'\x04', b'\x24'); // mov eax, [rsp]
+    test_eax(c);
+    put2(c, b'\x0F', jump);
+    let at = hole(c);
+    put3(c, b'\x48', b'\x83', b'\xC4'); // add rsp, 8
+    put(c, b'\x08');
+    return at;
+}
+
 fn conjunction(c: &mut C) {
     comparison(c);
     while double(c, b'&', b'&') {
         advance(c);
-        println!("if (s[sp - 1]) {{ sp--;");
+        let at = short_circuit(c, b'\x84');
         comparison(c);
-        println!("}}");
+        patch(c, at, c.length);
     }
 }
 
@@ -337,21 +664,19 @@ fn expression(c: &mut C) {
     conjunction(c);
     while double(c, b'|', b'|') {
         advance(c);
-        println!("if (!s[sp - 1]) {{ sp--;");
+        let at = short_circuit(c, b'\x85');
         conjunction(c);
-        println!("}}");
+        patch(c, at, c.length);
     }
     c.depth -= 1;
 }
 
-// "uint32_t v_x = pop();" або "v_x = pop();"
-fn take(c: &mut C, k: usize, declared: bool) {
-    if declared {
-        println!("uint32_t");
-    }
-    put_name(c, b'v', k);
-    flush(c);
-    println!("= pop();");
+// Умова на вершині стека; перехід, якщо вона хибна. Повертає, куди дописати адресу.
+fn unless(c: &mut C) -> usize {
+    pop_eax(c);
+    test_eax(c);
+    put2(c, b'\x0F', b'\x84'); // jz
+    return hole(c);
 }
 
 fn statement(c: &mut C) {
@@ -368,23 +693,29 @@ fn statement(c: &mut C) {
         expect(c, b'=');
         expression(c);
         expect(c, b';');
-        take(c, k, true);
+        // Ім'я стає видимим лише після виразу: let x = x + 1 бачить старе x.
+        let slot = declare(c, k);
+        pop_eax(c);
+        store(c, slot_offset(slot));
     } else if is(c, b"while   ", 5) {
         advance(c);
-        println!("for (;;) {{");
+        let top = c.length;
         expression(c);
-        println!("if (!pop()) break;");
+        let out = unless(c);
         block(c);
-        println!("}}");
+        put(c, b'\xE9');
+        jump_to(c, top);
+        patch(c, out, c.length);
     } else if is(c, b"if      ", 2) {
         branch(c);
     } else if is(c, b"return  ", 6) {
         advance(c);
         if !sign(c, b';') {
             expression(c);
+            pop_eax(c);
         }
         expect(c, b';');
-        println!("return;");
+        leave(c);
     } else if is(c, b"println ", 7) {
         advance(c);
         expect(c, b'!');
@@ -398,43 +729,28 @@ fn statement(c: &mut C) {
         expression(c);
         expect(c, b')');
         expect(c, b';');
-        println!("printf(\"%u\\n\", (unsigned)pop());");
+        pop_eax(c);
+        put(c, b'\xE8');
+        jump_to(c, c.print);
     } else {
         let k = name(c);
         if c.failed {
         } else if sign(c, b'(') {
-            arguments(c);
+            call(c, k);
             expect(c, b';');
-            put_name(c, b'f', k);
-            put(c, b'(');
-            put(c, b')');
-            put(c, b';');
-            flush(c);
         } else if sign(c, b'=') {
             advance(c);
             expression(c);
             expect(c, b';');
-            take(c, k, false);
+            assign(c, k);
         } else if double(c, b'+', b'=') || double(c, b'-', b'=') {
             let op = c.t[c.start[c.at]];
             advance(c);
-            put(c, b'p');
-            put(c, b'u');
-            put(c, b's');
-            put(c, b'h');
-            put(c, b'(');
-            put_name(c, b'v', k);
-            put(c, b')');
-            put(c, b';');
-            flush(c);
+            value_of(c, k);
             expression(c);
             expect(c, b';');
-            if op == b'+' {
-                println!("add();");
-            } else {
-                println!("sub();");
-            }
-            take(c, k, false);
+            arithmetic(c, op);
+            assign(c, k);
         } else {
             refuse(c);
         }
@@ -444,53 +760,58 @@ fn statement(c: &mut C) {
 fn branch(c: &mut C) {
     advance(c);
     expression(c);
-    println!("if (pop())");
+    let other = unless(c);
     block(c);
     if is(c, b"else    ", 4) {
         advance(c);
-        println!("else {{");
+        put(c, b'\xE9');
+        let end = hole(c);
+        patch(c, other, c.length);
         if is(c, b"if      ", 2) {
             branch(c);
         } else {
             block(c);
         }
-        println!("}}");
+        patch(c, end, c.length);
+    } else {
+        patch(c, other, c.length);
     }
 }
 
 fn block(c: &mut C) {
     assert!(c.depth < 200);
     c.depth += 1;
+    let visible = c.local_count;
     expect(c, b'{');
-    println!("{{");
     while !sign(c, b'}') && c.at < c.count {
         statement(c);
     }
     expect(c, b'}');
-    println!("}}");
+    c.local_count = visible;
     c.depth -= 1;
 }
 
-fn header(c: &mut C, k: usize) {
-    println!("static void");
-    put_name(c, b'f', k);
-    flush(c);
-    println!("(void)");
-}
-
-// Параметри лежать на стеку в порядку запису, тож знімаємо їх з останнього.
+// Параметри лежать над адресою повернення: останній - найближчий.
 fn function(c: &mut C) {
-    let mut parameters = [0usize; 16];
-    let mut count = 0usize;
     advance(c);
     let k = name(c);
-    header(c, k);
-    println!("{{");
+    let mut i = 0usize;
+    while i < c.function_count {
+        if same(c, c.functions[i], k) {
+            c.addresses[i] = c.length;
+        }
+        i += 1;
+    }
+    put(c, b'\x55'); // push rbp
+    put3(c, b'\x48', b'\x89', b'\xE5'); // mov rbp, rsp
+    put3(c, b'\x48', b'\x81', b'\xEC'); // sub rsp, кадр
+    let frame = hole(c);
+    c.local_count = 0;
+    c.most_locals = 0;
     expect(c, b'(');
     while !sign(c, b')') && c.at < c.count {
-        assert!(count < 16);
-        parameters[count] = name(c);
-        count += 1;
+        let parameter = name(c);
+        declare(c, parameter);
         expect(c, b':');
         kind_of(c);
         if sign(c, b',') {
@@ -502,62 +823,116 @@ fn function(c: &mut C) {
         advance(c);
         kind_of(c);
     }
-    while count > 0 {
-        count -= 1;
-        take(c, parameters[count], true);
+    let count = c.local_count;
+    let mut p = 0usize;
+    while p < count {
+        load(c, 16 + 8 * system::u32_from_usize(count - 1 - p));
+        store(c, slot_offset(p));
+        p += 1;
     }
     block(c);
-    println!("}}");
+    leave(c);
+    let end = c.length;
+    c.length = frame;
+    put_number(c, 8 * system::u32_from_usize(c.most_locals), 4);
+    c.length = end;
 }
 
-fn constant(c: &mut C) {
-    advance(c);
-    let k = name(c);
-    expect(c, b':');
-    kind_of(c);
-    expect(c, b'=');
-    println!("static uint32_t");
-    put_name(c, b'v', k);
-    flush(c);
-    if c.kind[c.at] == NUMBER && c.span[c.at] <= 9 {
-        println!("=");
-        put_token(c, c.at);
-        flush(c);
-        println!(";");
-        advance(c);
-    } else {
-        refuse(c);
-    }
-    expect(c, b';');
-}
-
-// Спершу оголошення всіх процедур: у C кличуть лише вже названу.
+// Імена сталих і процедур потрібні наперед: їх можна вживати вище за оголошення.
 fn declarations(c: &mut C) {
     let mut k = 0usize;
-    while k + 1 < c.count {
+    while k + 1 < c.count && !c.failed {
         if is_text(c, k, b"fn      ", 2) {
-            header(c, k + 1);
-            println!(";");
+            assert!(c.function_count < 256);
+            let i = c.function_count;
+            c.functions[i] = k + 1;
+            c.function_count += 1;
+        } else if is_text(c, k, b"const   ", 5) {
+            // const ІМ'Я : тип = число ;
+            c.at = k + 2;
+            expect(c, b':');
+            kind_of(c);
+            expect(c, b'=');
+            if c.kind[c.at] == NUMBER {
+                let value = number(c);
+                assert!(c.constant_count < 256);
+                let i = c.constant_count;
+                c.constants[i] = k + 1;
+                c.values[i] = value;
+                c.constant_count += 1;
+                expect(c, b';');
+            } else {
+                refuse(c);
+            }
         }
         k += 1;
     }
+    if !c.failed {
+        c.at = 0;
+    }
 }
 
-fn prelude() {
-    println!("#include <stdint.h>");
-    println!("#include <stdio.h>");
-    println!("#include <stdlib.h>");
-    println!("static uint32_t s[4096]; static unsigned sp;");
-    println!("static void stop(const char *why) {{ fprintf(stderr, \"panicked: %s\\n\", why); exit(101); }}");
-    println!("static void push(uint32_t x) {{ if (sp >= 4096) stop(\"stack\"); s[sp++] = x; }}");
-    println!("static uint32_t pop(void) {{ return s[--sp]; }}");
-    println!("static void add(void) {{ uint32_t b = pop(), a = pop(); if (a > UINT32_MAX - b) stop(\"add overflow\"); push(a + b); }}");
-    println!("static void sub(void) {{ uint32_t b = pop(), a = pop(); if (a < b) stop(\"sub overflow\"); push(a - b); }}");
-    println!("static void mul(void) {{ uint32_t b = pop(), a = pop(); if ((uint64_t)a * b > UINT32_MAX) stop(\"mul overflow\"); push(a * b); }}");
-    println!("static void div_(void) {{ uint32_t b = pop(), a = pop(); if (!b) stop(\"divide by zero\"); push(a / b); }}");
-    println!("static void rem_(void) {{ uint32_t b = pop(), a = pop(); if (!b) stop(\"remainder by zero\"); push(a % b); }}");
-    println!("static void not_(void) {{ push(!pop()); }}");
-    println!("#define OP(o) do {{ uint32_t b = pop(), a = pop(); push(a o b); }} while (0)");
+// Кожен виклик дістає адресу своєї процедури.
+fn link(c: &mut C) {
+    let mut i = 0usize;
+    while i < c.call_count && !c.failed {
+        let mut j = 0usize;
+        while j < c.function_count && !same(c, c.functions[j], c.called[i]) {
+            j += 1;
+        }
+        if j < c.function_count {
+            patch(c, c.calls[i], c.addresses[j]);
+        } else {
+            c.at = c.called[i];
+            refuse(c);
+        }
+        i += 1;
+    }
+}
+
+fn program(c: &mut C) {
+    elf_header(c);
+    // Вхід: викликати main і вийти з кодом 0.
+    put(c, b'\xE8');
+    let start = hole(c);
+    set_edi(c, 0);
+    set_eax(c, 60);
+    syscall(c);
+    c.add_stop = stop_routine(c, 0, 23);
+    c.sub_stop = stop_routine(c, 23, 23);
+    c.mul_stop = stop_routine(c, 46, 23);
+    c.div_stop = stop_routine(c, 69, 25);
+    print_routine(c);
+    declarations(c);
+    let mut main_at = 0usize;
+    while c.at < c.count {
+        if is(c, b"const   ", 5) {
+            while !sign(c, b';') && c.at < c.count {
+                advance(c);
+            }
+            expect(c, b';');
+        } else if is(c, b"fn      ", 2) {
+            if is_text(c, c.at + 1, b"main    ", 4) {
+                main_at = c.length;
+            }
+            function(c);
+        } else {
+            refuse(c);
+        }
+    }
+    link(c);
+    if main_at == 0 {
+        refuse(c);
+    } else {
+        patch(c, start, main_at);
+    }
+    let size = system::u32_from_usize(c.length);
+    let end = c.length;
+    c.length = 96;
+    put_number(c, size, 4);
+    c.length = 104;
+    put_number(c, size, 4);
+    c.length = end;
 }
 
 fn main() {
@@ -574,19 +949,28 @@ fn main() {
         depth: 0,
         out: [0u8; 65536],
         length: 0,
+        locals: [0usize; 256],
+        local_count: 0,
+        most_locals: 0,
+        constants: [0usize; 256],
+        values: [0u32; 256],
+        constant_count: 0,
+        functions: [0usize; 256],
+        addresses: [0usize; 256],
+        function_count: 0,
+        calls: [0usize; 2048],
+        called: [0usize; 2048],
+        call_count: 0,
+        print: 0,
+        add_stop: 0,
+        sub_stop: 0,
+        mul_stop: 0,
+        div_stop: 0,
     };
     c.n = read_stdin(&mut c.t);
     tokenize(&mut c);
-    prelude();
-    declarations(&mut c);
-    while c.at < c.count {
-        if is(&c, b"const   ", 5) {
-            constant(&mut c);
-        } else if is(&c, b"fn      ", 2) {
-            function(&mut c);
-        } else {
-            refuse(&mut c);
-        }
+    program(&mut c);
+    if !c.failed {
+        write_stdout(&c.out, c.length);
     }
-    println!("int main(void) {{ f_main(); return 0; }}");
 }

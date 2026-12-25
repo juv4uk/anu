@@ -423,60 +423,96 @@ fn difference(a: u32, b: u32) -> u32 {
         return b - a;
     }
 }
+fn factorial(n: u32) -> u32 {
+    if n <= 1 {
+        return 1;
+    }
+    return n * factorial(n - 1);
+}
+fn three(a: u32, b: u32, c: u32) {
+    println!("{}", a * 100 + b * 10 + c);
+}
 fn main() {
     let mut i = 0u32;
     while i < TOP {
         if is_prime(i) && !(i == 7) || i == 1 {
+            let i = i + LATER;
             println!("{}", i);
         }
         i += 1;
     }
+    three(1, 2, 3);
+    println!("{}", factorial(12));
     println!("{}", difference(3, 10) * 100 / 7);
+    println!("{}", 0u32);
+    println!("{}", 4294967295u32);
     let big = 4294967290u32;
     println!("{}", big + difference(10, 1));
 }
+const LATER: u32 = 1000;
 """
 
+# Кожна з цих програм мусить зупинитися.
+STOPS = [("sub", "1u32 - 2"), ("mul", "65536u32 * 65536"), ("divide", "1u32 / 0"), ("divide", "1u32 % 0")]
 
-def c_compiler(folder):
-    """Компілятор C, що справді збирає програму з stdio.h, або None."""
-    probe = os.path.join(folder, "probe.c")
-    with open(probe, "w", encoding="utf-8") as target:
-        target.write("#include <stdio.h>\nint main(void) { return 0; }\n")
-    for name in filter(None, [os.environ.get("CC"), "cc", "gcc", "clang", "tcc"]):
-        path = shutil.which(name)
-        if path and not subprocess.run([path, "-o", probe + ".exe", probe], capture_output=True).returncode:
-            return path
+
+def linux_runner(folder):
+    """Чим запустити програму Linux: [] на Linux, wsl на Windows, або None."""
+    if sys.platform.startswith("linux"):
+        return []
+    if shutil.which("wsl") and not subprocess.run(["wsl", "--exec", "true"], capture_output=True).returncode:
+        return ["wsl", "--exec"]
     return None
 
 
 def own_compiler():
-    """core/15-compiler.anu перекладає пробу в C; вона мусить поводитися, як зібрана компілятором Rust."""
+    """core/15-compiler.anu пише програму x86-64; вона мусить поводитися, як зібрана компілятором Rust."""
     with tempfile.TemporaryDirectory() as folder:
         compiler, message = core.build(read(os.path.join(HERE, "core", "15-compiler.anu")), folder)
         if not compiler:
             report("компілятор ядром", "не компілюється: " + message.strip()[:300])
             return
         code, out, err = core.run(compiler, b"fn main() { let x = 1u64; }", timeout=60)
-        report("компілятор ядром відмовляє в тому, чого не вміє", "" if b"#error" in out else repr(out[-200:]))
-        cc = c_compiler(folder)
-        if not cc:
-            print("пропущено компілятор ядром: нема компілятора C (змінна CC)")
-            return
-        code, out, err = core.run(compiler, FOR_COMPILER.encode(), timeout=60)
-        source, program = os.path.join(folder, "out.c"), os.path.join(folder, "translated.exe")
-        with open(source, "wb") as target:
-            target.write(out)
-        built = subprocess.run([cc, "-o", program, source], capture_output=True)
-        os.mkdir(os.path.join(folder, "reference"))
-        reference, message = core.build(FOR_COMPILER, os.path.join(folder, "reference"))
-        if code or built.returncode or not reference:
-            report("компілятор ядром", (built.stderr.decode("utf-8", "replace") or message)[:300])
-            return
-        want, got = core.run(reference, b"", timeout=60), core.run(program, b"", timeout=60)
-        same = (got[0], got[1].split()) == (want[0], want[1].split()) and "add overflow" in got[2]
-        report("перекладене в C поводиться як зібране rustc чи Rattle",
-               "" if same else f"коди {got[0]} і {want[0]}, вивід {got[1][:100]!r} і {want[1][:100]!r}")
+        report("компілятор ядром відмовляє в тому, чого не вміє",
+               "" if out.startswith(b"not yet supported, line 1") else repr(out[:100]))
+        runner = linux_runner(folder)
+
+        def both(name, source):
+            """(код, рядки, stderr) від свого компілятора й від еталонного, або None."""
+            place = os.path.join(folder, name)
+            os.mkdir(place)
+            reference, message = core.build(source, place)
+            code, out, err = core.run(compiler, source.encode(), timeout=60)
+            if code or not out.startswith(b"\x7fELF") or not reference:
+                report("компілятор ядром " + name, (message or err or out[:100].decode("utf-8", "replace"))[:300])
+                return None
+            program = os.path.join(place, "translated")
+            with open(program, "wb") as target:
+                target.write(out)
+            os.chmod(program, 0o755)
+            if runner is None:
+                return None
+            if runner:
+                program = "/mnt/" + program[0].lower() + program[2:].replace("\\", "/")
+            done = subprocess.run(runner + [program], capture_output=True, timeout=60)
+            want = core.run(reference, b"", timeout=60)
+            return ((done.returncode, done.stdout.split(), done.stderr.decode("utf-8", "replace")),
+                    (want[0], want[1].split(), want[2]))
+
+        programs = [("main", "add", FOR_COMPILER)]
+        programs += [(f"stop{n}", word, f"fn main() {{\n    println!(\"{{}}\", {what});\n}}\n")
+                     for n, (word, what) in enumerate(STOPS)]
+        wrong = []
+        for name, word, source in programs:
+            said = both(name, source)
+            if said:
+                (code, lines, err), (want_code, want_lines, _) = said
+                if (code, lines) != (want_code, want_lines) or word not in err:
+                    wrong.append(f"{name}: коди {code} і {want_code}, вивід {lines[-3:]} і {want_lines[-3:]}, {err[:80]!r}")
+        if runner is None:
+            print("пропущено запуск зібраного компілятором ядром: нема Linux (на Windows - WSL)")
+        else:
+            report("машинний код поводиться як зібране rustc чи Rattle", "; ".join(wrong))
 
 
 def self_checker():
