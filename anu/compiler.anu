@@ -92,6 +92,8 @@ struct C {
     functions: [usize; 256],
     addresses: [usize; 256],
     results: [u32; 256],
+    // довжина масиву в результаті процедури; 0 - результат не масив
+    results_length: [u32; 256],
     // скільки параметрів у процедури й тип результату тієї, що компілюється
     arity: [u32; 256],
     // Параметри всіх процедур підряд: тип, довжина масиву і як передають:
@@ -127,6 +129,7 @@ struct C {
     import_from: [u8; 64],
     import_count: usize,
     result: u32,
+    result_length: u32,
     function_count: usize,
     calls: [usize; 4096],
     called: [usize; 4096],
@@ -1536,7 +1539,7 @@ fn function_type_of(c: &C, f: usize) -> u32 {
     let mut i = 0usize;
     while i < c.function_type_count {
         let mut same_type = c.function_type_arity[i] == c.arity[f]
-            && c.function_type_results[i] == c.results[f];
+            && c.function_type_results[i] == c.results[f] && c.results_length[f] == 0;
         let mut p = 0u32;
         while p < c.arity[f] && same_type {
             let actual = c.first[f] + system::usize_from_u32(p);
@@ -1617,7 +1620,7 @@ fn call(c: &mut C, k: usize) {
                 let copy = declare(c, k, kind, 0, false);
                 c.local_count -= 1;
                 pop(c);
-                copy_from_rax(c, copy, kind);
+                copy_from_rax(c, copy, kind, 0);
                 put3(c, b'\x48', b'\x8D', b'\x85');
                 put_number(c, slot_offset(c, copy), 4);
                 push(c);
@@ -1835,6 +1838,12 @@ fn primary(c: &mut C) -> u32 {
         }
         call(c, k);
         push(c);
+        if c.results_length[i] != 0 {
+            c.address_kind = c.results[i];
+            c.address_length = c.results_length[i];
+            c.address_mode = 0;
+            return ADDRESS;
+        }
         return c.results[i];
     }
     let slot = find_local(c, c.start[k], c.span[k]);
@@ -2513,10 +2522,14 @@ fn define(c: &mut C) {
         return;
     }
     let called = find_function(c, c.at);
-    if c.kind[c.at] == NAME && called < c.function_count && c.results[called] >= STRUCT && mark(c, c.at + 1, b'(') {
+    if c.kind[c.at] == NAME && called < c.function_count
+        && (c.results[called] >= STRUCT || c.results_length[called] != 0) && mark(c, c.at + 1, b'(') {
         let result = c.results[called];
         need(c, kind, result);
-        define_from_call(c, k, result);
+        if want != 0 && want != c.results_length[called] {
+            refuse(c);
+        }
+        define_from_call(c, k, result, c.results_length[called]);
         return;
     }
     let array = sign(c, b'[');
@@ -2643,6 +2656,10 @@ fn assignment(c: &mut C, k: usize) {
 // return запису: у rax - адреса його байтів у кадрі цієї процедури. Той, хто
 // викликав, копіює їх до себе одразу, перш ніж щось ляже на стек.
 fn return_struct(c: &mut C) {
+    if c.result_length != 0 {
+        return_array(c);
+        return;
+    }
     let local = find_local(c, c.start[c.at], c.span[c.at]);
     if c.kind[c.at] == NAME && find_struct(c, c.at) < c.struct_count && mark(c, c.at + 1, b'{') {
         // return Запис { ... }; - спершу тимчасова змінна
@@ -2667,6 +2684,84 @@ fn return_struct(c: &mut C) {
     }
 }
 
+// return масиву: у rax - адреса його байтів у кадрі цієї процедури. Той, хто
+// викликав, копіює їх до себе одразу, так само як для запису.
+fn return_array(c: &mut C) {
+    let local = find_local(c, c.start[c.at], c.span[c.at]);
+    if local < 256 && !c.by_reference[local] && c.local_types[local] == c.result
+        && c.local_lengths[local] == c.result_length && mark(c, c.at + 1, b';') {
+        address_of(c, local);
+        advance(c);
+        expect(c, b';');
+    } else if sign(c, b'[') {
+        return_array_literal(c);
+    } else {
+        // лише вираз-масив: адреса з довжиною результату, не посилання
+        let kind = expression(c);
+        if kind != ADDRESS || c.address_mode != 0 || c.address_kind != c.result || c.address_length != c.result_length {
+            refuse(c);
+        }
+        pop(c);
+        expect(c, b';');
+    }
+}
+
+// return [v; N]; або return [a, b, c]; - тимчасова змінна в цьому кадрі.
+fn return_array_literal(c: &mut C) {
+    let open = c.at;
+    advance(c);
+    let first = expression(c);
+    need(c, c.result, first);
+    if sign(c, b';') {
+        expect(c, b';');
+        let length = length_of(c);
+        expect(c, b']');
+        expect(c, b';');
+        if length != c.result_length {
+            refuse(c);
+            return;
+        }
+        let slot = declare(c, open, c.result, length, false);
+        put3(c, b'\x48', b'\x8D', b'\x85');
+        put_number(c, slot_offset(c, slot), 4);
+        push(c);
+        fill(c, c.result, length);
+        address_of(c, slot);
+        return;
+    }
+    let mut kind = first;
+    let mut length = 1u32;
+    while sign(c, b',') {
+        advance(c);
+        if !sign(c, b']') {
+            let found = expression(c);
+            if kind == ANY {
+                kind = found;
+            } else {
+                need(c, kind, found);
+            }
+            length += 1;
+        }
+    }
+    expect(c, b']');
+    expect(c, b';');
+    if kind == ANY || kind >= STRUCT || length != c.result_length {
+        refuse(c);
+        return;
+    }
+    let slot = declare(c, open, c.result, length, false);
+    let size = element_size(c, c.result);
+    let mut i = length;
+    while i > 0 {
+        i -= 1;
+        put3(c, b'\x48', b'\x8D', b'\x85');
+        put_number(c, negative(c.offsets[slot] - i * size), 4);
+        put(c, b'\x59');
+        move_to(c, c.result);
+    }
+    address_of(c, slot);
+}
+
 // lea rax, [змінна]
 fn address_of(c: &mut C, slot: usize) {
     put3(c, b'\x48', b'\x8D', b'\x85');
@@ -2674,21 +2769,25 @@ fn address_of(c: &mut C, slot: usize) {
 }
 
 // let x = процедура(...); із записом у результаті: байти копіюються в нову змінну.
-fn define_from_call(c: &mut C, k: usize, kind: u32) {
+fn define_from_call(c: &mut C, k: usize, kind: u32, length: u32) {
     let f = name(c);
     call(c, f);
     expect(c, b';');
-    let slot = declare(c, k, kind, 0, false);
-    copy_from_rax(c, slot, kind);
+    let slot = declare(c, k, kind, length, false);
+    copy_from_rax(c, slot, kind, length);
 }
 
 // Запис за адресою в rax - у змінну slot.
-fn copy_from_rax(c: &mut C, slot: usize, kind: u32) {
+fn copy_from_rax(c: &mut C, slot: usize, kind: u32, length: u32) {
     put3(c, b'\x48', b'\x89', b'\xC6'); // mov rsi, rax
     put3(c, b'\x48', b'\x8D', b'\xBD'); // lea rdi, [rbp+..]
     put_number(c, slot_offset(c, slot), 4);
     put(c, b'\xB9'); // mov ecx, розмір
-    put_number(c, element_size(c, kind), 4);
+    let mut size = element_size(c, kind);
+    if length != 0 {
+        size = size * length;
+    }
+    put_number(c, size, 4);
     put2(c, b'\xF3', b'\xA4'); // rep movsb
 }
 
@@ -2708,7 +2807,7 @@ fn statement(c: &mut C) {
         branch(c);
     } else if is(c, b"return  ", 6) {
         advance(c);
-        if c.result >= STRUCT && c.result < ADDRESS {
+        if (c.result >= STRUCT && c.result < ADDRESS) || c.result_length != 0 {
             return_struct(c);
         } else {
             if !sign(c, b';') {
@@ -2853,14 +2952,12 @@ fn function(c: &mut C) {
     }
     expect(c, b')');
     c.result = ANY;
+    c.result_length = 0;
     if double(c, b'-', b'>') {
         advance(c);
         read_type(c);
         c.result = c.type_kind;
-        // масивів у результаті compiler.anu ще не вміє
-        if c.type_length != 0 {
-            refuse(c);
-        }
+        c.result_length = c.type_length;
     }
     let count = c.local_count;
     let mut p = 0usize;
@@ -2869,7 +2966,7 @@ fn function(c: &mut C) {
         let kind = c.local_types[p];
         if !c.by_reference[p] && kind >= STRUCT && !is_function_kind(kind) {
             // прийшла адреса: запис копіюється до себе
-            copy_from_rax(c, p, kind);
+            copy_from_rax(c, p, kind, 0);
         } else {
             store_slot(c, slot_offset(c, p));
         }
@@ -3109,6 +3206,7 @@ fn signatures(c: &mut C) {
             advance(c);
             read_type(c);
             c.results[f] = c.type_kind;
+            c.results_length[f] = c.type_length;
         }
         f += 1;
     }
@@ -3250,6 +3348,7 @@ fn main() {
         functions: [0usize; 256],
         addresses: [0usize; 256],
         results: [0u32; 256],
+        results_length: [0u32; 256],
         arity: [0u32; 256],
         first: [0usize; 256],
         parameter_kinds: [0u32; 1024],
@@ -3277,6 +3376,7 @@ fn main() {
         import_from: [0u8; 64],
         import_count: 0,
         result: 0,
+        result_length: 0,
         function_count: 0,
         calls: [0usize; 4096],
         called: [0usize; 4096],

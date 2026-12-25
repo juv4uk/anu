@@ -747,7 +747,6 @@ MUST_REFUSE = [
     ("копія масиву", "fn main() { let a = [1u32; 3]; let b = a; }"),
     ("запис крізь &", "fn f(x: &u32) { *x = 5u32; } fn main() {}"),
     ("& у &mut", "fn f(x: &mut u32) {} fn g(y: &u32) { f(y); } fn main() {}"),
-    ("масив у результаті", "fn f() -> [u32; 2] { return [1u32; 2]; } fn main() {}"),
     ("u32 у u8", "fn main() { let x: u8 = 300u32; }"),
     ("літерал не вміщується", "fn main() { let x = 300u8; }"),
     ("u8 + u32", "fn main() { let a = 1u8; let b = 2u32; let s = a + b; }"),
@@ -1019,6 +1018,30 @@ fn main() {
 """
 
 
+# Масив у результаті: літерал, локальна змінна, виклик із виклику.
+ARRAY_RESULT = """fn pair(x: u32) -> [u32; 2] {
+    return [x, x + 1u32];
+}
+fn four() -> [u32; 4] {
+    return [7u32; 4];
+}
+fn same(x: u32) -> [u32; 2] {
+    let a: [u32; 2] = [x; 2];
+    return a;
+}
+fn through(x: u32) -> [u32; 2] {
+    return same(x);
+}
+fn main() {
+    let a = pair(3);
+    let b: [u32; 2] = through(9);
+    let c = four();
+    println!("{} {} {} {}", a[0], a[1], b[0], b[1]);
+    println!("{} {} {}", c[0], c[3], c[1] + c[2]);
+}
+"""
+
+
 def own_compiler():
     """compiler.anu пише програму x86-64; вона мусить поводитися, як зібрана компілятором Rust."""
     with tempfile.TemporaryDirectory() as folder:
@@ -1032,7 +1055,7 @@ def own_compiler():
         if not compiler:
             report("компілятор ядром", "не компілюється: " + message.strip()[:300])
             return
-        code, out, err = core.run(compiler, b"fn f() -> [u32; 2] { return [0u32; 2]; } fn main() {}", timeout=60)
+        code, out, err = core.run(compiler, b"fn main() { let a = [[1u32; 2]; 2]; }", timeout=60)
         report("компілятор ядром відмовляє в тому, чого не вміє",
                "" if out.startswith(b"not yet supported, line 1") else repr(out[:100]))
         wrong = []
@@ -1129,6 +1152,7 @@ def own_compiler():
         programs.append(("read-references", "", READ_REFERENCES))
         programs.append(("modules", "", MODULES))
         programs.append(("results", "", RESULTS))
+        programs.append(("array-result", "", ARRAY_RESULT))
         programs.append(("core-structs", "", read(structs_source)))
         programs.append(("fn-parameter", "", read(fn_source)))
         programs.append(("derived-copy", "", COPY_STRUCT))
