@@ -507,7 +507,8 @@ def own_compiler():
             said = both(name, source)
             if said:
                 (code, lines, err), (want_code, want_lines, _) = said
-                if (code, lines) != (want_code, want_lines) or word not in err:
+                # rustc зупиняється з кодом 101, Rattle - сигналом; наш завжди 101, коли еталон не 0
+                if (code, lines) != (101 if want_code else 0, want_lines) or word not in err:
                     wrong.append(f"{name}: коди {code} і {want_code}, вивід {lines[-3:]} і {want_lines[-3:]}, {err[:80]!r}")
         if runner is None:
             print("пропущено запуск зібраного компілятором ядром: нема Linux (на Windows - WSL)")
