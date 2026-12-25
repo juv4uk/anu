@@ -600,6 +600,16 @@ fn main() {
 
 # Програми, які rustc приймає, а compiler.anu мовчки зібрав би інакше: мусить відмовити.
 MUST_REFUSE = [
+    ("число замість &mut", "fn f(x: &mut u64) {} fn main() { f(5u64); }"),
+    ("& замість &mut", "fn f(x: &mut u64) {} fn main() { let mut n = 1u64; f(&n); }"),
+    ("інший тип за &mut", "fn f(x: &mut u64) {} fn main() { let mut n = 1u32; f(&mut n); }"),
+    ("посилання замість числа", "fn f(x: u64) {} fn g(x: &mut u64) { f(x); } fn main() {}"),
+    ("u32 замість u8", "fn f(x: u8) {} fn main() { f(5u32); }"),
+    ("літерал замість bool", "fn f(x: bool) {} fn main() { f(1); }"),
+    ("масив без &", "fn f(a: &[u32; 3]) {} fn main() { let a = [1u32; 3]; f(a); }"),
+    ("масив іншої довжини", "fn f(a: &[u32; 3]) {} fn main() { let a = [1u32; 4]; f(&a); }"),
+    ("інший запис", "struct A { x: u32 } struct B { x: u32 } fn f(a: &A) {} fn main() { let b = B { x: 1u32 }; f(&b); }"),
+    ("малий буфер читання", "use system::read_stdin; fn main() { let mut a = [0u8; 16]; let n = read_stdin(&mut a); }"),
     ("посилання як число", "fn f(x: &mut u64) -> u64 { return x + 1; } fn main() {}"),
     ("запис у посилання без *", "fn f(x: &mut u64) { x = 5u64; } fn main() {}"),
     ("* не на посиланні", "fn main() { let mut x = 1u32; *x = 2u32; }"),

@@ -86,6 +86,17 @@ struct C {
     results: [u32; 256],
     // скільки параметрів у процедури й тип результату тієї, що компілюється
     arity: [u32; 256],
+    // Параметри всіх процедур підряд: тип, довжина масиву і як передають:
+    // 0 - значенням, 1 - &, 2 - &mut. first - перший параметр процедури.
+    first: [usize; 256],
+    parameter_kinds: [u32; 1024],
+    parameter_lengths: [u32; 1024],
+    parameter_modes: [u8; 1024],
+    parameter_count: usize,
+    // На що вказує остання взята адреса; mode 0 - це не посилання.
+    address_kind: u32,
+    address_length: u32,
+    address_mode: u8,
     result: u32,
     function_count: usize,
     calls: [usize; 4096],
@@ -1022,7 +1033,9 @@ fn text_value(c: &mut C) -> u32 {
     put(c, b'\xE9');
     let over = hole(c);
     let at = c.length;
-    data(c, c.at);
+    c.address_kind = U8;
+    c.address_length = data(c, c.at);
+    c.address_mode = 1;
     advance(c);
     here(c, over);
     push_value(c, address(at));
@@ -1054,6 +1067,12 @@ fn borrow(c: &mut C) -> u32 {
         need_writable(c, k, false);
     }
     place(c, k);
+    c.address_kind = c.type_kind;
+    c.address_length = c.type_length;
+    c.address_mode = 1;
+    if mutable {
+        c.address_mode = 2;
+    }
     return ADDRESS;
 }
 
@@ -1063,6 +1082,29 @@ fn scalar_reference(c: &C, k: usize) -> bool {
     return slot < 256 && c.by_reference[slot] && c.local_lengths[slot] == 0 && c.local_types[slot] < STRUCT;
 }
 
+// Буфер для system: &[u8; 262144], а для читання - &mut.
+fn buffer(c: &mut C, mode: u8) {
+    borrow(c);
+    if c.address_kind != U8 || c.address_length != 262144 || c.address_mode < mode {
+        refuse(c);
+    }
+}
+
+// Аргумент мусить бути тим, чого чекає параметр i: інакше процедура читала б
+// число як адресу чи чужу пам'ять.
+fn argument(c: &mut C, i: usize, got: u32) {
+    let kind = c.parameter_kinds[i];
+    let mode = c.parameter_modes[i];
+    if mode == 0 {
+        need(c, kind, got);
+        if kind == BOOL && got == ANY {
+            refuse(c);
+        }
+    } else if got != ADDRESS || c.address_mode < mode || c.address_kind != kind || c.address_length != c.parameter_lengths[i] {
+        refuse(c);
+    }
+}
+
 // Процедури модуля system; імʼя вже прочитане.
 fn builtin(c: &mut C, k: usize) -> u32 {
     let length = c.span[k];
@@ -1070,29 +1112,32 @@ fn builtin(c: &mut C, k: usize) -> u32 {
     expect(c, b'(');
     let mut result = ANY;
     if length == 10 && first == b'r' {
-        borrow(c);
+        buffer(c, 2);
         put(c, b'\x5E'); // pop rsi
         put(c, b'\xE8');
         jump_to(c, c.read);
         push(c);
         result = USIZE;
     } else if length == 12 && first == b'w' {
-        borrow(c);
+        buffer(c, 1);
         expect(c, b',');
-        expression(c);
+        let size = expression(c);
+        need(c, USIZE, size);
         put2(c, b'\x5A', b'\x5E'); // pop rdx; pop rsi
         put3(c, b'\x48', b'\x81', b'\xFA'); // cmp rdx, довжина буфера
         put_number(c, 262144, 4);
         jump_if(c, b'\x87', c.bounds_stop); // ja
         write_all(c);
     } else if length == 14 && first == b'u' && c.t[c.start[k] + 1] == b'3' {
-        expression(c);
+        let wide = expression(c);
+        need(c, USIZE, wide);
         put4(c, b'\x48', b'\x8B', b'\x04', b'\x24'); // mov rax, [rsp]
         put4(c, b'\x48', b'\xC1', b'\xE8', b'\x20'); // shr rax, 32
         jump_if(c, b'\x85', c.assert_stop);
         result = U32;
     } else if length == 14 && first == b'u' {
-        expression(c);
+        let narrow = expression(c);
+        need(c, U32, narrow);
         result = USIZE;
     } else {
         refuse(c);
@@ -1104,9 +1149,19 @@ fn builtin(c: &mut C, k: usize) -> u32 {
 // Виклик процедури; аргументи лишаються на стеку, доки вона не повернеться.
 fn call(c: &mut C, k: usize) {
     let mut count = 0u32;
+    let f = find_function(c, k);
+    let mut i = 0usize;
+    if f < c.function_count {
+        i = c.first[f];
+    }
     expect(c, b'(');
     while !sign(c, b')') && c.at < c.count {
-        expression(c);
+        c.address_mode = 0;
+        let got = expression(c);
+        if f < c.function_count && count < c.arity[f] {
+            argument(c, i, got);
+            i += 1;
+        }
         count += 1;
         if sign(c, b',') {
             advance(c);
@@ -1114,7 +1169,6 @@ fn call(c: &mut C, k: usize) {
     }
     expect(c, b')');
     // з іншою кількістю аргументів процедура читала б чужий стек
-    let f = find_function(c, k);
     if f < c.function_count && c.arity[f] != count {
         refuse(c);
     }
@@ -1217,11 +1271,22 @@ fn primary(c: &mut C) -> u32 {
         push_wide(c, c.values[constant]);
         return c.constant_types[constant];
     }
+    let before = c.at;
     place(c, k);
     let kind = c.type_kind;
     // Масив чи запис не читають: далі йде їхня адреса. Посилання на число без *
     // лише передають далі, тож і тут адреса.
     if c.type_length != 0 || kind >= STRUCT || scalar_reference(c, k) {
+        // посиланням це є лише тоді, коли передають далі сам параметр
+        c.address_kind = kind;
+        c.address_length = c.type_length;
+        c.address_mode = 0;
+        if slot < 256 && c.by_reference[slot] && c.at == before {
+            c.address_mode = 1;
+            if c.writable[slot] {
+                c.address_mode = 2;
+            }
+        }
         return ADDRESS;
     }
     load(c, kind);
@@ -2051,6 +2116,43 @@ fn declarations(c: &mut C) {
     }
 }
 
+// Параметри кожної процедури: їх читають, коли всі записи й сталі вже відомі.
+fn signatures(c: &mut C) {
+    let mut f = 0usize;
+    while f < c.function_count && !c.failed {
+        c.at = c.functions[f] + 1;
+        c.first[f] = c.parameter_count;
+        expect(c, b'(');
+        while !sign(c, b')') && c.at < c.count && !c.failed {
+            name(c);
+            expect(c, b':');
+            let mut mode = 0u8;
+            if sign(c, b'&') {
+                advance(c);
+                mode = 1;
+                if is(c, b"mut     ", 3) {
+                    advance(c);
+                    mode = 2;
+                }
+            }
+            read_type(c);
+            assert!(c.parameter_count < 1024);
+            let i = c.parameter_count;
+            c.parameter_kinds[i] = c.type_kind;
+            c.parameter_lengths[i] = c.type_length;
+            c.parameter_modes[i] = mode;
+            c.parameter_count += 1;
+            if sign(c, b',') {
+                advance(c);
+            }
+        }
+        f += 1;
+    }
+    if !c.failed {
+        c.at = 0;
+    }
+}
+
 // Кожен виклик дістає адресу своєї процедури.
 fn link(c: &mut C) {
     let mut i = 0usize;
@@ -2085,6 +2187,7 @@ fn program(c: &mut C) {
     bool_routine(c);
     read_routine(c);
     declarations(c);
+    signatures(c);
     let mut main_at = 0usize;
     while c.at < c.count {
         if is(c, b"fn      ", 2) {
@@ -2168,6 +2271,14 @@ fn main() {
         addresses: [0usize; 256],
         results: [0u32; 256],
         arity: [0u32; 256],
+        first: [0usize; 256],
+        parameter_kinds: [0u32; 1024],
+        parameter_lengths: [0u32; 1024],
+        parameter_modes: [0u8; 1024],
+        parameter_count: 0,
+        address_kind: 0,
+        address_length: 0,
+        address_mode: 0,
         result: 0,
         function_count: 0,
         calls: [0usize; 4096],
