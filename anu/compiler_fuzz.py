@@ -349,7 +349,6 @@ def linux_path(path):
     return "/mnt/" + path[0].lower() + path[2:].replace("\\", "/") if os.name == "nt" else path
 
 
-
 def missing_features(source):
     """Покриття конструкцій, заради яких розширено генератор."""
     required = (
@@ -384,7 +383,7 @@ def compare(count, seed, compiler_command=None):
             place = os.path.join(folder, f"case{number}")
             os.mkdir(place)
             source_path = os.path.join(place, "input.anu")
-            with open(source_path, "w", encoding="utf-8", newline="\\n") as target:
+            with open(source_path, "w", encoding="utf-8", newline="\n") as target:
                 target.write(text)
             try:
                 assembled, _ = core.assemble(source_path)
