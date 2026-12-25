@@ -1,0 +1,25 @@
+fn main() {
+    let mut values = [5u32, 1, 4, 2, 8, 3];
+    let mut i = 0usize;
+
+    while i < 6 {
+        let mut min_index = i;
+        let mut j = i + 1;
+
+        while j < 6 {
+            if values[j] < values[min_index] {
+                min_index = j;
+            }
+            j += 1;
+        }
+
+        if min_index != i {
+            let temp = values[i];
+            values[i] = values[min_index];
+            values[min_index] = temp;
+        }
+        i += 1;
+    }
+
+    println!("{} {} {} {} {} {}", values[0], values[1], values[2], values[3], values[4], values[5]);
+}
