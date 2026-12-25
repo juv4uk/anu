@@ -15,10 +15,11 @@ import tempfile
 import core
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-NUMBERS = ("u8", "u32", "usize")
+NUMBERS = ("u8", "u32", "usize", "u64")
 EDGES = {"u8": (0, 1, 2, 7, 127, 128, 254, 255),
          "u32": (0, 1, 2, 7, 255, 256, 65535, 65536, 2147483648, 4294967295),
-         "usize": (0, 1, 2, 7, 255, 65536, 4294967295)}
+         "usize": (0, 1, 2, 7, 255, 65536, 4294967295),
+         "u64": (0, 1, 7, 4294967295, 4294967296, 9223372036854775808, 18446744073709551615)}
 
 
 class Program:
@@ -59,7 +60,7 @@ class Program:
             return self.leaf(scope, kind)
         if choice < 0.5 and kind != "u8":
             other = "u8" if kind == "usize" else self.r.choice(("u8", "u32"))
-            if kind == "u32" or other != "usize":
+            if kind != other:
                 return f"{kind}::from({self.number(scope, other, depth + 1)})"
         if choice < 0.55 and scope["functions"]:
             fitting = [f for f in scope["functions"] if f[1] == kind]
@@ -154,7 +155,9 @@ class Program:
                     + body + [f"{pad}    {name} += 1;", f"{pad}}}"])
         if choice < 0.83:
             return [f"{pad}assert!({self.truth(scope)} || {self.number(scope, 'u32')} < 4000000000u32);"]
-        names = [v[0] for v in scope["vars"] if v[1] != "bool"]
+        if self.r.random() < 0.15:
+            return [f'{pad}println!("{self.fresh("b")} {{}}", {self.truth(scope)});']
+        names = [v[0] for v in scope["vars"]]
         if names and self.r.random() < 0.4:
             return [f'{pad}println!("{{{self.r.choice(names)}}} {{{{}}}}");']
         return [f'{pad}println!("{self.fresh("p")} {{}}", {self.number(scope, kind)});']
@@ -164,6 +167,7 @@ class Program:
                                 "fn same_u8(x: u8) -> u8 {", "    return x;", "}",
                                 "fn same_u32(x: u32) -> u32 {", "    return x;", "}",
                                 "fn same_usize(x: usize) -> usize {", "    return x;", "}",
+                                "fn same_u64(x: u64) -> u64 {", "    return x;", "}",
                                 "fn bump(s: &mut State, at: usize, by: u32) {",
                                 "    s.cells[at] += by % 100u32;", "    s.total += s.cells[at] % 100u32;", "}"]
         for _ in range(self.r.randint(0, 2)):

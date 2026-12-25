@@ -29,6 +29,7 @@ const BYTES: u8 = 6;
 const ANY: u32 = 0;
 const U32: u32 = 1;
 const U8: u32 = 2;
+// u64 на x86-64 - те саме, що usize: той самий тип.
 const USIZE: u32 = 3;
 const BOOL: u32 = 4;
 const STRUCT: u32 = 5;
@@ -64,7 +65,7 @@ struct C {
     most_used: u32,
     // Сталі: число або адреса байтів у самій програмі (тоді довжина не 0).
     constants: [usize; 256],
-    values: [u32; 256],
+    values: [usize; 256],
     constant_types: [u32; 256],
     constant_lengths: [u32; 256],
     constant_count: usize,
@@ -88,6 +89,7 @@ struct C {
     type_kind: u32,
     type_length: u32,
     print: usize,
+    print_bool: usize,
     read: usize,
     add_stop: usize,
     sub_stop: usize,
@@ -376,6 +378,18 @@ fn push_value(c: &mut C, value: u32) {
     push(c);
 }
 
+// Число, що не вміщується в 32 біти, потребує mov rax, imm64.
+fn push_wide(c: &mut C, value: usize) {
+    if value < 4294967296 {
+        push_value(c, system::u32_from_usize(value));
+    } else {
+        put2(c, b'\x48', b'\xB8');
+        put_number(c, system::u32_from_usize(value % 4294967296), 4);
+        put_number(c, system::u32_from_usize(value / 4294967296), 4);
+        push(c);
+    }
+}
+
 fn test_rax(c: &mut C) {
     put3(c, b'\x48', b'\x85', b'\xC0');
 }
@@ -485,6 +499,28 @@ fn print_routine(c: &mut C) {
     set_edi(c, 1);
     syscall(c);
     put4(c, b'\x48', b'\x83', b'\xC4', b'\x20'); // add rsp, 32
+    put(c, b'\xC3');
+}
+
+// Надрукувати true чи false за значенням у rax.
+fn bool_routine(c: &mut C) {
+    let words = c.length + 2;
+    put2(c, b'\xEB', b'\x09'); // jmp за слова
+    put4(c, b't', b'r', b'u', b'e');
+    put(c, b'f');
+    put4(c, b'a', b'l', b's', b'e');
+    c.print_bool = c.length;
+    put(c, b'\xBE'); // mov esi, "true"
+    put_number(c, address(words), 4);
+    set_edx(c, 4);
+    test_rax(c);
+    put2(c, b'\x75', b'\x0A'); // jnz написати
+    put(c, b'\xBE'); // mov esi, "false"
+    put_number(c, address(words + 4), 4);
+    set_edx(c, 5);
+    set_eax(c, 1); // написати
+    set_edi(c, 1);
+    syscall(c);
     put(c, b'\xC3');
 }
 
@@ -646,7 +682,7 @@ fn type_at(c: &C, k: usize) -> u32 {
         return U32;
     } else if is_text(c, k, b"u8      ", 2) {
         return U8;
-    } else if is_text(c, k, b"usize   ", 5) {
+    } else if is_text(c, k, b"usize   ", 5) || is_text(c, k, b"u64     ", 3) {
         return USIZE;
     } else if is_text(c, k, b"bool    ", 4) {
         return BOOL;
@@ -672,11 +708,11 @@ fn struct_type(c: &C, k: usize) -> u32 {
 fn length_of(c: &mut C) -> u32 {
     let mut value = 0u32;
     if c.kind[c.at] == NUMBER {
-        value = number(c);
+        value = system::u32_from_usize(number(c));
     } else {
         let i = find_constant(c, c.at);
         if i < c.constant_count {
-            value = c.values[i];
+            value = system::u32_from_usize(c.values[i]);
             advance(c);
         }
     }
@@ -780,17 +816,19 @@ fn suffix(c: &C, k: usize) -> u32 {
         return U32;
     } else if n > 5 && c.t[s + n - 5] == b'u' && c.t[s + n - 4] == b's' && c.t[s + n - 1] == b'e' {
         return USIZE;
+    } else if n > 3 && c.t[s + n - 3] == b'u' && c.t[s + n - 2] == b'6' && c.t[s + n - 1] == b'4' {
+        return USIZE;
     }
     return ANY;
 }
 
 // Значення літерала числа чи байта.
-fn number(c: &mut C) -> u32 {
+fn number(c: &mut C) -> usize {
     let k = c.at;
     if c.kind[k] == BYTE {
         advance(c);
         let from_at = c.start[k] + 2;
-        return decoded(c, from_at);
+        return system::usize_from_u32(decoded(c, from_at));
     }
     let kind = suffix(c, k);
     let mut length = c.span[k];
@@ -798,16 +836,18 @@ fn number(c: &mut C) -> u32 {
         length -= 2;
     } else if kind == U32 {
         length -= 3;
+    } else if kind == USIZE && c.t[c.start[k] + length - 1] == b'4' {
+        length -= 3;
     } else if kind == USIZE {
         length -= 5;
     }
-    let mut value = 0u32;
+    let mut value = 0usize;
     let mut i = 0usize;
     while i < length && !c.failed {
         let b = c.t[c.start[k] + i];
         if is_digit(b) {
-            let digit = u32::from(b - b'0');
-            if value > 429496729 || (value == 429496729 && digit > 5) {
+            let digit = usize::from(b - b'0');
+            if value > 1844674407370955161 || (value == 1844674407370955161 && digit > 5) {
                 refuse(c);
             } else {
                 value = value * 10 + digit;
@@ -869,7 +909,7 @@ fn place(c: &mut C, k: usize) {
     } else {
         let i = find_constant(c, k);
         if i < c.constant_count && c.constant_lengths[i] != 0 {
-            push_value(c, c.values[i]);
+            push_wide(c, c.values[i]);
             c.type_kind = c.constant_types[i];
             c.type_length = c.constant_lengths[i];
         } else {
@@ -1047,7 +1087,7 @@ fn primary(c: &mut C) -> u32 {
             kind = suffix(c, c.at);
         }
         let value = number(c);
-        push_value(c, value);
+        push_wide(c, value);
         return kind;
     } else if sign(c, b'(') {
         advance(c);
@@ -1106,7 +1146,7 @@ fn primary(c: &mut C) -> u32 {
     let slot = find_local(c, c.start[k], c.span[k]);
     let constant = find_constant(c, k);
     if slot == 256 && constant < c.constant_count && c.constant_lengths[constant] == 0 {
-        push_value(c, c.values[constant]);
+        push_wide(c, c.values[constant]);
         return c.constant_types[constant];
     }
     place(c, k);
@@ -1313,13 +1353,21 @@ fn print_newline(c: &mut C) {
 
 fn print_variable(c: &mut C, from_at: usize, length: usize) {
     let slot = find_local(c, from_at, length);
-    if slot == 256 || c.local_types[slot] == BOOL || c.local_lengths[slot] != 0 || c.by_reference[slot] {
+    if slot == 256 || c.local_lengths[slot] != 0 || c.by_reference[slot] {
         refuse(c);
         return;
     }
     load_slot(c, slot_offset(c, slot));
+    let printer = printer_of(c, c.local_types[slot]);
     put(c, b'\xE8');
-    jump_to(c, c.print);
+    jump_to(c, printer);
+}
+
+fn printer_of(c: &C, kind: u32) -> usize {
+    if kind == BOOL {
+        return c.print_bool;
+    }
+    return c.print;
 }
 
 // println!("текст {} {імʼя}", значення);
@@ -1333,13 +1381,15 @@ fn print_statement(c: &mut C) {
         return;
     }
     advance(c);
+    let mut printer = c.print;
     if sign(c, b',') {
         advance(c);
         // спершу значення: Rust обчислює аргумент до першого байта тексту
         let kind = expression(c);
-        if kind == BOOL || kind == ANY || kind >= STRUCT {
+        if kind == ANY || kind >= STRUCT {
             refuse(c);
         }
+        printer = printer_of(c, kind);
     }
     expect(c, b')');
     expect(c, b';');
@@ -1360,7 +1410,7 @@ fn print_statement(c: &mut C) {
             if i == first {
                 pop(c);
                 put(c, b'\xE8');
-                jump_to(c, c.print);
+                jump_to(c, printer);
             } else {
                 print_variable(c, first, i - first);
             }
@@ -1691,7 +1741,7 @@ fn constant(c: &mut C) {
         advance(c);
     }
     if c.kind[c.at] == BYTES && c.type_length != 0 {
-        c.values[i] = address(c.length);
+        c.values[i] = system::usize_from_u32(address(c.length));
         let count = data(c, c.at);
         if count != c.type_length {
             refuse(c);
@@ -1801,6 +1851,7 @@ fn program(c: &mut C) {
     c.bounds_stop = stop_routine(c, 94, 30);
     c.assert_stop = stop_routine(c, 124, 27);
     print_routine(c);
+    bool_routine(c);
     read_routine(c);
     declarations(c);
     let mut main_at = 0usize;
@@ -1867,7 +1918,7 @@ fn main() {
         used: 0,
         most_used: 0,
         constants: [0usize; 256],
-        values: [0u32; 256],
+        values: [0usize; 256],
         constant_types: [0u32; 256],
         constant_lengths: [0u32; 256],
         constant_count: 0,
@@ -1890,6 +1941,7 @@ fn main() {
         type_kind: 0,
         type_length: 0,
         print: 0,
+        print_bool: 0,
         read: 0,
         add_stop: 0,
         sub_stop: 0,

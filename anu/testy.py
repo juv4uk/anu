@@ -624,7 +624,7 @@ def own_compiler():
         if not compiler:
             report("компілятор ядром", "не компілюється: " + message.strip()[:300])
             return
-        code, out, err = core.run(compiler, b"fn main() { let x = 1u64; }", timeout=60)
+        code, out, err = core.run(compiler, b"fn main() { let x = 1u16; }", timeout=60)
         report("компілятор ядром відмовляє в тому, чого не вміє",
                "" if out.startswith(b"not yet supported, line 1") else repr(out[:100]))
         wrong = []
