@@ -185,6 +185,38 @@ def widths():
             report(f"{kind}: вихід за межі зупиняє", "" if stopped(done) else f"код {done.returncode}: {done.stderr[-300:]!r}")
 
 
+def arithmetic():
+    """Дії вузьких чисел усередині меж дають те саме, що й цілі числа Python."""
+    import random
+    pick = random.Random(1)
+    for name in ("u1", "u7", "u12", "u31", "u63", "i1", "i7", "i12", "i33", "i63"):
+        sign, bits = name[0], int(name[1:])
+        base = sign + str(next(w for w in (8, 16, 32, 64) if bits < w))
+        top = 2 ** (bits - (sign == "i")) - 1
+        low = -top - 1 if sign == "i" else 0
+        values = sorted({v for v in (low, low + 1, -1, 0, 1, 2, top - 1, top) if low <= v <= top}
+                        | {pick.randint(low, top) for _ in range(6)} | {pick.randint(max(low, -9), min(top, 9)) for _ in range(6)})
+        body = []
+        for a in values:
+            for b in values:
+                results = {"add": a + b, "sub": a - b, "mul": a * b}
+                if b != 0:  # частка відкидає дріб до нуля, остача має знак діленого
+                    quotient = abs(a) // abs(b) * (1 if (a < 0) == (b < 0) else -1)
+                    results["div"] = quotient
+                    if low <= quotient <= top:
+                        results["rem"] = a - b * quotient
+                for word, result in results.items():
+                    if low <= result <= top:
+                        body.append(f"    assert!({name}_get({name}_{word}({name}_new({a}{base}), {name}_new({b}{base}))) == {result}{base});\n")
+        head = f"mod bits_{name};\n" + "".join(f"use bits_{name}::{name}_{w};\n" for w in ("new", "get", "add", "sub", "mul", "div", "rem"))
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "a.anu")
+            with open(path, "w", encoding="utf-8", newline="\n") as target:
+                target.write(head + "fn main() {\n" + "".join(body) + '    println!("ok");\n}\n')
+            done = run([sys.executable, os.path.join(HERE, "anu.py"), path])
+            report(f"дії {name}: {len(body)} результатів", "" if done.stdout.strip() == b"ok" else done.stderr.decode("utf-8", "replace")[-300:])
+
+
 def dense():
     """Щільний масив поводиться як звичайний: пишемо впереміш і звіряємо кожну клітинку."""
     for bits, count in ((1, 9), (7, 13), (8, 5), (12, 8), (31, 6), (33, 7), (57, 11)):
@@ -384,6 +416,7 @@ if __name__ == "__main__":
         behaviour()
         command()
         widths()
+        arithmetic()
         dense()
         advice()
         if core.COMPILER == "rustc":
