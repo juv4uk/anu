@@ -3,13 +3,14 @@
 // без C, асемблера й компонувальника. Типи перевіряє лише частково:
 // вхід мусить уже приймати перевірник і компілятор Rust.
 //
-// Уміє те, чим написаний сам: const (числа й байтові тексти), struct, fn з
-// посиланнями & і &mut, let, масиви [v; N] з перевіркою меж, = += -=, while, if,
-// else, return, + - * / % (переповнення зупиняє програму), порівняння, && || !,
-// u32::from і usize::from, assert!, println! з одним {} та {імʼя}, модуль system.
+// Уміє те, чим написаний сам: const (числа й байтові тексти), struct (і поле-запис),
+// fn з посиланнями & і &mut, let, масиви [v; N] з перевіркою меж (і списки записів,
+// і масиви масивів [[T; M]; N]), = += -=, while, if, else, return, + - * / %
+// (переповнення зупиняє програму), порівняння, && || !, u32::from і usize::from,
+// assert!, println! з одним {} та {імʼя}, модуль system.
 // Тип літерала має бути видно: let x = 0u32 або let x: u32 = 0.
-// Чого не вміє (mod, повернення запису чи масиву), про те каже "not yet
-// supported" і програми не пише.
+// Чого не вміє (копію масиву, & на число, присвоєння в елемент), про те каже
+// "not yet supported" і програми не пише.
 //
 // Значення виразу лежить на стеку процесора, змінні - у кадрі процедури. Усе,
 // що має місце в памʼяті, дає адресу; звідти читають і туди пишуть.
@@ -41,6 +42,8 @@ const STRUCT: u32 = 10;
 const FUNCTION: u32 = 32;
 // Не значення: масив, запис чи посилання. Його лише передають далі.
 const ADDRESS: u32 = 100;
+// Вид масиву, елемент якого сам масив: ARRAY + номер у таблиці типів.
+const ARRAY: u32 = 200;
 
 const LOAD: u32 = 4194304;
 
@@ -140,6 +143,15 @@ struct C {
     // Тип останнього розібраного місця або оголошення.
     type_kind: u32,
     type_length: u32,
+    // Масиви, елемент яких - сам масив: вид ARRAY + номер. Тип елемента -
+    // пара (array_elem_kinds[i], array_elem_lengths[i]), елементів - array_counts[i].
+    array_elem_kinds: [u32; 32],
+    array_elem_lengths: [u32; 32],
+    array_counts: [u32; 32],
+    array_type_count: usize,
+    // Тип значення, яке повернув вираз: вид і довжина масиву.
+    value_kind: u32,
+    value_length: u32,
     print: usize,
     print_bool: usize,
     print_signed: usize,
@@ -927,6 +939,15 @@ fn largest(kind: u32) -> usize {
 }
 
 fn element_size(c: &C, kind: u32) -> u32 {
+    if kind >= ARRAY {
+        // елемент - масив: його розмір
+        let i = system::usize_from_u32(kind - ARRAY);
+        let inner = element_size(c, c.array_elem_kinds[i]);
+        if c.array_elem_lengths[i] != 0 {
+            return inner * c.array_elem_lengths[i];
+        }
+        return inner * c.array_counts[i];
+    }
     if kind >= STRUCT && !is_function_kind(kind) {
         let mut i = 0usize;
         let mut number = STRUCT;
@@ -1014,6 +1035,52 @@ fn is_struct_kind(c: &C, kind: u32) -> bool {
     return kind >= STRUCT && kind < STRUCT + system::u32_from_usize(c.struct_count);
 }
 
+// Номер типу масиву "n елементів типу (ek, el)" у таблиці; той самий опис - той самий номер.
+fn intern_array(c: &mut C, ek: u32, el: u32, count: u32) -> u32 {
+    let mut i = 0usize;
+    while i < c.array_type_count {
+        if c.array_elem_kinds[i] == ek && c.array_elem_lengths[i] == el && c.array_counts[i] == count {
+            return ARRAY + system::u32_from_usize(i);
+        }
+        i += 1;
+    }
+    if c.array_type_count >= 32 {
+        refuse(c);
+        return ARRAY;
+    }
+    let i = c.array_type_count;
+    c.array_elem_kinds[i] = ek;
+    c.array_elem_lengths[i] = el;
+    c.array_counts[i] = count;
+    c.array_type_count += 1;
+    return ARRAY + system::u32_from_usize(i);
+}
+
+// Тип масиву, який вираз повернув видом kind: пара (вид, довжина) у value_kind, value_length.
+fn value_type(c: &mut C, kind: u32) {
+    if kind >= ARRAY {
+        let i = system::usize_from_u32(kind - ARRAY);
+        if c.array_elem_lengths[i] == 0 {
+            c.value_kind = c.array_elem_kinds[i];
+            c.value_length = c.array_counts[i];
+        } else {
+            c.value_kind = kind;
+            c.value_length = c.array_counts[i];
+        }
+        return;
+    }
+    c.value_kind = kind;
+    c.value_length = 0;
+}
+
+// Вид масиву, що лежить у змінній: пара (address_kind, address_length) -> ARRAY + номер.
+fn array_value_kind(c: &mut C, ak: u32, al: u32) -> u32 {
+    if ak >= ARRAY {
+        return ak;
+    }
+    return intern_array(c, ak, 0, al);
+}
+
 // Довжина масиву: число або стала.
 fn length_of(c: &mut C) -> u32 {
     let mut value = 0u32;
@@ -1038,6 +1105,23 @@ fn length_of(c: &mut C) -> u32 {
 fn read_type(c: &mut C) {
     if sign(c, b'[') {
         advance(c);
+        if sign(c, b'[') {
+            // [[T; M]; N]: елемент - сам масив
+            read_type(c);
+            let ek = c.type_kind;
+            let el = c.type_length;
+            expect(c, b';');
+            let length = length_of(c);
+            expect(c, b']');
+            if el == 0 {
+                c.type_kind = ek;
+                c.type_length = length;
+            } else {
+                c.type_kind = intern_array(c, ek, el, length);
+                c.type_length = length;
+            }
+            return;
+        }
         let mut kind = type_at(c, c.at);
         if kind == ANY {
             // [Запис; N]: елемент масиву - запис
@@ -1408,14 +1492,36 @@ fn place(c: &mut C, k: usize) {
             put(c, b'\x59'); // pop rcx
             put3(c, b'\x48', b'\x01', b'\xC8'); // add rax, rcx
             push(c);
-            c.type_kind = kind;
-            c.type_length = 0;
+            if kind >= ARRAY {
+                // елемент - масив: його вид і довжина з таблиці
+                let e = system::usize_from_u32(kind - ARRAY);
+                c.type_kind = c.array_elem_kinds[e];
+                c.type_length = c.array_elem_lengths[e];
+            } else {
+                c.type_kind = kind;
+                c.type_length = 0;
+            }
         }
     }
 }
 
 // Значення зі стека (під ним нічого) - у кожен із length елементів за адресою зверху.
 fn fill(c: &mut C, kind: u32, length: u32) {
+    if kind >= ARRAY {
+        // [[T; M]; N]: елемент - масив; копіюємо його length разів
+        put2(c, b'\x5F', b'\x5E'); // pop rdi; pop rsi
+        put3(c, b'\x48', b'\x89', b'\xF2'); // mov rdx, rsi: початок джерела
+        let size = element_size(c, kind);
+        let mut i = 0u32;
+        while i < length {
+            put(c, b'\xB9');
+            put_number(c, size, 4);
+            put2(c, b'\xF3', b'\xA4'); // rep movsb
+            put3(c, b'\x48', b'\x89', b'\xD6'); // mov rsi, rdx
+            i += 1;
+        }
+        return;
+    }
     put2(c, b'\x5F', b'\x58'); // pop rdi; pop rax
     put(c, b'\xB9');
     put_number(c, length, 4);
@@ -1802,6 +1908,8 @@ fn primary(c: &mut C) -> u32 {
         return kind;
     } else if sign(c, b'&') {
         return borrow(c);
+    } else if sign(c, b'[') {
+        return array_value(c);
     } else if c.kind[c.at] == BYTES {
         return text_value(c);
     } else if is(c, b"true    ", 4) {
@@ -2432,6 +2540,148 @@ fn copy_struct(c: &mut C, from: usize, to: usize, kind: u32) {
 // let x: T = вираз; або let a = [вираз; N];
 // Масив списком [a, b, c]: перше значення вже на стеку, решта лягає слідом,
 // а тоді всі з останнього переходять у масив.
+// [x; N] або [a, b, c] у виразі: тимчасова змінна, на стек - її адреса;
+// повертає вид ARRAY + номер (тип масиву).
+fn array_value(c: &mut C) -> u32 {
+    let open = c.at;
+    advance(c);
+    let mut found = expression(c);
+    if found == ADDRESS && c.address_mode == 0 && c.address_length == 0 && is_struct_kind(c, c.address_kind) {
+        found = c.address_kind;
+    } else if found == ADDRESS && c.address_mode == 0 && c.address_length != 0 {
+        found = array_value_kind(c, c.address_kind, c.address_length);
+    }
+    value_type(c, found);
+    let mut ek = c.value_kind;
+    let mut el = c.value_length;
+    let mut count = 1u32;
+    let mut repeat = false;
+    if sign(c, b';') {
+        advance(c);
+        count = length_of(c);
+        expect(c, b']');
+        repeat = true;
+    } else {
+        while sign(c, b',') {
+            advance(c);
+            if !sign(c, b']') {
+                let mut item = expression(c);
+                if item == ADDRESS && c.address_mode == 0 && c.address_length == 0 && is_struct_kind(c, c.address_kind) {
+                    item = c.address_kind;
+                } else if item == ADDRESS && c.address_mode == 0 && c.address_length != 0 {
+                    item = array_value_kind(c, c.address_kind, c.address_length);
+                }
+                value_type(c, item);
+                if c.value_kind == ANY {
+                    // літерал без суфікса: тип дає сусід
+                } else if ek == ANY {
+                    ek = c.value_kind;
+                    el = c.value_length;
+                } else if c.value_kind != ek || c.value_length != el {
+                    refuse(c);
+                }
+                count += 1;
+            }
+        }
+        expect(c, b']');
+    }
+    if ek == ANY || is_function_kind(ek) || ek == ADDRESS || (repeat && is_struct_kind(c, ek)) {
+        refuse(c);
+        return ARRAY;
+    }
+    let kind = intern_array(c, ek, el, count);
+    let mut slot_kind = ek;
+    if el != 0 {
+        slot_kind = kind;
+    }
+    let slot = declare(c, open, slot_kind, count, false);
+    if repeat {
+        put3(c, b'\x48', b'\x8D', b'\x85');
+        put_number(c, slot_offset(c, slot), 4);
+        push(c);
+        fill(c, slot_kind, count);
+    } else {
+        let size = element_size(c, slot_kind);
+        let mut i = count;
+        while i > 0 {
+            i -= 1;
+            put3(c, b'\x48', b'\x8D', b'\x85');
+            put_number(c, negative(c.offsets[slot] - i * size), 4);
+            if is_struct_kind(c, ek) || el != 0 {
+                put(c, b'\x5E'); // pop rsi: адреса елемента
+                put3(c, b'\x48', b'\x89', b'\xC7'); // mov rdi, rax
+                put(c, b'\xB9');
+                put_number(c, size, 4);
+                put2(c, b'\xF3', b'\xA4'); // rep movsb
+            } else {
+                put(c, b'\x59'); // pop rcx: значення
+                move_to(c, ek);
+            }
+        }
+    }
+    address_of(c, slot);
+    push(c);
+    c.address_kind = slot_kind;
+    c.address_length = count;
+    c.address_mode = 0;
+    return kind;
+}
+
+// let x = [[T; M]; N] або [[..], [..]]; перший елемент уже на стеку, його тип - (ek, el).
+fn define_nested(c: &mut C, k: usize, ek: u32, el: u32, kind: u32, want: u32, annotated: bool) {
+    let mut count = 1u32;
+    let mut repeat = false;
+    if sign(c, b';') {
+        advance(c);
+        count = length_of(c);
+        expect(c, b']');
+        repeat = true;
+    } else {
+        while sign(c, b',') {
+            advance(c);
+            if !sign(c, b']') {
+                let mut item = expression(c);
+                if item == ADDRESS && c.address_mode == 0 && c.address_length == 0 && is_struct_kind(c, c.address_kind) {
+                    item = c.address_kind;
+                } else if item == ADDRESS && c.address_mode == 0 && c.address_length != 0 {
+                    item = array_value_kind(c, c.address_kind, c.address_length);
+                }
+                value_type(c, item);
+                if c.value_kind != ANY && (c.value_kind != ek || c.value_length != el) {
+                    refuse(c);
+                }
+                count += 1;
+            }
+        }
+        expect(c, b']');
+    }
+    expect(c, b';');
+    let made = intern_array(c, ek, el, count);
+    if annotated && (kind != made || want != count) {
+        refuse(c);
+    }
+    let slot = declare(c, k, made, count, false);
+    if repeat {
+        put3(c, b'\x48', b'\x8D', b'\x85');
+        put_number(c, slot_offset(c, slot), 4);
+        push(c);
+        fill(c, made, count);
+        return;
+    }
+    let size = element_size(c, made);
+    let mut i = count;
+    while i > 0 {
+        i -= 1;
+        put3(c, b'\x48', b'\x8D', b'\x85');
+        put_number(c, negative(c.offsets[slot] - i * size), 4);
+        put(c, b'\x5E'); // pop rsi: адреса елемента
+        put3(c, b'\x48', b'\x89', b'\xC7'); // mov rdi, rax
+        put(c, b'\xB9');
+        put_number(c, size, 4);
+        put2(c, b'\xF3', b'\xA4'); // rep movsb
+    }
+}
+
 fn define_list(c: &mut C, k: usize, first: u32, want: u32) {
     let mut kind = first;
     let mut length = 1u32;
@@ -2605,9 +2855,19 @@ fn define(c: &mut C) {
     }
     let value = c.at;
     let mut found = expression(c);
-    // запис у виразі: на стеку його адреса, а вид запису - в address_kind
+    // запис або масив у виразі: на стеку його адреса, а вид у address_kind/address_length
     if found == ADDRESS && c.address_mode == 0 && c.address_length == 0 && is_struct_kind(c, c.address_kind) {
         found = c.address_kind;
+    } else if found == ADDRESS && c.address_mode == 0 && c.address_length != 0 {
+        found = array_value_kind(c, c.address_kind, c.address_length);
+    }
+    if array && !c.failed {
+        value_type(c, found);
+        if c.value_length != 0 {
+            // елемент - масив: [[T; M]; N]
+            define_nested(c, k, c.value_kind, c.value_length, kind, want, annotated);
+            return;
+        }
     }
     need(c, kind, found);
     if kind == ANY {
@@ -3462,6 +3722,12 @@ fn main() {
         function_value_count: 0,
         type_kind: 0,
         type_length: 0,
+        array_elem_kinds: [0u32; 32],
+        array_elem_lengths: [0u32; 32],
+        array_counts: [0u32; 32],
+        array_type_count: 0,
+        value_kind: 0,
+        value_length: 0,
         print: 0,
         print_bool: 0,
         print_signed: 0,

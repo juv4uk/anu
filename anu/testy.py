@@ -678,6 +678,35 @@ fn main() {
 }
 """
 
+# Масив масивів: повтор, список, оголошений тип, три рівні, параметр і межі.
+NESTED_ARRAYS = """fn total(m: &[[u32; 2]; 3]) -> u32 {
+    let mut s = 0u32;
+    let mut i = 0usize;
+    while i < 3 {
+        s += m[i][0usize] + m[i][1usize];
+        i += 1;
+    }
+    return s;
+}
+fn grid() -> [[u32; 2]; 2] {
+    let g = [[4u32, 5], [6u32, 7]];
+    return g;
+}
+fn main() {
+    let a = [[1u32; 2]; 2];
+    println!("{} {}", a[0usize][0usize], a[1usize][1usize]);
+    let b: [[u32; 2]; 3] = [[1u32, 2], [3u32, 4], [5u32, 6]];
+    println!("{}", total(&b));
+    let mut c = [[0u8; 2]; 2];
+    c[1usize][1usize] = 7u8;
+    println!("{} {}", c[0usize][0usize], c[1usize][1usize]);
+    let g = grid();
+    println!("{} {}", g[0usize][1usize], g[1usize][0usize]);
+    let deep = [[[1u32; 2]; 2]; 2];
+    println!("{} {}", deep[1usize][0usize][1usize], deep[0usize][1usize][0usize]);
+}
+"""
+
 SIGNED_I64 = """fn main() {
     let value = 0i64 - 1i64;
     if value < 0i64 {
@@ -1129,7 +1158,7 @@ def own_compiler():
         if not compiler:
             report("компілятор ядром", "не компілюється: " + message.strip()[:300])
             return
-        code, out, err = core.run(compiler, b"fn main() { let a = [[1u32; 2]; 2]; }", timeout=60)
+        code, out, err = core.run(compiler, b"fn main() { let a = [1u32; 2]; let b = a; }", timeout=60)
         report("компілятор ядром відмовляє в тому, чого не вміє",
                "" if out.startswith(b"not yet supported, line 1") else repr(out[:100]))
         wrong = []
@@ -1232,6 +1261,7 @@ def own_compiler():
         programs.append(("derived-copy", "", COPY_STRUCT))
         programs.append(("nested-struct", "", NESTED_STRUCT))
         programs.append(("list-structs", "", LIST_STRUCTS))
+        programs.append(("nested-arrays", "", NESTED_ARRAYS))
         programs.append(("signed-i64", "", SIGNED_I64))
         programs.append(("signed-division", "", SIGNED_DIVISION))
         programs.append(("narrow", "", NARROW))
