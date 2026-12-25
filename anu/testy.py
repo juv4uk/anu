@@ -638,6 +638,36 @@ fn main() {
 }
 """
 
+# Вузькі числа: знак, межі, мінус, From, запис значенням із виклику в аргументах.
+NARROW = """#[derive(Clone, Copy)]
+struct P {
+    a: i8,
+    b: u16,
+}
+fn made(x: u16) -> P {
+    return P { a: -128i8, b: x };
+}
+fn sum(p: P, q: P) -> u16 {
+    return p.b + q.b;
+}
+fn low(x: i16) -> i16 {
+    return x;
+}
+fn main() {
+    let mut a = -1i8;
+    println!("{a}");
+    a = 5i8;
+    let mut w = 65000u16;
+    w += 535u16;
+    let big = -2147483648i32;
+    let p = made(7);
+    println!("{a} {w} {big} {} {}", p.a, sum(made(1), made(2)));
+    println!("{} {} {}", low(-32768i16), -a / 2i8, -7i32 % 3i32);
+    println!("{} {} {}", i64::from(p.a), u32::from(w), i32::from(w) - 70000i32);
+    println!("{} {}", a < -1i8, p.a < a);
+}
+"""
+
 # Ділення й остача відʼємних: знак як у rustc.
 SIGNED_DIVISION = """fn main() {
     let a = 0i64 - 7i64;
@@ -707,6 +737,13 @@ MUST_REFUSE = [
     ("return не того типу", "fn f(x: u32) -> bool { return x; } fn main() {}"),
     ("мало аргументів", "fn f(x: u32, y: u32) -> u32 { return x; } fn main() { let s = f(1u32); }"),
     ("дві процедури з іменем", "fn f() {} fn f() {} fn main() {}"),
+    ("мінус на беззнаковому", "fn main() { let a = -1u32; }"),
+    ("вужче перетворення", "fn main() { let a = 1u32; let b = u16::from(a); }"),
+    ("знакове в беззнакове", "fn main() { let a = 1i8; let b = u64::from(a); }"),
+    ("літерал понад i8", "fn main() { let a = 128i8; }"),
+    ("запис значенням без derive", "struct S { a: u32 } fn f(s: S) {} fn main() { let s = S { a: 1u32 }; f(s); }"),
+    ("посилання замість запису", "#[derive(Clone, Copy)] struct S { a: u32 } fn f(s: S) {} fn main() { let s = S { a: 1u32 }; f(&s); }"),
+    ("друк запису", "struct S { a: u32 } fn main() { let s = S { a: 1u32 }; println!(\"{s}\"); }"),
     ("тип числа нізвідки взяти", "fn main() { let mut s = 0; s += 1; println!(\"{}\", s); }"),
     ("число не влазить у виведений тип", "fn main() { let mut s = 300; s += 1u8; }"),
     ("виведений тип не сходиться", "fn main() { let a = 1u32; let b = 1u8; let mut s = 0; s += a; s += b; }"),
@@ -953,7 +990,7 @@ def own_compiler():
         if not compiler:
             report("компілятор ядром", "не компілюється: " + message.strip()[:300])
             return
-        code, out, err = core.run(compiler, b"fn main() { let x = 1u16; }", timeout=60)
+        code, out, err = core.run(compiler, b"fn f() -> [u32; 2] { return [0u32; 2]; } fn main() {}", timeout=60)
         report("компілятор ядром відмовляє в тому, чого не вміє",
                "" if out.startswith(b"not yet supported, line 1") else repr(out[:100]))
         wrong = []
@@ -1054,6 +1091,17 @@ def own_compiler():
         programs.append(("derived-copy", "", COPY_STRUCT))
         programs.append(("signed-i64", "", SIGNED_I64))
         programs.append(("signed-division", "", SIGNED_DIVISION))
+        programs.append(("narrow", "", NARROW))
+        for n, module in enumerate(("13-narrow-types", "14-packed-array")):
+            path = os.path.join(HERE, "core", module + ".anu")
+            programs.append((f"narrow-module{n}", "", assemble(path)[0]))
+        for name, word, body in (
+                ("i8-add", "overflow", "let a = 127i8; println!(\"{}\", a + 1i8);"),
+                ("u16-mul", "overflow", "let a = 256u16; println!(\"{}\", a * a);"),
+                ("i8-remainder", "overflow", "let a = -128i8; println!(\"{}\", a % -1i8);"),
+                ("i8-negate", "overflow", "let a = -128i8; println!(\"{}\", -a);"),
+                ("u16-sub", "overflow", "let a = 1u16; println!(\"{}\", a - 2u16);")):
+            programs.append((name, word, "fn main() {\n    " + body + "\n}\n"))
         programs.append(("inferred", "", INFERRED))
         for name, sign in (("min-divide", "/"), ("min-remainder", "%")):
             programs.append((name, "overflow", "fn main() {\n    let min = 0i64 - 9223372036854775807i64 - 1i64;\n"

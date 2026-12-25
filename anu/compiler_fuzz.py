@@ -15,12 +15,20 @@ import tempfile
 import core
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-NUMBERS = ("u8", "u32", "usize", "u64", "i64")
+SIGNED = ("i8", "i16", "i32", "i64")
+NUMBERS = ("u8", "u16", "u32", "usize", "u64") + SIGNED
+# T::from з яких типів має rustc
+WIDER = {"u16": ("u8",), "u32": ("u8", "u16"), "usize": ("u8", "u16"), "u64": ("u8", "u16", "u32"),
+         "i16": ("u8", "i8"), "i32": ("u8", "u16", "i8", "i16"), "i64": ("u8", "u16", "u32", "i8", "i16", "i32")}
 EDGES = {"u8": (0, 1, 2, 7, 127, 128, 254, 255),
          "u32": (0, 1, 2, 7, 255, 256, 65535, 65536, 2147483648, 4294967295),
          "usize": (0, 1, 2, 7, 255, 65536, 4294967295),
          "u64": (0, 1, 7, 4294967295, 4294967296, 9223372036854775808, 18446744073709551615),
-         "i64": (0, 1, 2, 7, 255, 4294967295, 4294967296, 9223372036854775807)}
+         "i64": (0, 1, 2, 7, 255, 4294967295, 4294967296, 9223372036854775807),
+         "u16": (0, 1, 255, 256, 32767, 32768, 65535),
+         "i8": (0, 1, 2, 7, 64, 126, 127),
+         "i16": (0, 1, 127, 128, 255, 32766, 32767),
+         "i32": (0, 1, 255, 65536, 2147483646, 2147483647)}
 
 
 class Program:
@@ -31,8 +39,8 @@ class Program:
     def literal(self, kind):
         value = self.r.choice(EDGES[kind]) if self.r.random() < 0.3 else self.r.randrange(10)
         # за процедурою: rustc не рахує наперед і не відкидає програму
-        if kind == "i64" and self.r.random() < 0.4:
-            return f"(0i64 - same_i64({value}i64))"
+        if kind in SIGNED and self.r.random() < 0.4:
+            return f"(-same_{kind}({value}{kind}))"
         return f"same_{kind}({value}{kind})"
 
     def leaf(self, scope, kind):
@@ -62,8 +70,7 @@ class Program:
         if depth > 2 or choice < 0.4:
             return self.leaf(scope, kind)
         if choice < 0.5 and kind != "u8":
-            # usize::from(u32) і i64::from(u64) rustc не має
-            other = "u8" if kind == "usize" else self.r.choice(("u8", "u32"))
+            other = self.r.choice(WIDER.get(kind, (kind,)))
             if kind != other:
                 return f"{kind}::from({self.number(scope, other, depth + 1)})"
         if choice < 0.55 and scope["functions"]:
@@ -217,10 +224,11 @@ class Program:
                                 "    return s.total;", "}",
                                 "fn bump(s: &mut State, at: usize, by: u32) {",
                                 "    s.cells[at] += by % 100u32;", "    s.total += s.cells[at] % 100u32;", "}",
-                                "fn same_i64(x: i64) -> i64 {", "    return x;", "}",
                                 "fn made(n: u32) -> State {",
                                 "    return State { cells: [n; 4], total: n % 100u32 };", "}",
                                 "mod tools {", "    pub fn half(x: u32) -> u32 {", "        return x / 2u32;", "    }", "}"]
+        for kind in ("u16",) + SIGNED:
+            lines += [f"fn same_{kind}(x: {kind}) -> {kind} {{", "    return x;", "}"]
         for kind in NUMBERS:
             lines += [f"fn put_{kind}(x: &mut {kind}, by: {kind}) {{", f"    *x = *x % 100{kind} + by % 100{kind};", "}"]
         for _ in range(self.r.randint(0, 2)):

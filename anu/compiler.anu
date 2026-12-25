@@ -33,7 +33,11 @@ const U8: u32 = 2;
 const USIZE: u32 = 3;
 const BOOL: u32 = 4;
 const I64: u32 = 5;
-const STRUCT: u32 = 6;
+const U16: u32 = 6;
+const I8: u32 = 7;
+const I16: u32 = 8;
+const I32: u32 = 9;
+const STRUCT: u32 = 10;
 const FUNCTION: u32 = 32;
 // Не значення: масив, запис чи посилання. Його лише передають далі.
 const ADDRESS: u32 = 100;
@@ -107,6 +111,8 @@ struct C {
     address_kind: u32,
     address_length: u32,
     address_mode: u8,
+    // число стоїть після мінуса: -128i8 влазить, хоч 128i8 - ні
+    negative: bool,
     // Модулі: у якому лежить лексема (0 - верхній рівень), чи стоїть перед нею pub
     // і який "модуль::" перед нею написано. Самі ці слова з потоку лексем прибрано.
     module: [u8; 65536],
@@ -877,14 +883,48 @@ fn find_function(c: &C, k: usize) -> usize {
     return i;
 }
 
-fn element_size(c: &C, kind: u32) -> u32 {
-    if kind == U32 {
+// Скільки байтів займає значення простого типу.
+fn bytes_of(kind: u32) -> u32 {
+    if kind == U8 || kind == BOOL || kind == I8 {
+        return 1;
+    } else if kind == U16 || kind == I16 {
+        return 2;
+    } else if kind == U32 || kind == I32 {
         return 4;
-    } else if kind == USIZE || kind == I64 {
-        return 8;
-    } else if is_function_kind(kind) {
-        return 8;
-    } else if kind >= STRUCT {
+    }
+    return 8;
+}
+
+fn is_signed(kind: u32) -> bool {
+    return kind == I8 || kind == I16 || kind == I32 || kind == I64;
+}
+
+fn is_integer(kind: u32) -> bool {
+    return kind == U8 || kind == U16 || kind == U32 || kind == USIZE || is_signed(kind);
+}
+
+// Найбільше значення типу; usize і u64 - уся комірка.
+fn largest(kind: u32) -> usize {
+    if kind == U8 {
+        return 255;
+    } else if kind == U16 {
+        return 65535;
+    } else if kind == U32 {
+        return 4294967295;
+    } else if kind == I8 {
+        return 127;
+    } else if kind == I16 {
+        return 32767;
+    } else if kind == I32 {
+        return 2147483647;
+    } else if kind == I64 {
+        return 9223372036854775807;
+    }
+    return 18446744073709551615;
+}
+
+fn element_size(c: &C, kind: u32) -> u32 {
+    if kind >= STRUCT && !is_function_kind(kind) {
         let mut i = 0usize;
         let mut number = STRUCT;
         while number < kind {
@@ -893,7 +933,7 @@ fn element_size(c: &C, kind: u32) -> u32 {
         }
         return c.struct_sizes[i];
     }
-    return 1;
+    return bytes_of(kind);
 }
 
 // Скільки байтів займає значення, кратно восьми.
@@ -938,6 +978,14 @@ fn type_at(c: &C, k: usize) -> u32 {
         return USIZE;
     } else if is_text(c, k, b"i64     ", 3) {
         return I64;
+    } else if is_text(c, k, b"u16     ", 3) {
+        return U16;
+    } else if is_text(c, k, b"i8      ", 2) {
+        return I8;
+    } else if is_text(c, k, b"i16     ", 3) {
+        return I16;
+    } else if is_text(c, k, b"i32     ", 3) {
+        return I32;
     } else if is_text(c, k, b"bool    ", 4) {
         return BOOL;
     }
@@ -1017,7 +1065,7 @@ fn is_function_kind(kind: u32) -> bool {
 }
 
 fn scalar_kind(kind: u32) -> bool {
-    return kind == U8 || kind == U32 || kind == USIZE || kind == BOOL || kind == I64;
+    return kind == BOOL || is_integer(kind);
 }
 
 // Тип параметра; наразі fn-типи приймають лише скалярні аргументи й результат.
@@ -1164,13 +1212,27 @@ fn suffix(c: &C, k: usize) -> u32 {
     let s = c.start[k];
     if n > 2 && c.t[s + n - 2] == b'u' && c.t[s + n - 1] == b'8' {
         return U8;
-    } else if n > 3 && c.t[s + n - 3] == b'u' && c.t[s + n - 2] == b'3' && c.t[s + n - 1] == b'2' {
-        return U32;
+    } else if n > 2 && c.t[s + n - 2] == b'i' && c.t[s + n - 1] == b'8' {
+        return I8;
     } else if n > 5 && c.t[s + n - 5] == b'u' && c.t[s + n - 4] == b's' && c.t[s + n - 1] == b'e' {
         return USIZE;
-    } else if n > 3 && c.t[s + n - 3] == b'u' && c.t[s + n - 2] == b'6' && c.t[s + n - 1] == b'4' {
+    } else if n <= 3 {
+        return ANY;
+    }
+    let sign = c.t[s + n - 3];
+    let tens = c.t[s + n - 2];
+    let ones = c.t[s + n - 1];
+    if tens == b'1' && ones == b'6' && sign == b'u' {
+        return U16;
+    } else if tens == b'1' && ones == b'6' && sign == b'i' {
+        return I16;
+    } else if tens == b'3' && ones == b'2' && sign == b'u' {
+        return U32;
+    } else if tens == b'3' && ones == b'2' && sign == b'i' {
+        return I32;
+    } else if tens == b'6' && ones == b'4' && sign == b'u' {
         return USIZE;
-    } else if n > 3 && c.t[s + n - 3] == b'i' && c.t[s + n - 2] == b'6' && c.t[s + n - 1] == b'4' {
+    } else if tens == b'6' && ones == b'4' && sign == b'i' {
         return I64;
     }
     return ANY;
@@ -1186,16 +1248,12 @@ fn number(c: &mut C) -> usize {
     }
     let kind = suffix(c, k);
     let mut length = c.span[k];
-    if kind == U8 {
+    if kind == U8 || kind == I8 {
         length -= 2;
-    } else if kind == U32 {
-        length -= 3;
-    } else if kind == I64 {
-        length -= 3;
-    } else if kind == USIZE && c.t[c.start[k] + length - 1] == b'4' {
-        length -= 3;
-    } else if kind == USIZE {
+    } else if kind == USIZE && c.t[c.start[k] + length - 1] != b'4' {
         length -= 5;
+    } else if kind != ANY {
+        length -= 3;
     }
     let mut value = 0usize;
     let mut i = 0usize;
@@ -1213,8 +1271,12 @@ fn number(c: &mut C) -> usize {
         }
         i += 1;
     }
-    if (kind == U8 && value > 255) || (kind == U32 && value > 4294967295)
-        || (kind == I64 && value > 9223372036854775807) {
+    let mut most = largest(kind);
+    // відʼємних на одне більше; unsigned з мінусом не буває
+    if c.negative && is_signed(kind) {
+        most += 1;
+    }
+    if kind != ANY && value > most {
         refuse(c);
     }
     advance(c);
@@ -1226,12 +1288,25 @@ fn number(c: &mut C) -> usize {
 // Команди читання: адреса на стеку -> значення на стеку.
 fn load(c: &mut C, kind: u32) {
     pop(c);
-    if kind == U32 {
-        put2(c, b'\x8B', b'\x00'); // mov eax, [rax]
-    } else if kind == USIZE || kind == I64 || is_function_kind(kind) {
-        put3(c, b'\x48', b'\x8B', b'\x00'); // mov rax, [rax]
-    } else {
+    let size = bytes_of(kind);
+    if is_signed(kind) && size < 8 {
+        // знакові тримаємо розширеними на всі 64 біти
+        put(c, b'\x48');
+        if size == 1 {
+            put3(c, b'\x0F', b'\xBE', b'\x00'); // movsx rax, byte
+        } else if size == 2 {
+            put3(c, b'\x0F', b'\xBF', b'\x00'); // movsx rax, word
+        } else {
+            put2(c, b'\x63', b'\x00'); // movsxd rax, dword
+        }
+    } else if size == 1 {
         put3(c, b'\x0F', b'\xB6', b'\x00'); // movzx eax, byte [rax]
+    } else if size == 2 {
+        put3(c, b'\x0F', b'\xB7', b'\x00'); // movzx eax, word [rax]
+    } else if size == 4 {
+        put2(c, b'\x8B', b'\x00'); // mov eax, [rax]
+    } else {
+        put3(c, b'\x48', b'\x8B', b'\x00'); // mov rax, [rax]
     }
     push(c);
 }
@@ -1244,12 +1319,15 @@ fn store(c: &mut C, kind: u32) {
 
 // mov [rax], cl / ecx / rcx
 fn move_to(c: &mut C, kind: u32) {
-    if kind == U32 {
-        put2(c, b'\x89', b'\x08');
-    } else if kind == USIZE || kind == I64 || is_function_kind(kind) {
-        put3(c, b'\x48', b'\x89', b'\x08');
-    } else {
+    let size = bytes_of(kind);
+    if size == 1 {
         put2(c, b'\x88', b'\x08');
+    } else if size == 2 {
+        put3(c, b'\x66', b'\x89', b'\x08');
+    } else if size == 4 {
+        put2(c, b'\x89', b'\x08');
+    } else {
+        put3(c, b'\x48', b'\x89', b'\x08');
     }
 }
 
@@ -1326,12 +1404,15 @@ fn fill(c: &mut C, kind: u32, length: u32) {
     put(c, b'\xB9');
     put_number(c, length, 4);
     put(c, b'\xF3'); // rep stos
-    if kind == U32 {
-        put(c, b'\xAB');
-    } else if kind == USIZE || kind == I64 {
-        put2(c, b'\x48', b'\xAB');
-    } else {
+    let size = bytes_of(kind);
+    if size == 1 {
         put(c, b'\xAA');
+    } else if size == 2 {
+        put2(c, b'\x66', b'\xAB');
+    } else if size == 4 {
+        put(c, b'\xAB');
+    } else {
+        put2(c, b'\x48', b'\xAB');
     }
 }
 
@@ -1433,7 +1514,12 @@ fn buffer(c: &mut C, mode: u8) {
 fn argument(c: &mut C, i: usize, got: u32) {
     let kind = c.parameter_kinds[i];
     let mode = c.parameter_modes[i];
-    if mode == 0 {
+    if mode == 0 && kind >= STRUCT && !is_function_kind(kind) {
+        // запис значенням: з виклику або саме значення, не посилання на нього
+        if got != kind && (got != ADDRESS || c.address_mode != 0 || c.address_kind != kind || c.address_length != 0) {
+            refuse(c);
+        }
+    } else if mode == 0 {
         need(c, kind, got);
         if (kind == BOOL || is_function_kind(kind)) && got == ANY {
             refuse(c);
@@ -1525,6 +1611,17 @@ fn call(c: &mut C, k: usize) {
         let got = expression(c);
         if f < c.function_count && count < c.arity[f] {
             argument(c, i, got);
+            let kind = c.parameter_kinds[i];
+            if c.parameter_modes[i] == 0 && kind >= STRUCT && !is_function_kind(kind) {
+                // копія зараз: запис із виклику лежить під стеком і наступний аргумент його зітре
+                let copy = declare(c, k, kind, 0, false);
+                c.local_count -= 1;
+                pop(c);
+                copy_from_rax(c, copy, kind);
+                put3(c, b'\x48', b'\x8D', b'\x85');
+                put_number(c, slot_offset(c, copy), 4);
+                push(c);
+            }
             i += 1;
         }
         count += 1;
@@ -1606,6 +1703,27 @@ fn function_value(c: &mut C, k: usize) -> u32 {
     return kind;
 }
 
+// Чи має rustc перетворення T::from з source; k - назва T у тексті.
+fn widens(c: &C, k: usize, target: u32, source: u32) -> bool {
+    if source == ANY || source == target {
+        return true;
+    }
+    if !is_integer(target) || (source != BOOL && !is_integer(source)) {
+        return false;
+    }
+    if source == BOOL {
+        return true;
+    }
+    // usize::from бере лише u8, u16 і саму usize
+    if is_text(c, k, b"usize   ", 5) {
+        return source == U8 || source == U16;
+    }
+    if is_signed(source) && !is_signed(target) {
+        return false;
+    }
+    return bytes_of(source) < bytes_of(target);
+}
+
 // Чи стоїть на поточному місці "::" після імʼя.
 fn path(c: &C) -> bool {
     return sign(c, b':');
@@ -1635,6 +1753,25 @@ fn primary(c: &mut C) -> u32 {
         put3(c, b'\x83', b'\xF0', b'\x01'); // xor eax, 1
         push(c);
         return BOOL;
+    } else if sign(c, b'-') {
+        advance(c);
+        c.negative = c.kind[c.at] == NUMBER;
+        let kind = primary(c);
+        c.negative = false;
+        if !is_signed(kind) {
+            refuse(c);
+            return I64;
+        }
+        pop(c);
+        put3(c, b'\x48', b'\xF7', b'\xD8'); // neg rax
+        jump_if(c, b'\x80', c.over_stop); // jo: найменше i64
+        if bytes_of(kind) < 8 {
+            put2(c, b'\x48', b'\x3D'); // cmp rax, найбільше
+            put_number(c, system::u32_from_usize(largest(kind)), 4);
+            jump_if(c, b'\x8F', c.over_stop); // jg
+        }
+        push(c);
+        return kind;
     } else if sign(c, b'*') {
         // *x: значення за посиланням на число
         advance(c);
@@ -1674,8 +1811,8 @@ fn primary(c: &mut C) -> u32 {
         }
         // u32::from(x), usize::from(x): число лишається тим самим
         expect(c, b'(');
-        // посилання тут дало б адресу замість числа
-        if expression(c) == ADDRESS {
+        let source = expression(c);
+        if !widens(c, k, target, source) {
             refuse(c);
         }
         expect(c, b')');
@@ -1736,8 +1873,60 @@ fn primary(c: &mut C) -> u32 {
 }
 
 // Дві верхні величини стека -> дія в rax і rcx -> назад на стек.
+// movabs rdx, найменше значення знакового типу, розширене на 64 біти.
+fn smallest_to_rdx(c: &mut C, size: u32) {
+    put2(c, b'\x48', b'\xBA');
+    let mut i = 1u32;
+    while i <= 8 {
+        let mut byte = 0u8;
+        if i == size {
+            byte = b'\x80';
+        } else if i > size {
+            byte = b'\xFF';
+        }
+        put(c, byte);
+        i += 1;
+    }
+}
+
+// Зупинка тієї дії, що переповнилася.
+fn stop_of(c: &C, op: u8) -> usize {
+    if op == b'+' {
+        return c.add_stop;
+    } else if op == b'-' {
+        return c.sub_stop;
+    } else if op == b'*' {
+        return c.mul_stop;
+    }
+    return c.over_stop;
+}
+
+// Вужчі за 64 біти рахуємо в 32: перевірити, що результат влазить у тип.
+fn narrow_result(c: &mut C, op: u8, kind: u32) {
+    let size = bytes_of(kind);
+    let stop = stop_of(c, op);
+    if is_signed(kind) {
+        if size < 4 {
+            if size == 1 {
+                put3(c, b'\x0F', b'\xBE', b'\xC8'); // movsx ecx, al
+            } else {
+                put3(c, b'\x0F', b'\xBF', b'\xC8'); // movsx ecx, ax
+            }
+            put2(c, b'\x39', b'\xC1'); // cmp ecx, eax
+            jump_if(c, b'\x85', stop);
+        }
+        put3(c, b'\x48', b'\x63', b'\xC0'); // movsxd rax, eax
+    } else if size < 4 {
+        put(c, b'\x3D'); // cmp eax, найбільше
+        put_number(c, system::u32_from_usize(largest(kind)), 4);
+        jump_if(c, b'\x87', stop); // ja
+    }
+}
+
+// Дві верхні величини стека -> дія в rax і rcx -> назад на стек.
 fn arithmetic(c: &mut C, op: u8, kind: u32) {
-    let wide = kind == USIZE || kind == I64;
+    let wide = bytes_of(kind) == 8;
+    let signed = is_signed(kind);
     put2(c, b'\x59', b'\x58'); // pop rcx; pop rax
     if op == b'+' || op == b'-' {
         if wide {
@@ -1745,24 +1934,19 @@ fn arithmetic(c: &mut C, op: u8, kind: u32) {
         }
         if op == b'+' {
             put2(c, b'\x01', b'\xC8'); // add
-            if kind == I64 {
-                jump_if(c, b'\x80', c.add_stop); // jo
-            } else {
-                jump_if(c, b'\x82', c.add_stop); // jc
-            }
         } else {
             put2(c, b'\x29', b'\xC8'); // sub
-            if kind == I64 {
-                jump_if(c, b'\x80', c.sub_stop); // jo
-            } else {
-                jump_if(c, b'\x82', c.sub_stop);
-            }
+        }
+        if signed {
+            jump_if(c, b'\x80', stop_of(c, op)); // jo
+        } else {
+            jump_if(c, b'\x82', stop_of(c, op)); // jc
         }
     } else if op == b'*' {
         if wide {
             put(c, b'\x48');
         }
-        if kind == I64 {
+        if signed {
             put2(c, b'\xF7', b'\xE9'); // imul
             jump_if(c, b'\x80', c.mul_stop); // jo
         } else {
@@ -1775,17 +1959,21 @@ fn arithmetic(c: &mut C, op: u8, kind: u32) {
         }
         put2(c, b'\x85', b'\xC9'); // test rcx
         jump_if(c, b'\x84', c.div_stop); // jz
-        if kind == I64 {
-            // найменше число на -1: процесор упав би сигналом замість зупинки
+        if signed {
+            // найменше число на -1: у 64 бітах процесор упав би сигналом, а у
+            // вужчих остача вийшла б нулем замість зупинки
             put4(c, b'\x48', b'\x83', b'\xF9', b'\xFF'); // cmp rcx, -1
             put2(c, b'\x75', b'\x13'); // jne: минути 19 байтів перевірки
-            put2(c, b'\x48', b'\xBA'); // mov rdx, найменше i64
-            put4(c, b'\x00', b'\x00', b'\x00', b'\x00');
-            put4(c, b'\x00', b'\x00', b'\x00', b'\x80');
+            smallest_to_rdx(c, bytes_of(kind));
             put3(c, b'\x48', b'\x39', b'\xD0'); // cmp rax, rdx
             jump_if(c, b'\x84', c.over_stop);
-            put2(c, b'\x48', b'\x99'); // cqo
-            put3(c, b'\x48', b'\xF7', b'\xF9'); // idiv rcx
+            if wide {
+                put2(c, b'\x48', b'\x99'); // cqo
+                put3(c, b'\x48', b'\xF7', b'\xF9'); // idiv rcx
+            } else {
+                put(c, b'\x99'); // cdq
+                put2(c, b'\xF7', b'\xF9'); // idiv ecx
+            }
         } else {
             put2(c, b'\x31', b'\xD2'); // xor edx, edx
             if wide {
@@ -1800,15 +1988,8 @@ fn arithmetic(c: &mut C, op: u8, kind: u32) {
             put2(c, b'\x89', b'\xD0'); // mov rax, rdx
         }
     }
-    // u8 рахуємо в 32 бітах: більше за 255 - переповнення.
-    if kind == U8 && (op == b'+' || op == b'*') {
-        put(c, b'\x3D'); // cmp eax, 255
-        put_number(c, 255, 4);
-        if op == b'+' {
-            jump_if(c, b'\x87', c.add_stop); // ja
-        } else {
-            jump_if(c, b'\x87', c.mul_stop);
-        }
+    if !wide {
+        narrow_result(c, op, kind);
     }
     push(c);
 }
@@ -1841,7 +2022,7 @@ fn sum(c: &mut C) -> u32 {
 
 // Код умови для беззнакових чисел (другий байт команди set..), або 0.
 fn condition(c: &C, kind: u32) -> u8 {
-    if kind == I64 {
+    if is_signed(kind) {
         if sign(c, b'<') {
             return b'\x9C';
         } else if sign(c, b'>') {
@@ -1880,7 +2061,7 @@ fn comparison(c: &mut C) -> u32 {
         advance(c);
         let right = sum(c);
         let kind = unite(c, left, right);
-        if kind == I64 {
+        if is_signed(kind) {
             code = signed_code;
         }
         put2(c, b'\x59', b'\x58'); // pop rcx; pop rax
@@ -2010,8 +2191,18 @@ fn print_variable(c: &mut C, from_at: usize, length: usize) {
         refuse(c);
         return;
     }
-    load_slot(c, slot_offset(c, slot));
-    let printer = printer_of(c, c.local_types[slot]);
+    // читати рівно стільки байтів, скільки має тип: решта комірки могла лишитися старою
+    let kind = c.local_types[slot];
+    if kind >= STRUCT {
+        refuse(c);
+        return;
+    }
+    put3(c, b'\x48', b'\x8D', b'\x85');
+    put_number(c, slot_offset(c, slot), 4);
+    push(c);
+    load(c, kind);
+    pop(c);
+    let printer = printer_of(c, kind);
     put(c, b'\xE8');
     jump_to(c, printer);
 }
@@ -2019,7 +2210,7 @@ fn print_variable(c: &mut C, from_at: usize, length: usize) {
 fn printer_of(c: &C, kind: u32) -> usize {
     if kind == BOOL {
         return c.print_bool;
-    } else if kind == I64 {
+    } else if is_signed(kind) {
         return c.print_signed;
     }
     return c.print;
@@ -2236,7 +2427,7 @@ fn inferred(c: &mut C, k: usize) -> u32 {
         advance(c);
     }
     c.at = start;
-    if found != U32 && found != U8 && found != USIZE && found != I64 {
+    if !is_integer(found) {
         return ANY;
     }
     return found;
@@ -2328,10 +2519,10 @@ fn define(c: &mut C) {
         kind = inferred(c, k);
         c.at = value + 1;
         // 300 не влізе в u8: rustc відхилив би
-        if kind == U8 || kind == U32 {
+        if kind != ANY {
             c.at = value;
             let amount = number(c);
-            if (kind == U8 && amount > 255) || (kind == U32 && amount > 4294967295) {
+            if amount > largest(kind) {
                 refuse(c);
             }
         }
@@ -2473,6 +2664,11 @@ fn define_from_call(c: &mut C, k: usize, kind: u32) {
     call(c, f);
     expect(c, b';');
     let slot = declare(c, k, kind, 0, false);
+    copy_from_rax(c, slot, kind);
+}
+
+// Запис за адресою в rax - у змінну slot.
+fn copy_from_rax(c: &mut C, slot: usize, kind: u32) {
     put3(c, b'\x48', b'\x89', b'\xC6'); // mov rsi, rax
     put3(c, b'\x48', b'\x8D', b'\xBD'); // lea rdi, [rbp+..]
     put_number(c, slot_offset(c, slot), 4);
@@ -2628,8 +2824,8 @@ fn function(c: &mut C) {
             }
         }
         read_parameter_type(c);
-        // запис чи масив передають лише посиланням
-        if !reference && (c.type_length != 0 || (c.type_kind >= STRUCT && !is_function_kind(c.type_kind))) {
+        // значенням - лише число, процедуру й запис із derive(Clone, Copy)
+        if !reference && (c.type_length != 0 || (c.type_kind >= STRUCT && !is_function_kind(c.type_kind) && !copyable(c, c.type_kind))) {
             refuse(c);
         }
         if reference && is_function_kind(c.type_kind) {
@@ -2659,7 +2855,13 @@ fn function(c: &mut C) {
     let mut p = 0usize;
     while p < count {
         load_slot(c, 16 + 8 * system::u32_from_usize(count - 1 - p));
-        store_slot(c, slot_offset(c, p));
+        let kind = c.local_types[p];
+        if !c.by_reference[p] && kind >= STRUCT && !is_function_kind(kind) {
+            // прийшла адреса: запис копіюється до себе
+            copy_from_rax(c, p, kind);
+        } else {
+            store_slot(c, slot_offset(c, p));
+        }
         p += 1;
     }
     block(c);
@@ -2721,6 +2923,15 @@ fn constant(c: &mut C) {
             refuse(c);
         }
         advance(c);
+    } else if sign(c, b'-') && c.type_length == 0 && is_signed(c.type_kind) && c.kind[c.at + 1] == NUMBER {
+        advance(c);
+        c.negative = true;
+        let value = number(c);
+        c.negative = false;
+        // доповняльний код: 0 - value без переповнення
+        if value > 0 {
+            c.values[i] = 18446744073709551615 - value + 1;
+        }
     } else if (c.kind[c.at] == NUMBER || c.kind[c.at] == BYTE) && c.type_length == 0 {
         c.values[i] = number(c);
     } else {
@@ -3043,6 +3254,7 @@ fn main() {
         address_kind: 0,
         address_length: 0,
         address_mode: 0,
+        negative: false,
         module: [0u8; 65536],
         exported: [false; 65536],
         qualified: [0u8; 65536],
