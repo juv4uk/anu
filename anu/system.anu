@@ -6,10 +6,10 @@ mod system {
 
     /// Читає весь стандартний ввід у `buf` і повертає кількість байтів.
     /// Якщо ввід не вміщається, зупиняє програму, а не обрізає мовчки.
-    pub fn read_stdin(buf: &mut [u8; 65536]) -> usize {
+    pub fn read_stdin(buf: &mut [u8; 262144]) -> usize {
         let mut input = std::io::stdin();
         let mut n = 0;
-        while n < 65536 {
+        while n < 262144 {
             let got = input.read(&mut buf[n..]).expect("не вдалося прочитати ввід");
             if got == 0 {
                 return n;
@@ -18,7 +18,7 @@ mod system {
         }
         let mut more = [0u8; 1];
         let got = input.read(&mut more).expect("не вдалося прочитати ввід");
-        assert!(got == 0, "ввід більший за 65536 байтів");
+        assert!(got == 0, "ввід більший за 262144 байтів");
         n
     }
 
@@ -34,7 +34,7 @@ mod system {
     }
 
     /// Друкує перші `n` байтів `buf` як є, без переведення рядка.
-    pub fn write_stdout(buf: &[u8; 65536], n: usize) {
+    pub fn write_stdout(buf: &[u8; 262144], n: usize) {
         let mut output = std::io::stdout();
         output.write_all(&buf[..n]).expect("не вдалося записати вивід");
         output.flush().expect("не вдалося записати вивід");

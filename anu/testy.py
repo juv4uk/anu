@@ -281,7 +281,7 @@ def behaviour():
                 good = code == 0 and lines[:1] != [] and lines[0].startswith("brackets are balanced")
             report("значення " + name, "" if good else f"код {code}, вивід {lines[:3]}, {err.strip()[-200:]!r}")
             if name.endswith("08-reader.anu"):
-                code, out, err = core.run(binary, bytes(70000), timeout=60)
+                code, out, err = core.run(binary, bytes(262145), timeout=60)
                 report("завеликий ввід зупиняє програму", "" if code != 0 else "прийнято")
 
 
@@ -307,7 +307,7 @@ PROBY = {
 }
 # Перевірник ядром говорить англійською, тож і еталон тут питаємо англійською.
 FRAZY = ["there are no methods: write a function and call f(x); the length of [T; N] is known from its type - it is N",
-         "there are no string values; take bytes from a *b literal and print text with system::write_stdout from a [u8; 65536] buffer",
+         "there are no string values; take bytes from a *b literal and print text with system::write_stdout from a [u8; 262144] buffer",
          "return a value with return", "';' is missing before this",
          "';' is missing at the end of the block",
          "a statement is an assignment or a call"]
@@ -524,7 +524,7 @@ const WIDE: u64 = 5000000000;
 struct Stack {
     data: [u32; 8],
     height: usize,
-    text: [u8; 65536],
+    text: [u8; 262144],
     full: bool,
 }
 fn put(s: &mut Stack, x: u32) {
@@ -540,7 +540,7 @@ fn first(word: &[u8; 6]) -> u8 {
     return word[0];
 }
 fn main() {
-    let mut s = Stack { data: [0u32; 8], height: 0, text: [0u8; 65536], full: false };
+    let mut s = Stack { data: [0u32; 8], height: 0, text: [0u8; 262144], full: false };
     let n = read_stdin(&mut s.text);
     let mut i = 0usize;
     while i < 8 {
@@ -611,8 +611,8 @@ fn main() {
 
 LONG_WRITE = """use system::write_stdout;
 fn main() {
-    let buffer = [65u8; 65536];
-    write_stdout(&buffer, 65537);
+    let buffer = [65u8; 262144];
+    write_stdout(&buffer, 262145);
 }
 """
 

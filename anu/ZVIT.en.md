@@ -53,7 +53,7 @@ Arrays of `bool` and arrays of arrays are copied too. An array may be a struct f
 name makes a new value.
 
 Numbers, `bool` and arrays of numbers are copied: changing the copy does not
-change the original. A fresh array of zeros: `[0u8; 65536]`.
+change the original. A fresh array of zeros: `[0u8; 262144]`.
 
 A struct without `Copy` is moved: the old name can no longer be used. With
 `#[derive(Clone, Copy)]` the struct is copied.
@@ -153,14 +153,14 @@ visible. A module from a file does not add other files and does not use `system`
 
 ## 8. Input and output
 
-`use system::read_stdin;` - `read_stdin(&mut buf)`, where `buf: [u8; 65536]`,
+`use system::read_stdin;` - `read_stdin(&mut buf)`, where `buf: [u8; 262144]`,
 reads all input and returns the number of bytes (`usize`). Bigger input stops the
 program. The module is added automatically; do not declare it. There are no
 characters or strings as values: compare bytes with `b'x'` or take a byte string
 `b"..."` (its value is a `[u8; N]` behind `*`).
 
 `use system::write_stdout;` - `write_stdout(&buf, n)` prints the first `n` bytes
-of `buf: [u8; 65536]` as they are, with no newline; `n` above 65536 stops the
+of `buf: [u8; 262144]` as they are, with no newline; `n` above 262144 stops the
 program. Print text with it: put the bytes into an array and pass it. A newline is
 the byte `b'\n'`. Output of `println!` and `write_stdout` appears in the order of
 the calls.

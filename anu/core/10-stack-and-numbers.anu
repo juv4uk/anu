@@ -17,7 +17,7 @@ fn take(s: &mut Stack) -> u64 {
 }
 
 fn main() {
-    let mut input_data = [0u8; 65536];
+    let mut input_data = [0u8; 262144];
     let n = read_stdin(&mut input_data);
     let mut s = Stack { data: [0u64; 64], height: 0 };
     let mut number = 0u64;

@@ -2,7 +2,7 @@
 // вивід: 3 97
 use system::read_stdin;
 fn main() {
-    let mut buf = [0u8; 65536];
+    let mut buf = [0u8; 262144];
     let n = read_stdin(&mut buf);
     println!("{n} {}", buf[0]);
 }

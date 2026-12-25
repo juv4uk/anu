@@ -135,7 +135,7 @@ fn attempt(from_at: &Laws, enabled: [bool; 4], slots: bool) {
     }
 }
 
-fn read_laws(input_data: &[u8; 65536], n: usize) -> Laws {
+fn read_laws(input_data: &[u8; 262144], n: usize) -> Laws {
     let mut de = 0usize;
     let mut from_at = Laws { recorded: [0usize; 8], couples: [0usize; 8], dual: [0usize; 8], spine: [0usize; 4], empty: 0 };
     let mut i = 0usize;
@@ -163,7 +163,7 @@ fn read_laws(input_data: &[u8; 65536], n: usize) -> Laws {
 }
 
 fn main() {
-    let mut input_data = [0u8; 65536];
+    let mut input_data = [0u8; 262144];
     let n = read_stdin(&mut input_data);
     let from_at = read_laws(&input_data, n);
     // додаємо закони по одному

@@ -8,7 +8,7 @@ fn is_space(c: u8) -> bool {
 }
 
 fn main() {
-    let mut text = [0u8; 65536];
+    let mut text = [0u8; 262144];
     let n = read_stdin(&mut text);
     let mut lines = 0usize;
     let mut words = 0usize;

@@ -39,12 +39,12 @@ const ADDRESS: u32 = 100;
 const LOAD: u32 = 4194304;
 
 struct C {
-    t: [u8; 65536],
+    t: [u8; 262144],
     n: usize,
-    kind: [u8; 32768],
-    start: [usize; 32768],
-    span: [usize; 32768],
-    line: [u32; 32768],
+    kind: [u8; 65536],
+    start: [usize; 65536],
+    span: [usize; 65536],
+    line: [u32; 65536],
     count: usize,
     at: usize,
     failed: bool,
@@ -52,7 +52,7 @@ struct C {
     // Готова програма: тут її збирають, переходи вперед дописують пізніше.
     out: [u8; 262144],
     length: usize,
-    chunk: [u8; 65536],
+    chunk: [u8; 262144],
     // Видимі змінні: імʼя (номер лексеми), тип, довжина масиву (0 - не масив),
     // чи це посилання і відстань початку від rbp.
     locals: [usize; 256],
@@ -530,11 +530,11 @@ fn bool_routine(c: &mut C) {
     put(c, b'\xC3');
 }
 
-// Прочитати весь ввід у [rsi], не більше 65536 байтів; rax - скільки.
+// Прочитати весь ввід у [rsi], не більше 262144 байтів; rax - скільки.
 fn read_routine(c: &mut C) {
     c.read = c.length;
     put3(c, b'\x45', b'\x31', b'\xC0'); // xor r8d, r8d
-    set_edx(c, 65536); // коло
+    set_edx(c, 262144); // коло
     put3(c, b'\x4C', b'\x29', b'\xC2'); // sub rdx, r8
     put2(c, b'\x74', b'\x19'); // jz повний
     put2(c, b'\x31', b'\xC0'); // xor eax, eax
@@ -1058,7 +1058,7 @@ fn builtin(c: &mut C, k: usize) -> u32 {
         expression(c);
         put2(c, b'\x5A', b'\x5E'); // pop rdx; pop rsi
         put3(c, b'\x48', b'\x81', b'\xFA'); // cmp rdx, довжина буфера
-        put_number(c, 65536, 4);
+        put_number(c, 262144, 4);
         jump_if(c, b'\x87', c.bounds_stop); // ja
         write_all(c);
     } else if length == 14 && first == b'u' && c.t[c.start[k] + 1] == b'3' {
@@ -2002,12 +2002,12 @@ fn program(c: &mut C) {
     c.length = end;
 }
 
-// write_stdout бере по 65536 байтів, тож програма йде частинами.
+// write_stdout бере по 262144 байти, тож програма йде частинами.
 fn emit(c: &mut C) {
     let mut at = 0usize;
     while at < c.length {
         let mut i = 0usize;
-        while i < 65536 && at < c.length {
+        while i < 262144 && at < c.length {
             c.chunk[i] = c.out[at];
             i += 1;
             at += 1;
@@ -2018,19 +2018,19 @@ fn emit(c: &mut C) {
 
 fn main() {
     let mut c = C {
-        t: [0u8; 65536],
+        t: [0u8; 262144],
         n: 0,
-        kind: [0u8; 32768],
-        start: [0usize; 32768],
-        span: [0usize; 32768],
-        line: [0u32; 32768],
+        kind: [0u8; 65536],
+        start: [0usize; 65536],
+        span: [0usize; 65536],
+        line: [0u32; 65536],
         count: 0,
         at: 0,
         failed: false,
         depth: 0,
         out: [0u8; 262144],
         length: 0,
-        chunk: [0u8; 65536],
+        chunk: [0u8; 262144],
         locals: [0usize; 256],
         local_types: [0u32; 256],
         local_lengths: [0u32; 256],

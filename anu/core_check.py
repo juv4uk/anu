@@ -109,8 +109,8 @@ def t(uk, en):
 
 METHODS = ("методів нема: напиши процедуру і виклич f(x); довжина масиву [T; N] відома з типу - це N",
            "there are no methods: write a function and call f(x); the length of [T; N] is known from its type - it is N")
-STRINGS = ("рядків-значень нема; байти бери з *b-літерала, а текст друкуй system::write_stdout з буфера [u8; 65536]",
-           "there are no string values; take bytes from a *b literal and print text with system::write_stdout from a [u8; 65536] buffer")
+STRINGS = ("рядків-значень нема; байти бери з *b-літерала, а текст друкуй system::write_stdout з буфера [u8; 262144]",
+           "there are no string values; take bytes from a *b literal and print text with system::write_stdout from a [u8; 262144] buffer")
 
 # Помилки компіляторів: (про що це, що каже rustc або Rattle, як написати правильно).
 # Перший збіг перемагає. Ті самі поради йдуть і в опис мови.
@@ -172,9 +172,9 @@ ADVICE = [
      "private name from a module",
      "add pub to what you take from the module"),
     ("друк масиву чи запису", r"doesn't implement (`std::fmt::)?Display",
-     "println! друкує лише числа й bool; текст друкуй system::write_stdout(&buf, n), де buf: [u8; 65536]",
+     "println! друкує лише числа й bool; текст друкуй system::write_stdout(&buf, n), де buf: [u8; 262144]",
      "printing an array or struct",
-     "println! prints only numbers and bool; print text with system::write_stdout(&buf, n), where buf: [u8; 65536]"),
+     "println! prints only numbers and bool; print text with system::write_stdout(&buf, n), where buf: [u8; 262144]"),
     ("типи не збігаються", r"mismatched types|expected `[^`]+`, found `",
      "типи різні, само нічого не перетворюється; між числами - лише в ширший: u64::from(x)",
      "types do not match",

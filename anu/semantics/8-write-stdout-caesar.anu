@@ -3,7 +3,7 @@
 use system::read_stdin;
 use system::write_stdout;
 fn main() {
-    let mut buf = [0u8; 65536];
+    let mut buf = [0u8; 262144];
     let n = read_stdin(&mut buf);
     let mut i = 0usize;
     while i < n {

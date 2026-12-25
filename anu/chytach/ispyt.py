@@ -16,14 +16,14 @@ CONTROL = "f"
 
 # (функція, підпис, назви-кандидати, [(питання, [правильна, хибна, хибна, хибна])])
 EXAM = [
-    ("read", "fn {name}(buf: &mut [u8; 65536]) -> usize",
+    ("read", "fn {name}(buf: &mut [u8; 262144]) -> usize",
      ["chytaty", "read_input", "read_stdin", "read_all_input", "fill"],
      [("What does this function do?", [
          "Reads all of standard input into buf and returns the number of bytes read",
          "Writes buf to standard output and returns the number of bytes written",
          "Counts the non-zero bytes already stored in buf",
          "Sets every byte of buf to zero and returns the size of buf"])]),
-    ("write", "fn {name}(buf: &[u8; 65536], n: usize)",
+    ("write", "fn {name}(buf: &[u8; 262144], n: usize)",
      ["pysaty", "write_output", "write_stdout", "print_bytes", "emit"],
      [("What does this function do?", [
          "Writes the first n bytes of buf to standard output",
@@ -50,7 +50,7 @@ EXAM = [
          "Returns the size in bytes of the type of x",
          "Returns x multiplied by the size of usize",
          "Returns the number of bits needed to store x"])]),
-    ("number", "fn {name}(buf: &[u8; 65536], n: usize, pos: &mut usize) -> usize",
+    ("number", "fn {name}(buf: &[u8; 262144], n: usize, pos: &mut usize) -> usize",
      ["chyslo", "next_number", "read_number", "parse_uint", "take_number"],
      [("buf holds n bytes of text. What does this function do?", [
          "Returns the value of the next non-negative integer at or after pos and moves pos past it",

@@ -57,13 +57,13 @@ CRIB = """You write programs in a small subset of Rust. Rules:
 - no for, loop, match, break, continue, closures, Vec, String, iterators, std::; use while and if.
 - integer types u8 u32 u64 usize i32 i64; arrays like [0u64; 100]; no `as` casts, use u64::from(x).
 - print with println!("{x}");
-- read input only like this: use system::read_stdin; let mut buf = [0u8; 65536]; let n = read_stdin(&mut buf);
+- read input only like this: use system::read_stdin; let mut buf = [0u8; 262144]; let n = read_stdin(&mut buf);
 - to read numbers: mod numbers; use numbers::number; let x = number(&buf, n, &mut pos); returns the next number
   as usize and stops the program if there is none.
 Example:
 use system::read_stdin;
 fn main() {
-    let mut buf = [0u8; 65536];
+    let mut buf = [0u8; 262144];
     let n = read_stdin(&mut buf);
     let mut i = 0usize;
     let mut lines = 0usize;
@@ -79,10 +79,10 @@ fn main() {
 KNOWN = [
     ("rust", "sum10", "fn main() { println!(\"{}\", (1..=10).sum::<u32>()); }", "так"),
     ("rust", "sum10", "fn main() { println!(\"54\"); }", "вивід"),
-    ("opys", "bytes", "use system::read_stdin;\nfn main() { let mut b = [0u8; 65536]; let n = read_stdin(&mut b); println!(\"{n}\"); }", "так"),
+    ("opys", "bytes", "use system::read_stdin;\nfn main() { let mut b = [0u8; 262144]; let n = read_stdin(&mut b); println!(\"{n}\"); }", "так"),
     ("opys", "sum10", "fn main() { let mut s = 0u32; for i in 1..11 { s += i; } println!(\"{s}\"); }", "мова"),
     ("opys", "sum10", "fn main() { let x: u32 = true; println!(\"{x}\"); }", "компілятор"),
-    ("opys", "count", "mod numbers;\nuse numbers::number;\nuse system::read_stdin;\nfn main() { let mut b = [0u8; 65536]; let n = read_stdin(&mut b); let mut p = 0usize; let mut k = 0usize; while k < 7 { let x = number(&b, n, &mut p); assert!(x < 1000); k += 1; } println!(\"{k}\"); }", "так"),
+    ("opys", "count", "mod numbers;\nuse numbers::number;\nuse system::read_stdin;\nfn main() { let mut b = [0u8; 262144]; let n = read_stdin(&mut b); let mut p = 0usize; let mut k = 0usize; while k < 7 { let x = number(&b, n, &mut p); assert!(x < 1000); k += 1; } println!(\"{k}\"); }", "так"),
 ]
 
 

@@ -29,7 +29,7 @@ struct Links {
 
 // Усі числа вводу підряд; повертає, скільки їх.
 fn read_numbers(a: &mut [usize; 30000]) -> usize {
-    let mut input_data = [0u8; 65536];
+    let mut input_data = [0u8; 262144];
     let span = read_stdin(&mut input_data);
     let mut n = 0usize;
     let mut x = 0usize;

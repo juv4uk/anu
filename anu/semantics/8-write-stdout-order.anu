@@ -4,7 +4,7 @@
 use system::write_stdout;
 fn main() {
     println!("раз");
-    let mut buf = [0u8; 65536];
+    let mut buf = [0u8; 262144];
     buf[0] = b'A';
     buf[1] = b'B';
     write_stdout(&buf, 2);

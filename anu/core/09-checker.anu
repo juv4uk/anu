@@ -84,13 +84,13 @@ const SIGN: u8 = 4;
 const BYTES_LIT: u8 = 5;
 
 struct R {
-    t: [u8; 65536],
+    t: [u8; 262144],
     n: usize,
-    kind: [u8; 16384],
-    code: [u32; 16384],
-    start: [usize; 16384],
-    span: [usize; 16384],
-    line: [u32; 16384],
+    kind: [u8; 65536],
+    code: [u32; 65536],
+    start: [usize; 65536],
+    span: [usize; 65536],
+    line: [u32; 65536],
     k: usize,
     at: usize,
     error_line: u32,
@@ -828,9 +828,9 @@ fn print_slice(r: &R, from_at: usize, length: usize) {
         println!("end of file");
         return;
     }
-    let mut v = [0u8; 65536];
+    let mut v = [0u8; 262144];
     let mut i = 0usize;
-    while i < length && i < 65535 {
+    while i < length && i < 262143 {
         v[i] = r.t[from_at + i];
         i += 1;
     }
@@ -932,7 +932,7 @@ fn at_token(r: &R, n: u32) {
     if is_symbol && r.code[at] == LPAREN && at >= 2 && r.kind[at - 2] == SIGN && r.code[at - 2] == DOT {
         println!("outside core, line {n}: column {s}: '(' is not allowed here (there are no methods: write a function and call f(x); the length of [T; N] is known from its type - it is N)");
     } else if r.kind[at] == STRING {
-        println!("outside core, line {n}: column {s}: there are no string values; take bytes from a *b literal and print text with system::write_stdout from a [u8; 65536] buffer; found:");
+        println!("outside core, line {n}: column {s}: there are no string values; take bytes from a *b literal and print text with system::write_stdout from a [u8; 262144] buffer; found:");
         print_slice(r, r.start[at], r.span[at]);
     } else if !print_hint(r, n, s) {
         if r.expected == SEMI && is_symbol && r.code[at] == RBRACE {
@@ -987,13 +987,13 @@ fn report(r: &R) {
 
 fn main() {
     let mut r = R {
-        t: [0u8; 65536],
+        t: [0u8; 262144],
         n: 0,
-        kind: [0u8; 16384],
-        code: [0u32; 16384],
-        start: [0usize; 16384],
-        span: [0usize; 16384],
-        line: [0u32; 16384],
+        kind: [0u8; 65536],
+        code: [0u32; 65536],
+        start: [0usize; 65536],
+        span: [0usize; 65536],
+        line: [0u32; 65536],
         k: 0,
         at: 0,
         error_line: 0,

@@ -1,6 +1,6 @@
 // Numbers from input. Takes the next non-negative integer from buf[at..n] and moves at past it.
 // Stops the program if there are no more numbers.
-pub fn number(input_data: &[u8; 65536], n: usize, de: &mut usize) -> usize {
+pub fn number(input_data: &[u8; 262144], n: usize, de: &mut usize) -> usize {
     while *de < n && (input_data[*de] < b'0' || input_data[*de] > b'9') {
         *de += 1;
     }

@@ -11,7 +11,7 @@ fn couple(opened: u8, closed: u8) -> bool {
 }
 
 fn main() {
-    let mut text = [0u8; 65536];
+    let mut text = [0u8; 262144];
     let n = read_stdin(&mut text);
     let mut stack = [0u8; 256];
     let mut depth = 0usize;
