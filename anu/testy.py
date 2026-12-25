@@ -19,6 +19,7 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 failed = []
 sys.path.insert(0, HERE)
+import anuc_fuzz  # noqa: E402
 import core  # noqa: E402
 import dokaz  # noqa: E402
 import kontrpryklad  # noqa: E402
@@ -676,6 +677,17 @@ def own_compiler():
             report("машинний код поводиться як зібране rustc чи Rattle", "; ".join(wrong))
 
 
+def random_compiled():
+    """Випадкові програми: машинний код anuc проти зібраного еталоном."""
+    result = anuc_fuzz.compare(60, int(os.environ.get("SEED", "2026")))
+    if result is None:
+        print("пропущено випадкові програми для anuc: нема Linux (на Windows - WSL)")
+        return
+    checked, _, found = result
+    report(f"anuc і еталон однаково на {checked} випадкових програмах",
+           "; ".join(f"зерно {seed}: {what}" for seed, what, _ in found[:3]))
+
+
 def self_checker():
     with tempfile.TemporaryDirectory() as folder:
         binary, message = core.build(read(os.path.join(HERE, "core", "09-checker.anu")), folder)
@@ -706,5 +718,6 @@ if __name__ == "__main__":
             messages()
         self_checker()
         own_compiler()
+        random_compiled()
     print(f"невдач: {len(failed)}")
     sys.exit(1 if failed else 0)

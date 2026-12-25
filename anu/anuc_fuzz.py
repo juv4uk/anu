@@ -1,0 +1,257 @@
+# SPDX-License-Identifier: LicenseRef-VOLNOSTI
+"""Випадкові програми: те, що зібрав anuc, мусить поводитися, як зібране rustc.
+
+python anuc_fuzz.py [скільки] [зерно]; потрібні rustc і Linux або WSL.
+Програми складаються лише з того, що anuc обіцяє вміти, тож будь-яка відмова
+чи розбіжність - знахідка.
+"""
+import os
+import random
+import shutil
+import subprocess
+import sys
+import tempfile
+
+import core
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+NUMBERS = ("u8", "u32", "usize")
+EDGES = {"u8": (0, 1, 2, 7, 127, 128, 254, 255),
+         "u32": (0, 1, 2, 7, 255, 256, 65535, 65536, 2147483648, 4294967295),
+         "usize": (0, 1, 2, 7, 255, 65536, 4294967295)}
+
+
+class Program:
+    def __init__(self, seed):
+        self.r = random.Random(seed)
+        self.count = 0
+
+    def literal(self, kind):
+        value = self.r.choice(EDGES[kind]) if self.r.random() < 0.3 else self.r.randrange(10)
+        # за процедурою: rustc не рахує наперед і не відкидає програму
+        return f"same_{kind}({value}{kind})"
+
+    def leaf(self, scope, kind):
+        names = [name for name, found, _ in scope["vars"] if found == kind]
+        choice = self.r.random()
+        if names and choice < 0.6:
+            return self.r.choice(names)
+        arrays = [a for a in scope["arrays"] if a[1] == kind]
+        if arrays and choice < 0.75:
+            name, _, length = self.r.choice(arrays)
+            return f"{name}[{self.index(scope, length)}]"
+        if kind == "u32" and scope["state"] and choice < 0.85:
+            return self.r.choice(("s.total", f"s.cells[{self.index(scope, 4)}]"))
+        return self.literal(kind)
+
+    def index(self, scope, length):
+        # зрідка - за межу: обидві програми мусять зупинитися однаково
+        if self.r.random() < 0.02:
+            return f"same_usize({length}usize)"
+        names = [name for name, found, _ in scope["vars"] if found == "usize"]
+        if names and self.r.random() < 0.6:
+            return f"{self.r.choice(names)} % {length}usize"
+        return f"{self.r.randrange(length)}usize"
+
+    def number(self, scope, kind, depth=0):
+        choice = self.r.random()
+        if depth > 2 or choice < 0.4:
+            return self.leaf(scope, kind)
+        if choice < 0.5 and kind != "u8":
+            other = "u8" if kind == "usize" else self.r.choice(("u8", "u32"))
+            if kind == "u32" or other != "usize":
+                return f"{kind}::from({self.number(scope, other, depth + 1)})"
+        if choice < 0.55 and scope["functions"]:
+            fitting = [f for f in scope["functions"] if f[1] == kind]
+            if fitting:
+                name, _, parameters = self.r.choice(fitting)
+                values = ", ".join(self.number(scope, p, depth + 1) for p in parameters)
+                return f"{name}({values})"
+        op = self.r.choice("+-*/%")
+        left = self.number(scope, kind, depth + 1)
+        right = self.number(scope, kind, depth + 1)
+        if op in "/%" and self.r.random() < 0.9:
+            right = f"({right} % 7{kind} + 1{kind})"
+        elif op in "+*" and self.r.random() < 0.7:
+            left = f"{left} % 13{kind}"
+            right = f"{right} % 13{kind}"
+        elif op == "-" and self.r.random() < 0.8:
+            return f"({left} % 100{kind} + 100{kind} - {right} % 100{kind})"
+        return f"({left} {op} {right})"
+
+    def truth(self, scope, depth=0):
+        choice = self.r.random()
+        names = [name for name, found, _ in scope["vars"] if found == "bool"]
+        if names and choice < 0.15:
+            return self.r.choice(names)
+        if depth < 2 and choice < 0.3:
+            op = self.r.choice(("&&", "||"))
+            return f"({self.truth(scope, depth + 1)} {op} {self.truth(scope, depth + 1)})"
+        if depth < 2 and choice < 0.37:
+            return f"!({self.truth(scope, depth + 1)})"
+        kind = self.r.choice(NUMBERS)
+        op = self.r.choice(("==", "!=", "<", ">", "<=", ">="))
+        return f"{self.number(scope, kind, 1)} {op} {self.number(scope, kind, 1)}"
+
+    def fresh(self, prefix):
+        self.count += 1
+        return f"{prefix}{self.count}"
+
+    def block(self, scope, depth, indent):
+        inner = {key: list(value) if isinstance(value, list) else value for key, value in scope.items()}
+        lines = []
+        for _ in range(self.r.randint(1, 5 - depth)):
+            lines += self.statement(inner, depth, indent)
+        return lines
+
+    def statement(self, scope, depth, indent):
+        pad = "    " * indent
+        choice = self.r.random()
+        kind = self.r.choice(NUMBERS)
+        if choice < 0.2:
+            name = self.fresh("v")
+            if self.r.random() < 0.2:
+                line = f"{pad}let mut {name} = {self.truth(scope)};"
+                scope["vars"].append((name, "bool", True))
+            else:
+                line = f"{pad}let mut {name}: {kind} = {self.number(scope, kind)};"
+                scope["vars"].append((name, kind, True))
+            return [line]
+        if choice < 0.27:
+            name, length = self.fresh("a"), self.r.randint(1, 5)
+            line = f"{pad}let mut {name} = [{self.number(scope, kind)}; {length}];"
+            scope["arrays"].append((name, kind, length))
+            return [line]
+        if choice < 0.45:
+            mutable = [v for v in scope["vars"] if v[2]]
+            if mutable:
+                name, found, _ = self.r.choice(mutable)
+                if found == "bool":
+                    return [f"{pad}{name} = {self.truth(scope)};"]
+                op = self.r.choice(("=", "=", "+=", "-="))
+                return [f"{pad}{name} {op} {self.number(scope, found)};"]
+        if choice < 0.52 and scope["arrays"]:
+            name, found, length = self.r.choice(scope["arrays"])
+            op = self.r.choice(("=", "+=", "-="))
+            return [f"{pad}{name}[{self.index(scope, length)}] {op} {self.number(scope, found)};"]
+        if choice < 0.6 and scope["state"]:
+            if self.r.random() < 0.4:
+                # поки s позичено, аргументи його читати не можуть
+                free = dict(scope, state=False)
+                return [f"{pad}bump(&mut s, {self.index(free, 4)}, {self.number(free, 'u32')});"]
+            target = self.r.choice(("s.total", f"s.cells[{self.index(scope, 4)}]"))
+            return [f"{pad}{target} {self.r.choice(('=', '+=', '-='))} {self.number(scope, 'u32')};"]
+        if choice < 0.72 and depth < 2:
+            lines = [f"{pad}if {self.truth(scope)} {{"] + self.block(scope, depth + 1, indent + 1)
+            if self.r.random() < 0.5:
+                lines += [f"{pad}}} else {{"] + self.block(scope, depth + 1, indent + 1)
+            return lines + [f"{pad}}}"]
+        if choice < 0.8 and depth < 2:
+            name = self.fresh("i")
+            body = self.block(scope, depth + 1, indent + 1)
+            scope["vars"].append((name, "usize", False))
+            return ([f"{pad}let mut {name} = 0usize;", f"{pad}while {name} < {self.r.randint(1, 4)}usize {{"]
+                    + body + [f"{pad}    {name} += 1;", f"{pad}}}"])
+        if choice < 0.83:
+            return [f"{pad}assert!({self.truth(scope)} || {self.number(scope, 'u32')} < 4000000000u32);"]
+        names = [v[0] for v in scope["vars"] if v[1] != "bool"]
+        if names and self.r.random() < 0.4:
+            return [f'{pad}println!("{{{self.r.choice(names)}}} {{{{}}}}");']
+        return [f'{pad}println!("{self.fresh("p")} {{}}", {self.number(scope, kind)});']
+
+    def text(self):
+        functions, lines = [], ["struct State {", "    cells: [u32; 4],", "    total: u32,", "}",
+                                "fn same_u8(x: u8) -> u8 {", "    return x;", "}",
+                                "fn same_u32(x: u32) -> u32 {", "    return x;", "}",
+                                "fn same_usize(x: usize) -> usize {", "    return x;", "}",
+                                "fn bump(s: &mut State, at: usize, by: u32) {",
+                                "    s.cells[at] += by % 100u32;", "    s.total += s.cells[at] % 100u32;", "}"]
+        for _ in range(self.r.randint(0, 2)):
+            name, result = self.fresh("f"), self.r.choice(NUMBERS)
+            parameters = [self.r.choice(NUMBERS) for _ in range(self.r.randint(1, 3))]
+            names = [self.fresh("x") for _ in parameters]
+            scope = {"vars": [(n, p, False) for n, p in zip(names, parameters)],
+                     "arrays": [], "functions": list(functions), "state": False}
+            lines.append(f"fn {name}({', '.join(f'{n}: {p}' for n, p in zip(names, parameters))}) -> {result} {{")
+            lines += self.block(scope, 1, 1)
+            lines += [f"    return {self.number(scope, result)};", "}"]
+            functions.append((name, result, parameters))
+        scope = {"vars": [], "arrays": [], "functions": functions, "state": True}
+        lines.append("fn main() {")
+        lines.append("    let mut s = State { cells: [1u32; 4], total: 0 };")
+        for _ in range(self.r.randint(5, 14)):
+            lines += self.statement(scope, 0, 1)
+        for name, kind, _ in scope["vars"]:
+            if kind != "bool":
+                lines.append(f'    println!("{name} {{}}", {name});')
+        lines.append('    println!("end {}", s.total);')
+        lines.append("}")
+        return "\n".join(lines) + "\n"
+
+
+def linux_path(path):
+    return "/mnt/" + path[0].lower() + path[2:].replace("\\", "/") if os.name == "nt" else path
+
+
+def compare(count, seed):
+    """(перевірено, пропущено, [знахідки як (зерно, що, програма)]) або None без Linux."""
+    shell = ["wsl", "--exec", "sh"] if os.name == "nt" else ["sh"]
+    if os.name == "nt" and not shutil.which("wsl"):
+        return None
+    with tempfile.TemporaryDirectory() as folder:
+        with open(os.path.join(HERE, "anuc.anu"), encoding="utf-8") as source:
+            compiler, message = core.build(source.read(), folder)
+        if not compiler:
+            raise SystemExit("anuc не компілюється: " + message[:500])
+        found, ready, skipped = [], [], 0
+        for number in range(seed, seed + count):
+            text = Program(number).text()
+            place = os.path.join(folder, f"case{number}")
+            os.mkdir(place)
+            reference, message = core.build(text, place)
+            if not reference:
+                skipped += 1  # rustc сам бачить переповнення чи вихід за межу
+                continue
+            out = core.run(compiler, text.encode(), timeout=60)[1]
+            if not out.startswith(b"\x7fELF"):
+                found.append((number, "не зібрав: " + out[:80].decode("utf-8", "replace"), text))
+                continue
+            with open(os.path.join(place, "ours"), "wb") as target:
+                target.write(out)
+            os.chmod(os.path.join(place, "ours"), 0o755)
+            ready.append((number, place, reference, text))
+        script = os.path.join(folder, "all.sh")
+        with open(script, "w", newline="\n") as target:
+            for _, place, _, _ in ready:
+                at = linux_path(place)
+                target.write(f"timeout 10 {at}/ours >{at}/out 2>/dev/null; echo $? >{at}/code\n")
+        subprocess.run(shell + [linux_path(script)], timeout=600)
+        for number, place, reference, text in ready:
+            with open(os.path.join(place, "code")) as source:
+                code = int(source.read())
+            with open(os.path.join(place, "out"), "rb") as source:
+                out = source.read()
+            want = core.run(reference, b"", timeout=30)
+            if (code, out.split()) != (101 if want[0] else 0, want[1].split()):
+                found.append((number, f"коди {code} і {want[0]}, вивід {out[-60:]!r} і {want[1][-60:]!r}", text))
+        return len(ready), skipped, found
+
+
+def main():
+    sys.stdout.reconfigure(encoding="utf-8")
+    count = int(sys.argv[1]) if len(sys.argv) > 1 else 200
+    seed = int(sys.argv[2]) if len(sys.argv) > 2 else 1
+    result = compare(count, seed)
+    if result is None:
+        raise SystemExit("нема Linux (на Windows - WSL)")
+    checked, skipped, found = result
+    print(f"порівняно {checked}, пропущено {skipped} (rustc не прийняв), знахідок {len(found)}")
+    for number, what, text in found[:5]:
+        print(f"--- зерно {number}: {what}")
+    if found:
+        print(min((f[2] for f in found), key=len))
+    sys.exit(1 if found else 0)
+
+
+if __name__ == "__main__":
+    main()
