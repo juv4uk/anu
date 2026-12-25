@@ -1,0 +1,53 @@
+// Bracket checker in Anu
+// Reads input and checks if ()[]{} are balanced
+use system::read_stdin;
+
+fn is_space(c: u8) -> bool {
+    return c == b' ' || c == b'\n' || c == b'\t' || c == b'\r';
+}
+
+fn main() {
+    // Buffer size must be 262144 per read_stdin requirement
+    let mut text = [0u8; 262144];
+    let n = read_stdin(&mut text);
+    let mut stack: [u8; 64] = [0; 64];
+    let mut depth: usize = 0;
+    let mut i = 0usize;
+    let mut balanced = true;
+    
+    while i < n && balanced {
+        let c = text[i];
+        if c == b'(' || c == b'[' || c == b'{' {
+            if depth < 64 {
+                stack[depth] = c;
+                depth += 1;
+            } else {
+                balanced = false;
+            }
+        } else if c == b')' || c == b']' || c == b'}' {
+            if depth == 0 {
+                balanced = false;
+            } else {
+                let open = stack[depth - 1];
+                if (open == b'(' && c != b')') ||
+                   (open == b'[' && c != b']') ||
+                   (open == b'{' && c != b'}') {
+                    balanced = false;
+                } else {
+                    depth -= 1;
+                }
+            }
+        }
+        i += 1;
+    }
+    
+    if depth != 0 {
+        balanced = false;
+    }
+    
+    if balanced {
+        println!("balanced");
+    } else {
+        println!("unbalanced");
+    }
+}
