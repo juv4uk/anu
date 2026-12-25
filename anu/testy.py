@@ -1027,7 +1027,10 @@ def self_hosting(compiler, source, folder):
                                        os.environ.get("SEED", "2026")],
                              capture_output=True, timeout=180)
     print(checked.stdout.decode("utf-8", "replace").rstrip())
-    detail = "" if checked.returncode == 0 else checked.stderr.decode("utf-8", "replace")[-300:]
+    detail = ""
+    if checked.returncode:
+        detail = (checked.stderr or checked.stdout).decode("utf-8", "replace")[-300:]
+        detail = detail or f"код завершення {checked.returncode}"
     report("перевірник, зібраний поколінням 1, збігається з еталоном", detail)
 
 
