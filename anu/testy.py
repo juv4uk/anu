@@ -565,6 +565,30 @@ MUST_REFUSE = [
     ("масив у результаті", "fn f() -> [u32; 2] { return [1u32; 2]; } fn main() {}"),
 ]
 
+# Порядок обчислення: права частина раніше за індекс (знайдено пробою).
+ORDER = """struct State {
+    n: u32,
+}
+fn slot(s: &mut State) -> usize {
+    s.n += 1;
+    return 0usize;
+}
+fn rhs(s: &mut State) -> u32 {
+    s.n += 10;
+    return s.n;
+}
+fn main() {
+    let mut s = State { n: 0 };
+    let mut a = [0u32; 1];
+    a[slot(&mut s)] = rhs(&mut s);
+    println!("{} {}", a[0], s.n);
+    a[slot(&mut s)] += rhs(&mut s);
+    println!("{} {}", a[0], s.n);
+    s.n += rhs(&mut s);
+    println!("{}", s.n);
+}
+"""
+
 LONG_WRITE = """use system::write_stdout;
 fn main() {
     let buffer = [65u8; 65536];
@@ -666,6 +690,7 @@ def own_compiler():
         programs += [(f"stop{n}", word, f"fn main() {{\n    println!(\"{{}}\", {what});\n}}\n")
                      for n, (word, what) in enumerate(STOPS)]
         programs.append(("long-write", "bounds", LONG_WRITE))
+        programs.append(("order", "", ORDER))
         wrong = []
         for name, word, source in programs:
             said = both(name, source)

@@ -135,6 +135,12 @@ class Program:
             name, found, length = self.r.choice(scope["arrays"])
             op = self.r.choice(("=", "+=", "-="))
             return [f"{pad}{name}[{self.index(scope, length)}] {op} {self.number(scope, found)};"]
+        pairs = [a for a in scope["arrays"] if a[1] == "u32" and a[2] >= 2]
+        if pairs and scope["state"] and choice < 0.56:
+            # побічна дія і в індексі, і в правій частині: видно порядок обчислення
+            name = self.r.choice(pairs)[0]
+            op = self.r.choice(("=", "+=", "-="))
+            return [f"{pad}{name}[step(&mut s)] {op} tock(&mut s);"]
         if choice < 0.6 and scope["state"]:
             if self.r.random() < 0.4:
                 # поки s позичено, аргументи його читати не можуть
@@ -169,6 +175,10 @@ class Program:
                                 "fn same_u32(x: u32) -> u32 {", "    return x;", "}",
                                 "fn same_usize(x: usize) -> usize {", "    return x;", "}",
                                 "fn same_u64(x: u64) -> u64 {", "    return x;", "}",
+                                "fn step(s: &mut State) -> usize {", "    s.total = s.total % 100u32 + 1u32;",
+                                "    if s.total % 2u32 == 0u32 {", "        return 0usize;", "    }", "    return 1usize;", "}",
+                                "fn tock(s: &mut State) -> u32 {", "    s.total = s.total % 100u32 + 7u32;",
+                                "    return s.total;", "}",
                                 "fn bump(s: &mut State, at: usize, by: u32) {",
                                 "    s.cells[at] += by % 100u32;", "    s.total += s.cells[at] % 100u32;", "}"]
         for _ in range(self.r.randint(0, 2)):

@@ -1555,30 +1555,60 @@ fn define(c: &mut C) {
     }
 }
 
+// Лексема, на якій стоїть = += чи -= цього присвоєння.
+fn operator(c: &mut C) {
+    let mut depth = 0u32;
+    while c.at < c.count && !(depth == 0 && (sign(c, b'=') || double(c, b'+', b'=') || double(c, b'-', b'='))) {
+        if sign(c, b'[') {
+            depth += 1;
+        } else if sign(c, b']') {
+            depth -= 1;
+        } else if sign(c, b';') && depth == 0 {
+            refuse(c);
+        }
+        advance(c);
+    }
+}
+
 // місце = v; місце += v; місце -= v;
+// Rust спершу обчислює праву частину, потім місце (з його індексом): лексеми
+// проходимо двічі, щоб команди лягли в такому самому порядку.
 fn assignment(c: &mut C, k: usize) {
+    let start = c.at;
+    operator(c);
+    if c.failed || c.at >= c.count {
+        refuse(c);
+        return;
+    }
+    let plain = sign(c, b'=');
+    let op = c.t[c.start[c.at]];
+    advance(c);
+    expression(c);
+    expect(c, b';');
+    if c.failed {
+        return;
+    }
+    let end = c.at;
+    c.at = start;
     place(c, k);
     let kind = c.type_kind;
-    if c.type_length != 0 || kind >= STRUCT {
+    if c.type_length != 0 || kind >= STRUCT || !(sign(c, b'=') || double(c, b'+', b'=') || double(c, b'-', b'=')) {
         refuse(c);
     }
-    if sign(c, b'=') {
-        advance(c);
-        expression(c);
-        expect(c, b';');
-        store(c, kind);
-    } else if double(c, b'+', b'=') || double(c, b'-', b'=') {
-        let op = c.t[c.start[c.at]];
-        advance(c);
-        put4(c, b'\x48', b'\x8B', b'\x04', b'\x24'); // mov rax, [rsp]
+    if c.failed {
+        return;
+    }
+    c.at = end;
+    put2(c, b'\x58', b'\x59'); // pop rax: адреса; pop rcx: значення
+    if plain {
+        move_to(c, kind);
+    } else {
+        push(c);
         push(c);
         load(c, kind);
-        expression(c);
-        expect(c, b';');
+        put(c, b'\x51'); // push rcx
         arithmetic(c, op, kind);
         store(c, kind);
-    } else {
-        refuse(c);
     }
 }
 
