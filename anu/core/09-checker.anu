@@ -944,28 +944,31 @@ fn shift_step(r: &R, at: usize) -> u32 {
     } else if rest != 0 {
         return 0;
     }
-    let mut power = 1u32;
-    let mut n = 0u32;
-    while n < value {
-        power = power * 2u32;
-        n += 1;
-    }
-    return power;
+    return value + 1u32;
 }
 
-// Текст лексеми без '_', як step у еталоні; без переводу рядка.
-fn put_step(r: &R, from_at: usize, length: usize) {
-    let mut v = [0u8; 262144];
+// Суфікс числа зсуву: 0 - нема, 1 - u8, 2 - u32, 3 - usize.
+fn step_suffix(r: &R, at: usize) -> u32 {
+    let mut v = [0u8; 32];
+    let mut m = 0usize;
     let mut i = 0usize;
-    let mut j = 0usize;
-    while i < length && j < 262143 {
-        if r.t[from_at + i] != b'_' {
-            v[j] = r.t[from_at + i];
-            j += 1;
+    while i < r.span[at] && m < 31 {
+        if r.t[r.start[at] + i] != b'_' {
+            v[m] = r.t[r.start[at] + i];
+            m += 1;
         }
         i += 1;
     }
-    write_stdout(&v, j);
+    if m >= 2 && v[m - 2] == b'u' && v[m - 1] == b'8' {
+        return 1u32;
+    }
+    if m >= 3 && v[m - 3] == b'u' && v[m - 2] == b'3' && v[m - 1] == b'2' {
+        return 2u32;
+    }
+    if m >= 5 && v[m - 5] == b'u' && v[m - 4] == b's' && v[m - 3] == b'i' && v[m - 2] == b'z' && v[m - 1] == b'e' {
+        return 3u32;
+    }
+    return 0u32;
 }
 
 // Звички з Rust на місці відмови: ті самі слова, що habit() еталона.
@@ -987,18 +990,36 @@ fn habit_hint(r: &R, n: u32, s: u32) -> bool {
         }
         if bit {
             if (k == 15420 || k == 15934) && at + 1 < r.k && r.kind[at + 1] == NUMBER {
-                let power = shift_step(r, at + 1);
-                if power > 0 {
-                    if k == 15420 {
-                        println!("outside core, line {n}: column {s}: '<<' is not allowed here (there are no bit operations; instead of << ");
-                    } else {
-                        println!("outside core, line {n}: column {s}: '>>' is not allowed here (there are no bit operations; instead of >> ");
+                let counted = shift_step(r, at + 1);
+                if counted > 0 {
+                    let step_value = counted - 1u32;
+                    let mut power = 1u32;
+                    let mut t = 0u32;
+                    while t < step_value {
+                        power = power * 2u32;
+                        t += 1;
                     }
-                    put_step(r, r.start[at + 1], r.span[at + 1]);
+                    let sfx = step_suffix(r, at + 1);
                     if k == 15420 {
-                        println!(" write * {power})");
+                        if sfx == 0 {
+                            println!("outside core, line {n}: column {s}: '<<' is not allowed here (there are no bit operations; instead of << {step_value} write * {power})");
+                        } else if sfx == 1 {
+                            println!("outside core, line {n}: column {s}: '<<' is not allowed here (there are no bit operations; instead of << {step_value}u8 write * {power})");
+                        } else if sfx == 2 {
+                            println!("outside core, line {n}: column {s}: '<<' is not allowed here (there are no bit operations; instead of << {step_value}u32 write * {power})");
+                        } else {
+                            println!("outside core, line {n}: column {s}: '<<' is not allowed here (there are no bit operations; instead of << {step_value}usize write * {power})");
+                        }
                     } else {
-                        println!(" write / {power})");
+                        if sfx == 0 {
+                            println!("outside core, line {n}: column {s}: '>>' is not allowed here (there are no bit operations; instead of >> {step_value} write / {power})");
+                        } else if sfx == 1 {
+                            println!("outside core, line {n}: column {s}: '>>' is not allowed here (there are no bit operations; instead of >> {step_value}u8 write / {power})");
+                        } else if sfx == 2 {
+                            println!("outside core, line {n}: column {s}: '>>' is not allowed here (there are no bit operations; instead of >> {step_value}u32 write / {power})");
+                        } else {
+                            println!("outside core, line {n}: column {s}: '>>' is not allowed here (there are no bit operations; instead of >> {step_value}usize write / {power})");
+                        }
                     }
                     return true;
                 }
