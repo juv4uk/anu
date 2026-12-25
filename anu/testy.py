@@ -593,6 +593,38 @@ fn main() {
 }
 """
 
+COPY_STRUCT = """#[derive(Clone, Copy)]
+struct Point {
+    x: i64,
+    y: i64,
+}
+fn main() {
+    let mut original = Point { x: 1, y: 2 };
+    let copy = original;
+    original.x += 5;
+    println!("{} {} {}", original.x, copy.x, copy.y);
+}
+"""
+
+SIGNED_I64 = """fn main() {
+    let value = 0i64 - 1i64;
+    if value < 0i64 {
+        println!("negative");
+    }
+    println!("{}", value);
+}
+"""
+
+# Ділення й остача відʼємних: знак як у rustc.
+SIGNED_DIVISION = """fn main() {
+    let a = 0i64 - 7i64;
+    let b = 2i64;
+    let m = 0i64 - 1i64;
+    println!("{} {} {} {} {}", a / b, a % b, a * b, a / m, a % m);
+    println!("{} {} {}", a < b, a >= b, a + 100);
+}
+"""
+
 # Програми, які rustc приймає, а compiler.anu мовчки зібрав би інакше: мусить відмовити.
 MUST_REFUSE = [
     ("запис як число в полі", "struct S { a: u32 } fn f() -> S { return S { a: 1u32 }; } fn main() { let t = S { a: f() }; }"),
@@ -652,6 +684,8 @@ MUST_REFUSE = [
     ("return не того типу", "fn f(x: u32) -> bool { return x; } fn main() {}"),
     ("мало аргументів", "fn f(x: u32, y: u32) -> u32 { return x; } fn main() { let s = f(1u32); }"),
     ("дві процедури з іменем", "fn f() {} fn f() {} fn main() {}"),
+    ("копія запису без derive", "struct S { x: u32 } fn main() { let a = S { x: 1u32 }; let b = a; println!(\"{}\", a.x); }"),
+    ("чуже поле запису", "struct S { x: u32 } fn main() { let a = S { y: 1u32 }; }"),
 ]
 
 # Порядок обчислення: права частина раніше за індекс (знайдено пробою).
@@ -907,6 +941,24 @@ def own_compiler():
                else done.stderr.decode("utf-8", "replace")[-300:])
         runner = linux_runner(folder)
 
+        structs_source = glob.glob(os.path.join(HERE, "core", "04-structs.*"))[0]
+        structs_target = os.path.join(folder, "built-structs")
+        done = run([sys.executable, os.path.join(HERE, "anu.py"), "build", structs_source, structs_target])
+        report("anu build збирає core/04-structs.anu",
+               "" if done.returncode == 0 and os.path.exists(structs_target)
+               and open(structs_target, "rb").read(4) == b"\x7fELF"
+               else done.stderr.decode("utf-8", "replace")[-300:])
+        if runner is None:
+            print("пропущено запуск 04-structs: нема Linux (на Windows - WSL)")
+        elif done.returncode == 0 and os.path.exists(structs_target):
+            executable = structs_target
+            if runner:
+                executable = "/mnt/" + executable[0].lower() + executable[2:].replace("\\", "/")
+            executed = subprocess.run(runner + [executable], capture_output=True, timeout=60)
+            report("anu build 04-structs друкує задокументований результат",
+                   "" if executed.returncode == 0 and executed.stdout == b"6 2\n" and not executed.stderr
+                   else f"код {executed.returncode}, вивід {executed.stdout!r}, помилка {executed.stderr[:200]!r}")
+
         def both(name, source):
             """(код, рядки, stderr) від свого компілятора й від еталонного, або None."""
             place = os.path.join(folder, "case-" + name)  # "main" тут уже є: це сам компілятор
@@ -949,6 +1001,13 @@ def own_compiler():
         programs.append(("references", "", REFERENCES))
         programs.append(("modules", "", MODULES))
         programs.append(("results", "", RESULTS))
+        programs.append(("core-structs", "", read(structs_source)))
+        programs.append(("derived-copy", "", COPY_STRUCT))
+        programs.append(("signed-i64", "", SIGNED_I64))
+        programs.append(("signed-division", "", SIGNED_DIVISION))
+        for name, sign in (("min-divide", "/"), ("min-remainder", "%")):
+            programs.append((name, "overflow", "fn main() {\n    let min = 0i64 - 9223372036854775807i64 - 1i64;\n"
+                             f"    let m = 0i64 - 1i64;\n    println!(\"{{}}\", min {sign} m);\n}}\n"))
         wrong = []
         for name, word, source in programs:
             said = both(name, source)
