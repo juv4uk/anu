@@ -6,7 +6,7 @@ form is defined by `hramatyka.ebnf` (shown below), the meaning by this report.
 ## 1. Program
 
 A program consists of constants, structs, functions, modules and `use`.
-Execution starts at `fn main()` without parameters. Comments: `//` and `/* */`.
+Execution starts at `fn main()` with no parameters and no result. Comments: `//` and `/* */`.
 
 A name is a letter or `_`, then letters, digits, `_`. Rust keywords are not
 names. Numbers are decimal only; `_` may separate digits: `1_000`. There is no
