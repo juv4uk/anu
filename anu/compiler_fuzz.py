@@ -200,7 +200,9 @@ def linux_path(path):
 def compare(count, seed):
     """(перевірено, пропущено, [знахідки як (зерно, що, програма)]) або None без Linux."""
     shell = ["wsl", "--exec", "sh"] if os.name == "nt" else ["sh"]
-    if os.name == "nt" and not shutil.which("wsl"):
+    # на Windows програма wsl буває й без самого Linux: пробуємо
+    if os.name == "nt" and (not shutil.which("wsl")
+                            or subprocess.run(shell + ["-c", "exit 0"], capture_output=True, timeout=120).returncode):
         return None
     with tempfile.TemporaryDirectory() as folder:
         with open(os.path.join(HERE, "compiler.anu"), encoding="utf-8") as source:
