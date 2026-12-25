@@ -393,7 +393,8 @@ HABITS = [
     ("let x = 1u32 << 3;", "write * 8"), ("let x = 64u32 >> 2;", "write / 4"), ("let x = 1u32 & 2u32;", "no bit operations"),
     ("let x: f64 = 1;", "no fractions"), ("let x = u32::MAX;", "no u32::MAX"), ("let x: u32;", "always has a value"),
     ("let a = [1u8; 4]; let s = &a[0..2];", "no slices"), ("let x = if true { 1u32 };", "if gives no value"),
-    ("println!();", "always takes a string"), ("let yield = 1u32;", "reserved Rust word"),
+    ("println!();", "always takes a string"), ("let x = !5u32;", "no bit operations"),
+    ("let x = 1u32;\n    /// хвіст", "a /// comment goes before an item"), ("let yield = 1u32;", "reserved Rust word"),
     ("let gen = 1u32;", "reserved Rust word"),
 ]
 
@@ -711,6 +712,10 @@ MUST_REFUSE = [
     ("виведений тип не сходиться", "fn main() { let a = 1u32; let b = 1u8; let mut s = 0; s += a; s += b; }"),
     ("копія запису без derive", "struct S { x: u32 } fn main() { let a = S { x: 1u32 }; let b = a; println!(\"{}\", a.x); }"),
     ("чуже поле запису", "struct S { x: u32 } fn main() { let a = S { y: 1u32 }; }"),
+    ("покажчик на функцію хибного типу", "fn apply(f: fn(u32) -> u32, x: u32) -> u32 { return f(x); } fn narrow(x: u8) -> u8 { return x; } fn main() { let n = apply(narrow, 21u32); }"),
+    ("число замість покажчика на функцію", "fn apply(f: fn(u32) -> u32, x: u32) -> u32 { return f(x); } fn main() { let n = apply(1u32, 21u32); }"),
+    ("закрита процедура значенням", "mod m { fn f(x: u32) -> u32 { return x; } } fn g(h: fn(u32) -> u32) {} fn main() { g(m::f); }"),
+    ("виклик числа як функції", "fn main() { let f = 5u32; f(); }"),
 ]
 
 # Порядок обчислення: права частина раніше за індекс (знайдено пробою).
@@ -984,6 +989,24 @@ def own_compiler():
                    "" if executed.returncode == 0 and executed.stdout == b"6 2\n" and not executed.stderr
                    else f"код {executed.returncode}, вивід {executed.stdout!r}, помилка {executed.stderr[:200]!r}")
 
+        fn_source = os.path.join(HERE, "core", "07-fn-parameter.anu")
+        fn_target = os.path.join(folder, "built-fn-parameter")
+        done = run([sys.executable, os.path.join(HERE, "anu.py"), "build", fn_source, fn_target])
+        report("anu build збирає core/07-fn-parameter.anu",
+               "" if done.returncode == 0 and os.path.exists(fn_target)
+               and open(fn_target, "rb").read(4) == b"\x7fELF"
+               else done.stderr.decode("utf-8", "replace")[-300:])
+        if runner is None:
+            print("пропущено запуск 07-fn-parameter: нема Linux (на Windows - WSL)")
+        elif done.returncode == 0 and os.path.exists(fn_target):
+            executable = fn_target
+            if runner:
+                executable = "/mnt/" + executable[0].lower() + executable[2:].replace("\\", "/")
+            executed = subprocess.run(runner + [executable], capture_output=True, timeout=60)
+            report("anu build 07-fn-parameter друкує 42",
+                   "" if executed.returncode == 0 and executed.stdout == b"42\n" and not executed.stderr
+                   else f"код {executed.returncode}, вивід {executed.stdout!r}, помилка {executed.stderr[:200]!r}")
+
         def both(name, source):
             """(код, рядки, stderr) від свого компілятора й від еталонного, або None."""
             place = os.path.join(folder, "case-" + name)  # "main" тут уже є: це сам компілятор
@@ -1027,6 +1050,7 @@ def own_compiler():
         programs.append(("modules", "", MODULES))
         programs.append(("results", "", RESULTS))
         programs.append(("core-structs", "", read(structs_source)))
+        programs.append(("fn-parameter", "", read(fn_source)))
         programs.append(("derived-copy", "", COPY_STRUCT))
         programs.append(("signed-i64", "", SIGNED_I64))
         programs.append(("signed-division", "", SIGNED_DIVISION))

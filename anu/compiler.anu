@@ -34,6 +34,7 @@ const USIZE: u32 = 3;
 const BOOL: u32 = 4;
 const I64: u32 = 5;
 const STRUCT: u32 = 6;
+const FUNCTION: u32 = 32;
 // Не значення: масив, запис чи посилання. Його лише передають далі.
 const ADDRESS: u32 = 100;
 
@@ -96,6 +97,12 @@ struct C {
     parameter_lengths: [u32; 1024],
     parameter_modes: [u8; 1024],
     parameter_count: usize,
+    function_type_first: [usize; 64],
+    function_type_arity: [u32; 64],
+    function_type_results: [u32; 64],
+    function_type_parameters: [u32; 1024],
+    function_type_count: usize,
+    function_type_parameter_count: usize,
     // На що вказує остання взята адреса; mode 0 - це не посилання.
     address_kind: u32,
     address_length: u32,
@@ -118,6 +125,9 @@ struct C {
     calls: [usize; 4096],
     called: [usize; 4096],
     call_count: usize,
+    function_values: [usize; 4096],
+    function_value_names: [usize; 4096],
+    function_value_count: usize,
     // Тип останнього розібраного місця або оголошення.
     type_kind: u32,
     type_length: u32,
@@ -872,6 +882,8 @@ fn element_size(c: &C, kind: u32) -> u32 {
         return 4;
     } else if kind == USIZE || kind == I64 {
         return 8;
+    } else if is_function_kind(kind) {
+        return 8;
     } else if kind >= STRUCT {
         let mut i = 0usize;
         let mut number = STRUCT;
@@ -1000,6 +1012,99 @@ fn read_type(c: &mut C) {
     }
 }
 
+fn is_function_kind(kind: u32) -> bool {
+    return kind >= FUNCTION && kind < ADDRESS;
+}
+
+fn scalar_kind(kind: u32) -> bool {
+    return kind == U8 || kind == U32 || kind == USIZE || kind == BOOL || kind == I64;
+}
+
+// Тип параметра; наразі fn-типи приймають лише скалярні аргументи й результат.
+fn read_parameter_type(c: &mut C) {
+    if !is(c, b"fn      ", 2) {
+        read_type(c);
+        return;
+    }
+    advance(c);
+    expect(c, b'(');
+    let first = c.function_type_parameter_count;
+    let mut arity = 0u32;
+    while !sign(c, b')') && c.at < c.count && !c.failed {
+        if sign(c, b'&') {
+            refuse(c);
+            advance(c);
+            if is(c, b"mut     ", 3) {
+                advance(c);
+            }
+        }
+        read_type(c);
+        if c.type_length != 0 || !scalar_kind(c.type_kind) {
+            refuse(c);
+        }
+        if c.function_type_parameter_count < 1024 {
+            c.function_type_parameters[c.function_type_parameter_count] = c.type_kind;
+            c.function_type_parameter_count += 1;
+        } else {
+            refuse(c);
+        }
+        arity += 1;
+        if sign(c, b',') {
+            advance(c);
+        }
+    }
+    expect(c, b')');
+    if !double(c, b'-', b'>') {
+        refuse(c);
+    }
+    advance(c);
+    read_type(c);
+    let result = c.type_kind;
+    if c.type_length != 0 || !scalar_kind(result) {
+        refuse(c);
+    }
+    if c.failed {
+        c.function_type_parameter_count = first;
+        c.type_kind = U32;
+        c.type_length = 0;
+        return;
+    }
+    let mut i = 0usize;
+    while i < c.function_type_count {
+        let mut same_type = c.function_type_arity[i] == arity && c.function_type_results[i] == result;
+        let mut p = 0u32;
+        while p < arity && same_type {
+            let candidate = first + system::usize_from_u32(p);
+            let known = c.function_type_first[i] + system::usize_from_u32(p);
+            if c.function_type_parameters[candidate] != c.function_type_parameters[known] {
+                same_type = false;
+            }
+            p += 1;
+        }
+        if same_type {
+            c.function_type_parameter_count = first;
+            c.type_kind = FUNCTION + system::u32_from_usize(i);
+            c.type_length = 0;
+            return;
+        }
+        i += 1;
+    }
+    if c.function_type_count >= 64 {
+        refuse(c);
+        c.function_type_parameter_count = first;
+        c.type_kind = U32;
+        c.type_length = 0;
+        return;
+    }
+    let i = c.function_type_count;
+    c.function_type_first[i] = first;
+    c.function_type_arity[i] = arity;
+    c.function_type_results[i] = result;
+    c.function_type_count += 1;
+    c.type_kind = FUNCTION + system::u32_from_usize(i);
+    c.type_length = 0;
+}
+
 fn hex(c: u8) -> u32 {
     if is_digit(c) {
         return u32::from(c - b'0');
@@ -1123,7 +1228,7 @@ fn load(c: &mut C, kind: u32) {
     pop(c);
     if kind == U32 {
         put2(c, b'\x8B', b'\x00'); // mov eax, [rax]
-    } else if kind == USIZE || kind == I64 {
+    } else if kind == USIZE || kind == I64 || is_function_kind(kind) {
         put3(c, b'\x48', b'\x8B', b'\x00'); // mov rax, [rax]
     } else {
         put3(c, b'\x0F', b'\xB6', b'\x00'); // movzx eax, byte [rax]
@@ -1141,7 +1246,7 @@ fn store(c: &mut C, kind: u32) {
 fn move_to(c: &mut C, kind: u32) {
     if kind == U32 {
         put2(c, b'\x89', b'\x08');
-    } else if kind == USIZE || kind == I64 {
+    } else if kind == USIZE || kind == I64 || is_function_kind(kind) {
         put3(c, b'\x48', b'\x89', b'\x08');
     } else {
         put2(c, b'\x88', b'\x08');
@@ -1330,12 +1435,38 @@ fn argument(c: &mut C, i: usize, got: u32) {
     let mode = c.parameter_modes[i];
     if mode == 0 {
         need(c, kind, got);
-        if kind == BOOL && got == ANY {
+        if (kind == BOOL || is_function_kind(kind)) && got == ANY {
+            refuse(c);
+        }
+        if is_function_kind(kind) && got != kind {
             refuse(c);
         }
     } else if got != ADDRESS || c.address_mode < mode || c.address_kind != kind || c.address_length != c.parameter_lengths[i] {
         refuse(c);
     }
+}
+
+fn function_type_of(c: &C, f: usize) -> u32 {
+    let mut i = 0usize;
+    while i < c.function_type_count {
+        let mut same_type = c.function_type_arity[i] == c.arity[f]
+            && c.function_type_results[i] == c.results[f];
+        let mut p = 0u32;
+        while p < c.arity[f] && same_type {
+            let actual = c.first[f] + system::usize_from_u32(p);
+            let expected = c.function_type_first[i] + system::usize_from_u32(p);
+            if c.parameter_kinds[actual] != c.function_type_parameters[expected]
+                || c.parameter_lengths[actual] != 0 || c.parameter_modes[actual] != 0 {
+                same_type = false;
+            }
+            p += 1;
+        }
+        if same_type {
+            return FUNCTION + system::u32_from_usize(i);
+        }
+        i += 1;
+    }
+    return ANY;
 }
 
 // Процедури модуля system; імʼя вже прочитане.
@@ -1416,6 +1547,65 @@ fn call(c: &mut C, k: usize) {
     put_number(c, 8 * count, 4);
 }
 
+fn indirect_call(c: &mut C, slot: usize, kind: u32) -> u32 {
+    let index = system::usize_from_u32(kind - FUNCTION);
+    let arity = c.function_type_arity[index];
+    let mut count = 0u32;
+    expect(c, b'(');
+    while !sign(c, b')') && c.at < c.count {
+        c.address_mode = 0;
+        let got = expression(c);
+        if count < arity {
+            let expected = c.function_type_parameters[c.function_type_first[index] + system::usize_from_u32(count)];
+            need(c, expected, got);
+            if (expected == BOOL || is_function_kind(expected)) && got == ANY {
+                refuse(c);
+            }
+        } else {
+            refuse(c);
+        }
+        count += 1;
+        if sign(c, b',') {
+            advance(c);
+        }
+    }
+    expect(c, b')');
+    if count != arity {
+        refuse(c);
+    }
+    if c.failed {
+        return U32;
+    }
+    load_slot(c, slot_offset(c, slot));
+    put2(c, b'\xFF', b'\xD0'); // call rax
+    put3(c, b'\x48', b'\x81', b'\xC4'); // add rsp, 8 * count
+    put_number(c, 8 * count, 4);
+    return c.function_type_results[index];
+}
+
+fn function_value(c: &mut C, k: usize) -> u32 {
+    let f = find_function(c, k);
+    if f == c.function_count {
+        refuse(c);
+        return U32;
+    }
+    // закриту процедуру модуля не передати так само, як і не викликати
+    see(c, k, c.functions[f]);
+    let kind = function_type_of(c, f);
+    if kind == ANY {
+        refuse(c);
+        return U32;
+    }
+    put3(c, b'\x48', b'\x8D', b'\x05'); // lea rax, [rip + адрес процедури]
+    assert!(c.function_value_count < 4096);
+    let i = c.function_value_count;
+    c.function_values[i] = hole(c);
+    c.function_value_names[i] = k;
+    c.function_value_count += 1;
+    push(c);
+    return kind;
+}
+
 // Чи стоїть на поточному місці "::" після імʼя.
 fn path(c: &C) -> bool {
     return sign(c, b':');
@@ -1491,6 +1681,17 @@ fn primary(c: &mut C) -> u32 {
         expect(c, b')');
         return target;
     } else if sign(c, b'(') {
+        let slot = find_local(c, c.start[k], c.span[k]);
+        if slot < 256 {
+            let kind = c.local_types[slot];
+            if is_function_kind(kind) && !c.by_reference[slot] && c.local_lengths[slot] == 0 {
+                let result = indirect_call(c, slot, kind);
+                push(c);
+                return result;
+            }
+            refuse(c);
+            return U32;
+        }
         let i = find_function(c, k);
         if i == c.function_count {
             return builtin(c, k);
@@ -1506,12 +1707,18 @@ fn primary(c: &mut C) -> u32 {
         push_wide(c, c.values[constant]);
         return c.constant_types[constant];
     }
+    if slot == 256 {
+        let f = find_function(c, k);
+        if f < c.function_count {
+            return function_value(c, k);
+        }
+    }
     let before = c.at;
     place(c, k);
     let kind = c.type_kind;
     // Масив чи запис не читають: далі йде їхня адреса. Посилання на число без *
     // лише передають далі, тож і тут адреса.
-    if c.type_length != 0 || kind >= STRUCT || scalar_reference(c, k) {
+    if c.type_length != 0 || (kind >= STRUCT && !is_function_kind(kind)) || scalar_reference(c, k) {
         // посиланням це є лише тоді, коли передають далі сам параметр
         c.address_kind = kind;
         c.address_length = c.type_length;
@@ -1935,7 +2142,7 @@ fn define_struct(c: &mut C, k: usize) {
 }
 
 fn copyable(c: &C, kind: u32) -> bool {
-    if kind < STRUCT {
+    if kind < STRUCT || is_function_kind(kind) {
         return false;
     }
     let mut i = 0usize;
@@ -2077,7 +2284,7 @@ fn define(c: &mut C) {
     expect(c, b'=');
     let from = find_local(c, c.start[c.at], c.span[c.at]);
     if c.kind[c.at] == NAME && from < 256 && !c.by_reference[from]
-        && c.local_lengths[from] == 0 && c.local_types[from] >= STRUCT
+        && c.local_lengths[from] == 0 && c.local_types[from] >= STRUCT && !is_function_kind(c.local_types[from])
         && mark(c, c.at + 1, b';') {
         let source_kind = c.local_types[from];
         need(c, kind, source_kind);
@@ -2332,7 +2539,15 @@ fn statement(c: &mut C) {
             builtin(c, f);
             expect(c, b';');
         } else if sign(c, b'(') {
-            if find_function(c, k) == c.function_count {
+            let slot = find_local(c, c.start[k], c.span[k]);
+            if slot < 256 {
+                let kind = c.local_types[slot];
+                if is_function_kind(kind) && !c.by_reference[slot] && c.local_lengths[slot] == 0 {
+                    indirect_call(c, slot, kind);
+                } else {
+                    refuse(c);
+                }
+            } else if find_function(c, k) == c.function_count {
                 builtin(c, k);
             } else {
                 call(c, k);
@@ -2412,9 +2627,12 @@ fn function(c: &mut C) {
                 c.mutable_next = true;
             }
         }
-        read_type(c);
+        read_parameter_type(c);
         // запис чи масив передають лише посиланням
-        if !reference && (c.type_length != 0 || c.type_kind >= STRUCT) {
+        if !reference && (c.type_length != 0 || (c.type_kind >= STRUCT && !is_function_kind(c.type_kind))) {
+            refuse(c);
+        }
+        if reference && is_function_kind(c.type_kind) {
             refuse(c);
         }
         // з посилань на числа compiler.anu вміє лише &mut
@@ -2653,7 +2871,7 @@ fn signatures(c: &mut C) {
                     mode = 2;
                 }
             }
-            read_type(c);
+            read_parameter_type(c);
             assert!(c.parameter_count < 1024);
             let i = c.parameter_count;
             c.parameter_kinds[i] = c.type_kind;
@@ -2686,6 +2904,17 @@ fn link(c: &mut C) {
             patch(c, c.calls[i], c.addresses[j]);
         } else {
             c.at = c.called[i];
+            refuse(c);
+        }
+        i += 1;
+    }
+    i = 0;
+    while i < c.function_value_count && !c.failed {
+        let f = find_function(c, c.function_value_names[i]);
+        if f < c.function_count {
+            patch(c, c.function_values[i], c.addresses[f]);
+        } else {
+            c.at = c.function_value_names[i];
             refuse(c);
         }
         i += 1;
@@ -2805,6 +3034,12 @@ fn main() {
         parameter_lengths: [0u32; 1024],
         parameter_modes: [0u8; 1024],
         parameter_count: 0,
+        function_type_first: [0usize; 64],
+        function_type_arity: [0u32; 64],
+        function_type_results: [0u32; 64],
+        function_type_parameters: [0u32; 1024],
+        function_type_count: 0,
+        function_type_parameter_count: 0,
         address_kind: 0,
         address_length: 0,
         address_mode: 0,
@@ -2823,6 +3058,9 @@ fn main() {
         calls: [0usize; 4096],
         called: [0usize; 4096],
         call_count: 0,
+        function_values: [0usize; 4096],
+        function_value_names: [0usize; 4096],
+        function_value_count: 0,
         type_kind: 0,
         type_length: 0,
         print: 0,
