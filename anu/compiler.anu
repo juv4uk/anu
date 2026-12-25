@@ -97,6 +97,19 @@ struct C {
     address_kind: u32,
     address_length: u32,
     address_mode: u8,
+    // Модулі: у якому лежить лексема (0 - верхній рівень), чи стоїть перед нею pub
+    // і який "модуль::" перед нею написано. Самі ці слова з потоку лексем прибрано.
+    module: [u8; 65536],
+    exported: [bool; 65536],
+    qualified: [u8; 65536],
+    module_start: [usize; 8],
+    module_span: [usize; 8],
+    module_count: usize,
+    // use модуль::імʼя; на верхньому рівні - що і звідки
+    import_start: [usize; 64],
+    import_span: [usize; 64],
+    import_from: [u8; 64],
+    import_count: usize,
     result: u32,
     function_count: usize,
     calls: [usize; 4096],
@@ -269,6 +282,182 @@ fn name(c: &mut C) -> usize {
         refuse(c);
     }
     return k;
+}
+
+// ---- Модулі ----
+
+// Номер модуля, названого лексемою k, або 0.
+fn module_named(c: &C, k: usize) -> u8 {
+    let mut i = 0usize;
+    let mut number = 1u8;
+    while i < c.module_count {
+        if c.kind[k] == NAME && same_bytes(c, k, c.module_start[i], c.module_span[i]) {
+            return number;
+        }
+        i += 1;
+        number += 1;
+    }
+    return 0;
+}
+
+// Чи стоїть на лексемі k знак a.
+fn mark(c: &C, k: usize, a: u8) -> bool {
+    return c.kind[k] == SIGN && c.span[k] == 1 && c.t[c.start[k]] == a;
+}
+
+// Модулі стають плоским потоком лексем: "mod імʼя {", "}", "pub", "use модуль::імʼя;"
+// і "модуль::" прибираються, а видимість запамʼятовується біля кожної лексеми.
+fn modules(c: &mut C) {
+    let mut r = 0usize;
+    while r + 1 < c.count {
+        if is_text(c, r, b"mod     ", 3) && c.kind[r + 1] == NAME {
+            assert!(c.module_count < 8);
+            let i = c.module_count;
+            c.module_start[i] = c.start[r + 1];
+            c.module_span[i] = c.span[r + 1];
+            c.module_count += 1;
+        }
+        r += 1;
+    }
+    r = 0;
+    let mut w = 0usize;
+    let mut inside = 0u8;
+    let mut next_module = 0u8;
+    let mut depth = 0u32;
+    let mut public = false;
+    let mut through = 0u8;
+    while r < c.count && !c.failed {
+        let mut q = 0u8;
+        if r + 2 < c.count && mark(c, r + 1, b':') && mark(c, r + 2, b':') {
+            q = module_named(c, r);
+        }
+        if is_text(c, r, b"mod     ", 3) {
+            // mod всередині mod і mod з файла compiler.anu не вміє
+            if inside != 0 || r + 2 >= c.count || !mark(c, r + 2, b'{') {
+                c.at = r;
+                refuse(c);
+            }
+            next_module += 1;
+            inside = next_module;
+            depth = 0;
+            public = false;
+            r += 3;
+        } else if inside != 0 && depth == 0 && mark(c, r, b'}') {
+            inside = 0;
+            r += 1;
+        } else if is_text(c, r, b"pub     ", 3) {
+            public = true;
+            r += 1;
+        } else if inside != 0 && (q != 0 || (is_text(c, r, b"use     ", 3) && r + 1 < c.count && module_named(c, r + 1) != 0)) {
+            // з модуля чужих імен rustc так не бачить: треба crate:: чи super::
+            c.at = r;
+            refuse(c);
+        } else if is_text(c, r, b"use     ", 3) && r + 5 < c.count && module_named(c, r + 1) != 0 {
+            assert!(c.import_count < 64);
+            let i = c.import_count;
+            c.import_from[i] = module_named(c, r + 1);
+            c.import_start[i] = c.start[r + 4];
+            c.import_span[i] = c.span[r + 4];
+            c.import_count += 1;
+            if !mark(c, r + 2, b':') || !mark(c, r + 3, b':') || !mark(c, r + 5, b';') {
+                c.at = r;
+                refuse(c);
+            }
+            r += 6;
+        } else if q != 0 {
+            through = q;
+            r += 3;
+        } else {
+            if mark(c, r, b'{') {
+                depth += 1;
+            } else if mark(c, r, b'}') && depth > 0 {
+                depth -= 1;
+            }
+            c.kind[w] = c.kind[r];
+            c.start[w] = c.start[r];
+            c.span[w] = c.span[r];
+            c.line[w] = c.line[r];
+            c.module[w] = inside;
+            c.exported[w] = public;
+            c.qualified[w] = through;
+            public = false;
+            through = 0;
+            w += 1;
+            r += 1;
+        }
+    }
+    if !c.failed {
+        c.kind[w] = END;
+        c.span[w] = 0;
+        c.line[w] = c.line[c.count];
+        c.count = w;
+        c.at = 0;
+    }
+}
+
+// Чи можна на лексемі k назвати те, що оголошене лексемою d; інакше відмова.
+// pub стоїть перед fn, const чи struct, тобто на лексемі перед імʼям.
+fn see(c: &mut C, k: usize, d: usize) {
+    let home = c.module[d];
+    let here = c.module[k];
+    let through = c.qualified[k];
+    if through != 0 && through != home {
+        refuse(c);
+    } else if home != here {
+        let mut known = through == home;
+        let mut i = 0usize;
+        while i < c.import_count {
+            if c.import_from[i] == home && same_bytes(c, k, c.import_start[i], c.import_span[i]) {
+                known = true;
+            }
+            i += 1;
+        }
+        if home == 0 || here != 0 || !c.exported[d - 1] || !known {
+            refuse(c);
+        }
+    }
+}
+
+// Поле без pub бачить лише модуль запису.
+fn see_field(c: &mut C, k: usize, d: usize) {
+    if c.module[k] != c.module[d] && !c.exported[d] {
+        refuse(c);
+    }
+}
+
+// Чи є в модулі home відкрите оголошення з цим імʼям.
+fn declared(c: &C, d: usize, home: u8, start: usize, span: usize) -> bool {
+    return c.module[d] == home && c.exported[d - 1] && same_bytes(c, d, start, span);
+}
+
+// use того, чого нема чи що закрите, rustc відхилив би.
+fn check_imports(c: &mut C) {
+    let mut i = 0usize;
+    while i < c.import_count {
+        let home = c.import_from[i];
+        let start = c.import_start[i];
+        let span = c.import_span[i];
+        let mut found = false;
+        let mut j = 0usize;
+        while j < c.function_count {
+            found = found || declared(c, c.functions[j], home, start, span);
+            j += 1;
+        }
+        j = 0;
+        while j < c.constant_count {
+            found = found || declared(c, c.constants[j], home, start, span);
+            j += 1;
+        }
+        j = 0;
+        while j < c.struct_count {
+            found = found || declared(c, c.structs[j], home, start, span);
+            j += 1;
+        }
+        if !found {
+            refuse(c);
+        }
+        i += 1;
+    }
 }
 
 // ---- Байти й команди ----
@@ -733,6 +922,7 @@ fn length_of(c: &mut C) -> u32 {
     } else {
         let i = find_constant(c, c.at);
         if i < c.constant_count {
+            see(c, c.at, c.constants[i]);
             value = system::u32_from_usize(c.values[i]);
             advance(c);
         }
@@ -763,6 +953,10 @@ fn read_type(c: &mut C) {
         let mut kind = type_at(c, c.at);
         if kind == ANY {
             kind = struct_type(c, c.at);
+            if kind != ANY {
+                let named = find_struct(c, c.at);
+                see(c, c.at, c.structs[named]);
+            }
         }
         if kind == ANY {
             refuse(c);
@@ -933,6 +1127,7 @@ fn place(c: &mut C, k: usize) {
     } else {
         let i = find_constant(c, k);
         if i < c.constant_count && c.constant_lengths[i] != 0 {
+            see(c, k, c.constants[i]);
             push_wide(c, c.values[i]);
             c.type_kind = c.constant_types[i];
             c.type_length = c.constant_lengths[i];
@@ -948,6 +1143,7 @@ fn place(c: &mut C, k: usize) {
             let f = name(c);
             let i = find_field(c, c.type_kind, f);
             if i < c.field_count && c.type_length == 0 {
+                see_field(c, f, c.fields[i]);
                 pop(c);
                 put2(c, b'\x48', b'\x05'); // add rax, зсув
                 put_number(c, c.field_offsets[i], 4);
@@ -1153,6 +1349,7 @@ fn call(c: &mut C, k: usize) {
     let mut i = 0usize;
     if f < c.function_count {
         i = c.first[f];
+        see(c, k, c.functions[f]);
     }
     expect(c, b'(');
     while !sign(c, b')') && c.at < c.count {
@@ -1268,6 +1465,7 @@ fn primary(c: &mut C) -> u32 {
     let slot = find_local(c, c.start[k], c.span[k]);
     let constant = find_constant(c, k);
     if slot == 256 && constant < c.constant_count && c.constant_lengths[constant] == 0 {
+        see(c, k, c.constants[constant]);
         push_wide(c, c.values[constant]);
         return c.constant_types[constant];
     }
@@ -1606,6 +1804,8 @@ fn print_statement(c: &mut C) {
 // let x = Запис { поле: значення, поле: [значення; N] };
 fn define_struct(c: &mut C, k: usize) {
     let kind = struct_type(c, c.at);
+    let named = find_struct(c, c.at);
+    see(c, c.at, c.structs[named]);
     advance(c);
     expect(c, b'{');
     let slot = declare(c, k, kind, 0, false);
@@ -1618,6 +1818,7 @@ fn define_struct(c: &mut C, k: usize) {
         if i == c.field_count {
             refuse(c);
         } else {
+            see_field(c, f, c.fields[i]);
             let array = sign(c, b'[');
             if array {
                 advance(c);
@@ -2021,6 +2222,9 @@ fn constant(c: &mut C) {
     expect(c, b':');
     read_type(c);
     expect(c, b'=');
+    if find_constant(c, k) < c.constant_count {
+        refuse(c);
+    }
     assert!(c.constant_count < 256);
     let i = c.constant_count;
     c.constants[i] = k;
@@ -2050,6 +2254,9 @@ fn structure(c: &mut C) {
     let k = name(c);
     assert!(c.struct_count < 8);
     let s = c.struct_count;
+    if find_struct(c, k) < s {
+        refuse(c);
+    }
     c.structs[s] = k;
     c.struct_count += 1;
     let owner = struct_type(c, k);
@@ -2187,11 +2394,12 @@ fn program(c: &mut C) {
     bool_routine(c);
     read_routine(c);
     declarations(c);
+    check_imports(c);
     signatures(c);
     let mut main_at = 0usize;
     while c.at < c.count {
         if is(c, b"fn      ", 2) {
-            if is_text(c, c.at + 1, b"main    ", 4) {
+            if c.module[c.at] == 0 && is_text(c, c.at + 1, b"main    ", 4) {
                 main_at = c.length;
             }
             function(c);
@@ -2279,6 +2487,16 @@ fn main() {
         address_kind: 0,
         address_length: 0,
         address_mode: 0,
+        module: [0u8; 65536],
+        exported: [false; 65536],
+        qualified: [0u8; 65536],
+        module_start: [0usize; 8],
+        module_span: [0usize; 8],
+        module_count: 0,
+        import_start: [0usize; 64],
+        import_span: [0usize; 64],
+        import_from: [0u8; 64],
+        import_count: 0,
         result: 0,
         function_count: 0,
         calls: [0usize; 4096],
@@ -2300,6 +2518,7 @@ fn main() {
     };
     c.n = system::read_stdin(&mut c.t);
     tokenize(&mut c);
+    modules(&mut c);
     program(&mut c);
     if !c.failed {
         emit(&mut c);

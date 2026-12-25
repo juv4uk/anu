@@ -595,6 +595,14 @@ fn main() {
 
 # Програми, які rustc приймає, а compiler.anu мовчки зібрав би інакше: мусить відмовити.
 MUST_REFUSE = [
+    ("закрита процедура модуля", "mod m { fn f() {} } use m::f; fn main() { f(); }"),
+    ("без use", "mod m { pub fn f() {} } fn main() { f(); }"),
+    ("закрите поле", "mod m { pub struct S { a: u32 } } use m::S; fn main() { let s = S { a: 1u32 }; }"),
+    ("верхній рівень із модуля", "fn g() {} mod m { pub fn f() { g(); } } use m::f; fn main() { f(); }"),
+    ("use того, чого нема", "mod m { pub fn f() {} } use m::g; fn main() {}"),
+    ("чужий модуль перед імʼям", "mod m { pub fn f() {} } mod n {} fn main() { n::f(); }"),
+    ("use іншого модуля з модуля", "mod a { pub fn f() {} } mod b { use a::f; pub fn g() { f(); } } fn main() {}"),
+    ("та сама стала двічі", "const N: u32 = 1; const N: u32 = 2; fn main() {}"),
     ("число замість &mut", "fn f(x: &mut u64) {} fn main() { f(5u64); }"),
     ("& замість &mut", "fn f(x: &mut u64) {} fn main() { let mut n = 1u64; f(&n); }"),
     ("інший тип за &mut", "fn f(x: &mut u64) {} fn main() { let mut n = 1u32; f(&mut n); }"),
@@ -797,6 +805,46 @@ fn main() {
 """
 
 
+# Модулі: use і повний шлях, стала й запис із відкритими полями, виклик усередині модуля.
+MODULES = """mod shapes {
+    pub const SIDE: usize = 3;
+    pub struct Box {
+        pub w: u32,
+        pub h: u32,
+    }
+    fn twice(x: u32) -> u32 {
+        return x * 2;
+    }
+    pub fn grow(b: &mut Box) {
+        b.h = twice(b.h) + 1;
+        b.w = twice(b.w);
+    }
+    pub fn height(b: &Box) -> u32 {
+        return b.h;
+    }
+}
+mod sums {
+    pub fn total(a: &[u32; 3]) -> u32 {
+        return a[0] + a[1] + a[2];
+    }
+}
+use shapes::SIDE;
+use shapes::Box;
+use shapes::grow;
+use sums::total;
+fn main() {
+    let a: [u32; SIDE] = [1, 2, 3];
+    let mut s = 0u32;
+    s += total(&a);
+    println!("{} {}", s, shapes::SIDE);
+    let w = s;
+    let mut b = Box { w: w, h: 0u32 };
+    grow(&mut b);
+    println!("{} {}", b.w, shapes::height(&b));
+}
+"""
+
+
 def own_compiler():
     """compiler.anu пише програму x86-64; вона мусить поводитися, як зібрана компілятором Rust."""
     with tempfile.TemporaryDirectory() as folder:
@@ -868,6 +916,7 @@ def own_compiler():
         programs.append(("order", "", ORDER))
         programs.append(("list", "", LIST))
         programs.append(("references", "", REFERENCES))
+        programs.append(("modules", "", MODULES))
         wrong = []
         for name, word, source in programs:
             said = both(name, source)
