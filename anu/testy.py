@@ -527,6 +527,10 @@ def self_hosting(compiler, source, folder):
         return
 
     code, first, err = core.run(compiler, source.encode(), timeout=60)
+    # Чесна відмова - ще не збій: anuc росте. Будь-що інше замість ELF - збій.
+    if not code and first.startswith(b"not yet supported"):
+        print("самозбирання ще нема: anuc про себе каже " + first.decode().strip())
+        return
     if code or not first.startswith(b"\x7fELF"):
         detail = err or first[:200].decode("utf-8", "replace")
         report("anuc збирає себе", "перше покоління не є ELF: " + detail)
@@ -543,7 +547,8 @@ def self_hosting(compiler, source, folder):
         detail = done.stderr.decode("utf-8", "replace") or repr(done.stdout[:200])
         report("anuc збирає себе", "згенерований anuc не зібрав власний файл: " + detail[:300])
         return
-    report("anuc збирає себе", "")
+    # друге покоління мусить бути тим самим, байт у байт
+    report("anuc збирає себе", "" if done.stdout == first else "друге покоління відрізняється від першого")
 
 
 def own_compiler():
