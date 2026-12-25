@@ -105,6 +105,20 @@ def short(message):
     return "\n".join(kept).rstrip()
 
 
+# Помилки, на які rustc радить те, чого в ядрі нема (Box, from_fn, <'a>, PartialEq):
+# його help агент послухав би й дістав другу відмову, тож замість них - своя порада.
+AWAY = [
+    (r"has infinite size", "рекурсивних записів нема: тримай елементи в масиві й посилайся номером usize",
+     "there are no recursive records: keep the items in an array and refer to them by a usize index"),
+    (r"binary operation `[=!<>]+` cannot be applied", "записи не порівнюють і не складають: працюй з полями по одному",
+     "records are not compared or added: work with the fields one by one"),
+    (r"missing lifetime specifier", "посилань у результаті нема: поверни число, номер елемента або сам запис",
+     "a function cannot return a reference: return a number, an index or the record itself"),
+    (r"Copy` is not (satisfied|implemented)", "щоб повторити запис у [x; N], додай #[derive(Clone, Copy)] перед struct",
+     "to repeat a record in [x; N], add #[derive(Clone, Copy)] before the struct"),
+]
+
+
 def compact(records, name, source, place):
     """Помилки компілятора тим самим виглядом, що й відмова перевірника: місце, причина, рядок, стрілка."""
     lines = source.split("\n")
@@ -132,8 +146,11 @@ def compact(records, name, source, place):
             out += [f"    {lines[line - 1]}", "    " + " " * (column - 1) + "^"]
         out += [f"    {spot(s['line_start'])}: {s['label']}" for s in spans[1:]
                 if s["label"] and not s["label"].startswith("expected")]
+        away = next((t(uk, en) for pattern, uk, en in AWAY if re.search(pattern, record["message"])), "")
+        if away:
+            out.append("    " + t("порада: ", "advice: ") + away)
         for child in record["children"]:
-            if child["level"] == "help" and not any("rustlib" in s["file_name"] for s in child["spans"]):
+            if not away and child["level"] == "help" and not any("rustlib" in s["file_name"] for s in child["spans"]):
                 fix = [s["suggested_replacement"] for s in child["spans"] if s.get("suggested_replacement")]
                 out.append(f"    help: {child['message']}" + (f": `{fix[0].strip()}`" if fix and fix[0].strip() else ""))
     return "\n".join(out)
