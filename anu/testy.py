@@ -510,6 +510,7 @@ fn main() {
 FOR_STRUCTS = """use system::read_stdin;
 use system::write_stdout;
 const HELLO: [u8; 6] = *b"hello\\n";
+const WIDE: u64 = 5000000000;
 struct Stack {
     data: [u32; 8],
     height: usize,
@@ -544,6 +545,7 @@ fn main() {
     println!("height {h} {{ok}} first {}", first(&HELLO));
     println!("same {}", first(b"world\\n"));
     println!("plain text");
+    println!("{WIDE} {}", s.height == 5);
     s.text[n] = b'!';
     write_stdout(&s.text, n + 1);
     assert!(s.height == 0);

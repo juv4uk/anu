@@ -1351,9 +1351,30 @@ fn print_newline(c: &mut C) {
     put4(c, b'\x48', b'\x83', b'\xC4', b'\x08');
 }
 
+// {ІМʼЯ} сталої: тільки числової.
+fn print_constant(c: &mut C, from_at: usize, length: usize) {
+    let mut i = 0usize;
+    while i < c.constant_count && !same_bytes(c, c.constants[i], from_at, length) {
+        i += 1;
+    }
+    if i == c.constant_count || c.constant_lengths[i] != 0 {
+        refuse(c);
+        return;
+    }
+    push_wide(c, c.values[i]);
+    pop(c);
+    let printer = printer_of(c, c.constant_types[i]);
+    put(c, b'\xE8');
+    jump_to(c, printer);
+}
+
 fn print_variable(c: &mut C, from_at: usize, length: usize) {
     let slot = find_local(c, from_at, length);
-    if slot == 256 || c.local_lengths[slot] != 0 || c.by_reference[slot] {
+    if slot == 256 {
+        print_constant(c, from_at, length);
+        return;
+    }
+    if c.local_lengths[slot] != 0 || c.by_reference[slot] {
         refuse(c);
         return;
     }
