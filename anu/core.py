@@ -208,7 +208,7 @@ def main():
     own = arguments[:1] == ["build"]
     if only_check or own:
         del arguments[0]
-    if arguments[:1] in (["help"], ["--opys"]) and not only_check:
+    if arguments[:1] in (["help"], ["--help"], ["-h"], ["--opys"]) and not only_check:
         print(describe())
         return
     if not arguments:

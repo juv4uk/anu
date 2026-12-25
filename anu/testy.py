@@ -387,6 +387,16 @@ def hints(binary):
 
 def messages():
     """Те, що бачить агент: без бібліотек компілятора, а паніка - з іменем його файла."""
+    for name, text, phrase in (
+            ("значення без return: названо, перед чим писати",
+             "fn f() -> u32 {\n    let r = 1u32;\n    r\n}\nfn main() { }\n", "'r': "),
+            ("вираз у фігурних дужках", "fn main() {\n    println!(\"{f(1u32)}\");\n}\n", "println!(\"{}\", f(x));")):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "p.anu")
+            with open(path, "w", encoding="utf-8") as target:
+                target.write(text)
+            said = run([sys.executable, os.path.join(HERE, "anu.py"), "check", path]).stderr.decode("utf-8", "replace")
+            report(name, "" if phrase in said else said)
     body = {"shum": "let mut s = 0u64;\n    let i = 1u32;\n    s += i;",
             "panika": "let a = [1u8; 2];\n    let mut i = 2usize;\n    println!(\"{}\", a[i]);"}
     with tempfile.TemporaryDirectory() as folder:

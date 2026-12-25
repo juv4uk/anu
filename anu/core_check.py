@@ -190,6 +190,17 @@ class Outside(Exception):
     pass
 
 
+def placeholders(text, line, column):
+    """У рядку println! лише {} та {ім'я}: вирази й форматування rustc ядро не бере."""
+    seen = re.sub(r"\{\{|\}\}|\\u\{[0-9a-fA-F]*\}|\\.", lambda m: "  ".ljust(len(m[0])), text)
+    for found in re.finditer(r"\{[^{}]*\}?", seen):
+        if not re.fullmatch(r"\{([^\W\d]\w*)?\}", found[0]):
+            at = column + found.start()
+            raise Outside(f"{line}: " + t(
+                f"стовпець {at}: у фігурних дужках лише ім'я змінної: пиши {{}} і передай вираз після рядка: println!(\"{{}}\", f(x));",
+                f"column {at}: only a variable name goes inside braces: write {{}} and pass the expression after the string: println!(\"{{}}\", f(x));"))
+
+
 def lex(text):
     tokens, position, line, start = [], 0, 1, 0
     while position < len(text):
@@ -449,6 +460,7 @@ class Parser:
 
     def refuse(self):
         _, text, line, column = self.tokens[self.far]
+        refused_line = line
         advice = hint(text)
         before = [t[1] for t in self.tokens[max(0, self.far - 2):self.far]]
         if text == "(" and before[:1] == ["."]:
@@ -467,6 +479,16 @@ class Parser:
         elif not advice and "'let'" in self.expected:
             advice = t(" (тут інструкція; значення повертай через return)",
                        " (a statement is expected here (return a value with return))")
+        # вираз без return перед "}": назвати, перед чим саме його писати
+        start = self.far
+        while start and self.tokens[start - 1][1] not in (";", "{", "}"):
+            start -= 1
+        if text == "}" and start < self.far and self.tokens[start][1] not in ("let", "return") \
+                and not any(t_[1] in ("=", "+=", "-=", ":") for t_ in self.tokens[start:self.far]):
+            _, first, line, column_ = self.tokens[start]
+            advice += t(f" [напиши return перед {first!r}: рядок {line}, стовпець {column_}]",
+                        f" [write return before {first!r}: line {line}, column {column_}]")
+            line = refused_line
         wanted = " ".join(sorted(self.expected)[:8])
         raise Outside(f"{line}: " + t(f"стовпець {column}: тут не можна {text!r}{advice}; чекали: {wanted}",
                                       f"column {column}: {text!r} is not allowed here{advice}; expected: {wanted}"))
@@ -475,6 +497,9 @@ class Parser:
         found = self.rule("program", 0, True)
         if not found or self.tokens[found[0]][0] != "END":
             self.refuse()
+        for kind, text, line, column in self.tokens:
+            if kind == "STRING":
+                placeholders(text, line, column)
         names = {kind: [self.tokens[at] for k, at in found[1] if k == kind] for kind in ("def", "ref")}
         declared = {t[1] for t in names["def"]}
         for _, name, line, column in names["def"]:
