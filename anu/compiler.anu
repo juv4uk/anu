@@ -102,9 +102,10 @@ struct C {
     div_stop: usize,
     bounds_stop: usize,
     assert_stop: usize,
+    return_stop: usize,
 }
 
-const MESSAGES: [u8; 151] = *b"panicked: add overflow\npanicked: sub overflow\npanicked: mul overflow\npanicked: divide by zero\npanicked: index out of bounds\npanicked: assertion failed\n";
+const MESSAGES: [u8; 171] = *b"panicked: add overflow\npanicked: sub overflow\npanicked: mul overflow\npanicked: divide by zero\npanicked: index out of bounds\npanicked: assertion failed\npanicked: no return\n";
 
 // ---- Лексеми ----
 
@@ -1806,6 +1807,11 @@ fn function(c: &mut C) {
         p += 1;
     }
     block(c);
+    // дійшли до кінця без return: зупинка, а не випадкове число
+    if c.result != ANY {
+        put(c, b'\xE9');
+        jump_to(c, c.return_stop);
+    }
     leave(c);
     let end = c.length;
     c.length = frame;
@@ -1965,6 +1971,7 @@ fn program(c: &mut C) {
     c.div_stop = stop_routine(c, 69, 25);
     c.bounds_stop = stop_routine(c, 94, 30);
     c.assert_stop = stop_routine(c, 124, 27);
+    c.return_stop = stop_routine(c, 151, 20);
     print_routine(c);
     bool_routine(c);
     read_routine(c);
@@ -2067,6 +2074,7 @@ fn main() {
         div_stop: 0,
         bounds_stop: 0,
         assert_stop: 0,
+        return_stop: 0,
     };
     c.n = system::read_stdin(&mut c.t);
     tokenize(&mut c);

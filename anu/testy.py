@@ -729,6 +729,18 @@ def own_compiler():
             print("пропущено запуск зібраного компілятором ядром: нема Linux (на Windows - WSL)")
         else:
             report("машинний код поводиться як зібране rustc чи Rattle", "; ".join(wrong))
+            # rustc такого не приймає, а наш компілятор мусить зупинити, не вигадати число
+            _, out, _ = core.run(compiler, b"fn f() -> u32 { } fn main() { println!(\"{}\", f()); }", timeout=60)
+            program = os.path.join(folder, "no-return")
+            with open(program, "wb") as target:
+                target.write(out)
+            os.chmod(program, 0o755)
+            if runner:
+                program = "/mnt/" + program[0].lower() + program[2:].replace("\\", "/")
+            done = subprocess.run(runner + [program], capture_output=True, timeout=60)
+            report("процедура без return зупиняється, а не повертає сміття",
+                   "" if done.returncode == 101 and b"no return" in done.stderr and not done.stdout
+                   else f"{done.returncode} {done.stdout[:40]!r} {done.stderr[:60]!r}")
 
 
 def random_compiled():
