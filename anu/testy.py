@@ -684,7 +684,34 @@ def self_hosting(compiler, source, folder):
         report("compiler.anu збирає себе", "згенерований compiler.anu не зібрав власний файл: " + detail[:300])
         return
     # друге покоління мусить бути тим самим, байт у байт
-    report("compiler.anu збирає себе", "" if done.stdout == first else "друге покоління відрізняється від першого")
+    # Покоління 1 мусить також зібрати й запустити незалежну програму.
+    if done.stdout != first:
+        report("compiler.anu збирає себе", "друге покоління відрізняється від першого")
+        return
+    report("compiler.anu збирає себе", "")
+
+    probe = ("fn double(x: u32) -> u32 {\n"
+             "    return x * 2u32;\n"
+             "}\n"
+             "fn main() {\n"
+             '    println!("self {}", double(21u32));\n'
+             "}\n")
+    built = subprocess.run(runner + [stage1], input=probe.encode(), capture_output=True, timeout=60)
+    if built.returncode or not built.stdout.startswith(b"\x7fELF"):
+        detail = built.stderr.decode("utf-8", "replace") or repr(built.stdout[:200])
+        report("compiler покоління 1 збирає й запускає програму", detail[:300])
+        return
+
+    target = os.path.join(folder, "stage1-probe")
+    with open(target, "wb") as output:
+        output.write(built.stdout)
+    os.chmod(target, 0o755)
+    if runner:
+        target = "/mnt/" + target[0].lower() + target[2:].replace("\\", "/")
+    executed = subprocess.run(runner + [target], capture_output=True, timeout=60)
+    report("compiler покоління 1 збирає й запускає програму",
+           "" if executed.returncode == 0 and executed.stdout == b"self 42\n" and not executed.stderr
+           else f"код {executed.returncode}, вивід {executed.stdout!r}, помилка {executed.stderr[:200]!r}")
 
 
 def own_compiler():
@@ -735,9 +762,19 @@ def own_compiler():
                 return None
             if runner:
                 program = "/mnt/" + program[0].lower() + program[2:].replace("\\", "/")
-            done = subprocess.run(runner + [program], input=b"abc\n", capture_output=True, timeout=60)
+            if runner and os.name == "nt":
+                status = os.path.join(place, "exit-code")
+                status_path = "/mnt/" + status[0].lower() + status[2:].replace("\\", "/")
+                script = '"$1"; code=$?; printf "%s" "$code" > "$2"; exit 0'
+                done = subprocess.run(runner + ["sh", "-c", script, "cml", program, status_path],
+                                      input=b"abc\n", capture_output=True, timeout=60)
+                with open(status, encoding="ascii") as source:
+                    code = int(source.read())
+            else:
+                done = subprocess.run(runner + [program], input=b"abc\n", capture_output=True, timeout=60)
+                code = done.returncode
             want = core.run(reference, b"abc\n", timeout=60)
-            return ((done.returncode, done.stdout.split(), done.stderr.decode("utf-8", "replace")),
+            return ((code, done.stdout.split(), done.stderr.decode("utf-8", "replace")),
                     (want[0], want[1].split(), want[2]))
 
         programs = [("main", "add", FOR_COMPILER), ("arrays", "bounds", FOR_ARRAYS),
