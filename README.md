@@ -53,6 +53,9 @@ python anu/anu.py anu/core/01-variables.anu
 
 Потрібні Python і `rustc`.
 
+- **Свій компілятор** `compiler.anu` (`python anu/anu.py build програма.anu`) пише
+  програму Linux x86-64 без C й асемблера; збирає всі приклади репозиторію.
+  [Що вміє й чого ще ні](anu/CORE.md#компілятор).
 - **`help`** - увесь опис: звіт, граматика, чого нема і як писати замість того,
   бібліотека, робочі приклади.
 - **Відмова** називає рядок і стовпець, показує сам рядок і радить, як написати.
@@ -95,6 +98,9 @@ python anu/anu.py anu/core/01-variables.anu
 > **25 December 2026: the Anu compiler compiled itself.** It is written in Anu and
 > emits x86-64 machine code with no C, assembler or linker; the second generation
 > matched the first byte for byte. [Record and how to check it](anu/SAMOZBIRANNIA.md) (Ukrainian).
+
+It now builds every example in the repository (`anu.py build`); what it cannot
+build yet it refuses with `not yet supported`.
 
 Anu is a subset of Rust designed on Wirth's principles: every Anu program is a
 Rust program. One thing has one way to be written, nothing happens silently, and
