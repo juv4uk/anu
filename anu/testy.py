@@ -505,6 +505,50 @@ fn main() {
 }
 """
 
+# Записи, посилання, сталий текст, ввід і друк тексту.
+FOR_STRUCTS = """use system::read_stdin;
+use system::write_stdout;
+const HELLO: [u8; 6] = *b"hello\\n";
+struct Stack {
+    data: [u32; 8],
+    height: usize,
+    text: [u8; 65536],
+    full: bool,
+}
+fn put(s: &mut Stack, x: u32) {
+    s.data[s.height] = x;
+    s.height += 1;
+    s.full = s.height == 8;
+}
+fn take(s: &mut Stack) -> u32 {
+    s.height -= 1;
+    return s.data[s.height];
+}
+fn first(word: &[u8; 6]) -> u8 {
+    return word[0];
+}
+fn main() {
+    let mut s = Stack { data: [0u32; 8], height: 0, text: [0u8; 65536], full: false };
+    let n = read_stdin(&mut s.text);
+    let mut i = 0usize;
+    while i < 8 {
+        put(&mut s, system::u32_from_usize(i) * 3);
+        i += 1;
+    }
+    assert!(s.full);
+    while s.height > 5 {
+        println!("{}", take(&mut s));
+    }
+    let h = s.height;
+    println!("height {h} {{ok}} first {}", first(&HELLO));
+    println!("same {}", first(b"world\\n"));
+    println!("plain text");
+    s.text[n] = b'!';
+    write_stdout(&s.text, n + 1);
+    assert!(s.height == 0);
+}
+"""
+
 # Кожна з цих програм мусить зупинитися.
 STOPS = [("sub", "1u32 - 2"), ("mul", "65536u32 * 65536"), ("divide", "1u32 / 0"), ("divide", "1u32 % 0"),
          ("add", "200u8 + 100"), ("mul", "20u8 * 20"), ("sub", "1usize - 2")]
@@ -527,10 +571,6 @@ def self_hosting(compiler, source, folder):
         return
 
     code, first, err = core.run(compiler, source.encode(), timeout=60)
-    # Чесна відмова - ще не збій: anuc росте. Будь-що інше замість ELF - збій.
-    if not code and first.startswith(b"not yet supported"):
-        print("самозбирання ще нема: anuc про себе каже " + first.decode().strip())
-        return
     if code or not first.startswith(b"\x7fELF"):
         detail = err or first[:200].decode("utf-8", "replace")
         report("anuc збирає себе", "перше покоління не є ELF: " + detail)
@@ -587,12 +627,13 @@ def own_compiler():
                 return None
             if runner:
                 program = "/mnt/" + program[0].lower() + program[2:].replace("\\", "/")
-            done = subprocess.run(runner + [program], capture_output=True, timeout=60)
-            want = core.run(reference, b"", timeout=60)
+            done = subprocess.run(runner + [program], input=b"abc\n", capture_output=True, timeout=60)
+            want = core.run(reference, b"abc\n", timeout=60)
             return ((done.returncode, done.stdout.split(), done.stderr.decode("utf-8", "replace")),
                     (want[0], want[1].split(), want[2]))
 
-        programs = [("main", "add", FOR_COMPILER), ("arrays", "bounds", FOR_ARRAYS)]
+        programs = [("main", "add", FOR_COMPILER), ("arrays", "bounds", FOR_ARRAYS),
+                    ("structs", "assert", FOR_STRUCTS)]
         programs += [(f"stop{n}", word, f"fn main() {{\n    println!(\"{{}}\", {what});\n}}\n")
                      for n, (word, what) in enumerate(STOPS)]
         wrong = []
