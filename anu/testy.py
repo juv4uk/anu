@@ -387,6 +387,33 @@ def hints(binary):
     os.environ["CORE_LANG"] = "uk"
 
 
+# Звичка з Rust і слово, яке відмова мусить сказати (англійський текст).
+HABITS = [
+    ("let x = (1u32, 2u32);", "no tuples"), ("let x = 0x10u32;", "decimal only"), ("let x = 1.5;", "no fractions"),
+    ("let x = 1u32 << 3;", "no bit operations"), ("let x = 1u32 & 2u32;", "no bit operations"),
+    ("let x: f64 = 1;", "no fractions"), ("let x = u32::MAX;", "no u32::MAX"), ("let x: u32;", "always has a value"),
+    ("let a = [1u8; 4]; let s = &a[0..2];", "no slices"), ("let x = if true { 1u32 };", "if gives no value"),
+    ("println!();", "always takes a string"), ("let yield = 1u32;", "reserved Rust word"),
+]
+
+
+def habits():
+    with tempfile.TemporaryDirectory() as folder:
+        wrong = []
+        cases = [("fn main() {\n    " + body + "\n}\n", phrase) for body, phrase in HABITS]
+        cases += [("fn f(a: &[u8]) { }\nfn main() { }\n", "no slices"), ("fn f<T>(a: u32) { }\nfn main() { }\n", "no generics")]
+        for text, phrase in cases:
+            path = os.path.join(folder, "p.anu")
+            with open(path, "w", encoding="utf-8") as target:
+                target.write(text)
+            env = dict(os.environ, CORE_LANG="en")
+            done = subprocess.run([sys.executable, os.path.join(HERE, "anu.py"), "check", path], capture_output=True, env=env)
+            said = done.stderr.decode("utf-8", "replace")
+            if phrase not in said:
+                wrong.append(f"{text.splitlines()[-2 if text.startswith('fn main') else 0]!r}: {said.splitlines()[0] if said else 'прийнято'}")
+        report("відмови на звички з Rust кажуть, що писати", "; ".join(wrong))
+
+
 def messages():
     """Те, що бачить агент: без бібліотек компілятора, а паніка - з іменем його файла."""
     for name, text, phrase in (
@@ -782,6 +809,7 @@ if __name__ == "__main__":
         arithmetic()
         dense()
         advice()
+        habits()
         if core.COMPILER == "rustc":
             messages()
         self_checker()

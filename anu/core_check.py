@@ -201,6 +201,48 @@ def placeholders(text, line, column):
                 f"column {at}: only a variable name goes inside braces: write {{}} and pass the expression after the string: println!(\"{{}}\", f(x));"))
 
 
+# Слова, які Rust залишив за собою: rustc відхилив би їх пізніше й порадив r#, чого в ядрі нема.
+KEPT = {"try", "gen", "final", "yield"}
+
+
+def habit(tokens, at):
+    """Звичка з Rust на місці відмови: що писати замість, або "" коли це не вона."""
+    def word(i):
+        return tokens[i][1] if 0 <= i < len(tokens) else ""
+
+    kind, text = tokens[at][0], word(at)
+    before = word(at - 1)
+    value = tokens[at - 1][0] in ("NAME", "NUMBER") or before in (")", "]")
+    if text in ("<<", ">>", "^", "<<=", ">>=", "^=", "&=", "|=") or (text == "&" and value):
+        return t("бітових дій нема: множ, діли й бери остачу", "there are no bit operations: use *, / and %")
+    if before == "0" and text[:1] in ("x", "o", "b") and kind == "NAME":
+        return t("числа лише десяткові", "numbers are decimal only")
+    if (text == "." and tokens[at - 1][0] == "NUMBER") or (before == "." and at > 1 and tokens[at - 2][0] == "NUMBER"):
+        return t("дробових чисел нема: рахуй у цілих", "there are no fractions: count in integers")
+    if text == ".." or (text == "]" and word(at - 2) == "[" and word(at - 3) == "&"):
+        return t("зрізів нема: передай &[T; N] і окремо довжину n", "there are no slices: pass &[T; N] and the length n")
+    if text == "if" and before == "=":
+        return t("if не дає значення: напиши let mut x = ...; а тоді присвой у if",
+                 "if gives no value: write let mut x = ...; and assign inside if")
+    if text == ";" and "let" in [word(i) for i in range(at - 5, at)] and "=" not in [word(i) for i in range(at - 5, at)]:
+        return t("let завжди має значення: let mut x = 0u32;", "let always has a value: let mut x = 0u32;")
+    if text == "<" and word(at - 2) == "fn":
+        return t("узагальнень нема: напиши процедуру для одного типу", "there are no generics: write the function for one type")
+    if text == ")" and before == "(" and word(at - 3) == "println":
+        return t('println! завжди має рядок: println!("");', 'println! always takes a string: println!("");')
+    if tokens[at - 1][0] == "NAME" and ((text == "," and word(at - 2) in ("{", ",")) or (text == "}" and word(at - 2) == ",")):
+        return t("поле запису пиши з значенням: S { a: a }", "write a struct field with its value: S { a: a }")
+    if text == ",":
+        depth = 0
+        for i in range(at - 1, -1, -1):
+            depth += {")": 1, "]": 1, "(": -1, "[": -1}.get(word(i), 0)
+            if depth < 0:
+                if word(i) == "(" and tokens[i - 1][0] != "NAME":
+                    return t("кортежів нема: заведи struct", "there are no tuples: declare a struct")
+                break
+    return ""
+
+
 def lex(text):
     tokens, position, line, start = [], 0, 1, 0
     while position < len(text):
@@ -496,6 +538,9 @@ class Parser:
             advice += t(f" [напиши return перед {first!r}: рядок {line}, стовпець {column_}]",
                         f" [write return before {first!r}: line {line}, column {column_}]")
             line = refused_line
+        known = habit(self.tokens, self.far)
+        if known:
+            advice = f" ({known})"
         wanted = " ".join(sorted(self.expected)[:8])
         raise Outside(f"{line}: " + t(f"стовпець {column}: тут не можна {text!r}{advice}; чекали: {wanted}",
                                       f"column {column}: {text!r} is not allowed here{advice}; expected: {wanted}"))
@@ -510,11 +555,20 @@ class Parser:
         names = {kind: [self.tokens[at] for k, at in found[1] if k == kind] for kind in ("def", "ref")}
         declared = {t[1] for t in names["def"]}
         for _, name, line, column in names["def"]:
+            if name in KEPT:
+                raise Outside(f"{line}: " + t(f"стовпець {column}: {name!r} - зарезервоване слово Rust: візьми інше ім'я",
+                                              f"column {column}: {name!r} is a reserved Rust word: choose another name"))
             if name in SYSTEM:
                 raise Outside(f"{line}: " + t(f"стовпець {column}: ім'я {name!r} належить модулю system",
                                               f"column {column}: name {name!r} belongs to module system"))
         for _, name, line, column in names["ref"]:
             if name not in declared | SYSTEM:
+                if name in ("f32", "f64"):
+                    raise Outside(f"{line}: " + t(f"стовпець {column}: дробових чисел нема: рахуй у цілих",
+                                                  f"column {column}: there are no fractions: count in integers"))
+                if re.fullmatch(r"[ui](8|16|32|64|size)", name):
+                    raise Outside(f"{line}: " + t(f"стовпець {column}: {name}::MAX та подібного нема: напиши число чи const",
+                                                  f"column {column}: there is no {name}::MAX and the like: write the number or a const"))
                 width = re.fullmatch(r"([ui]\d+)(_\w+)?", name)
                 if width and narrow(f"bits_{width[1]}"):
                     kind = width[1]
