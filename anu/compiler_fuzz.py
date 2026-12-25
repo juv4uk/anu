@@ -52,6 +52,9 @@ class Program:
         if arrays and choice < 0.75:
             name, _, length = self.r.choice(arrays)
             return f"{name}[{self.index(scope, length)}]"
+        constants = [name for name, found in scope.get("constants", []) if found == kind]
+        if constants and choice < 0.9:
+            return self.r.choice(constants)
         if kind == "u32" and scope["state"] and choice < 0.85:
             return self.r.choice(("s.total", f"s.cells[{self.index(scope, 4)}]"))
         return self.literal(kind)
@@ -61,6 +64,7 @@ class Program:
         if self.r.random() < 0.02:
             return f"same_usize({length}usize)"
         names = [name for name, found, _ in scope["vars"] if found == "usize"]
+        names += [name for name, found in scope.get("constants", []) if found == "usize"]
         if names and self.r.random() < 0.6:
             return f"{self.r.choice(names)} % {length}usize"
         return f"{self.r.randrange(length)}usize"
@@ -163,7 +167,11 @@ class Program:
             return [f"{pad}{target} {self.r.choice(('=', '+=', '-='))} {self.number(scope, 'u32')};"]
         if choice < 0.72 and depth < 2:
             lines = [f"{pad}if {self.truth(scope)} {{"] + self.block(scope, depth + 1, indent + 1)
-            if self.r.random() < 0.5:
+            if self.r.random() < 0.35:
+                lines += [f"{pad}}} else if {self.truth(scope)} {{"] + self.block(scope, depth + 1, indent + 1)
+                if self.r.random() < 0.5:
+                    lines += [f"{pad}}} else {{"] + self.block(scope, depth + 1, indent + 1)
+            elif self.r.random() < 0.5:
                 lines += [f"{pad}}} else {{"] + self.block(scope, depth + 1, indent + 1)
             return lines + [f"{pad}}}"]
         if choice < 0.8 and depth < 2:
@@ -213,21 +221,82 @@ class Program:
                 f"{pad}{name} += {self.literal(kind)} % 3{kind};"]
 
     def text(self):
-        functions, lines = [], ["#[derive(Clone, Copy)]", "struct State {", "    cells: [u32; 4],", "    total: u32,", "}",
-                                "fn same_u8(x: u8) -> u8 {", "    return x;", "}",
-                                "fn same_u32(x: u32) -> u32 {", "    return x;", "}",
-                                "fn same_usize(x: usize) -> usize {", "    return x;", "}",
-                                "fn same_u64(x: u64) -> u64 {", "    return x;", "}",
-                                "fn step(s: &mut State) -> usize {", "    s.total = s.total % 100u32 + 1u32;",
-                                "    if s.total % 2u32 == 0u32 {", "        return 0usize;", "    }", "    return 1usize;", "}",
-                                "fn tock(s: &mut State) -> u32 {", "    s.total = s.total % 100u32 + 7u32;",
-                                "    return s.total;", "}",
-                                "fn bump(s: &mut State, at: usize, by: u32) {",
-                                "    s.cells[at] += by % 100u32;", "    s.total += s.cells[at] % 100u32;", "}",
-                                "fn made(n: u32) -> State {",
-                                "    return State { cells: [n; 4], total: n % 100u32 };", "}",
-                                "mod tools {", "    pub fn half(x: u32) -> u32 {", "        return x / 2u32;", "    }", "}"]
-        for kind in ("u16",) + SIGNED:
+        offset = self.r.randrange(1, 10)
+        width = self.r.randrange(1, 1000)
+        index = self.r.randrange(4)
+        negative = self.r.randrange(1, 128)
+        constants = [("FUZZ_OFFSET", "u32"), ("FUZZ_WIDTH", "u16"),
+                     ("FUZZ_INDEX", "usize"), ("FUZZ_NEGATIVE", "i8")]
+        functions, lines = [], [
+            "mod bits_u12;",
+            "mod bits_i1;",
+            "mod packed_u12x8;",
+            "use bits_u12::u12;",
+            "use bits_u12::u12_new;",
+            "use bits_u12::u12_add;",
+            "use bits_u12::u12_get;",
+            "use bits_i1::i1_new;",
+            "use bits_i1::i1_get;",
+            "use packed_u12x8::u12x8;",
+            "use packed_u12x8::u12x8_new;",
+            "use packed_u12x8::u12x8_get;",
+            "use packed_u12x8::u12x8_set;",
+            f"const FUZZ_OFFSET: u32 = {offset}u32;",
+            f"const FUZZ_WIDTH: u16 = {width}u16;",
+            f"const FUZZ_INDEX: usize = {index}usize;",
+            f"const FUZZ_NEGATIVE: i8 = -{negative}i8;",
+            "#[derive(Clone, Copy)]",
+            "struct State {",
+            "    cells: [u32; 4],",
+            "    total: u32,",
+            "}",
+            "fn same_u8(x: u8) -> u8 {",
+            "    return x;",
+            "}",
+            "fn same_u32(x: u32) -> u32 {",
+            "    return x;",
+            "}",
+            "fn same_usize(x: usize) -> usize {",
+            "    return x;",
+            "}",
+            "fn same_u64(x: u64) -> u64 {",
+            "    return x;",
+            "}",
+            "fn array_add(a: &mut [u32; 4], at: usize, by: u32) {",
+            "    a[at] += by;",
+            "}",
+            "fn twice(x: u32) -> u32 {",
+            "    return x * 2u32;",
+            "}",
+            "fn apply(f: fn(u32) -> u32, x: u32) -> u32 {",
+            "    return f(x);",
+            "}",
+            "fn step(s: &mut State) -> usize {",
+            "    s.total = s.total % 100u32 + 1u32;",
+            "    if s.total % 2u32 == 0u32 {",
+            "        return 0usize;",
+            "    }",
+            "    return 1usize;",
+            "}",
+            "fn tock(s: &mut State) -> u32 {",
+            "    s.total = s.total % 100u32 + 7u32;",
+            "    return s.total;",
+            "}",
+            "fn bump(s: &mut State, at: usize, by: u32) {",
+            "    s.cells[at] += by % 100u32;",
+            "    s.total += s.cells[at] % 100u32;",
+            "}",
+            "fn made(n: u32) -> State {",
+            "    return State { cells: [n; 4], total: n % 100u32 };",
+            "}",
+            "mod tools {",
+            "    pub fn half(x: u32) -> u32 {",
+            "        return x / 2u32;",
+            "    }",
+            "}",
+        ]
+        functions.append(("twice", "u32", ("u32",)))
+        for kind in (("u16",) + SIGNED):
             lines += [f"fn same_{kind}(x: {kind}) -> {kind} {{", "    return x;", "}"]
         for kind in NUMBERS:
             lines += [f"fn put_{kind}(x: &mut {kind}, by: {kind}) {{", f"    *x = *x % 100{kind} + by % 100{kind};", "}"]
@@ -236,14 +305,37 @@ class Program:
             parameters = [self.r.choice(NUMBERS) for _ in range(self.r.randint(1, 3))]
             names = [self.fresh("x") for _ in parameters]
             scope = {"vars": [(n, p, False) for n, p in zip(names, parameters)],
-                     "arrays": [], "functions": list(functions), "state": False}
+                     "arrays": [], "functions": list(functions), "state": False,
+                     "constants": list(constants)}
             lines.append(f"fn {name}({', '.join(f'{n}: {p}' for n, p in zip(names, parameters))}) -> {result} {{")
             lines += self.block(scope, 1, 1)
             lines += [f"    return {self.number(scope, result)};", "}"]
             functions.append((name, result, parameters))
-        scope = {"vars": [], "arrays": [], "functions": functions, "state": True}
-        lines.append("fn main() {")
-        lines.append("    let mut s = State { cells: [1u32; 4], total: 0 };")
+        scope = {"vars": [("indirect", "u32", False), ("signed_const", "i8", False)],
+                 "arrays": [("borrowed", "u32", 4)], "functions": functions,
+                 "state": True, "constants": list(constants)}
+        lines += [
+            "fn main() {",
+            "    let mut s = State { cells: [1u32; 4], total: 0 };",
+            "    let mut borrowed = [1u32; 4];",
+            "    array_add(&mut borrowed, FUZZ_INDEX, FUZZ_OFFSET);",
+            "    let indirect = apply(twice, FUZZ_OFFSET);",
+            "    let narrow = u12_add(u12_new(FUZZ_WIDTH), u12_new(7u16));",
+            "    let mut packed = u12x8_new();",
+            "    u12x8_set(&mut packed, FUZZ_INDEX, u12_get(narrow));",
+            "    let packed_value = u12x8_get(&packed, FUZZ_INDEX);",
+            "    let signed_small = i1_get(i1_new(-1i8));",
+            "    let signed_const = FUZZ_NEGATIVE;",
+            "    println!(\"features {} {} {} {}\", indirect, borrowed[FUZZ_INDEX], packed_value, signed_small);",
+            "    println!(\"constants {} {}\", FUZZ_OFFSET, signed_const);",
+            "    if FUZZ_OFFSET == 0u32 {",
+            "        s.total = 1u32;",
+            "    } else if FUZZ_OFFSET < 5u32 {",
+            "        s.total = FUZZ_OFFSET;",
+            "    } else {",
+            "        s.total = FUZZ_OFFSET + 1u32;",
+            "    }",
+        ]
         for _ in range(self.r.randint(5, 14)):
             lines += self.statement(scope, 0, 1)
         for name, kind, _ in scope["vars"]:
@@ -253,10 +345,24 @@ class Program:
         lines.append("}")
         return "\n".join(lines) + "\n"
 
-
 def linux_path(path):
     return "/mnt/" + path[0].lower() + path[2:].replace("\\", "/") if os.name == "nt" else path
 
+
+
+def missing_features(source):
+    """Покриття конструкцій, заради яких розширено генератор."""
+    required = (
+        ("масив у параметрі &mut", "a: &mut [u32; 4]"),
+        ("процедурний параметр", "f: fn(u32) -> u32"),
+        ("гілка else if", "else if "),
+        ("модуль вузького числа", "mod bits_u12;"),
+        ("модуль знакового вузького числа", "mod bits_i1;"),
+        ("щільний масив", "mod packed_u12x8;"),
+        ("стала", "const FUZZ_OFFSET: u32 ="),
+        ("від'ємна стала", "const FUZZ_NEGATIVE: i8 = -"),
+    )
+    return [name for name, marker in required if marker not in source]
 
 def compare(count, seed, compiler_command=None):
     """Звірити компілятор або задану команду; повернути перевірені й пропущені програми та знахідки."""
@@ -277,14 +383,22 @@ def compare(count, seed, compiler_command=None):
             text = Program(number).text()
             place = os.path.join(folder, f"case{number}")
             os.mkdir(place)
-            reference, message = core.build(text, place)
+            source_path = os.path.join(place, "input.anu")
+            with open(source_path, "w", encoding="utf-8", newline="\\n") as target:
+                target.write(text)
+            try:
+                assembled, _ = core.assemble(source_path)
+            except core.Outside as error:
+                found.append((number, "не розгорнув згенеровані модулі: " + str(error)[:80], text))
+                continue
+            reference, message = core.build(assembled, place)
             if not reference:
                 skipped += 1  # rustc сам бачить переповнення чи вихід за межу
                 continue
             if compiler_command is None:
-                code, out, err = core.run(compiler, text.encode(), timeout=60)
+                code, out, err = core.run(compiler, assembled.encode(), timeout=60)
             else:
-                done = subprocess.run(compiler_command, input=text.encode(), capture_output=True, timeout=60)
+                done = subprocess.run(compiler_command, input=assembled.encode(), capture_output=True, timeout=60)
                 code, out, err = done.returncode, done.stdout, done.stderr
             if code or not out.startswith(b"\x7fELF"):
                 detail = err or out
