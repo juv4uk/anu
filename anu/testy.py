@@ -12,6 +12,7 @@ import glob
 import os
 import re
 import subprocess
+import shutil
 import sys
 import tempfile
 
@@ -253,7 +254,7 @@ def behaviour():
     paths = sorted(glob.glob(os.path.join(HERE, "semantics", "*.anu")) + glob.glob(os.path.join(HERE, "core", "[01]*.anu")))
     for path in paths:
         name = rel(path)
-        if name.endswith("09-checker.anu"):
+        if name.endswith(("09-checker.anu", "15-compiler.anu")):
             continue
         text = read(path)
         stdin = "".join(marks(text, "ввід"))
@@ -398,6 +399,86 @@ def messages():
             report("повідомлення " + name, "" if good else repr(said[:600]))
 
 
+# Проба для компілятора ядром: усе, що він уміє, і наприкінці переповнення.
+FOR_COMPILER = """const TOP: u32 = 30;
+fn is_prime(n: u32) -> bool {
+    if n < 2 {
+        return false;
+    }
+    let mut d = 2u32;
+    while d * d <= n {
+        if n % d == 0 {
+            return false;
+        }
+        d += 1;
+    }
+    return true;
+}
+fn difference(a: u32, b: u32) -> u32 {
+    if a > b {
+        return a - b;
+    } else if a == b {
+        return 0;
+    } else {
+        return b - a;
+    }
+}
+fn main() {
+    let mut i = 0u32;
+    while i < TOP {
+        if is_prime(i) && !(i == 7) || i == 1 {
+            println!("{}", i);
+        }
+        i += 1;
+    }
+    println!("{}", difference(3, 10) * 100 / 7);
+    let big = 4294967290u32;
+    println!("{}", big + difference(10, 1));
+}
+"""
+
+
+def c_compiler(folder):
+    """Компілятор C, що справді збирає програму з stdio.h, або None."""
+    probe = os.path.join(folder, "probe.c")
+    with open(probe, "w", encoding="utf-8") as target:
+        target.write("#include <stdio.h>\nint main(void) { return 0; }\n")
+    for name in filter(None, [os.environ.get("CC"), "cc", "gcc", "clang", "tcc"]):
+        path = shutil.which(name)
+        if path and not subprocess.run([path, "-o", probe + ".exe", probe], capture_output=True).returncode:
+            return path
+    return None
+
+
+def own_compiler():
+    """core/15-compiler.anu перекладає пробу в C; вона мусить поводитися, як зібрана компілятором Rust."""
+    with tempfile.TemporaryDirectory() as folder:
+        compiler, message = core.build(read(os.path.join(HERE, "core", "15-compiler.anu")), folder)
+        if not compiler:
+            report("компілятор ядром", "не компілюється: " + message.strip()[:300])
+            return
+        code, out, err = core.run(compiler, b"fn main() { let x = 1u64; }", timeout=60)
+        report("компілятор ядром відмовляє в тому, чого не вміє", "" if b"#error" in out else repr(out[-200:]))
+        cc = c_compiler(folder)
+        if not cc:
+            print("пропущено компілятор ядром: нема компілятора C (змінна CC)")
+            return
+        code, out, err = core.run(compiler, FOR_COMPILER.encode(), timeout=60)
+        source, program = os.path.join(folder, "out.c"), os.path.join(folder, "translated.exe")
+        with open(source, "wb") as target:
+            target.write(out)
+        built = subprocess.run([cc, "-o", program, source], capture_output=True)
+        os.mkdir(os.path.join(folder, "reference"))
+        reference, message = core.build(FOR_COMPILER, os.path.join(folder, "reference"))
+        if code or built.returncode or not reference:
+            report("компілятор ядром", (built.stderr.decode("utf-8", "replace") or message)[:300])
+            return
+        want, got = core.run(reference, b"", timeout=60), core.run(program, b"", timeout=60)
+        same = (got[0], got[1].split()) == (want[0], want[1].split()) and "add overflow" in got[2]
+        report("перекладене в C поводиться як зібране rustc чи Rattle",
+               "" if same else f"коди {got[0]} і {want[0]}, вивід {got[1][:100]!r} і {want[1][:100]!r}")
+
+
 def self_checker():
     with tempfile.TemporaryDirectory() as folder:
         binary, message = core.build(read(os.path.join(HERE, "core", "09-checker.anu")), folder)
@@ -427,5 +508,6 @@ if __name__ == "__main__":
         if core.COMPILER == "rustc":
             messages()
         self_checker()
+        own_compiler()
     print(f"невдач: {len(failed)}")
     sys.exit(1 if failed else 0)

@@ -1,0 +1,592 @@
+// Перший крок до самозбирання: компілятор малої частини ядра, написаний самим ядром.
+// Читає програму, пише C. Перевіряє лише те, без чого не перекласти: вхід мусить
+// уже приймати перевірник і компілятор Rust.
+//
+// Уміє: const і fn з u32 та bool, let, = += -=, while, if, else, return, виклики,
+// + - * / % (переповнення зупиняє програму), порівняння, && || !, println!("{}", x).
+// Чого не вміє, про те пише "#error", і C з такого не збирається.
+//
+// Вирази лягають на стек, тож таблиці імен і типів не потрібні.
+use system::read_stdin;
+use system::write_stdout;
+
+const END: u8 = 0;
+const NAME: u8 = 1;
+const NUMBER: u8 = 2;
+const STRING: u8 = 3;
+const SIGN: u8 = 4;
+
+struct C {
+    t: [u8; 65536],
+    n: usize,
+    kind: [u8; 16384],
+    start: [usize; 16384],
+    span: [usize; 16384],
+    line: [u32; 16384],
+    count: usize,
+    at: usize,
+    failed: bool,
+    depth: u32,
+    out: [u8; 65536],
+    length: usize,
+}
+
+fn is_letter(c: u8) -> bool {
+    return (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') || c == b'_';
+}
+
+fn is_digit(c: u8) -> bool {
+    return c >= b'0' && c <= b'9';
+}
+
+fn is_blank(c: u8) -> bool {
+    return c == b' ' || c == b'\n' || c == b'\r' || c == b'\t';
+}
+
+// Знаки з двох байтів: == != <= >= && || += -= ->
+fn is_pair(a: u8, b: u8) -> bool {
+    return (b == b'=' && (a == b'=' || a == b'!' || a == b'<' || a == b'>' || a == b'+' || a == b'-'))
+        || (a == b'&' && b == b'&') || (a == b'|' && b == b'|') || (a == b'-' && b == b'>');
+}
+
+fn tokenize(c: &mut C) {
+    let mut i = 0usize;
+    let mut line = 1u32;
+    while i < c.n {
+        let b = c.t[i];
+        let mut next = 0u8;
+        if i + 1 < c.n {
+            next = c.t[i + 1];
+        }
+        let first = i;
+        let mut kind = SIGN;
+        if b == b'\n' {
+            line += 1;
+            i += 1;
+        } else if is_blank(b) {
+            i += 1;
+        } else if b == b'/' && next == b'/' {
+            while i < c.n && c.t[i] != b'\n' {
+                i += 1;
+            }
+        } else {
+            if is_letter(b) || is_digit(b) {
+                kind = NAME;
+                if is_digit(b) {
+                    kind = NUMBER;
+                }
+                while i < c.n && (is_letter(c.t[i]) || is_digit(c.t[i])) {
+                    i += 1;
+                }
+            } else if b == b'"' {
+                kind = STRING;
+                i += 1;
+                while i < c.n && c.t[i] != b'"' {
+                    i += 1;
+                }
+                i += 1;
+            } else if is_pair(b, next) {
+                i += 2;
+            } else {
+                i += 1;
+            }
+            let k = c.count;
+            assert!(k < 16383);
+            c.kind[k] = kind;
+            c.start[k] = first;
+            c.span[k] = i - first;
+            c.line[k] = line;
+            c.count += 1;
+        }
+    }
+    let k = c.count;
+    c.kind[k] = END;
+    c.span[k] = 0;
+    c.line[k] = line;
+}
+
+// Перша відмова зупиняє переклад: далі всі цикли бачать кінець тексту.
+fn refuse(c: &mut C) {
+    if !c.failed {
+        c.failed = true;
+        let n = c.line[c.at];
+        println!("#error not yet supported, line {n}");
+    }
+    c.at = c.count;
+}
+
+fn is_text(c: &C, k: usize, word: &[u8; 8], length: usize) -> bool {
+    if c.span[k] != length {
+        return false;
+    }
+    let mut i = 0usize;
+    while i < length && c.t[c.start[k] + i] == word[i] {
+        i += 1;
+    }
+    return i == length;
+}
+
+fn is(c: &C, word: &[u8; 8], length: usize) -> bool {
+    return is_text(c, c.at, word, length);
+}
+
+fn sign(c: &C, a: u8) -> bool {
+    return c.kind[c.at] == SIGN && c.span[c.at] == 1 && c.t[c.start[c.at]] == a;
+}
+
+fn double(c: &C, a: u8, b: u8) -> bool {
+    return c.kind[c.at] == SIGN && c.span[c.at] == 2 && c.t[c.start[c.at]] == a && c.t[c.start[c.at] + 1] == b;
+}
+
+fn advance(c: &mut C) {
+    if c.at < c.count {
+        c.at += 1;
+    }
+}
+
+fn expect(c: &mut C, a: u8) {
+    if sign(c, a) {
+        advance(c);
+    } else {
+        refuse(c);
+    }
+}
+
+fn name(c: &mut C) -> usize {
+    let k = c.at;
+    if c.kind[k] == NAME {
+        advance(c);
+    } else {
+        refuse(c);
+    }
+    return k;
+}
+
+fn put(c: &mut C, b: u8) {
+    c.out[c.length] = b;
+    c.length += 1;
+}
+
+fn put_token(c: &mut C, k: usize) {
+    let mut i = 0usize;
+    while i < c.span[k] {
+        let b = c.t[c.start[k] + i];
+        put(c, b);
+        i += 1;
+    }
+}
+
+fn flush(c: &mut C) {
+    put(c, b'\n');
+    write_stdout(&c.out, c.length);
+    c.length = 0;
+}
+
+// "v_" і "f_" відокремлюють імена програми від імен C.
+fn put_name(c: &mut C, letter: u8, k: usize) {
+    put(c, letter);
+    put(c, b'_');
+    put_token(c, k);
+}
+
+// Тип: лише u32 і bool, обидва в C - uint32_t.
+fn kind_of(c: &mut C) {
+    if is(c, b"u32     ", 3) || is(c, b"bool    ", 4) {
+        advance(c);
+    } else {
+        refuse(c);
+    }
+}
+
+fn number(c: &mut C) {
+    let k = c.at;
+    let mut length = c.span[k];
+    if length > 3 && c.t[c.start[k] + length - 3] == b'u' && c.t[c.start[k] + length - 2] == b'3' && c.t[c.start[k] + length - 1] == b'2' {
+        length -= 3;
+    }
+    let mut value = 0u64;
+    let mut i = 0usize;
+    while i < length && !c.failed {
+        let b = c.t[c.start[k] + i];
+        if is_digit(b) {
+            value = value * 10 + u64::from(b - b'0');
+            if value > 4294967295 {
+                refuse(c);
+            }
+        } else if b != b'_' {
+            refuse(c);
+        }
+        i += 1;
+    }
+    println!("push({value}u);");
+    advance(c);
+}
+
+fn primary(c: &mut C) {
+    if c.kind[c.at] == NUMBER {
+        number(c);
+    } else if sign(c, b'(') {
+        advance(c);
+        expression(c);
+        expect(c, b')');
+    } else if sign(c, b'!') {
+        advance(c);
+        primary(c);
+        println!("not_();");
+    } else if is(c, b"true    ", 4) {
+        advance(c);
+        println!("push(1u);");
+    } else if is(c, b"false   ", 5) {
+        advance(c);
+        println!("push(0u);");
+    } else {
+        let k = name(c);
+        if c.failed {
+        } else if sign(c, b'(') {
+            arguments(c);
+            put_name(c, b'f', k);
+            put(c, b'(');
+            put(c, b')');
+            put(c, b';');
+            flush(c);
+        } else {
+            put(c, b'p');
+            put(c, b'u');
+            put(c, b's');
+            put(c, b'h');
+            put(c, b'(');
+            put_name(c, b'v', k);
+            put(c, b')');
+            put(c, b';');
+            flush(c);
+        }
+    }
+}
+
+fn arguments(c: &mut C) {
+    expect(c, b'(');
+    while !sign(c, b')') && c.at < c.count {
+        expression(c);
+        if sign(c, b',') {
+            advance(c);
+        }
+    }
+    expect(c, b')');
+}
+
+fn product(c: &mut C) {
+    primary(c);
+    while sign(c, b'*') || sign(c, b'/') || sign(c, b'%') {
+        let op = c.t[c.start[c.at]];
+        advance(c);
+        primary(c);
+        if op == b'*' {
+            println!("mul();");
+        } else if op == b'/' {
+            println!("div_();");
+        } else {
+            println!("rem_();");
+        }
+    }
+}
+
+fn sum(c: &mut C) {
+    product(c);
+    while sign(c, b'+') || sign(c, b'-') {
+        let op = c.t[c.start[c.at]];
+        advance(c);
+        product(c);
+        if op == b'+' {
+            println!("add();");
+        } else {
+            println!("sub();");
+        }
+    }
+}
+
+fn comparison(c: &mut C) {
+    sum(c);
+    let k = c.at;
+    if sign(c, b'<') || sign(c, b'>') || double(c, b'=', b'=') || double(c, b'!', b'=') || double(c, b'<', b'=') || double(c, b'>', b'=') {
+        advance(c);
+        sum(c);
+        put(c, b'O');
+        put(c, b'P');
+        put(c, b'(');
+        put_token(c, k);
+        put(c, b')');
+        put(c, b';');
+        flush(c);
+    }
+}
+
+// Праву частину && та || обчислюємо лише тоді, коли ліва не вирішила.
+fn conjunction(c: &mut C) {
+    comparison(c);
+    while double(c, b'&', b'&') {
+        advance(c);
+        println!("if (s[sp - 1]) {{ sp--;");
+        comparison(c);
+        println!("}}");
+    }
+}
+
+fn expression(c: &mut C) {
+    assert!(c.depth < 200);
+    c.depth += 1;
+    conjunction(c);
+    while double(c, b'|', b'|') {
+        advance(c);
+        println!("if (!s[sp - 1]) {{ sp--;");
+        conjunction(c);
+        println!("}}");
+    }
+    c.depth -= 1;
+}
+
+// "uint32_t v_x = pop();" або "v_x = pop();"
+fn take(c: &mut C, k: usize, declared: bool) {
+    if declared {
+        println!("uint32_t");
+    }
+    put_name(c, b'v', k);
+    flush(c);
+    println!("= pop();");
+}
+
+fn statement(c: &mut C) {
+    if is(c, b"let     ", 3) {
+        advance(c);
+        if is(c, b"mut     ", 3) {
+            advance(c);
+        }
+        let k = name(c);
+        if sign(c, b':') {
+            advance(c);
+            kind_of(c);
+        }
+        expect(c, b'=');
+        expression(c);
+        expect(c, b';');
+        take(c, k, true);
+    } else if is(c, b"while   ", 5) {
+        advance(c);
+        println!("for (;;) {{");
+        expression(c);
+        println!("if (!pop()) break;");
+        block(c);
+        println!("}}");
+    } else if is(c, b"if      ", 2) {
+        branch(c);
+    } else if is(c, b"return  ", 6) {
+        advance(c);
+        if !sign(c, b';') {
+            expression(c);
+        }
+        expect(c, b';');
+        println!("return;");
+    } else if is(c, b"println ", 7) {
+        advance(c);
+        expect(c, b'!');
+        expect(c, b'(');
+        if c.kind[c.at] == STRING && is(c, b"\"{}\"    ", 4) {
+            advance(c);
+        } else {
+            refuse(c);
+        }
+        expect(c, b',');
+        expression(c);
+        expect(c, b')');
+        expect(c, b';');
+        println!("printf(\"%u\\n\", (unsigned)pop());");
+    } else {
+        let k = name(c);
+        if c.failed {
+        } else if sign(c, b'(') {
+            arguments(c);
+            expect(c, b';');
+            put_name(c, b'f', k);
+            put(c, b'(');
+            put(c, b')');
+            put(c, b';');
+            flush(c);
+        } else if sign(c, b'=') {
+            advance(c);
+            expression(c);
+            expect(c, b';');
+            take(c, k, false);
+        } else if double(c, b'+', b'=') || double(c, b'-', b'=') {
+            let op = c.t[c.start[c.at]];
+            advance(c);
+            put(c, b'p');
+            put(c, b'u');
+            put(c, b's');
+            put(c, b'h');
+            put(c, b'(');
+            put_name(c, b'v', k);
+            put(c, b')');
+            put(c, b';');
+            flush(c);
+            expression(c);
+            expect(c, b';');
+            if op == b'+' {
+                println!("add();");
+            } else {
+                println!("sub();");
+            }
+            take(c, k, false);
+        } else {
+            refuse(c);
+        }
+    }
+}
+
+fn branch(c: &mut C) {
+    advance(c);
+    expression(c);
+    println!("if (pop())");
+    block(c);
+    if is(c, b"else    ", 4) {
+        advance(c);
+        println!("else {{");
+        if is(c, b"if      ", 2) {
+            branch(c);
+        } else {
+            block(c);
+        }
+        println!("}}");
+    }
+}
+
+fn block(c: &mut C) {
+    assert!(c.depth < 200);
+    c.depth += 1;
+    expect(c, b'{');
+    println!("{{");
+    while !sign(c, b'}') && c.at < c.count {
+        statement(c);
+    }
+    expect(c, b'}');
+    println!("}}");
+    c.depth -= 1;
+}
+
+fn header(c: &mut C, k: usize) {
+    println!("static void");
+    put_name(c, b'f', k);
+    flush(c);
+    println!("(void)");
+}
+
+// Параметри лежать на стеку в порядку запису, тож знімаємо їх з останнього.
+fn function(c: &mut C) {
+    let mut parameters = [0usize; 16];
+    let mut count = 0usize;
+    advance(c);
+    let k = name(c);
+    header(c, k);
+    println!("{{");
+    expect(c, b'(');
+    while !sign(c, b')') && c.at < c.count {
+        assert!(count < 16);
+        parameters[count] = name(c);
+        count += 1;
+        expect(c, b':');
+        kind_of(c);
+        if sign(c, b',') {
+            advance(c);
+        }
+    }
+    expect(c, b')');
+    if double(c, b'-', b'>') {
+        advance(c);
+        kind_of(c);
+    }
+    while count > 0 {
+        count -= 1;
+        take(c, parameters[count], true);
+    }
+    block(c);
+    println!("}}");
+}
+
+fn constant(c: &mut C) {
+    advance(c);
+    let k = name(c);
+    expect(c, b':');
+    kind_of(c);
+    expect(c, b'=');
+    println!("static uint32_t");
+    put_name(c, b'v', k);
+    flush(c);
+    if c.kind[c.at] == NUMBER && c.span[c.at] <= 9 {
+        println!("=");
+        put_token(c, c.at);
+        flush(c);
+        println!(";");
+        advance(c);
+    } else {
+        refuse(c);
+    }
+    expect(c, b';');
+}
+
+// Спершу оголошення всіх процедур: у C кличуть лише вже названу.
+fn declarations(c: &mut C) {
+    let mut k = 0usize;
+    while k + 1 < c.count {
+        if is_text(c, k, b"fn      ", 2) {
+            header(c, k + 1);
+            println!(";");
+        }
+        k += 1;
+    }
+}
+
+fn prelude() {
+    println!("#include <stdint.h>");
+    println!("#include <stdio.h>");
+    println!("#include <stdlib.h>");
+    println!("static uint32_t s[4096]; static unsigned sp;");
+    println!("static void stop(const char *why) {{ fprintf(stderr, \"panicked: %s\\n\", why); exit(101); }}");
+    println!("static void push(uint32_t x) {{ if (sp >= 4096) stop(\"stack\"); s[sp++] = x; }}");
+    println!("static uint32_t pop(void) {{ return s[--sp]; }}");
+    println!("static void add(void) {{ uint32_t b = pop(), a = pop(); if (a > UINT32_MAX - b) stop(\"add overflow\"); push(a + b); }}");
+    println!("static void sub(void) {{ uint32_t b = pop(), a = pop(); if (a < b) stop(\"sub overflow\"); push(a - b); }}");
+    println!("static void mul(void) {{ uint32_t b = pop(), a = pop(); if ((uint64_t)a * b > UINT32_MAX) stop(\"mul overflow\"); push(a * b); }}");
+    println!("static void div_(void) {{ uint32_t b = pop(), a = pop(); if (!b) stop(\"divide by zero\"); push(a / b); }}");
+    println!("static void rem_(void) {{ uint32_t b = pop(), a = pop(); if (!b) stop(\"remainder by zero\"); push(a % b); }}");
+    println!("static void not_(void) {{ push(!pop()); }}");
+    println!("#define OP(o) do {{ uint32_t b = pop(), a = pop(); push(a o b); }} while (0)");
+}
+
+fn main() {
+    let mut c = C {
+        t: [0u8; 65536],
+        n: 0,
+        kind: [0u8; 16384],
+        start: [0usize; 16384],
+        span: [0usize; 16384],
+        line: [0u32; 16384],
+        count: 0,
+        at: 0,
+        failed: false,
+        depth: 0,
+        out: [0u8; 65536],
+        length: 0,
+    };
+    c.n = read_stdin(&mut c.t);
+    tokenize(&mut c);
+    prelude();
+    declarations(&mut c);
+    while c.at < c.count {
+        if is(&c, b"const   ", 5) {
+            constant(&mut c);
+        } else if is(&c, b"fn      ", 2) {
+            function(&mut c);
+        } else {
+            refuse(&mut c);
+        }
+    }
+    println!("int main(void) {{ f_main(); return 0; }}");
+}

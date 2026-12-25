@@ -536,6 +536,8 @@ def describe():
         out += ["", "#### " + os.path.basename(path), "", read(path)]
     out += ["", t("## Приклади (кожен працює)", "## Examples (every one works)")]
     for path in sorted(glob.glob(os.path.join(HERE, "core", "0[1-8]-*.anu")) + glob.glob(os.path.join(HERE, "core", "1*.anu"))):
+        if path.endswith("-compiler.anu"):  # це не приклад письма, а інструмент: в описі він зайвий
+            continue
         code = read(path)
         if english:  # позначки тестів - теж англійською
             code = (code.replace("// вивід:", "// output:").replace("// ввід:", "// input:")
