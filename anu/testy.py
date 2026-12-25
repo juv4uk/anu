@@ -634,6 +634,24 @@ fn main() {
 }
 """
 
+# Запис у записі: поле-запис, читання ланцюжком b.a.x і вкладений літерал.
+NESTED_STRUCT = """struct Inner {
+    x: u32,
+    tag: u8,
+}
+struct Outer {
+    a: Inner,
+    y: u32,
+}
+fn main() {
+    let i = Inner { x: 7u32, tag: 3u8 };
+    let b = Outer { a: i, y: 100u32 };
+    println!("{} {} {}", b.a.x, b.a.tag, b.y);
+    let c = Outer { a: Inner { x: 9u32, tag: 4u8 }, y: 5u32 };
+    println!("{} {} {}", c.a.x, c.a.tag, c.y);
+}
+"""
+
 SIGNED_I64 = """fn main() {
     let value = 0i64 - 1i64;
     if value < 0i64 {
@@ -1186,6 +1204,7 @@ def own_compiler():
         programs.append(("core-structs", "", read(structs_source)))
         programs.append(("fn-parameter", "", read(fn_source)))
         programs.append(("derived-copy", "", COPY_STRUCT))
+        programs.append(("nested-struct", "", NESTED_STRUCT))
         programs.append(("signed-i64", "", SIGNED_I64))
         programs.append(("signed-division", "", SIGNED_DIVISION))
         programs.append(("narrow", "", NARROW))

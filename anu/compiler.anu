@@ -1009,6 +1009,11 @@ fn struct_type(c: &C, k: usize) -> u32 {
     return kind;
 }
 
+// Вид належить запису (STRUCT .. STRUCT + кількість записів - 1).
+fn is_struct_kind(c: &C, kind: u32) -> bool {
+    return kind >= STRUCT && kind < STRUCT + system::u32_from_usize(c.struct_count);
+}
+
 // Довжина масиву: число або стала.
 fn length_of(c: &mut C) -> u32 {
     let mut value = 0u32;
@@ -1800,6 +1805,18 @@ fn primary(c: &mut C) -> u32 {
         push_value(c, 0);
         return BOOL;
     }
+    if c.kind[c.at] == NAME && find_struct(c, c.at) < c.struct_count && mark(c, c.at + 1, b'{') {
+        // Запис у виразі: тимчасова змінна, на стек - її адреса.
+        let kind = struct_type(c, c.at);
+        c.mutable_next = false;
+        define_struct(c, c.at, false);
+        address_of(c, c.local_count - 1);
+        push(c);
+        c.address_kind = kind;
+        c.address_length = 0;
+        c.address_mode = 0;
+        return ADDRESS;
+    }
     let k = name(c);
     if c.failed {
         return U32;
@@ -2293,15 +2310,16 @@ fn print_statement(c: &mut C) {
 // ---- Оператори ----
 
 // let x = Запис { поле: значення, поле: [значення; N] };
-fn define_struct(c: &mut C, k: usize) {
+fn define_struct(c: &mut C, k: usize, semicolon: bool) {
     let kind = struct_type(c, c.at);
     let named = find_struct(c, c.at);
     see(c, c.at, c.structs[named]);
     advance(c);
     expect(c, b'{');
     let slot = declare(c, k, kind, 0, false);
-    // імʼя ще не видиме значенням полів
-    c.local_count -= 1;
+    // імʼя ще не видиме значенням полів: сховати назву, не зсуваючи лічильник
+    let saved = c.locals[slot];
+    c.locals[slot] = c.count;
     let mut assigned = [false; 128];
     while !sign(c, b'}') && c.at < c.count {
         let f = name(c);
@@ -2318,7 +2336,15 @@ fn define_struct(c: &mut C, k: usize) {
                 advance(c);
             }
             let got = expression(c);
-            need(c, c.field_types[i], got);
+            let nested = !array && is_struct_kind(c, c.field_types[i]) && c.field_lengths[i] == 0;
+            if nested {
+                // поле-запис: на стеку адреса джерела, а не число
+                if got != c.field_types[i] && (got != ADDRESS || c.address_mode != 0 || c.address_kind != c.field_types[i] || c.address_length != 0) {
+                    refuse(c);
+                }
+            } else {
+                need(c, c.field_types[i], got);
+            }
             if array {
                 expect(c, b';');
                 length_of(c);
@@ -2330,6 +2356,12 @@ fn define_struct(c: &mut C, k: usize) {
             if array {
                 push(c);
                 fill(c, c.field_types[i], c.field_lengths[i]);
+            } else if nested {
+                put(c, b'\x5E'); // pop rsi: адреса джерела
+                put3(c, b'\x48', b'\x89', b'\xC7'); // mov rdi, rax
+                put(c, b'\xB9'); // mov ecx, розмір запису
+                put_number(c, element_size(c, c.field_types[i]), 4);
+                put2(c, b'\xF3', b'\xA4'); // rep movsb
             } else {
                 put(c, b'\x59'); // pop rcx: значення лежало першим
                 move_to(c, c.field_types[i]);
@@ -2347,8 +2379,10 @@ fn define_struct(c: &mut C, k: usize) {
         }
         field += 1;
     }
-    expect(c, b';');
-    c.local_count += 1;
+    if semicolon {
+        expect(c, b';');
+    }
+    c.locals[slot] = saved;
 }
 
 fn copyable(c: &C, kind: u32) -> bool {
@@ -2518,7 +2552,7 @@ fn define(c: &mut C) {
         return;
     }
     if c.kind[c.at] == NAME && find_struct(c, c.at) < c.struct_count {
-        define_struct(c, k);
+        define_struct(c, k, true);
         return;
     }
     let called = find_function(c, c.at);
@@ -2666,7 +2700,7 @@ fn return_struct(c: &mut C) {
         let kind = struct_type(c, c.at);
         need(c, c.result, kind);
         c.mutable_next = false;
-        define_struct(c, c.at);
+        define_struct(c, c.at, true);
         address_of(c, c.local_count - 1);
     } else if local < 256 && !c.by_reference[local] && c.local_lengths[local] == 0 && c.local_types[local] == c.result && mark(c, c.at + 1, b';') {
         address_of(c, local);
@@ -3068,7 +3102,8 @@ fn structure(c: &mut C) {
         let f = name(c);
         expect(c, b':');
         read_type(c);
-        if c.type_kind >= STRUCT {
+        // поле може бути записом (не собою й не масивом записів)
+        if c.type_kind >= STRUCT && !(c.type_length == 0 && is_struct_kind(c, c.type_kind) && c.type_kind != owner) {
             refuse(c);
         }
         assert!(c.field_count < 128);
