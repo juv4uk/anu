@@ -615,6 +615,28 @@ SIGNED_I64 = """fn main() {
 }
 """
 
+# Число без суфікса: тип дає перше вживання, де його названо.
+INFERRED = """fn total(a: &[u32; 3]) -> u32 {
+    let mut s = 0;
+    let mut i = 0usize;
+    while i < 3 {
+        s += a[i];
+        i += 1;
+    }
+    return s;
+}
+fn main() {
+    let parts = [1u32, 2, 39];
+    let mut big = 0;
+    big = 5000000000u64;
+    let mut small = 200;
+    small += 55u8;
+    let mut same = 7;
+    same = small;
+    println!("{} {} {} {}", total(&parts), big, small, same);
+}
+"""
+
 # Ділення й остача відʼємних: знак як у rustc.
 SIGNED_DIVISION = """fn main() {
     let a = 0i64 - 7i64;
@@ -684,6 +706,9 @@ MUST_REFUSE = [
     ("return не того типу", "fn f(x: u32) -> bool { return x; } fn main() {}"),
     ("мало аргументів", "fn f(x: u32, y: u32) -> u32 { return x; } fn main() { let s = f(1u32); }"),
     ("дві процедури з іменем", "fn f() {} fn f() {} fn main() {}"),
+    ("тип числа нізвідки взяти", "fn main() { let mut s = 0; s += 1; println!(\"{}\", s); }"),
+    ("число не влазить у виведений тип", "fn main() { let mut s = 300; s += 1u8; }"),
+    ("виведений тип не сходиться", "fn main() { let a = 1u32; let b = 1u8; let mut s = 0; s += a; s += b; }"),
     ("копія запису без derive", "struct S { x: u32 } fn main() { let a = S { x: 1u32 }; let b = a; println!(\"{}\", a.x); }"),
     ("чуже поле запису", "struct S { x: u32 } fn main() { let a = S { y: 1u32 }; }"),
 ]
@@ -1005,6 +1030,7 @@ def own_compiler():
         programs.append(("derived-copy", "", COPY_STRUCT))
         programs.append(("signed-i64", "", SIGNED_I64))
         programs.append(("signed-division", "", SIGNED_DIVISION))
+        programs.append(("inferred", "", INFERRED))
         for name, sign in (("min-divide", "/"), ("min-remainder", "%")):
             programs.append((name, "overflow", "fn main() {\n    let min = 0i64 - 9223372036854775807i64 - 1i64;\n"
                              f"    let m = 0i64 - 1i64;\n    println!(\"{{}}\", min {sign} m);\n}}\n"))

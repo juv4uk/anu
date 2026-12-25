@@ -1993,6 +1993,68 @@ fn define_list(c: &mut C, k: usize, first: u32, want: u32) {
     }
 }
 
+// Тип змінної, оголошеної числом без суфікса (let mut s = 0;), з першого місця
+// в її блоці, де тип названо: return s, s += стала з суфіксом, змінна чи елемент
+// масиву. Це лише здогад: кожне вживання далі звіряється як завжди. Нема такого
+// місця - ANY, і тоді відмова: rustc узяв би i32, якого тут нема.
+fn inferred(c: &mut C, k: usize) -> u32 {
+    let start = c.at;
+    let mut depth = 0u32;
+    let mut found = ANY;
+    let mut done = false;
+    while !done && found == ANY && c.at < c.count {
+        let j = c.at;
+        if sign(c, b'{') {
+            depth += 1;
+        } else if sign(c, b'}') {
+            if depth == 0 {
+                done = true;
+            } else {
+                depth -= 1;
+            }
+        } else if c.kind[j] == NAME && same(c, j, k) && !mark(c, j - 1, b'.') {
+            if is_text(c, j - 1, b"let     ", 3) || is_text(c, j - 1, b"mut     ", 3) {
+                // далі вже інша змінна з тим самим імʼям
+                done = true;
+            } else if is_text(c, j - 1, b"return  ", 6) && mark(c, j + 1, b';') {
+                found = c.result;
+            } else {
+                c.at = j + 1;
+                if sign(c, b'=') || double(c, b'+', b'=') || double(c, b'-', b'=') {
+                    found = named_type(c, j + 2);
+                }
+                c.at = j;
+            }
+        }
+        advance(c);
+    }
+    c.at = start;
+    if found != U32 && found != U8 && found != USIZE && found != I64 {
+        return ANY;
+    }
+    return found;
+}
+
+// Тип значення, яке починається лексемою j, коли його видно без обчислення.
+fn named_type(c: &C, j: usize) -> u32 {
+    if c.kind[j] == NUMBER && mark(c, j + 1, b';') {
+        return suffix(c, j);
+    }
+    if c.kind[j] != NAME {
+        return ANY;
+    }
+    let slot = find_local(c, c.start[j], c.span[j]);
+    if slot == 256 {
+        return ANY;
+    }
+    let whole = mark(c, j + 1, b';') && c.local_lengths[slot] == 0 && !c.by_reference[slot];
+    let element = mark(c, j + 1, b'[') && c.local_lengths[slot] != 0;
+    if whole || element {
+        return c.local_types[slot];
+    }
+    return ANY;
+}
+
 fn define(c: &mut C) {
     advance(c);
     let mutable = is(c, b"mut     ", 3);
@@ -2048,10 +2110,24 @@ fn define(c: &mut C) {
     if array {
         advance(c);
     }
+    let value = c.at;
     let found = expression(c);
     need(c, kind, found);
     if kind == ANY {
         kind = found;
+    }
+    if kind == ANY && !array && c.kind[value] == NUMBER && c.at == value + 1 && sign(c, b';') {
+        advance(c);
+        kind = inferred(c, k);
+        c.at = value + 1;
+        // 300 не влізе в u8: rustc відхилив би
+        if kind == U8 || kind == U32 {
+            c.at = value;
+            let amount = number(c);
+            if (kind == U8 && amount > 255) || (kind == U32 && amount > 4294967295) {
+                refuse(c);
+            }
+        }
     }
     // [u32; N] не присвоїти числу, а число - масиву
     if annotated && array == (want == 0) {
