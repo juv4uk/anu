@@ -56,10 +56,13 @@ python anu/anu.py anu/core/01-variables.anu
 - **Відмова** називає рядок і стовпець, показує сам рядок і радить, як написати.
   Мова повідомлень англійська, українська - за `CORE_LANG=uk`.
 - **Переповнення, ділення на нуль, вихід за межі** зупиняють програму. `as`,
-  `unsafe`, `match`, власних макросів у мові нема.
+  `unsafe`, `match`, власних макросів у мові нема. Переповнення зупиняє, коли
+  програму збирає `anu` чи `anuc`; голому `rustc -O` додайте
+  `-C overflow-checks=on`, інакше воно пройде мовчки.
 - **Доведення.** Вимоги й обіцянки процедур, записані звичайним `assert!`,
   перевіряє [Rattle](anu/verify/README.md) (чужа мова, Apache-2.0). Так знайдено
   пропущену вимогу в черзі з програми агента, яка пройшла 211 лабіринтів.
+  Доведено лише те, що записано в `assert!`; компілятор `anuc` так не доведений.
 - **Виміряно:** [опис і повідомлення в токенах](anu/CORE.md),
   [агент пише з самого опису](anu/agent-test/README.md).
 
@@ -89,8 +92,11 @@ the language describes itself (`python anu/anu.py help`).
 
 A refusal names the line and column, shows the line and says what to write
 instead. Overflow, division by zero and out-of-bounds access stop the program.
+Overflow stops it when `anu` or `anuc` builds the program; with plain `rustc -O`
+add `-C overflow-checks=on`, or it wraps silently.
 Requirements and promises written as plain `assert!` can be proved with Rattle (a
-separate language, Apache-2.0). Status: research draft.
+separate language, Apache-2.0). A proof covers only what the `assert!`s say;
+`anuc` itself is not proved. Status: research draft.
 
 **The old `cml` compiler has moved to SENS.** The multi-target compiler for SENS
 moved, with its whole history, to

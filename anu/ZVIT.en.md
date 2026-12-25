@@ -77,6 +77,9 @@ an explanation. Nothing is silently replaced. The same for `-x` and `x / -1` on
 the smallest signed number. A number that does not fit its type, and overflow in
 a `const`, do not compile.
 
+`anu` and `anuc` guarantee this. Plain `rustc -O` does not check overflow: it
+needs `-C overflow-checks=on`.
+
 The stack is limited (`ulimit -s`, usually 8 MiB). Too deep recursion or too big
 a local array stops the program ("stack exhausted"); it does not corrupt memory.
 
