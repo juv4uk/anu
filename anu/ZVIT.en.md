@@ -170,3 +170,16 @@ number does not fit. So big tables are kept in `u32` and indexed with `usize`.
 
 The order in which arguments are evaluated, and the exact recursion depth the
 stack holds. What the compiler does on examples is evidence, not proof.
+
+## 10. What a clean run means
+
+Checked before the run: the form of the program, names and `main` (the form
+checker); types and borrows (the compiler). Checked during the run: indexes,
+overflow, division by zero and `assert!`, only for the values of that run.
+
+Not checked: that the result is the one you wanted, and that the program ends (a
+loop that never ends is not stopped). A passing `assert!` is not a proof; a proof
+is a separate step (Rattle, Linux).
+
+Trusted, not proven: the form checker and the compiler. Test with inputs at the
+limits and compare the output with an answer you got another way.
