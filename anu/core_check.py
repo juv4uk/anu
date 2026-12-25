@@ -202,7 +202,7 @@ def placeholders(text, line, column):
 
 
 # Слова, які Rust залишив за собою: rustc відхилив би їх пізніше й порадив r#, чого в ядрі нема.
-KEPT = {"try", "gen", "final", "yield"}
+KEPT = {"try", "final", "yield"}  # gen - слово лише з edition 2024, а Anu звіряється з 2021
 
 
 def habit(tokens, at):
@@ -214,7 +214,14 @@ def habit(tokens, at):
     before = word(at - 1)
     value = tokens[at - 1][0] in ("NAME", "NUMBER") or before in (")", "]")
     if text in ("<<", ">>", "^", "<<=", ">>=", "^=", "&=", "|=") or (text == "&" and value):
-        return t("бітових дій нема: множ, діли й бери остачу", "there are no bit operations: use *, / and %")
+        said = t("бітових дій нема", "there are no bit operations")
+        step = word(at + 1).replace("_", "")
+        if text in ("<<", ">>") and re.fullmatch(r"([0-9]|[12][0-9]|3[01])(u8|u32|usize)?", step):
+            # точна заміна є лише для зсуву на відоме число
+            power = 2 ** int(re.match(r"[0-9]+", step)[0])
+            sign = "*" if text == "<<" else "/"
+            said += t(f"; замість {text} {step} пиши {sign} {power}", f"; instead of {text} {step} write {sign} {power}")
+        return said
     if before == "0" and text[:1] in ("x", "o", "b") and kind == "NAME":
         return t("числа лише десяткові", "numbers are decimal only")
     if (text == "." and tokens[at - 1][0] == "NUMBER") or (before == "." and at > 1 and tokens[at - 2][0] == "NUMBER"):
