@@ -563,6 +563,16 @@ MUST_REFUSE = [
     ("копія масиву", "fn main() { let a = [1u32; 3]; let b = a; }"),
     ("&число в параметрі", "fn f(x: &u32) -> u32 { return 1u32; } fn main() {}"),
     ("масив у результаті", "fn f() -> [u32; 2] { return [1u32; 2]; } fn main() {}"),
+    ("u32 у u8", "fn main() { let x: u8 = 300u32; }"),
+    ("літерал не вміщується", "fn main() { let x = 300u8; }"),
+    ("u8 + u32", "fn main() { let a = 1u8; let b = 2u32; let s = a + b; }"),
+    ("bool у дії", "fn main() { let s = true + 1u32; }"),
+    ("if від числа", "fn main() { if 5u32 { return; } }"),
+    ("індекс u32", "fn main() { let a = [1u32; 2]; let s = a[1u32]; }"),
+    ("інший тип у присвоєнні", "fn main() { let mut x = 1u32; x = true; }"),
+    ("return не того типу", "fn f(x: u32) -> bool { return x; } fn main() {}"),
+    ("мало аргументів", "fn f(x: u32, y: u32) -> u32 { return x; } fn main() { let s = f(1u32); }"),
+    ("дві процедури з іменем", "fn f() {} fn f() {} fn main() {}"),
 ]
 
 # Порядок обчислення: права частина раніше за індекс (знайдено пробою).
