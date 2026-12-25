@@ -1202,7 +1202,10 @@ def own_compiler():
 
 def random_compiled():
     """Випадкові програми: машинний код compiler.anu проти зібраного еталоном."""
-    result = compiler_fuzz.compare(60, int(os.environ.get("SEED", "2026")))
+    seed = int(os.environ.get("SEED", "2026"))
+    missing = compiler_fuzz.missing_features(compiler_fuzz.Program(seed).text())
+    report("генератор охоплює нові конструкції", ", ".join(missing))
+    result = compiler_fuzz.compare(60, seed)
     if result is None:
         print("пропущено випадкові програми для compiler.anu: нема Linux (на Windows - WSL)")
         return
