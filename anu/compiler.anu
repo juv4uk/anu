@@ -1057,6 +1057,12 @@ fn borrow(c: &mut C) -> u32 {
     return ADDRESS;
 }
 
+// Чи це параметр &mut на число: у кадрі лежить адреса, а читають і пишуть через *.
+fn scalar_reference(c: &C, k: usize) -> bool {
+    let slot = find_local(c, c.start[k], c.span[k]);
+    return slot < 256 && c.by_reference[slot] && c.local_lengths[slot] == 0 && c.local_types[slot] < STRUCT;
+}
+
 // Процедури модуля system; імʼя вже прочитане.
 fn builtin(c: &mut C, k: usize) -> u32 {
     let length = c.span[k];
@@ -1151,6 +1157,18 @@ fn primary(c: &mut C) -> u32 {
         put3(c, b'\x83', b'\xF0', b'\x01'); // xor eax, 1
         push(c);
         return BOOL;
+    } else if sign(c, b'*') {
+        // *x: значення за посиланням на число
+        advance(c);
+        let k = name(c);
+        if c.failed || !scalar_reference(c, k) {
+            refuse(c);
+            return U32;
+        }
+        place(c, k);
+        let kind = c.type_kind;
+        load(c, kind);
+        return kind;
     } else if sign(c, b'&') {
         return borrow(c);
     } else if c.kind[c.at] == BYTES {
@@ -1178,7 +1196,10 @@ fn primary(c: &mut C) -> u32 {
         }
         // u32::from(x), usize::from(x): число лишається тим самим
         expect(c, b'(');
-        expression(c);
+        // посилання тут дало б адресу замість числа
+        if expression(c) == ADDRESS {
+            refuse(c);
+        }
         expect(c, b')');
         return target;
     } else if sign(c, b'(') {
@@ -1198,8 +1219,9 @@ fn primary(c: &mut C) -> u32 {
     }
     place(c, k);
     let kind = c.type_kind;
-    // Масив чи запис не читають: далі йде їхня адреса.
-    if c.type_length != 0 || kind >= STRUCT {
+    // Масив чи запис не читають: далі йде їхня адреса. Посилання на число без *
+    // лише передають далі, тож і тут адреса.
+    if c.type_length != 0 || kind >= STRUCT || scalar_reference(c, k) {
         return ADDRESS;
     }
     load(c, kind);
@@ -1763,6 +1785,14 @@ fn statement(c: &mut C) {
         pop(c);
         test_rax(c);
         jump_if(c, b'\x84', c.assert_stop);
+    } else if sign(c, b'*') {
+        advance(c);
+        let k = name(c);
+        if c.failed || !scalar_reference(c, k) {
+            refuse(c);
+        } else {
+            assignment(c, k);
+        }
     } else {
         let k = name(c);
         if c.failed {
@@ -1780,6 +1810,10 @@ fn statement(c: &mut C) {
             }
             expect(c, b';');
         } else {
+            // x = v без * для посилання на число rustc відхилив би
+            if scalar_reference(c, k) && !sign(c, b'.') {
+                refuse(c);
+            }
             assignment(c, k);
         }
     }
@@ -1854,8 +1888,8 @@ fn function(c: &mut C) {
         if !reference && (c.type_length != 0 || c.type_kind >= STRUCT) {
             refuse(c);
         }
-        // &число compiler.anu передавав би далі значенням замість адреси
-        if reference && c.type_length == 0 && c.type_kind < STRUCT {
+        // з посилань на числа compiler.anu вміє лише &mut
+        if reference && c.type_length == 0 && c.type_kind < STRUCT && !c.mutable_next {
             refuse(c);
         }
         declare(c, parameter, c.type_kind, c.type_length, reference);

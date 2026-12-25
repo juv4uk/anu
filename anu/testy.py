@@ -600,6 +600,12 @@ fn main() {
 
 # Програми, які rustc приймає, а compiler.anu мовчки зібрав би інакше: мусить відмовити.
 MUST_REFUSE = [
+    ("посилання як число", "fn f(x: &mut u64) -> u64 { return x + 1; } fn main() {}"),
+    ("запис у посилання без *", "fn f(x: &mut u64) { x = 5u64; } fn main() {}"),
+    ("* не на посиланні", "fn main() { let mut x = 1u32; *x = 2u32; }"),
+    ("u64::from від посилання", "fn f(x: &mut u32) -> u64 { return u64::from(x); } fn main() {}"),
+    ("return посилання", "fn f(x: &mut u64) -> u64 { return x; } fn main() {}"),
+    ("порівняння посилань", "fn f(x: &mut u64, y: &mut u64) -> bool { return x == y; } fn main() {}"),
     ("список не тієї довжини", "fn main() { let a: [u32; 3] = [1u32, 2u32]; }"),
     ("список різних типів", "fn main() { let a = [1u32, 2u8]; }"),
     ("повтор не тієї довжини", "fn main() { let a: [u32; 3] = [0u32; 2]; }"),
@@ -754,6 +760,38 @@ LIST = """fn main() {
 """
 
 
+# &mut на числа: читання, запис, передавання далі, поле й елемент, u8 поруч із сусідами.
+REFERENCES = """struct S {
+    a: u32,
+    b: [u8; 3],
+}
+fn add(x: &mut u64, by: u64) {
+    *x += by;
+}
+fn twice(x: &mut u64) {
+    add(x, *x);
+    *x = *x * *x;
+}
+fn bump(x: &mut u32) {
+    *x += 1;
+    *x -= 3;
+}
+fn set(x: &mut u8, flag: &mut bool) {
+    *x = 200;
+    *flag = !*flag;
+}
+fn main() {
+    let mut n = 3u64;
+    twice(&mut n);
+    let mut s = S { a: 10, b: [1u8; 3] };
+    bump(&mut s.a);
+    let mut flag = false;
+    set(&mut s.b[1], &mut flag);
+    println!("{} {} {} {} {} {}", n, s.a, s.b[0], s.b[1], s.b[2], flag);
+}
+"""
+
+
 def own_compiler():
     """compiler.anu пише програму x86-64; вона мусить поводитися, як зібрана компілятором Rust."""
     with tempfile.TemporaryDirectory() as folder:
@@ -824,6 +862,7 @@ def own_compiler():
         programs.append(("long-write", "bounds", LONG_WRITE))
         programs.append(("order", "", ORDER))
         programs.append(("list", "", LIST))
+        programs.append(("references", "", REFERENCES))
         wrong = []
         for name, word, source in programs:
             said = both(name, source)
