@@ -32,6 +32,8 @@ const U8: u32 = 2;
 const USIZE: u32 = 3;
 const BOOL: u32 = 4;
 const STRUCT: u32 = 5;
+// Не значення: масив, запис чи посилання. Його лише передають далі.
+const ADDRESS: u32 = 100;
 
 const LOAD: u32 = 4194304;
 
@@ -933,7 +935,11 @@ fn fill(c: &mut C, kind: u32, length: u32) {
 // ---- Вирази ----
 
 // Тип двох сторін дії. Дві сторони без типу - відмова: тип обирав би компілятор Rust.
+// Масивів, записів і посилань не рахують і не порівнюють: там були б адреси.
 fn unite(c: &mut C, a: u32, b: u32) -> u32 {
+    if a >= STRUCT || b >= STRUCT {
+        refuse(c);
+    }
     if a != ANY {
         return a;
     }
@@ -952,7 +958,7 @@ fn text_value(c: &mut C) -> u32 {
     advance(c);
     here(c, over);
     push_value(c, address(at));
-    return U8;
+    return ADDRESS;
 }
 
 // Адреса аргументу: &місце, &mut місце або &b"...".
@@ -966,7 +972,7 @@ fn borrow(c: &mut C) -> u32 {
     }
     let k = name(c);
     place(c, k);
-    return c.type_kind;
+    return ADDRESS;
 }
 
 // Процедури модуля system; імʼя вже прочитане.
@@ -987,6 +993,9 @@ fn builtin(c: &mut C, k: usize) -> u32 {
         expect(c, b',');
         expression(c);
         put2(c, b'\x5A', b'\x5E'); // pop rdx; pop rsi
+        put3(c, b'\x48', b'\x81', b'\xFA'); // cmp rdx, довжина буфера
+        put_number(c, 65536, 4);
+        jump_if(c, b'\x87', c.bounds_stop); // ja
         write_all(c);
     } else if length == 14 && first == b'u' && c.t[c.start[k] + 1] == b'3' {
         expression(c);
@@ -1047,7 +1056,10 @@ fn primary(c: &mut C) -> u32 {
         return kind;
     } else if sign(c, b'!') {
         advance(c);
-        primary(c);
+        // на числах ! перевертає біти, цього anuc не вміє
+        if primary(c) != BOOL {
+            refuse(c);
+        }
         pop(c);
         put3(c, b'\x83', b'\xF0', b'\x01'); // xor eax, 1
         push(c);
@@ -1100,9 +1112,10 @@ fn primary(c: &mut C) -> u32 {
     place(c, k);
     let kind = c.type_kind;
     // Масив чи запис не читають: далі йде їхня адреса.
-    if c.type_length == 0 && kind < STRUCT {
-        load(c, kind);
+    if c.type_length != 0 || kind >= STRUCT {
+        return ADDRESS;
     }
+    load(c, kind);
     return kind;
 }
 
@@ -1324,7 +1337,7 @@ fn print_statement(c: &mut C) {
         advance(c);
         // спершу значення: Rust обчислює аргумент до першого байта тексту
         let kind = expression(c);
-        if kind == BOOL || kind == ANY {
+        if kind == BOOL || kind == ANY || kind >= STRUCT {
             refuse(c);
         }
     }
@@ -1608,6 +1621,10 @@ fn function(c: &mut C) {
         if !reference && (c.type_length != 0 || c.type_kind >= STRUCT) {
             refuse(c);
         }
+        // &число anuc передавав би далі значенням замість адреси
+        if reference && c.type_length == 0 && c.type_kind < STRUCT {
+            refuse(c);
+        }
         declare(c, parameter, c.type_kind, c.type_length, reference);
         if sign(c, b',') {
             advance(c);
@@ -1617,6 +1634,10 @@ fn function(c: &mut C) {
     if double(c, b'-', b'>') {
         advance(c);
         read_type(c);
+        // масив чи запис повернувся б адресою кадру, якого вже нема
+        if c.type_length != 0 || c.type_kind >= STRUCT {
+            refuse(c);
+        }
     }
     let count = c.local_count;
     let mut p = 0usize;

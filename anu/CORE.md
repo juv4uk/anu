@@ -136,6 +136,8 @@ wsl -d kali-linux -- bash -c "cd /mnt/c/Users/juv4u/Documents/GitHub/cml/anu && 
 Типів не перевіряє: вхід мусить уже приймати компілятор Rust. Переповнення стека
 (надто глибока рекурсія) програма сама не ловить: її зупиняє ядро Linux.
 
+Межі коротко: [MEZHI.md](MEZHI.md).
+
 ## Доведення
 
 [dokaz.py](dokaz.py) перекладає програму ядра для Rattle: перші `assert!`

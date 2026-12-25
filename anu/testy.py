@@ -549,6 +549,25 @@ fn main() {
 }
 """
 
+# Програми, які rustc приймає, а anuc мовчки зібрав би інакше: мусить відмовити.
+MUST_REFUSE = [
+    ("! на числі", "fn main() { let x = 5u32; let y = !x; }"),
+    ("посилання в змінній", "fn main() { let x = 5u32; let r = &x; }"),
+    ("друк посилання", 'fn main() { let x = 5u32; println!("{}", &x); }'),
+    ("порівняння масивів", "fn main() { let a = [1u32; 3]; let b = [1u32; 3]; let s = a == b; }"),
+    ("порівняння текстів", 'fn main() { let s = b"ab" == b"ab"; }'),
+    ("копія масиву", "fn main() { let a = [1u32; 3]; let b = a; }"),
+    ("&число в параметрі", "fn f(x: &u32) -> u32 { return 1u32; } fn main() {}"),
+    ("масив у результаті", "fn f() -> [u32; 2] { return [1u32; 2]; } fn main() {}"),
+]
+
+LONG_WRITE = """use system::write_stdout;
+fn main() {
+    let buffer = [65u8; 65536];
+    write_stdout(&buffer, 65537);
+}
+"""
+
 # Кожна з цих програм мусить зупинитися.
 STOPS = [("sub", "1u32 - 2"), ("mul", "65536u32 * 65536"), ("divide", "1u32 / 0"), ("divide", "1u32 % 0"),
          ("add", "200u8 + 100"), ("mul", "20u8 * 20"), ("sub", "1usize - 2")]
@@ -607,6 +626,12 @@ def own_compiler():
         code, out, err = core.run(compiler, b"fn main() { let x = 1u64; }", timeout=60)
         report("компілятор ядром відмовляє в тому, чого не вміє",
                "" if out.startswith(b"not yet supported, line 1") else repr(out[:100]))
+        wrong = []
+        for name, program in MUST_REFUSE:
+            code, out, err = core.run(compiler, program.encode(), timeout=60)
+            if not out.startswith(b"not yet supported"):
+                wrong.append(name)
+        report("компілятор ядром відмовляє, а не збирає інакше", ", ".join(wrong))
         self_hosting(compiler, source, folder)
         runner = linux_runner(folder)
 
@@ -636,6 +661,7 @@ def own_compiler():
                     ("structs", "assert", FOR_STRUCTS)]
         programs += [(f"stop{n}", word, f"fn main() {{\n    println!(\"{{}}\", {what});\n}}\n")
                      for n, (word, what) in enumerate(STOPS)]
+        programs.append(("long-write", "bounds", LONG_WRITE))
         wrong = []
         for name, word, source in programs:
             said = both(name, source)

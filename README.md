@@ -68,6 +68,8 @@ python anu/anu.py anu/core/01-variables.anu
 - **Виміряно:** [опис і повідомлення в токенах](anu/CORE.md),
   [агент пише з самого опису](anu/agent-test/README.md).
 
+[Що гарантовано і чому доводиться вірити](anu/MEZHI.md).
+
 Стан: дослідна чернетка. Тести й порівняння двох перевірників - це перевірки, а не
 доведення всієї мови. Докладно: [CORE.md](anu/CORE.md),
 [ADR-007](docs/decisions/2026-12-23-rattle-core-subset.md),
