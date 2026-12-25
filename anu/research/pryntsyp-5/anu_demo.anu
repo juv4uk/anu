@@ -1,0 +1,23 @@
+// Anu demonstration program
+// Runs in Anu compiler (anu/anu.py)
+
+// Simple program with function and while loop in main
+fn square(x: u64) -> u64 {
+    return x * x;
+}
+
+fn main() {
+    let n: u32 = 5;
+    
+    // Compute factorial using while loop in main
+    let mut result: u32 = 1;
+    let mut counter: u32 = 1;
+    while counter <= n {
+        result = result * counter;
+        counter = counter + 1;
+    }
+    
+    let s = square(7);  // Compute separately
+    println!("square(7) = {s}");
+    println!("factorial of 5 = {result}");
+}

@@ -1,0 +1,13 @@
+// With while loop
+fn square(x: u64) -> u64 {
+    return x * x;
+}
+fn main() {
+    let mut n = 0u64;
+    let mut i: u64 = 0;
+    while i < 10u64 {
+        n = n + 1;
+        i = i + 1;
+    }
+    println!("n={} i={}", n, i);
+}

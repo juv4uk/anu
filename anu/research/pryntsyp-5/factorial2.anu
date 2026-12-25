@@ -1,0 +1,15 @@
+// Factorial without return type annotation
+fn factorial(n) {
+    let mut result: u32 = 1;
+    let mut counter: u32 = 1;
+    while counter <= n {
+        result = result * counter;
+        counter = counter + 1;
+    }
+    result
+}
+fn main() {
+    let n: u32 = 5;
+    let fact = factorial(n);
+    println!("factorial of n = {fact}");
+}

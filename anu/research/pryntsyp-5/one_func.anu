@@ -1,0 +1,8 @@
+// One user function before main
+fn square(x: u64) -> u64 {
+    return x * x;
+}
+fn main() {
+    let n = square(7);
+    println!("{n}");
+}

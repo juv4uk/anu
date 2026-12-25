@@ -1,0 +1,13 @@
+// Factorial with one helper function
+fn factorial_step(counter: u32, result: u32) -> u32 {
+    if counter <= 0u32 {
+        return result;
+    }
+    let new_result = result * counter;
+    factorial_step(counter - 1, new_result)
+}
+fn main() {
+    let n: u32 = 5;
+    let fact: u32 = factorial_step(n, 1);
+    println!("factorial of n = {fact}");
+}

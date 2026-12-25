@@ -1,0 +1,8 @@
+// Same as 02-procedures.anu but with different name
+fn square(x: u64) -> u64 {
+    return x * x;
+}
+fn main() {
+    let mut n = square(7);
+    println!("{n}");
+}

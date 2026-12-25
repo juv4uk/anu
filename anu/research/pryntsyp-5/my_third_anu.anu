@@ -1,0 +1,14 @@
+// Anu program without while loop
+fn factorial(n: u32) -> u32 {
+    let mut result: u32 = 1;
+    let mut i: u32 = 1;
+    result = result * i;
+    i = i + 1;
+    result
+}
+
+fn main() {
+    let n: u32 = 5;
+    let fact: u32 = factorial(n);
+    println!("factorial = {fact}");
+}

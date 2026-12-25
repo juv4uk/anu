@@ -1,0 +1,11 @@
+// Factorial with while in main
+fn main() {
+    let n: u32 = 5;
+    let mut result: u32 = 1;
+    let mut counter: u32 = 1;
+    while counter <= n {
+        result = result * counter;
+        counter = counter + 1;
+    }
+    println!("factorial of n = {result}");
+}
