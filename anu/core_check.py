@@ -253,6 +253,9 @@ def habit(tokens, at):
 
 def lex(text):
     tokens, position, line, start = [], 0, 1, 0
+    doc = 0  # рядок /// без того, що він описує
+    misplaced = lambda at: Outside(f"{at}: " + t("коментар /// пишуть перед оголошенням, а //! лише на початку файла: тут пиши //",
+                                                 "a /// comment goes before an item and //! only at the top of a file: write // here"))
     while position < len(text):
         match = TOKEN.match(text, position)
         # rustc вкладає коментарі: інакше перевірник і компілятор читали б різне
@@ -266,13 +269,22 @@ def lex(text):
             raise Outside(f"{line}: " + t(f"знак {text[position]!r} не входить у ядро",
                                               f"character {text[position]!r} is not part of the core")
                           + hint(text[position]))
+        if match.group().startswith("//!") and tokens:
+            raise misplaced(line)
+        if match.group().startswith("///") and not match.group().startswith("////"):
+            doc = line
         if match.lastgroup != "skip":
+            if doc and match.group() == "}":
+                raise misplaced(doc)
+            doc = 0
             tokens.append((match.lastgroup, match.group(), line, position - start + 1))
         newlines = match.group().count("\n")
         if newlines:
             line += newlines
             start = position + match.group().rindex("\n") + 1
         position = match.end()
+    if doc:
+        raise misplaced(doc)
     tokens.append(("END", t("кінець файла", "end of file"), line, 1))
     return tokens
 
@@ -557,9 +569,13 @@ class Parser:
         found = self.rule("program", 0, True)
         if not found or self.tokens[found[0]][0] != "END":
             self.refuse()
-        for kind, text, line, column in self.tokens:
+        for at, (kind, text, line, column) in enumerate(self.tokens):
             if kind == "STRING":
                 placeholders(text, line, column)
+            # !5 rustc прийняв би й перевернув біти, а бітових дій у ядрі нема
+            if text == "!" and self.tokens[at + 1][0] in ("NUMBER", "BYTE"):
+                raise Outside(f"{line}: " + t(f"стовпець {column}: ! на числі перевертає біти, а бітових дій нема; ! пиши лише перед умовою",
+                                              f"column {column}: ! on a number flips bits and there are no bit operations; use ! only on a condition"))
         names = {kind: [self.tokens[at] for k, at in found[1] if k == kind] for kind in ("def", "ref")}
         declared = {t[1] for t in names["def"]}
         for _, name, line, column in names["def"]:
