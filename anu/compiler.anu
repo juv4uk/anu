@@ -1,4 +1,4 @@
-// anuc - компілятор Anu, написаний на Anu. Збирає сам себе.
+// compiler.anu - компілятор Anu, написаний на Anu. Збирає сам себе.
 // Читає програму, пише готову програму для Linux x86-64: заголовок ELF і команди,
 // без C, асемблера й компонувальника. Перевіряє лише те, без чого не перекласти:
 // вхід мусить уже приймати перевірник і компілятор Rust.
@@ -1096,7 +1096,7 @@ fn primary(c: &mut C) -> u32 {
         return kind;
     } else if sign(c, b'!') {
         advance(c);
-        // на числах ! перевертає біти, цього anuc не вміє
+        // на числах ! перевертає біти, цього compiler.anu не вміє
         if primary(c) != BOOL {
             refuse(c);
         }
@@ -1692,7 +1692,7 @@ fn function(c: &mut C) {
         if !reference && (c.type_length != 0 || c.type_kind >= STRUCT) {
             refuse(c);
         }
-        // &число anuc передавав би далі значенням замість адреси
+        // &число compiler.anu передавав би далі значенням замість адреси
         if reference && c.type_length == 0 && c.type_kind < STRUCT {
             refuse(c);
         }

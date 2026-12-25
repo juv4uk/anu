@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: LicenseRef-VOLNOSTI
-"""Випадкові програми: те, що зібрав anuc, мусить поводитися, як зібране rustc.
+"""Випадкові програми: те, що зібрав compiler.anu, мусить поводитися, як зібране rustc.
 
-python anuc_fuzz.py [скільки] [зерно]; потрібні rustc і Linux або WSL.
-Програми складаються лише з того, що anuc обіцяє вміти, тож будь-яка відмова
+python compiler_fuzz.py [скільки] [зерно]; потрібні rustc і Linux або WSL.
+Програми складаються лише з того, що compiler.anu обіцяє вміти, тож будь-яка відмова
 чи розбіжність - знахідка.
 """
 import os
@@ -203,10 +203,10 @@ def compare(count, seed):
     if os.name == "nt" and not shutil.which("wsl"):
         return None
     with tempfile.TemporaryDirectory() as folder:
-        with open(os.path.join(HERE, "anuc.anu"), encoding="utf-8") as source:
+        with open(os.path.join(HERE, "compiler.anu"), encoding="utf-8") as source:
             compiler, message = core.build(source.read(), folder)
         if not compiler:
-            raise SystemExit("anuc не компілюється: " + message[:500])
+            raise SystemExit("compiler.anu не компілюється: " + message[:500])
         found, ready, skipped = [], [], 0
         for number in range(seed, seed + count):
             text = Program(number).text()

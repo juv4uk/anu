@@ -19,7 +19,7 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 failed = []
 sys.path.insert(0, HERE)
-import anuc_fuzz  # noqa: E402
+import compiler_fuzz  # noqa: E402
 import core  # noqa: E402
 import dokaz  # noqa: E402
 import kontrpryklad  # noqa: E402
@@ -552,7 +552,7 @@ fn main() {
 }
 """
 
-# Програми, які rustc приймає, а anuc мовчки зібрав би інакше: мусить відмовити.
+# Програми, які rustc приймає, а compiler.anu мовчки зібрав би інакше: мусить відмовити.
 MUST_REFUSE = [
     ("! на числі", "fn main() { let x = 5u32; let y = !x; }"),
     ("посилання в змінній", "fn main() { let x = 5u32; let r = &x; }"),
@@ -586,7 +586,7 @@ def linux_runner(folder):
 
 
 def self_hosting(compiler, source, folder):
-    """Зібраний anuc має зібрати власний вихідний файл ще раз."""
+    """Зібраний compiler.anu має зібрати власний вихідний файл ще раз."""
     runner = linux_runner(folder)
     if runner is None:
         print("пропущено самозбірку: нема Linux (на Windows - WSL)")
@@ -595,10 +595,10 @@ def self_hosting(compiler, source, folder):
     code, first, err = core.run(compiler, source.encode(), timeout=60)
     if code or not first.startswith(b"\x7fELF"):
         detail = err or first[:200].decode("utf-8", "replace")
-        report("anuc збирає себе", "перше покоління не є ELF: " + detail)
+        report("compiler.anu збирає себе", "перше покоління не є ELF: " + detail)
         return
 
-    stage1 = os.path.join(folder, "anuc-stage1")
+    stage1 = os.path.join(folder, "compiler.anu-stage1")
     with open(stage1, "wb") as target:
         target.write(first)
     os.chmod(stage1, 0o755)
@@ -607,21 +607,21 @@ def self_hosting(compiler, source, folder):
     done = subprocess.run(runner + [stage1], input=source.encode(), capture_output=True, timeout=60)
     if done.returncode or not done.stdout.startswith(b"\x7fELF"):
         detail = done.stderr.decode("utf-8", "replace") or repr(done.stdout[:200])
-        report("anuc збирає себе", "згенерований anuc не зібрав власний файл: " + detail[:300])
+        report("compiler.anu збирає себе", "згенерований compiler.anu не зібрав власний файл: " + detail[:300])
         return
     # друге покоління мусить бути тим самим, байт у байт
-    report("anuc збирає себе", "" if done.stdout == first else "друге покоління відрізняється від першого")
+    report("compiler.anu збирає себе", "" if done.stdout == first else "друге покоління відрізняється від першого")
 
 
 def own_compiler():
-    """anuc.anu пише програму x86-64; вона мусить поводитися, як зібрана компілятором Rust."""
+    """compiler.anu пише програму x86-64; вона мусить поводитися, як зібрана компілятором Rust."""
     with tempfile.TemporaryDirectory() as folder:
-        source = read(os.path.join(HERE, "anuc.anu"))
+        source = read(os.path.join(HERE, "compiler.anu"))
         try:
             Parser(source).program()
-            report("anuc написаний у межах ядра", "")
+            report("compiler.anu написаний у межах ядра", "")
         except Outside as error:
-            report("anuc написаний у межах ядра", str(error))
+            report("compiler.anu написаний у межах ядра", str(error))
         compiler, message = core.build(source, folder)
         if not compiler:
             report("компілятор ядром", "не компілюється: " + message.strip()[:300])
@@ -680,13 +680,13 @@ def own_compiler():
 
 
 def random_compiled():
-    """Випадкові програми: машинний код anuc проти зібраного еталоном."""
-    result = anuc_fuzz.compare(60, int(os.environ.get("SEED", "2026")))
+    """Випадкові програми: машинний код compiler.anu проти зібраного еталоном."""
+    result = compiler_fuzz.compare(60, int(os.environ.get("SEED", "2026")))
     if result is None:
-        print("пропущено випадкові програми для anuc: нема Linux (на Windows - WSL)")
+        print("пропущено випадкові програми для compiler.anu: нема Linux (на Windows - WSL)")
         return
     checked, _, found = result
-    report(f"anuc і еталон однаково на {checked} випадкових програмах",
+    report(f"compiler.anu і еталон однаково на {checked} випадкових програмах",
            "; ".join(f"зерно {seed}: {what}" for seed, what, _ in found[:3]))
 
 

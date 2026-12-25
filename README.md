@@ -35,7 +35,7 @@ Anu - підмножина мови Rust за принципами Вірта: �
 
 **Anu — мова, яку можна прочитати цілком. Тому її можна перевірити.**
 
-> **25 грудня 2026: anuc зібрав сам себе.** Компілятор Anu, написаний на Anu,
+> **25 грудня 2026: компілятор Anu зібрав сам себе.** Він написаний на Anu,
 > пише машинний код x86-64 без C, асемблера й компонувальника; друге покоління
 > збіглося з першим байт у байт. [Як це було і як перевірити](anu/SAMOZBIRANNIA.md).
 
@@ -59,12 +59,12 @@ python anu/anu.py anu/core/01-variables.anu
   Мова повідомлень англійська, українська - за `CORE_LANG=uk`.
 - **Переповнення, ділення на нуль, вихід за межі** зупиняють програму. `as`,
   `unsafe`, `match`, власних макросів у мові нема. Переповнення зупиняє, коли
-  програму збирає `anu` чи `anuc`; голому `rustc -O` додайте
+  програму збирає `anu` чи `compiler.anu`; голому `rustc -O` додайте
   `-C overflow-checks=on`, інакше воно пройде мовчки.
 - **Доведення.** Вимоги й обіцянки процедур, записані звичайним `assert!`,
   перевіряє [Rattle](anu/verify/README.md) (чужа мова, Apache-2.0). Так знайдено
   пропущену вимогу в черзі з програми агента, яка пройшла 211 лабіринтів.
-  Доведено лише те, що записано в `assert!`; компілятор `anuc` так не доведений.
+  Доведено лише те, що записано в `assert!`; компілятор `compiler.anu` так не доведений.
 - **Виміряно:** [опис і повідомлення в токенах](anu/CORE.md),
   [агент пише з самого опису](anu/agent-test/README.md).
 
@@ -88,7 +88,7 @@ python anu/anu.py anu/core/01-variables.anu
 
 **Anu is a language you can read in full. That is why it can be checked.**
 
-> **25 December 2026: anuc compiled itself.** The Anu compiler, written in Anu,
+> **25 December 2026: the Anu compiler compiled itself.** It is written in Anu and
 > emits x86-64 machine code with no C, assembler or linker; the second generation
 > matched the first byte for byte. [Record and how to check it](anu/SAMOZBIRANNIA.md) (Ukrainian).
 
@@ -98,11 +98,11 @@ the language describes itself (`python anu/anu.py help`).
 
 A refusal names the line and column, shows the line and says what to write
 instead. Overflow, division by zero and out-of-bounds access stop the program.
-Overflow stops it when `anu` or `anuc` builds the program; with plain `rustc -O`
+Overflow stops it when `anu` or `compiler.anu` builds the program; with plain `rustc -O`
 add `-C overflow-checks=on`, or it wraps silently.
 Requirements and promises written as plain `assert!` can be proved with Rattle (a
 separate language, Apache-2.0). A proof covers only what the `assert!`s say;
-`anuc` itself is not proved. Status: research draft.
+`compiler.anu` itself is not proved. Status: research draft.
 
 **The old `cml` compiler has moved to SENS.** The multi-target compiler for SENS
 moved, with its whole history, to
