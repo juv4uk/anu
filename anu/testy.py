@@ -479,7 +479,7 @@ def own_compiler():
 
         def both(name, source):
             """(код, рядки, stderr) від свого компілятора й від еталонного, або None."""
-            place = os.path.join(folder, name)
+            place = os.path.join(folder, "case-" + name)  # "main" тут уже є: це сам компілятор
             os.mkdir(place)
             reference, message = core.build(source, place)
             code, out, err = core.run(compiler, source.encode(), timeout=60)
