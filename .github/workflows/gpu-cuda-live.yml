@@ -17,6 +17,9 @@ concurrency:
   group: gpu-gtx-1050-ti
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
   cuda-live:
     # SKIPPED = hardware UNVERIFIED, not a GPU pass. GitHub-hosted GPU required.
@@ -45,7 +48,7 @@ jobs:
           command -v nvidia-smi >/dev/null 2>&1 || { echo "::error::GitHub-hosted GPU larger runner required; CUDA proof unavailable"; exit 1; }
           nvidia-smi
 
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Isolate Cargo target by rustc build
         run: |
           rustc_key="$(rustc -vV | sha256sum | cut -c1-16)"

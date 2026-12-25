@@ -12,6 +12,7 @@ jobs:
   reopen:
     if: github.event.issue.number == 238
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     steps:
       - name: Reopen permanent SID8-only issue
         env:

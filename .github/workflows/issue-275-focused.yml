@@ -4,16 +4,19 @@ name: Issue 275 focused freestanding x86 no-Prim boundary
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   focused:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: cml
           submodules: recursive
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: juv4uk/wsm-my-lisp
           ref: fbfbcf6adb84f161757ae23eab4abbaa59985ddf

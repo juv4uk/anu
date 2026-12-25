@@ -10,6 +10,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
   c2-executable:
     strategy:
@@ -25,12 +28,12 @@ jobs:
       RUST_TEST_THREADS: "1"
     steps:
       - name: Checkout exact C1/C2 lineage
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: true
 
       - name: Checkout pinned WSM x86 nucleus witness
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: juv4uk/wsm-my-lisp
           ref: a6bd9747196f2d676ab6883cbb4b84c7fcfc6947
@@ -129,7 +132,7 @@ jobs:
           sha256sum Cargo.lock.generated.diff
       - name: Preserve Cargo-generated lockfile for exact review
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cml-cargo-lock-diff-sens-0.42.3-${{ matrix.clean_run }}
           path: |
@@ -682,7 +685,7 @@ jobs:
           git rev-parse HEAD > "$SENS_SELFHOST_ARTIFACT_DIR/cml-workflow-head.txt"
 
       - name: Checkout pinned Nano-SENS measurement validators
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: juv4uk/sens
           ref: 2f66fc07e1900d0bffa0847757f3498645303e76
@@ -714,7 +717,7 @@ jobs:
 
       - name: Preserve selfhost lineage artifacts for 30 days
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nano-sens-selfhost-c2-executable-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.clean_run }}
           path: ${{ runner.temp }}/nano-sens-selfhost-artifacts/
@@ -724,9 +727,10 @@ jobs:
   compare-two-clean-runs:
     needs: c2-executable
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     steps:
       - name: Download the two 30-day evidence bundles
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: nano-sens-selfhost-c2-executable-${{ github.run_id }}-${{ github.run_attempt }}-*
           path: artifacts
@@ -801,7 +805,7 @@ jobs:
           PY
 
       - name: Preserve two-run measurement proof for 30 days
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nano-sens-seed-v0-two-clean-runs-${{ github.run_id }}-${{ github.run_attempt }}
           path: |

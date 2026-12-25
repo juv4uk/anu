@@ -4,18 +4,22 @@ name: X86 top-level witness isolation
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   x86-top-level-witness:
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     steps:
       - name: Checkout CML with build-source submodule
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
           fetch-depth: 1
 
       - name: Checkout exact wsm-my-lisp runtime nucleus
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: juv4uk/wsm-my-lisp
           ref: a6bd9747196f2d676ab6883cbb4b84c7fcfc6947

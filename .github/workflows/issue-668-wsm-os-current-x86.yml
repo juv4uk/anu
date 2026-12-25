@@ -4,12 +4,15 @@ name: issue 668 current SENS to WSM x86 bridge
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   structural-current-domain-bridge:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
       - name: Install repository-pinned Zig 0.16.0 required by SENS build.rs
