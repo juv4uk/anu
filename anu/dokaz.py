@@ -12,7 +12,8 @@
   * assert! на самому початку процедури стають вимогами requires;
   * assert! прямо перед єдиним `return імʼя;` в кінці стають обіцянками ensures:
     їх доводять тут, а той, хто кличе, ними користується;
-  * fn main не доводиться (він друкує);
+  * fn main не доводиться (він друкує): вирок стосується лише процедур, а виклики
+    з main не перевірені (під час запуску їх стереже assert! у самій процедурі);
   * для лічильного циклу `while i < МЕЖА { ...; i += 1; }` пишеться міра
     МЕЖА - i та інваріант: перший assert! тіла циклу, а без нього i ≤ МЕЖА.
     Інваріант один, бо "і" тут з Prelude не взяти. Вигадане
@@ -242,7 +243,7 @@ def parameters(source, signature, conditions):
     return types, conditions
 
 
-def translate(source, found=None, unwitnessed=None):
+def translate(source, found=None, unwitnessed=None, proved=None):
     Parser(source).program()  # перекладаємо лише те, що є в ядрі
     source = for_rattle(source)  # спершу це: далі з'являться знаки, яких ядро не знає
     starts = [0] + [m.end() for m in re.finditer("\n", source)]
@@ -260,6 +261,8 @@ def translate(source, found=None, unwitnessed=None):
         if tokens[i + 1][0] == "main":
             edits.append((tokens[first][1], tokens[end][1] + 1, ""))
             continue
+        if proved is not None:
+            proved.append(tokens[i + 1][0])
         unsigned = {tokens[k][0] for k in range(i + 3, body - 2)
                     if tokens[k + 1][0] == ":" and re.fullmatch(r"u(8|16|32|64|size)", tokens[k + 2][0])}
         requires, j, conditions = "", body + 1, []
@@ -299,8 +302,10 @@ def main():
     for path in sorted(glob.glob(os.path.join(HERE, "verify", "*", "core.anu"))):
         folder = os.path.dirname(path)
         name = os.path.basename(folder)
-        found, unwitnessed = {}, []
-        write(os.path.join(folder, "src", "lib.rt"), translate(assemble(path)[0], found, unwitnessed))
+        found, unwitnessed, proved = {}, [], []
+        write(os.path.join(folder, "src", "lib.rt"), translate(assemble(path)[0], found, unwitnessed, proved))
+        # вирок стосується лише цих процедур: fn main у крейт не потрапляє
+        write(os.path.join(folder, "procedures"), ", ".join(proved) + "\n")
         mark = os.path.join(folder, "no_witness")
         if unwitnessed:
             write(mark, "".join(f"{f}\n" for f in unwitnessed))
@@ -315,7 +320,7 @@ def main():
         write(os.path.join(folder, "BUILD.bazel"),
               f'load("//bazel:rules.bzl", "rattle_library")\n\nrattle_library(\n    name = "{name}",\n)\n')
         write(os.path.join(folder, "proofs", "Lib.antt"), LEMMAS)
-        print(f"перекладено {name}")
+        print(f"перекладено {name}: доводяться {', '.join(proved)}; main не доводиться")
 
 
 if __name__ == "__main__":

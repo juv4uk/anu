@@ -179,7 +179,8 @@ overflow, division by zero and `assert!`, only for the values of that run.
 
 Not checked: that the result is the one you wanted, and that the program ends (a
 loop that never ends is not stopped). A passing `assert!` is not a proof; a proof
-is a separate step (Rattle, Linux).
+is a separate step (Rattle, Linux). It covers the procedures, not `main`: the
+calls that `main` makes are not proven.
 
 Trusted, not proven: the form checker and the compiler. Test with inputs at the
 limits and compare the output with an answer you got another way.

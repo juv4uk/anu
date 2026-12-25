@@ -46,15 +46,17 @@ jobs:
         run: |
           cp -r anu/verify fork/rattle/verify
           cd fork/rattle
-          echo "| приклад | чекали | маємо | секунд |" > result.md
-          echo "|---|---|---|---|" >> result.md
+          echo "| приклад | чекали | маємо | секунд | що доводиться |" > result.md
+          echo "|---|---|---|---|---|" >> result.md
           for d in verify/*/; do
             name=$(basename "$d"); expected=$(cat "$d/expected"); start=$SECONDS
             if bazel build --disk_cache=$HOME/.cache/rattle-disk --repository_cache=$HOME/.cache/rattle-repos //verify/$name:$name > $name.log 2>&1; then got=довести; else got=відхилити; fi
             if grep -qE 'missing input file|no such (target|package)|Error in ' $name.log; then got=помилка-збірки; fi
             # вимоги, яким нічого не відповідає, роблять доказ порожнім
             if [ "$got" = довести ] && [ -f "$d/no_witness" ]; then got="не перевірено"; fi
-            echo "| $name | $expected | $got | $((SECONDS-start)) |" >> result.md
+            # приклад з core.anu доводиться без main; написаний руками крейт - увесь
+            if [ -f "$d/procedures" ]; then what="$(cat "$d/procedures") (без main)"; else what="рідний крейт"; fi
+            echo "| $name | $expected | $got | $((SECONDS-start)) | $what |" >> result.md
             echo "::group::$name"; grep -vE '^\s*$' $name.log | tail -n 40; echo "::endgroup::"
           done
           cat result.md; cat result.md >> "$GITHUB_STEP_SUMMARY"
@@ -68,7 +70,7 @@ jobs:
           # вироки видно на сторінці запуску без входу; розбіжність із очікуваним валить роботу
           awk -F'|' 'NR>2 { gsub(/^ +| +$/,"",$2); gsub(/^ +| +$/,"",$3); gsub(/^ +| +$/,"",$4)
                             printf "%s=%s%s\n", $2, $4, ($3==$4 || $3=="невідомо" ? "" : " (чекали " $3 ")") }' result.md > vyroky.txt
-          echo "::notice title=Вироки::$(sed -z 's/\n/; /g' vyroky.txt)"
+          echo "::notice title=Вироки (лише процедури, main не доводиться)::$(sed -z 's/\n/; /g' vyroky.txt)"
           if grep -q 'чекали' vyroky.txt; then
             echo "::error title=Вирок не той::$(grep 'чекали' vyroky.txt | sed -z 's/\n/; /g')"
             exit 1
