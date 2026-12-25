@@ -33,6 +33,8 @@ Anu - підмножина мови Rust за принципами Вірта: �
 програмою Rust. Одна дія - один спосіб запису, нічого мовчазного, і все про себе
 мова каже сама.
 
+**Anu — мова, яку можна прочитати цілком. Тому її можна перевірити.**
+
 > **25 грудня 2026: anuc зібрав сам себе.** Компілятор Anu, написаний на Anu,
 > пише машинний код x86-64 без C, асемблера й компонувальника; друге покоління
 > збіглося з першим байт у байт. [Як це було і як перевірити](anu/SAMOZBIRANNIA.md).
@@ -81,6 +83,8 @@ python anu/anu.py anu/core/01-variables.anu
 тепер його справа - Anu.
 
 ## English
+
+**Anu is a language you can read in full. That is why it can be checked.**
 
 > **25 December 2026: anuc compiled itself.** The Anu compiler, written in Anu,
 > emits x86-64 machine code with no C, assembler or linker; the second generation
