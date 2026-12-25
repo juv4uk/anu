@@ -546,6 +546,7 @@ fn main() {
     println!("same {}", first(b"world\\n"));
     println!("plain text");
     println!("{WIDE} {}", s.height == 5);
+    println!("{} {h} {} {}", s.height, WIDE, s.full,);
     s.text[n] = b'!';
     write_stdout(&s.text, n + 1);
     assert!(s.height == 0);

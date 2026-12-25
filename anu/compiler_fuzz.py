@@ -160,7 +160,8 @@ class Program:
         names = [v[0] for v in scope["vars"]]
         if names and self.r.random() < 0.4:
             return [f'{pad}println!("{{{self.r.choice(names)}}} {{{{}}}}");']
-        return [f'{pad}println!("{self.fresh("p")} {{}}", {self.number(scope, kind)});']
+        values = [self.number(scope, self.r.choice(NUMBERS)) for _ in range(self.r.randint(1, 3))]
+        return [f'{pad}println!("{self.fresh("p")}{" {}" * len(values)}", {", ".join(values)});']
 
     def text(self):
         functions, lines = [], ["struct State {", "    cells: [u32; 4],", "    total: u32,", "}",

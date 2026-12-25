@@ -90,6 +90,8 @@ struct C {
     type_length: u32,
     print: usize,
     print_bool: usize,
+    // чим друкувати кожен аргумент поточного println!
+    printers: [usize; 8],
     read: usize,
     add_stop: usize,
     sub_stop: usize,
@@ -1391,7 +1393,7 @@ fn printer_of(c: &C, kind: u32) -> usize {
     return c.print;
 }
 
-// println!("текст {} {імʼя}", значення);
+// println!("текст {} {імʼя}", значення, значення);
 fn print_statement(c: &mut C) {
     advance(c);
     expect(c, b'!');
@@ -1402,21 +1404,25 @@ fn print_statement(c: &mut C) {
         return;
     }
     advance(c);
-    let mut printer = c.print;
-    if sign(c, b',') {
+    // спершу всі значення: Rust обчислює аргументи до першого байта тексту
+    let mut count = 0usize;
+    while sign(c, b',') && count < 8 {
         advance(c);
-        // спершу значення: Rust обчислює аргумент до першого байта тексту
-        let kind = expression(c);
-        if kind == ANY || kind >= STRUCT {
-            refuse(c);
+        if !sign(c, b')') {
+            let kind = expression(c);
+            if kind == ANY || kind >= STRUCT {
+                refuse(c);
+            }
+            c.printers[count] = printer_of(c, kind);
+            count += 1;
         }
-        printer = printer_of(c, kind);
     }
     expect(c, b')');
     expect(c, b';');
     let mut i = c.start[k] + 1;
     let end = c.start[k] + c.span[k] - 1;
     let mut from_at = i;
+    let mut next = 0usize;
     while i < end && !c.failed {
         if c.t[i] == b'\\' {
             i += width(c, i);
@@ -1428,12 +1434,17 @@ fn print_statement(c: &mut C) {
             while i < end && c.t[i] != b'}' {
                 i += 1;
             }
-            if i == first {
-                pop(c);
+            if i > first {
+                print_variable(c, first, i - first);
+            } else if next < count {
+                put4(c, b'\x48', b'\x8B', b'\x84', b'\x24'); // mov rax, [rsp+..]
+                put_number(c, 8 * system::u32_from_usize(count - 1 - next), 4);
+                let printer = c.printers[next];
                 put(c, b'\xE8');
                 jump_to(c, printer);
+                next += 1;
             } else {
-                print_variable(c, first, i - first);
+                refuse(c);
             }
             i += 1;
             from_at = i;
@@ -1443,6 +1454,8 @@ fn print_statement(c: &mut C) {
     }
     print_text(c, from_at, end);
     print_newline(c);
+    put3(c, b'\x48', b'\x81', b'\xC4'); // add rsp, 8 * count
+    put_number(c, 8 * system::u32_from_usize(count), 4);
 }
 
 // ---- Оператори ----
@@ -1963,6 +1976,7 @@ fn main() {
         type_length: 0,
         print: 0,
         print_bool: 0,
+        printers: [0usize; 8],
         read: 0,
         add_stop: 0,
         sub_stop: 0,
