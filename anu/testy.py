@@ -358,6 +358,8 @@ def hints(binary):
     cases += [("метод", "fn main() {\n    let x = a.len();\n}\n"),
               ("значення без return", "fn f() -> u32 {\n    1\n}\nfn main() { }\n"),
               ("значення без return, ім'я", "fn f(x: u32) -> u32 {\n    x\n}\nfn main() { }\n"),
+              ("вкладений коментар", "fn main() {\n    /* /* */ b\" */\n}\n"),
+              ("рядок з переносом", "fn main() {\n    println!(\"a\\\n b\");\n}\n"),
               ("system", "use system::u32_from_usize;\nfn main() {\n    let a = u32_from_usize(3usize);\n}\n")]
     for path in sorted(glob.glob(os.path.join(HERE, "core", "forbidden", "*.anu"))):
         text = read(path)

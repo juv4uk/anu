@@ -19,7 +19,7 @@ KEYWORDS = {
     "unsafe", "use", "where", "while",
 }
 TOKEN = re.compile(
-    r"(?P<skip>\s+|//[^\n]*|/\*.*?\*/)"
+    r"(?P<skip>\s+|//[^\n]*|/\*(?:(?!/\*).)*?\*/)"
     r"|(?P<BYTE>b'(?:\\(?:x[0-9a-fA-F]{2}|[ntr0\\'\"])|[ -&(-\[\]-~])')"
     r'|(?P<BYTES>b"(?:\\.|[^"\\])*")'
     r'|(?P<STRING>"(?:\\.|[^"\\])*")'
@@ -205,6 +205,13 @@ def lex(text):
     tokens, position, line, start = [], 0, 1, 0
     while position < len(text):
         match = TOKEN.match(text, position)
+        # rustc вкладає коментарі: інакше перевірник і компілятор читали б різне
+        if text.startswith("/*", position) and (not match or match.lastgroup != "skip"):
+            raise Outside(f"{line}: " + t("коментар не закрито або в ньому є ще один /*: коментарі не вкладаються",
+                                          "a comment is not closed or has another /* inside: comments do not nest"))
+        if match and match.lastgroup in ("STRING", "BYTES") and re.search(r"\\\r?\n", match.group()):
+            raise Outside(f"{line}: " + t("рядок не переносять знаком \\ : пиши його одним рядком",
+                                          "a string is not continued with \\ : write it on one line"))
         if not match:
             raise Outside(f"{line}: " + t(f"знак {text[position]!r} не входить у ядро",
                                               f"character {text[position]!r} is not part of the core")

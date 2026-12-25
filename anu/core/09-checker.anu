@@ -245,6 +245,11 @@ fn tokenize(r: &mut R) {
         } else if c == b'/' && next_byte == b'*' {
             i += 2;
             while i + 1 < r.n && !(r.t[i] == b'*' && r.t[i + 1] == b'/') {
+                // коментарі не вкладаються
+                if r.t[i] == b'/' && r.t[i + 1] == b'*' {
+                    r.error_line = line;
+                    r.reason = 1;
+                }
                 if r.t[i] == b'\n' {
                     line += 1;
                 }
@@ -268,6 +273,11 @@ fn tokenize(r: &mut R) {
             while i < r.n && r.t[i] != b'"' {
                 if r.t[i] == b'\\' {
                     i += 1;
+                    // рядок не переносять знаком \
+                    if i < r.n && (r.t[i] == b'\n' || r.t[i] == b'\r') {
+                        r.error_line = first;
+                        r.reason = 1;
+                    }
                 }
                 if i < r.n && r.t[i] == b'\n' {
                     line += 1;
