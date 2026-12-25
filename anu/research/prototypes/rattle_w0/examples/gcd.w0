@@ -1,0 +1,30 @@
+MODULE Gcd;
+VAR g: INTEGER;
+
+PROCEDURE Rem(a, b: INTEGER) RETURNS INTEGER;
+BEGIN
+  RETURN a - (a DIV b) * b
+END Rem;
+
+PROCEDURE Euclid(a, b: INTEGER);
+REQUIRES a > 0
+REQUIRES b > 0
+ENSURES g > 0;
+VAR t: INTEGER;
+BEGIN
+  WHILE b # 0 DO
+    t := Rem(a, b);
+    a := b;
+    b := t
+  END;
+  g := a
+END Euclid;
+
+PROCEDURE Main;
+BEGIN
+  Euclid(1071, 462);
+  SYSTEM.WRITELN(g);
+  Euclid(17, 5);
+  SYSTEM.WRITELN(g)
+END Main;
+END Gcd.

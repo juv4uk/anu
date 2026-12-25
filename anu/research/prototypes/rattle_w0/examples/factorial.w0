@@ -1,0 +1,21 @@
+MODULE Factorial;
+VAR r: INTEGER;
+
+PROCEDURE Fact(n: INTEGER) RETURNS INTEGER;
+REQUIRES n >= 0
+ENSURES TRUE;
+BEGIN
+  IF n = 0 THEN
+    RETURN 1
+  END;
+  RETURN n * Fact(n - 1)
+END Fact;
+
+PROCEDURE Main;
+BEGIN
+  r := Fact(10);
+  SYSTEM.WRITELN(r);
+  r := Fact(0);
+  SYSTEM.WRITELN(r)
+END Main;
+END Factorial.

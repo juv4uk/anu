@@ -1,0 +1,26 @@
+MODULE Collatz;
+VAR steps: INTEGER;
+
+PROCEDURE Run(n: INTEGER);
+REQUIRES n > 0
+ENSURES steps >= 0;
+BEGIN
+  steps := 0;
+  WHILE n # 1 DO
+    IF (n MOD 2) = 0 THEN
+      n := n DIV 2
+    ELSE
+      n := 3 * n + 1
+    END;
+    steps := steps + 1
+  END
+END Run;
+
+PROCEDURE Main;
+BEGIN
+  Run(27);
+  SYSTEM.WRITELN(steps);
+  Run(97);
+  SYSTEM.WRITELN(steps)
+END Main;
+END Collatz.

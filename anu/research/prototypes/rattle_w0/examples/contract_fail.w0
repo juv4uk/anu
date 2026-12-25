@@ -1,0 +1,18 @@
+MODULE ContractFail;
+VAR total: INTEGER;
+
+PROCEDURE Add(n: INTEGER);
+REQUIRES n >= 0
+ENSURES total >= n;
+BEGIN
+  total := total + n
+END Add;
+
+PROCEDURE Main;
+BEGIN
+  total := 0;
+  Add(5);
+  Add(-3);
+  SYSTEM.WRITELN(total)
+END Main;
+END ContractFail.

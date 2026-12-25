@@ -1,0 +1,31 @@
+MODULE Swap;
+VAR a, b: INTEGER;
+
+PROCEDURE Swap2(VAR x, y: INTEGER);
+VAR t: INTEGER;
+BEGIN
+  t := x;
+  x := y;
+  y := t
+END Swap2;
+
+PROCEDURE Fill(VAR n: INTEGER; k: INTEGER);
+BEGIN
+  n := n + k
+END Fill;
+
+PROCEDURE Main;
+VAR local: INTEGER;
+BEGIN
+  a := 3;
+  b := 8;
+  Swap2(a, b);
+  SYSTEM.WRITELN(a);
+  SYSTEM.WRITELN(b);
+  local := 10;
+  Fill(local, 5);
+  SYSTEM.WRITELN(local);
+  Fill(a, 100);
+  SYSTEM.WRITELN(a)
+END Main;
+END Swap.

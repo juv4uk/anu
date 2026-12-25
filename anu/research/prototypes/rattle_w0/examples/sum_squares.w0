@@ -1,0 +1,22 @@
+MODULE SumSquares;
+VAR total: INTEGER;
+
+PROCEDURE AddSquare(n: INTEGER);
+REQUIRES n >= 0
+ENSURES total >= 0;
+BEGIN
+  total := total + n * n
+END AddSquare;
+
+PROCEDURE Main;
+VAR i: INTEGER;
+BEGIN
+  total := 0;
+  FOR i := 1 TO 10 DO
+    AddSquare(i)
+  END;
+  SYSTEM.WRITELN(total);
+  SYSTEM.WRITELN(total DIV 7);
+  SYSTEM.WRITELN(total MOD 7)
+END Main;
+END SumSquares.
