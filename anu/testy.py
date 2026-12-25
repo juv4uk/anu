@@ -712,6 +712,16 @@ def self_hosting(compiler, source, folder):
     report("compiler покоління 1 збирає й запускає програму",
            "" if executed.returncode == 0 and executed.stdout == b"self 42\n" and not executed.stderr
            else f"код {executed.returncode}, вивід {executed.stdout!r}, помилка {executed.stderr[:200]!r}")
+    fuzz = compiler_fuzz.compare(20, int(os.environ.get("SEED", "2026")),
+                                  compiler_command=runner + [stage1])
+    if fuzz is None:
+        report("compiler покоління 1 узгоджується з rustc на випадкових програмах", "нема Linux")
+        return
+    checked, skipped, found = fuzz
+    detail = "; ".join(f"зерно {seed}: {what}" for seed, what, _ in found[:3])
+    if not checked and not detail:
+        detail = f"не перевірено жодної програми (rustc відхилив {skipped})"
+    report(f"compiler покоління 1 узгоджується з rustc на {checked} випадкових програмах", detail)
 
 
 def own_compiler():

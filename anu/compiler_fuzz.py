@@ -208,18 +208,20 @@ def linux_path(path):
     return "/mnt/" + path[0].lower() + path[2:].replace("\\", "/") if os.name == "nt" else path
 
 
-def compare(count, seed):
-    """(перевірено, пропущено, [знахідки як (зерно, що, програма)]) або None без Linux."""
+def compare(count, seed, compiler_command=None):
+    """Звірити компілятор або задану команду; повернути перевірені й пропущені програми та знахідки."""
     shell = ["wsl", "--exec", "sh"] if os.name == "nt" else ["sh"]
     # на Windows програма wsl буває й без самого Linux: пробуємо
     if os.name == "nt" and (not shutil.which("wsl")
                             or subprocess.run(shell + ["-c", "exit 0"], capture_output=True, timeout=120).returncode):
         return None
     with tempfile.TemporaryDirectory() as folder:
-        with open(os.path.join(HERE, "compiler.anu"), encoding="utf-8") as source:
-            compiler, message = core.build(source.read(), folder)
-        if not compiler:
-            raise SystemExit("compiler.anu не компілюється: " + message[:500])
+        compiler = None
+        if compiler_command is None:
+            with open(os.path.join(HERE, "compiler.anu"), encoding="utf-8") as source:
+                compiler, message = core.build(source.read(), folder)
+            if not compiler:
+                raise SystemExit("compiler.anu не компілюється: " + message[:500])
         found, ready, skipped = [], [], 0
         for number in range(seed, seed + count):
             text = Program(number).text()
@@ -229,9 +231,14 @@ def compare(count, seed):
             if not reference:
                 skipped += 1  # rustc сам бачить переповнення чи вихід за межу
                 continue
-            out = core.run(compiler, text.encode(), timeout=60)[1]
-            if not out.startswith(b"\x7fELF"):
-                found.append((number, "не зібрав: " + out[:80].decode("utf-8", "replace"), text))
+            if compiler_command is None:
+                code, out, err = core.run(compiler, text.encode(), timeout=60)
+            else:
+                done = subprocess.run(compiler_command, input=text.encode(), capture_output=True, timeout=60)
+                code, out, err = done.returncode, done.stdout, done.stderr
+            if code or not out.startswith(b"\x7fELF"):
+                detail = err or out
+                found.append((number, "не зібрав: " + detail[:80].decode("utf-8", "replace"), text))
                 continue
             with open(os.path.join(place, "ours"), "wb") as target:
                 target.write(out)
