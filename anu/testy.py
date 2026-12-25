@@ -661,6 +661,12 @@ def own_compiler():
                 wrong.append(name)
         report("компілятор ядром відмовляє, а не збирає інакше", ", ".join(wrong))
         self_hosting(compiler, source, folder)
+        target = os.path.join(folder, "built")
+        done = run([sys.executable, os.path.join(HERE, "anu.py"), "build",
+                    os.path.join(HERE, "core", "03-control.anu"), target])
+        report("anu build пише програму власним компілятором",
+               "" if done.returncode == 0 and os.path.exists(target) and open(target, "rb").read(4) == b"\x7fELF"
+               else done.stderr.decode("utf-8", "replace")[-300:])
         runner = linux_runner(folder)
 
         def both(name, source):

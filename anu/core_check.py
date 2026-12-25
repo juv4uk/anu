@@ -523,6 +523,8 @@ def describe():
               "python anu.py check program.anu   - check only (prints ok); does not read standard input."),
             t("python anu.py програма.anu   - перевірити, зібрати, запустити; ввід - зі стандартного входу.",
               "python anu.py program.anu   - check, build, run; input comes from standard input."),
+            t("python anu.py build програма.anu [файл]   - зібрати власним компілятором compiler.anu для Linux x86-64; уміє не всю мову.",
+              "python anu.py build program.anu [file]   - build with our own compiler compiler.anu for Linux x86-64; not the whole language."),
             t("Коди виходу: 0 - гаразд, 1 - поза ядром, 2 - відмова компілятора, інше - зупинено під час роботи.",
               "Exit codes: 0 ok, 1 outside core, 2 compiler error, anything else - stopped while running."),
             t("Відмова «поза ядром, рядок N: стовпець M: ...» - від перевірника форми; "

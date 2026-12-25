@@ -120,6 +120,10 @@ wsl -d kali-linux -- bash -c "cd /mnt/c/Users/juv4u/Documents/GitHub/cml/anu && 
 
 ## Компілятор
 
+```powershell
+python anu/anu.py build anu/core/03-control.anu control
+```
+
 [compiler.anu](compiler.anu) - компілятор Anu, написаний на Anu. Читає програму, пише готову
 програму для Linux x86-64: заголовок ELF і команди, без C, асемблера й
 компонувальника.

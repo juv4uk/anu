@@ -2,6 +2,7 @@
 """Anu: перевірити, зібрати й запустити програму.
 
     anu.py help | anu.py check програма.anu | anu.py програма.anu [аргументи...]
+    anu.py build програма.anu [файл]   - власним компілятором, для Linux x86-64
 
 Коди виходу: 0 - гаразд, 1 - поза ядром, 2 - відмова компілятора,
 інше - програму зупинено під час роботи.
@@ -184,13 +185,28 @@ def pointed(error, source):
     return f"\n    {line}\n    {before}^"
 
 
+def build_own(source, folder, target):
+    """Зібрати compiler.anu (компілятором Rust) і ним - програму в файл target."""
+    compiler, message = build(read(os.path.join(HERE, "compiler.anu")), folder)
+    if not compiler:
+        return message
+    code, out, err = run(compiler, source.encode(), timeout=120)
+    if code or not out.startswith(b"\x7fELF"):
+        return (err or out.decode("utf-8", "replace")).strip()
+    with open(target, "wb") as written:
+        written.write(out)
+    os.chmod(target, 0o755)
+    return ""
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stderr.reconfigure(encoding="utf-8")
     sys.setrecursionlimit(20000)
     arguments = sys.argv[1:]
     only_check = arguments[:1] == ["check"]
-    if only_check:
+    own = arguments[:1] == ["build"]
+    if only_check or own:
         del arguments[0]
     if arguments[:1] in (["help"], ["--opys"]) and not only_check:
         print(describe())
@@ -223,6 +239,17 @@ def main():
             sys.exit(2)
         if only_check:
             print("ok")
+            return
+        if own:
+            # типи щойно перевірив rustc чи Rattle: compiler.anu їх не перевіряє
+            target = arguments[1] if len(arguments) > 1 else os.path.splitext(program)[0]
+            own_folder = os.path.join(folder, "own")
+            os.mkdir(own_folder)
+            said = build_own(source, own_folder, target)
+            if said:
+                print(said, file=sys.stderr)
+                sys.exit(2)
+            print(t(f"зібрано для Linux x86-64: {target}", f"built for Linux x86-64: {target}"))
             return
         done = subprocess.run([binary, *arguments[1:]], stderr=subprocess.PIPE)
         err = explain(done.returncode, done.stderr.decode("utf-8", "replace"))
