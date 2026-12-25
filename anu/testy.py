@@ -594,6 +594,9 @@ fn main() {
 
 # Програми, які rustc приймає, а compiler.anu мовчки зібрав би інакше: мусить відмовити.
 MUST_REFUSE = [
+    ("список не тієї довжини", "fn main() { let a: [u32; 3] = [1u32, 2u32]; }"),
+    ("список різних типів", "fn main() { let a = [1u32, 2u8]; }"),
+    ("повтор не тієї довжини", "fn main() { let a: [u32; 3] = [0u32; 2]; }"),
     ("присвоєння без mut", "fn main() { let x = 1u32; x = 2u32; }"),
     ("+= без mut", "fn main() { let x = 1u32; x += 2u32; }"),
     ("елемент масиву без mut", "fn main() { let a = [1u32; 3]; a[0usize] = 2u32; }"),
@@ -732,6 +735,19 @@ def self_hosting(compiler, source, folder):
     report(f"compiler покоління 1 узгоджується з rustc на {checked} випадкових програмах", detail)
 
 
+# Масиви списком: типи за першим значенням чи оголошенням, кома в кінці, старе імʼя у значенні.
+LIST = """fn main() {
+    let a = [5u32, 1, 4, 2, 8];
+    let b: [u8; 3] = [7, 8, 9,];
+    let c = [1, 2usize, 3];
+    let a = [a[4], a[0], a[1], a[2], a[3]];
+    println!("{} {} {} {} {}", a[0], a[1], a[2], a[3], a[4]);
+    println!("{} {} {}", b[0], b[1], b[2]);
+    println!("{} {} {}", c[0], c[1], c[2]);
+}
+"""
+
+
 def own_compiler():
     """compiler.anu пише програму x86-64; вона мусить поводитися, як зібрана компілятором Rust."""
     with tempfile.TemporaryDirectory() as folder:
@@ -801,6 +817,7 @@ def own_compiler():
                      for n, (word, what) in enumerate(STOPS)]
         programs.append(("long-write", "bounds", LONG_WRITE))
         programs.append(("order", "", ORDER))
+        programs.append(("list", "", LIST))
         wrong = []
         for name, word, source in programs:
             said = both(name, source)

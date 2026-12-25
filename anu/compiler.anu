@@ -1562,6 +1562,41 @@ fn define_struct(c: &mut C, k: usize) {
 }
 
 // let x: T = вираз; або let a = [вираз; N];
+// Масив списком [a, b, c]: перше значення вже на стеку, решта лягає слідом,
+// а тоді всі з останнього переходять у масив.
+fn define_list(c: &mut C, k: usize, first: u32, want: u32) {
+    let mut kind = first;
+    let mut length = 1u32;
+    while sign(c, b',') {
+        advance(c);
+        if !sign(c, b']') {
+            let found = expression(c);
+            if kind == ANY {
+                kind = found;
+            } else {
+                need(c, kind, found);
+            }
+            length += 1;
+        }
+    }
+    expect(c, b']');
+    expect(c, b';');
+    if kind == ANY || kind >= STRUCT || (want != 0 && want != length) {
+        refuse(c);
+        kind = U32;
+    }
+    let slot = declare(c, k, kind, length, false);
+    let size = element_size(c, kind);
+    let mut i = length;
+    while i > 0 {
+        i -= 1;
+        put3(c, b'\x48', b'\x8D', b'\x85'); // lea rax, [rbp+..]
+        put_number(c, negative(c.offsets[slot] - i * size), 4);
+        put(c, b'\x59'); // pop rcx: значення
+        move_to(c, kind);
+    }
+}
+
 fn define(c: &mut C) {
     advance(c);
     let mutable = is(c, b"mut     ", 3);
@@ -1571,10 +1606,15 @@ fn define(c: &mut C) {
     let k = name(c);
     c.mutable_next = mutable;
     let mut kind = ANY;
+    // оголошена довжина масиву; 0 - не названо
+    let mut want = 0u32;
+    let mut annotated = false;
     if sign(c, b':') {
         advance(c);
         read_type(c);
         kind = c.type_kind;
+        want = c.type_length;
+        annotated = true;
     }
     expect(c, b'=');
     if c.kind[c.at] == NAME && find_struct(c, c.at) < c.struct_count {
@@ -1590,6 +1630,14 @@ fn define(c: &mut C) {
     if kind == ANY {
         kind = found;
     }
+    // [u32; N] не присвоїти числу, а число - масиву
+    if annotated && array == (want == 0) {
+        refuse(c);
+    }
+    if array && !sign(c, b';') {
+        define_list(c, k, kind, want);
+        return;
+    }
     if kind == ANY || kind >= STRUCT {
         refuse(c);
         kind = U32;
@@ -1599,6 +1647,9 @@ fn define(c: &mut C) {
         expect(c, b';');
         length = length_of(c);
         expect(c, b']');
+        if want != 0 && want != length {
+            refuse(c);
+        }
     }
     expect(c, b';');
     // Імʼя стає видимим лише після виразу: let x = x + 1 бачить старе x.
