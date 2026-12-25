@@ -934,6 +934,9 @@ fn main() {
 READ_REFERENCES = """fn value(x: &u32) -> u32 {
     return *x;
 }
+fn value_small(x: &u8) -> u8 {
+    return *x;
+}
 fn sum(a: &u32, b: &u32) -> u32 {
     return *a + *b;
 }
@@ -946,7 +949,7 @@ fn main() {
     println!("{} {}", value(&n), both(&n));
     println!("{} {}", value(&mut m), sum(&n, &mut m));
     let small = 200u8;
-    println!("{}", value(&small));
+    println!("{}", value_small(&small));
 }
 """
 
