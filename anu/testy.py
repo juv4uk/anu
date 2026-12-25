@@ -310,7 +310,19 @@ FRAZY = ["there are no methods: write a function and call f(x); the length of [T
          "there are no string values; take bytes from a *b literal and print text with system::write_stdout from a [u8; 262144] buffer",
          "return a value with return", "';' is missing before this",
          "';' is missing at the end of the block",
-         "a statement is an assignment or a call"]
+         "a statement is an assignment or a call",
+         # звички з Rust: ті самі слова мусить сказати й перевірник ядром
+         "there are no tuples: declare a struct", "numbers are decimal only",
+         "there are no fractions: count in integers",
+         "there are no bit operations", "instead of << 3 write * 8", "instead of >> 2 write / 4",
+         "there are no slices: pass &[T; N] and the length n",
+         "if gives no value: write let mut x = ...; and assign inside if",
+         "let always has a value: let mut x = 0u32;",
+         "there are no generics: write the function for one type",
+         'println! always takes a string: println!("");',
+         "write a struct field with its value: S { a: a }",
+         "a /// comment goes before an item and //! only at the top of a file: write // here",
+         "! on a number flips bits and there are no bit operations; use ! only on a condition"]
 # Пропущена ';' і значення без return: порада мусить бути саме про це.
 BRAKUIE = [
     ("рядок-значення", "fn main() {\n    let s = \"abc\";\n}\n", "there are no string values"),
@@ -360,7 +372,22 @@ def hints(binary):
               ("значення без return, ім'я", "fn f(x: u32) -> u32 {\n    x\n}\nfn main() { }\n"),
               ("вкладений коментар", "fn main() {\n    /* /* */ b\" */\n}\n"),
               ("рядок з переносом", "fn main() {\n    println!(\"a\\\n b\");\n}\n"),
-              ("system", "use system::u32_from_usize;\nfn main() {\n    let a = u32_from_usize(3usize);\n}\n")]
+              ("system", "use system::u32_from_usize;\nfn main() {\n    let a = u32_from_usize(3usize);\n}\n"),
+              # звички з Rust і дві нові відмови перевірника: те саме, що каже еталон
+              ("звичка: кортеж", "fn main() {\n    let x = (1u32, 2u32);\n}\n"),
+              ("звичка: шістнадцяткове", "fn main() {\n    let x = 0x10u32;\n}\n"),
+              ("звичка: дріб", "fn main() {\n    let x = 1.5;\n}\n"),
+              ("звичка: зсув ліворуч", "fn main() {\n    let x = 1u32 << 3;\n}\n"),
+              ("звичка: зсув праворуч", "fn main() {\n    let x = 64u32 >> 2;\n}\n"),
+              ("звичка: побітове і", "fn main() {\n    let x = 1u32 & 2u32;\n}\n"),
+              ("звичка: let без значення", "fn main() {\n    let x: u32;\n}\n"),
+              ("звичка: зріз", "fn main() {\n    let a = [1u8; 4];\n    let s = &a[0..2];\n}\n"),
+              ("звичка: if як значення", "fn main() {\n    let x = if true { 1u32 };\n}\n"),
+              ("звичка: println! без рядка", "fn main() {\n    println!();\n}\n"),
+              ("звичка: поле без значення", "fn main() {\n    let s = S { a, b: 1u32 };\n}\n"),
+              ("звичка: узагальнення", "fn f<T>(a: u32) { }\nfn main() { }\n"),
+              ("! перед числом", "fn main() {\n    let x = !5u32;\n}\n"),
+              ("/// не на місці", "fn main() {\n    let x = 1u32;\n    /// хвіст\n}\n")]
     for path in sorted(glob.glob(os.path.join(HERE, "core", "forbidden", "*.anu"))):
         text = read(path)
         if not re.search(r"(?m)^mod \w+;", text):  # модулі з файлів дописує core.py

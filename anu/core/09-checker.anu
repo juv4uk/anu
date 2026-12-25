@@ -108,6 +108,8 @@ struct R {
     expected: u32,
     at_start: bool,
     not_statement: bool,
+    // Рядок ///, який ще не дістав свого оголошення (0 - нема).
+    doc: u32,
 }
 
 fn is_letter(c: u8) -> bool {
@@ -180,6 +182,15 @@ fn word_number(r: &R, from_at: usize, length: usize) -> u32 {
 }
 
 fn add_token(r: &mut R, kind: u8, code: u32, from_at: usize, end: usize, line: u32) {
+    // Коментар /// мусить стояти перед оголошенням: якщо за ним "}", він не на місці.
+    if r.error_line == 0 && r.doc != 0 {
+        if kind == SIGN && code == RBRACE {
+            r.error_line = r.doc;
+            r.reason = 12;
+            return;
+        }
+        r.doc = 0;
+    }
     if r.k >= 16383 {
         if r.error_line == 0 {
             r.error_line = line;
@@ -239,6 +250,15 @@ fn tokenize(r: &mut R) {
             }
             i += 1;
         } else if c == b'/' && next_byte == b'/' {
+            // //! лише на початку файла, /// лише перед оголошенням
+            if i + 2 < r.n && r.t[i + 2] == b'!' && r.k > 0 {
+                if r.error_line == 0 {
+                    r.error_line = line;
+                    r.reason = 12;
+                }
+            } else if i + 2 < r.n && r.t[i + 2] == b'/' && !(i + 3 < r.n && r.t[i + 3] == b'/') {
+                r.doc = line;
+            }
             while i < r.n && r.t[i] != b'\n' {
                 i += 1;
             }
@@ -330,6 +350,10 @@ fn tokenize(r: &mut R) {
             i += length;
             add_token(r, SIGN, code, from_at, i, line);
         }
+    }
+    if r.error_line == 0 && r.doc != 0 {
+        r.error_line = r.doc;
+        r.reason = 12;
     }
     let k = r.k;
     r.kind[k] = END;
@@ -496,6 +520,16 @@ fn parse_type(r: &mut R) {
 fn program(r: &mut R) {
     while r.error_line == 0 && r.kind[r.at] != END {
         item(r);
+    }
+    // ! перед числом rustc прийняв би й перевернув біти, а бітових дій у ядрі нема.
+    let mut b = 0usize;
+    while r.error_line == 0 && b < r.k {
+        if r.kind[b] == SIGN && r.code[b] == BANG && r.kind[b + 1] == NUMBER {
+            r.error_line = r.line[b];
+            r.reason = 13;
+            r.de = b;
+        }
+        b += 1;
     }
     let mut i = 0usize;
     while r.error_line == 0 && i < r.used_count {
@@ -848,8 +882,250 @@ fn print_slice(r: &R, from_at: usize, length: usize) {
     write_stdout(&v, i + 1);
 }
 
+// Лексема з кодом c (знак) на місці i.
+fn sign_at(r: &R, i: usize, c: u32) -> bool {
+    if i >= r.k {
+        return false;
+    }
+    return r.kind[i] == SIGN && r.code[i] == c;
+}
+
+// Зсув на відоме число: 2 ** n, або 0, якщо число не підходить під ([0-9]|[12][0-9]|3[01])(u8|u32|usize)?.
+fn shift_step(r: &R, at: usize) -> u32 {
+    if r.kind[at] != NUMBER {
+        return 0;
+    }
+    let start = r.start[at];
+    let span = r.span[at];
+    let mut v = [0u8; 32];
+    let mut m = 0usize;
+    let mut i = 0usize;
+    while i < span && m < 31 {
+        if r.t[start + i] != b'_' {
+            v[m] = r.t[start + i];
+            m += 1;
+        }
+        i += 1;
+    }
+    if m == 0 {
+        return 0;
+    }
+    let mut d = 0usize;
+    while d < m && is_digit(v[d]) {
+        d += 1;
+    }
+    let mut value = 0u32;
+    if d == 1 {
+        value = u32::from(v[0]) - 48u32;
+    } else if d == 2 {
+        if v[0] == b'1' || v[0] == b'2' {
+            value = (u32::from(v[0]) - 48u32) * 10u32 + u32::from(v[1]) - 48u32;
+        } else if v[0] == b'3' && (v[1] == b'0' || v[1] == b'1') {
+            value = 30u32 + u32::from(v[1]) - 48u32;
+        } else {
+            return 0;
+        }
+    } else {
+        return 0;
+    }
+    let rest = m - d;
+    if rest == 2 {
+        if !(v[d] == b'u' && v[d + 1] == b'8') {
+            return 0;
+        }
+    } else if rest == 3 {
+        if !(v[d] == b'u' && v[d + 1] == b'3' && v[d + 2] == b'2') {
+            return 0;
+        }
+    } else if rest == 5 {
+        if !(v[d] == b'u' && v[d + 1] == b's' && v[d + 2] == b'i' && v[d + 3] == b'z' && v[d + 4] == b'e') {
+            return 0;
+        }
+    } else if rest != 0 {
+        return 0;
+    }
+    let mut power = 1u32;
+    let mut n = 0u32;
+    while n < value {
+        power = power * 2u32;
+        n += 1;
+    }
+    return power;
+}
+
+// Текст лексеми без '_', як step у еталоні; без переводу рядка.
+fn put_step(r: &R, from_at: usize, length: usize) {
+    let mut v = [0u8; 262144];
+    let mut i = 0usize;
+    let mut j = 0usize;
+    while i < length && j < 262143 {
+        if r.t[from_at + i] != b'_' {
+            v[j] = r.t[from_at + i];
+            j += 1;
+        }
+        i += 1;
+    }
+    write_stdout(&v, j);
+}
+
+// Звички з Rust на місці відмови: ті самі слова, що habit() еталона.
+fn habit_hint(r: &R, n: u32, s: u32) -> bool {
+    let at = r.de;
+    let k = r.code[at];
+    let kind = r.kind[at];
+    let mut before = 0u32;
+    let mut before_kind = 0u8;
+    if at > 0 {
+        before = r.code[at - 1];
+        before_kind = r.kind[at - 1];
+    }
+    let value = at > 0 && (before_kind == NAME || before_kind == NUMBER || sign_at(r, at - 1, RPAREN) || sign_at(r, at - 1, RBRACKET));
+    if kind == SIGN {
+        let mut bit = k == 15420 || k == 15934 || k == 94 || k == 4013116 || k == 4013630 || k == 15710 || k == 15654 || k == 15740;
+        if k == AMP && value {
+            bit = true;
+        }
+        if bit {
+            if (k == 15420 || k == 15934) && at + 1 < r.k && r.kind[at + 1] == NUMBER {
+                let power = shift_step(r, at + 1);
+                if power > 0 {
+                    if k == 15420 {
+                        println!("outside core, line {n}: column {s}: '<<' is not allowed here (there are no bit operations; instead of << ");
+                    } else {
+                        println!("outside core, line {n}: column {s}: '>>' is not allowed here (there are no bit operations; instead of >> ");
+                    }
+                    put_step(r, r.start[at + 1], r.span[at + 1]);
+                    if k == 15420 {
+                        println!(" write * {power})");
+                    } else {
+                        println!(" write / {power})");
+                    }
+                    return true;
+                }
+            }
+            if k == 15420 {
+                println!("outside core, line {n}: column {s}: '<<' is not allowed here (there are no bit operations)");
+            } else if k == 15934 {
+                println!("outside core, line {n}: column {s}: '>>' is not allowed here (there are no bit operations)");
+            } else if k == 94 {
+                println!("outside core, line {n}: column {s}: '^' is not allowed here (there are no bit operations)");
+            } else if k == 4013116 {
+                println!("outside core, line {n}: column {s}: '<<=' is not allowed here (there are no bit operations)");
+            } else if k == 4013630 {
+                println!("outside core, line {n}: column {s}: '>>=' is not allowed here (there are no bit operations)");
+            } else if k == 15710 {
+                println!("outside core, line {n}: column {s}: '^=' is not allowed here (there are no bit operations)");
+            } else if k == 15654 {
+                println!("outside core, line {n}: column {s}: '&=' is not allowed here (there are no bit operations)");
+            } else if k == 15740 {
+                println!("outside core, line {n}: column {s}: '|=' is not allowed here (there are no bit operations)");
+            } else {
+                println!("outside core, line {n}: column {s}: '&' is not allowed here (there are no bit operations)");
+            }
+            return true;
+        }
+    }
+    // 0x10, 0o7, 0b1: числа лише десяткові
+    if at > 0 && before_kind == NUMBER && kind == NAME {
+        let ps = r.start[at - 1];
+        if r.span[at - 1] == 1 && r.t[ps] == b'0' {
+            let cs = r.start[at];
+            if r.t[cs] == b'x' || r.t[cs] == b'o' || r.t[cs] == b'b' {
+                println!("outside core, line {n}: column {s}: numbers are decimal only");
+                return true;
+            }
+        }
+    }
+    // дроби: 1.5
+    if kind == SIGN && k == DOT && before_kind == NUMBER {
+        println!("outside core, line {n}: column {s}: there are no fractions: count in integers");
+        return true;
+    }
+    if at > 1 && kind == NUMBER && sign_at(r, at - 1, DOT) && r.kind[at - 2] == NUMBER {
+        println!("outside core, line {n}: column {s}: there are no fractions: count in integers");
+        return true;
+    }
+    // зрізи: .. або &a[..]
+    if kind == SIGN && k == DOT_DOT {
+        println!("outside core, line {n}: column {s}: there are no slices: pass &[T; N] and the length n");
+        return true;
+    }
+    if kind == SIGN && k == RBRACKET && at >= 3 && sign_at(r, at - 2, LBRACKET) && sign_at(r, at - 3, AMP) {
+        println!("outside core, line {n}: column {s}: there are no slices: pass &[T; N] and the length n");
+        return true;
+    }
+    // if після =
+    if kind == NAME && k == W_IF && before_kind == SIGN && before == EQUALS {
+        println!("outside core, line {n}: column {s}: if gives no value: write let mut x = ...; and assign inside if");
+        return true;
+    }
+    // let без значення
+    if kind == SIGN && k == SEMI {
+        let mut start = 0usize;
+        if at > 5 {
+            start = at - 5;
+        }
+        let mut saw_let = false;
+        let mut saw_eq = false;
+        let mut j = start;
+        while j < at {
+            if r.kind[j] == NAME && r.code[j] == W_LET {
+                saw_let = true;
+            }
+            if r.kind[j] == SIGN && r.code[j] == EQUALS {
+                saw_eq = true;
+            }
+            j += 1;
+        }
+        if saw_let && !saw_eq {
+            println!("outside core, line {n}: column {s}: let always has a value: let mut x = 0u32;");
+            return true;
+        }
+    }
+    // узагальнення: fn f<T>
+    if kind == SIGN && k == 60 && at >= 2 && r.kind[at - 2] == NAME && r.code[at - 2] == W_FN {
+        println!("outside core, line {n}: column {s}: there are no generics: write the function for one type");
+        return true;
+    }
+    // println!() без рядка
+    if kind == SIGN && k == RPAREN && at >= 3 && sign_at(r, at - 1, LPAREN) && r.kind[at - 3] == NAME && r.code[at - 3] == W_PRINTLN {
+        println!("outside core, line {n}: column {s}: println! always takes a string: println!(\"\");");
+        return true;
+    }
+    // поле запису без значення: S { a, b: 1 }
+    if at > 1 && before_kind == NAME && kind == SIGN && ((k == COMMA && (sign_at(r, at - 2, LBRACE) || sign_at(r, at - 2, COMMA))) || (k == RBRACE && sign_at(r, at - 2, COMMA))) {
+        println!("outside core, line {n}: column {s}: write a struct field with its value: S {{ a: a }}");
+        return true;
+    }
+    // кортеж: кома в дужках, перед якими не ім'я
+    if kind == SIGN && k == COMMA {
+        let mut depth = 0i64;
+        let mut i = at;
+        let mut stop = false;
+        while i > 0 && !stop {
+            i -= 1;
+            if sign_at(r, i, RPAREN) || sign_at(r, i, RBRACKET) {
+                depth += 1i64;
+            } else if sign_at(r, i, LPAREN) || sign_at(r, i, LBRACKET) {
+                depth -= 1i64;
+                if depth < 0i64 {
+                    stop = true;
+                    if sign_at(r, i, LPAREN) && !(i > 0 && r.kind[i - 1] == NAME) {
+                        println!("outside core, line {n}: column {s}: there are no tuples: declare a struct");
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    return false;
+}
+
 // Чого нема в ядрі і як написати інакше: тими самими словами, що HINTS еталона.
 fn print_hint(r: &R, n: u32, s: u32) -> bool {
+    if habit_hint(r, n, s) {
+        return true;
+    }
     let at = r.de;
     let k = r.code[at];
     if r.kind[at] == SIGN {
@@ -990,6 +1266,11 @@ fn report(r: &R) {
         println!("outside core, line {n}: the program is larger than the checker's tables");
     } else if r.reason == 11 {
         println!("outside core, line {n}: column 1: no fn main()");
+    } else if r.reason == 12 {
+        println!("outside core, line {n}: a /// comment goes before an item and //! only at the top of a file: write // here");
+    } else if r.reason == 13 {
+        let s = column(r, r.start[r.de]);
+        println!("outside core, line {n}: column {s}: ! on a number flips bits and there are no bit operations; use ! only on a condition");
     } else {
         at_token(r, n);
     }
@@ -1020,6 +1301,7 @@ fn main() {
         expected: 0,
         at_start: false,
         not_statement: false,
+        doc: 0,
     };
     r.n = read_stdin(&mut r.t);
     tokenize(&mut r);
