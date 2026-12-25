@@ -1823,7 +1823,8 @@ fn define_struct(c: &mut C, k: usize) {
             if array {
                 advance(c);
             }
-            expression(c);
+            let got = expression(c);
+            need(c, c.field_types[i], got);
             if array {
                 expect(c, b';');
                 length_of(c);
@@ -1907,6 +1908,13 @@ fn define(c: &mut C) {
     expect(c, b'=');
     if c.kind[c.at] == NAME && find_struct(c, c.at) < c.struct_count {
         define_struct(c, k);
+        return;
+    }
+    let called = find_function(c, c.at);
+    if c.kind[c.at] == NAME && called < c.function_count && c.results[called] >= STRUCT && mark(c, c.at + 1, b'(') {
+        let result = c.results[called];
+        need(c, kind, result);
+        define_from_call(c, k, result);
         return;
     }
     let array = sign(c, b'[');
@@ -2016,6 +2024,53 @@ fn assignment(c: &mut C, k: usize) {
     }
 }
 
+// return запису: у rax - адреса його байтів у кадрі цієї процедури. Той, хто
+// викликав, копіює їх до себе одразу, перш ніж щось ляже на стек.
+fn return_struct(c: &mut C) {
+    let local = find_local(c, c.start[c.at], c.span[c.at]);
+    if c.kind[c.at] == NAME && find_struct(c, c.at) < c.struct_count && mark(c, c.at + 1, b'{') {
+        // return Запис { ... }; - спершу тимчасова змінна
+        let kind = struct_type(c, c.at);
+        need(c, c.result, kind);
+        c.mutable_next = false;
+        define_struct(c, c.at);
+        address_of(c, c.local_count - 1);
+    } else if local < 256 && !c.by_reference[local] && c.local_lengths[local] == 0 && c.local_types[local] == c.result && mark(c, c.at + 1, b';') {
+        address_of(c, local);
+        advance(c);
+        expect(c, b';');
+    } else {
+        // виклик процедури з таким самим результатом
+        let kind = expression(c);
+        need(c, c.result, kind);
+        if kind != c.result {
+            refuse(c);
+        }
+        pop(c);
+        expect(c, b';');
+    }
+}
+
+// lea rax, [змінна]
+fn address_of(c: &mut C, slot: usize) {
+    put3(c, b'\x48', b'\x8D', b'\x85');
+    put_number(c, slot_offset(c, slot), 4);
+}
+
+// let x = процедура(...); із записом у результаті: байти копіюються в нову змінну.
+fn define_from_call(c: &mut C, k: usize, kind: u32) {
+    let f = name(c);
+    call(c, f);
+    expect(c, b';');
+    let slot = declare(c, k, kind, 0, false);
+    put3(c, b'\x48', b'\x89', b'\xC6'); // mov rsi, rax
+    put3(c, b'\x48', b'\x8D', b'\xBD'); // lea rdi, [rbp+..]
+    put_number(c, slot_offset(c, slot), 4);
+    put(c, b'\xB9'); // mov ecx, розмір
+    put_number(c, element_size(c, kind), 4);
+    put2(c, b'\xF3', b'\xA4'); // rep movsb
+}
+
 fn statement(c: &mut C) {
     if is(c, b"let     ", 3) {
         define(c);
@@ -2032,12 +2087,16 @@ fn statement(c: &mut C) {
         branch(c);
     } else if is(c, b"return  ", 6) {
         advance(c);
-        if !sign(c, b';') {
-            let kind = expression(c);
-            need(c, c.result, kind);
-            pop(c);
+        if c.result >= STRUCT && c.result < ADDRESS {
+            return_struct(c);
+        } else {
+            if !sign(c, b';') {
+                let kind = expression(c);
+                need(c, c.result, kind);
+                pop(c);
+            }
+            expect(c, b';');
         }
-        expect(c, b';');
         leave(c);
     } else if is(c, b"println ", 7) {
         print_statement(c);
@@ -2045,7 +2104,8 @@ fn statement(c: &mut C) {
         advance(c);
         expect(c, b'!');
         expect(c, b'(');
-        expression(c);
+        let claim = expression(c);
+        need(c, BOOL, claim);
         expect(c, b')');
         expect(c, b';');
         pop(c);
@@ -2169,8 +2229,8 @@ fn function(c: &mut C) {
         advance(c);
         read_type(c);
         c.result = c.type_kind;
-        // масив чи запис повернувся б адресою кадру, якого вже нема
-        if c.type_length != 0 || c.type_kind >= STRUCT {
+        // масивів у результаті compiler.anu ще не вміє
+        if c.type_length != 0 {
             refuse(c);
         }
     }
@@ -2352,6 +2412,12 @@ fn signatures(c: &mut C) {
             if sign(c, b',') {
                 advance(c);
             }
+        }
+        expect(c, b')');
+        if double(c, b'-', b'>') {
+            advance(c);
+            read_type(c);
+            c.results[f] = c.type_kind;
         }
         f += 1;
     }

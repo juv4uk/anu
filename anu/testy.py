@@ -595,6 +595,10 @@ fn main() {
 
 # Програми, які rustc приймає, а compiler.anu мовчки зібрав би інакше: мусить відмовити.
 MUST_REFUSE = [
+    ("запис як число в полі", "struct S { a: u32 } fn f() -> S { return S { a: 1u32 }; } fn main() { let t = S { a: f() }; }"),
+    ("інший запис у return", "struct A { x: u32 } struct B { x: u32 } fn f() -> A { return B { x: 1u32 }; } fn main() {}"),
+    ("запис аргументом значенням", "struct S { a: u32 } fn f() -> S { return S { a: 1u32 }; } fn g(x: u32) {} fn main() { g(f()); }"),
+    ("assert від числа", "fn main() { assert!(1u32); }"),
     ("закрита процедура модуля", "mod m { fn f() {} } use m::f; fn main() { f(); }"),
     ("без use", "mod m { pub fn f() {} } fn main() { f(); }"),
     ("закрите поле", "mod m { pub struct S { a: u32 } } use m::S; fn main() { let s = S { a: 1u32 }; }"),
@@ -845,6 +849,33 @@ fn main() {
 """
 
 
+# Запис у результаті: літерал, локальна змінна, виклик із виклику.
+RESULTS = """struct S {
+    a: [u8; 20],
+    b: u64,
+    c: u32,
+}
+fn made(x: u32) -> S {
+    return S { a: [7u8; 20], b: 5000000000u64, c: x };
+}
+fn changed(x: u32) -> S {
+    let mut s = made(x);
+    s.a[19] = 9;
+    s.c += 1;
+    return s;
+}
+fn passed(x: u32) -> S {
+    return changed(x);
+}
+fn main() {
+    let first = passed(10);
+    let second: S = made(20);
+    println!("{} {} {} {}", first.a[0], first.a[19], first.b, first.c);
+    println!("{} {} {}", second.a[19], second.b, second.c);
+}
+"""
+
+
 def own_compiler():
     """compiler.anu пише програму x86-64; вона мусить поводитися, як зібрана компілятором Rust."""
     with tempfile.TemporaryDirectory() as folder:
@@ -917,6 +948,7 @@ def own_compiler():
         programs.append(("list", "", LIST))
         programs.append(("references", "", REFERENCES))
         programs.append(("modules", "", MODULES))
+        programs.append(("results", "", RESULTS))
         wrong = []
         for name, word, source in programs:
             said = both(name, source)
