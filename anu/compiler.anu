@@ -4,13 +4,13 @@
 // вхід мусить уже приймати перевірник і компілятор Rust.
 //
 // Уміє те, чим написаний сам: const (числа й байтові тексти), struct (і поле-запис),
-// fn з посиланнями & і &mut, let, масиви [v; N] з перевіркою меж (і списки записів,
-// і масиви масивів [[T; M]; N]), = += -=, while, if, else, return, + - * / %
+// fn з посиланнями & і &mut, let, масиви [v; N] з перевіркою меж і копією масивів Copy
+// (і списки записів, і масиви масивів [[T; M]; N]), = += -=, while, if, else, return, + - * / %
 // (переповнення зупиняє програму), порівняння, && || !, u32::from і usize::from,
 // assert!, println! з одним {} та {імʼя}, модуль system.
 // Тип літерала має бути видно: let x = 0u32 або let x: u32 = 0.
-// Чого не вміє (копію масиву, & на число, присвоєння в елемент), про те каже
-// "not yet supported" і програми не пише.
+// Чого не вміє (переміщення масиву без Copy, & на число, присвоєння в елемент),
+// про те каже "not yet supported" і програми не пише.
 //
 // Значення виразу лежить на стеку процесора, змінні - у кадрі процедури. Усе,
 // що має місце в памʼяті, дає адресу; звідти читають і туди пишуть.
@@ -2515,7 +2515,14 @@ fn define_struct(c: &mut C, k: usize, semicolon: bool) {
 }
 
 fn copyable(c: &C, kind: u32) -> bool {
-    if kind < STRUCT || is_function_kind(kind) {
+    if kind >= ARRAY {
+        let i = system::usize_from_u32(kind - ARRAY);
+        return i < c.array_type_count && copyable(c, c.array_elem_kinds[i]);
+    }
+    if kind < STRUCT {
+        return scalar_kind(kind);
+    }
+    if kind >= ADDRESS || is_function_kind(kind) {
         return false;
     }
     let mut i = 0usize;
@@ -2534,6 +2541,16 @@ fn copy_struct(c: &mut C, from: usize, to: usize, kind: u32) {
     put_number(c, slot_offset(c, to), 4);
     put(c, b'\xB9'); // mov ecx, розмір запису
     put_number(c, element_size(c, kind), 4);
+    put2(c, b'\xF3', b'\xA4'); // rep movsb
+}
+
+fn copy_array(c: &mut C, from: usize, to: usize, kind: u32, length: u32) {
+    put3(c, b'\x48', b'\x8D', b'\xB5'); // lea rsi, [rbp+джерело]
+    put_number(c, slot_offset(c, from), 4);
+    put3(c, b'\x48', b'\x8D', b'\xBD'); // lea rdi, [rbp+призначення]
+    put_number(c, slot_offset(c, to), 4);
+    put(c, b'\xB9'); // mov ecx, розмір масиву в байтах
+    put_number(c, element_size(c, kind) * length, 4);
     put2(c, b'\xF3', b'\xA4'); // rep movsb
 }
 
@@ -2815,6 +2832,26 @@ fn define(c: &mut C) {
     }
     expect(c, b'=');
     let from = find_local(c, c.start[c.at], c.span[c.at]);
+    if c.kind[c.at] == NAME && from < 256 && !c.by_reference[from]
+        && c.local_lengths[from] != 0 && mark(c, c.at + 1, b';') {
+        let source_kind = c.local_types[from];
+        let source_length = c.local_lengths[from];
+        need(c, kind, source_kind);
+        if annotated && want != source_length || !copyable(c, source_kind) {
+            refuse(c);
+        }
+        if c.failed {
+            return;
+        }
+        advance(c);
+        expect(c, b';');
+        if c.failed {
+            return;
+        }
+        let slot = declare(c, k, source_kind, source_length, false);
+        copy_array(c, from, slot, source_kind, source_length);
+        return;
+    }
     if c.kind[c.at] == NAME && from < 256 && !c.by_reference[from]
         && c.local_lengths[from] == 0 && c.local_types[from] >= STRUCT && !is_function_kind(c.local_types[from])
         && mark(c, c.at + 1, b';') {

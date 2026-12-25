@@ -707,6 +707,28 @@ fn main() {
 }
 """
 
+
+ARRAY_COPY = """#[derive(Clone, Copy)]
+struct Point {
+    x: u32,
+}
+fn main() {
+    let a = [1u32, 2u32];
+    let mut b = a;
+    b[0usize] = 9u32;
+    let flags = [true, false];
+    let flags_copy = flags;
+    let grid = [[3u32, 4], [5u32, 6]];
+    let mut grid_copy = grid;
+    grid_copy[1usize][0usize] = 7u32;
+    let points: [Point; 2] = [Point { x: 11u32 }, Point { x: 12u32 }];
+    let mut points_copy = points;
+    points_copy[1usize].x = 13u32;
+    println!("{} {} {} {} {} {} {} {}", a[0usize], b[0usize], flags[0usize], flags_copy[1usize],
+             grid[1usize][0usize], grid_copy[1usize][0usize], points[1usize].x, points_copy[1usize].x);
+}
+"""
+
 SIGNED_I64 = """fn main() {
     let value = 0i64 - 1i64;
     if value < 0i64 {
@@ -844,7 +866,7 @@ MUST_REFUSE = [
     ("друк посилання", 'fn main() { let x = 5u32; println!("{}", &x); }'),
     ("порівняння масивів", "fn main() { let a = [1u32; 3]; let b = [1u32; 3]; let s = a == b; }"),
     ("порівняння текстів", 'fn main() { let s = b"ab" == b"ab"; }'),
-    ("копія масиву", "fn main() { let a = [1u32; 3]; let b = a; }"),
+    ("переміщення масиву непереносимого запису", "struct S { x: u32 } fn main() { let a = [S { x: 1u32 }]; let b = a; }"),
     ("запис крізь &", "fn f(x: &u32) { *x = 5u32; } fn main() {}"),
     ("& у &mut", "fn f(x: &mut u32) {} fn g(y: &u32) { f(y); } fn main() {}"),
     ("u32 у u8", "fn main() { let x: u8 = 300u32; }"),
@@ -1158,8 +1180,8 @@ def own_compiler():
         if not compiler:
             report("компілятор ядром", "не компілюється: " + message.strip()[:300])
             return
-        code, out, err = core.run(compiler, b"fn main() { let a = [1u32; 2]; let b = a; }", timeout=60)
-        report("компілятор ядром відмовляє в тому, чого не вміє",
+        code, out, err = core.run(compiler, b"struct S { x: u32 } fn main() { let a = [S { x: 1u32 }]; let b = a; }", timeout=60)
+        report("компілятор ядром відмовляє у переміщенні масиву без Copy",
                "" if out.startswith(b"not yet supported, line 1") else repr(out[:100]))
         wrong = []
         for name, program in MUST_REFUSE:
@@ -1262,6 +1284,7 @@ def own_compiler():
         programs.append(("nested-struct", "", NESTED_STRUCT))
         programs.append(("list-structs", "", LIST_STRUCTS))
         programs.append(("nested-arrays", "", NESTED_ARRAYS))
+        programs.append(("array-copy", "", ARRAY_COPY))
         programs.append(("signed-i64", "", SIGNED_I64))
         programs.append(("signed-division", "", SIGNED_DIVISION))
         programs.append(("narrow", "", NARROW))
