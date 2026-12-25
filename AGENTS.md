@@ -20,6 +20,27 @@
 Власник вдячний за зроблену працю, але після [випадку 21.12.2026](https://github.com/juv4uk/wsm-desktop/blob/main/docs/audit/2026-12-21-second-law-review.md) насторожений. Довіру агент заслуговує ділом. [Чому так і повні правила](https://github.com/juv4uk/pravda/blob/master/docs/LICENSING-POLICY.md), [закони повністю](https://github.com/juv4uk/wsm-desktop/blob/main/AGENTS.md).
 <!-- OWNER-MAIN-COMMAND-20261223:END -->
 
+## Мова цього репозиторію — Anu · 25.12.2026
+
+Тут живе мова **Anu** (тека `anu/`): підмножина Rust за принципами Вірта, з власним компілятором `anu/compiler.anu`. Це не Lisp.
+
+Перш ніж писати на Anu чи судити про неї, прочитай опис, який мова дає сама про себе:
+
+```bash
+python anu/anu.py help
+```
+
+```bash
+python anu/anu.py check програма.anu   # лише перевірити
+python anu/anu.py програма.anu         # зібрати й запустити
+cargo build --release                  # компілятор Anu
+cargo test                             # усі проби Anu
+```
+
+Значення з процедури повертають лише через `return`. Пробні програми не лишай у корені та в `anu/core/`: там їх бере `cargo test`.
+
+Старий компілятор `cml` для SENS переїхав у [SENS, тека `compiler/`](https://github.com/juv4uk/sens/tree/main/compiler); тут він не збирається. Розділи нижче про cml, SENS, FPGA, swarm-node, WSL і Guix описують ту стару роботу. Закони власника, ліцензія, гілки й авторство чинні тут повністю.
+
 # ЛІЦЕНЗІЙНА ПОЛІТИКА — ОБОВ'ЯЗКОВО ДЛЯ АГЕНТІВ
 <!-- OWNER-VOLNOSTI-HISTORY-DIRECTIVE-20261220:BEGIN -->
 ## Обов'язкова сталість ВОЛЬНОСТЕЙ у всій Git-історії
@@ -192,6 +213,8 @@ typedef uintptr_t Value;
 Мета — не "вивчити мову X", а малими вертикальними зрізами повністю зрозуміти, як одна конкретна ідея проходить від задуму до фізичного втілення (біта в регістрі, гейта на кремнії, вузла в дереві коду). Генерувати можна багато — засвоювати варто малими, повністю зрозумілими кроками.
 
 ---
+> **Далі до наступного звернення — огляд старого `cml` (історія).** Для роботи над Anu він не потрібен: дивись «Мова цього репозиторію» вгорі.
+
 # AGENTS.md — ecosystem overview for agents working in this repo
 
 This repo (`cml`) is one of a coordinated ecosystem (four core repos —
