@@ -1,13 +1,8 @@
 name: Pratyahara quote barrier
 
+# Старий cml: перевіряється в SENS. Тут лише ручний запуск.
 on:
-  push:
-    branches:
-      - fix/225-pratyahara-quote-barrier
-  pull_request:
-    paths:
-      - "src/pratyahara.rs"
-      - ".github/workflows/pratyahara-quote-barrier.yml"
+  workflow_dispatch:
 
 jobs:
   focused:

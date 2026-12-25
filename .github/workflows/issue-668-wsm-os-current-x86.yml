@@ -1,16 +1,7 @@
 name: issue 668 current SENS to WSM x86 bridge
 
+# Старий cml: перевіряється в SENS. Тут лише ручний запуск.
 on:
-  push:
-    paths:
-      - "src/x86_freestanding.rs"
-      - "tests/wsm_os_current_x86_bridge_test.rs"
-      - ".github/workflows/issue-668-wsm-os-current-x86.yml"
-  pull_request:
-    paths:
-      - "src/x86_freestanding.rs"
-      - "tests/wsm_os_current_x86_bridge_test.rs"
-      - ".github/workflows/issue-668-wsm-os-current-x86.yml"
   workflow_dispatch:
 
 jobs:

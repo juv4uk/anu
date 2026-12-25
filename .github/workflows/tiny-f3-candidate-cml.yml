@@ -1,11 +1,8 @@
 name: Candidate tiny F3/T5 SENS to verified CML lowering
+# Старий cml: перевіряється в SENS. Тут лише ручний запуск.
 on:
-  push:
-    branches: [master]
-    paths:
-      - "tests/tiny_f3_to_cml_lowering_test.rs"
-      - ".github/workflows/tiny-f3-candidate-cml.yml"
   workflow_dispatch:
+
 permissions:
   contents: read
 jobs:

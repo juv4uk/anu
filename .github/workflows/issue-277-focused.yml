@@ -1,13 +1,8 @@
 name: Issue 277 focused FPGA no-Prim boundary
 
+# Старий cml: перевіряється в SENS. Тут лише ручний запуск.
 on:
-  pull_request:
-    paths:
-      - src/compiler.rs
-      - tests/compiler_test.rs
-      - tests/exhaustive_classification_test.rs
-      - tests/ir_classification_matrix_test.rs
-      - .github/workflows/issue-277-focused.yml
+  workflow_dispatch:
 
 jobs:
   focused:

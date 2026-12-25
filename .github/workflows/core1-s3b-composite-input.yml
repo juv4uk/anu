@@ -1,13 +1,8 @@
 name: Core1 S3b composite input witness
 
+# Старий cml: перевіряється в SENS. Тут лише ручний запуск.
 on:
-  pull_request:
-    paths:
-      - "src/witness_bridge.rs"
-      - "src/x86_freestanding_metadata.rs"
-      - "tests/core1_s3b_composite_input_test.rs"
-      - ".github/workflows/core1-s3b-composite-input.yml"
-      - "src/x86_freestanding.rs"
+  workflow_dispatch:
 
 jobs:
   core1-s3b-composite-input:

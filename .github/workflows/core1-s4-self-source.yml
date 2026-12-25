@@ -1,14 +1,8 @@
 name: Core1 S4 self-source RED witness
 
+# Старий cml: перевіряється в SENS. Тут лише ручний запуск.
 on:
-  pull_request:
-    paths:
-      - "tests/core1_s4_self_source_test.rs"
-      - ".github/workflows/core1-s4-self-source.yml"
-      - "src/witness_bridge.rs"
-      - "src/x86_freestanding.rs"
-      - "src/x86_freestanding_metadata.rs"
-      - "manifest.scm"
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

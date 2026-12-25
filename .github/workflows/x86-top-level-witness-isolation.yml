@@ -1,10 +1,7 @@
 name: X86 top-level witness isolation
 
+# Старий cml: перевіряється в SENS. Тут лише ручний запуск.
 on:
-  pull_request:
-    paths:
-      - "tests/x86_top_level_let_test.rs"
-      - ".github/workflows/x86-top-level-witness-isolation.yml"
   workflow_dispatch:
 
 jobs:

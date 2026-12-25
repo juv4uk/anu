@@ -1,11 +1,8 @@
 name: Issue 282 focused compute MAP REDUCE Sid8 baseline
 
+# Старий cml: перевіряється в SENS. Тут лише ручний запуск.
 on:
-  pull_request:
-    paths:
-      - build.rs
-      - tests/compute_analysis_test.rs
-      - .github/workflows/issue-282-focused.yml
+  workflow_dispatch:
 
 jobs:
   focused:

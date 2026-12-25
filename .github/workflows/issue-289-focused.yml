@@ -1,12 +1,8 @@
 name: Issue 289 exact Sid8 x86 multiplication
 
+# Старий cml: перевіряється в SENS. Тут лише ручний запуск.
 on:
-  pull_request:
-    paths:
-      - src/x86_freestanding.rs
-      - tests/direct_legacy_x86_mul_test.rs
-      - tests/utf8_decode_x86_replay_168_test.rs
-      - .github/workflows/issue-289-focused.yml
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

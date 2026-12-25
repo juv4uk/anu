@@ -1,12 +1,8 @@
 name: S3b native input boundary RED witness
 
+# Старий cml: перевіряється в SENS. Тут лише ручний запуск.
 on:
-  pull_request:
-    paths:
-      - "tests/s3b_native_input_boundary_test.rs"
-      - ".github/workflows/s3b-native-input-boundary.yml"
-      - "src/x86_freestanding.rs"
-      - "src/witness_bridge.rs"
+  workflow_dispatch:
 
 jobs:
   s3b-input-boundary:

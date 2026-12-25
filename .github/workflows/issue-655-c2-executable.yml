@@ -1,40 +1,8 @@
 name: Issue 655 C1 artifact to C2 executable + Nano-SENS K1
 
+# Старий cml: перевіряється в SENS. Тут лише ручний запуск.
 on:
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
-    paths:
-      - "external/sens"
-      - "upstream-revisions.lisp"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "build.rs"
-      - ".cargo/**"
-      - "src/**"
-      - "tests/observed_current_sens_export_drift_test.rs"
-      - "tests/semantic_export_slice1_test.rs"
-      - "scripts/nano-sens-rustc-dep-info-census.py"
-      - "contracts/machine-lowering-boundary.lisp"
-      - ".github/workflows/issue-630-c1-driver.yml"
-      - ".github/workflows/issue-648-selfhost-c2.yml"
-      - ".github/workflows/issue-655-c2-executable.yml"
   workflow_dispatch:
-  push:
-    branches: [master]
-    paths:
-      - "external/sens"
-      - "upstream-revisions.lisp"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "build.rs"
-      - ".cargo/**"
-      - "src/**"
-      - "tests/observed_current_sens_export_drift_test.rs"
-      - "scripts/nano-sens-rustc-dep-info-census.py"
-      - "contracts/machine-lowering-boundary.lisp"
-      - ".github/workflows/issue-630-c1-driver.yml"
-      - ".github/workflows/issue-648-selfhost-c2.yml"
-      - ".github/workflows/issue-655-c2-executable.yml"
 
 concurrency:
   # A unique group per commit prevents a later master push from replacing

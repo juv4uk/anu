@@ -8,9 +8,8 @@ name: GPU CUDA live (GTX 1050 Ti)
 # Правильність (CPU = GPU) — у кожному PR. Калібрування швидкості (crossover) —
 # лише на master і вручну: час на карті шумить, це не поріг для червоного.
 
+# Старий cml: перевіряється в SENS. Тут лише ручний запуск.
 on:
-  # One controlled CML GPU runner was restored by owner direction 2026-10-05.
-  # Keep the physical-GPU witness manual-only while the lane is requalified.
   workflow_dispatch:
 
 # Одна карта на 4 ГБ, кілька runner-процесів на машині: GPU-задачі — по одній.

@@ -1,10 +1,8 @@
 name: Issue 263 focused x86 LIR Sid8 identity
 
+# Старий cml: перевіряється в SENS. Тут лише ручний запуск.
 on:
-  pull_request:
-    paths:
-      - src/x86_lir.rs
-      - .github/workflows/issue-263-focused.yml
+  workflow_dispatch:
 
 jobs:
   focused:

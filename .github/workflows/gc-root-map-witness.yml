@@ -1,15 +1,7 @@
 name: GC root-map witness
 
+# Старий cml: перевіряється в SENS. Тут лише ручний запуск.
 on:
-  pull_request:
-    paths:
-      - "src/x86_freestanding.rs"
-      - "tests/gc_root_map_witness_test.rs"
-      - "tests/gc_root_map_wire_test.rs"
-      - "tests/gc_root_pc_reloc_test.rs"
-      - "src/x86_freestanding_metadata.rs"
-      - "tests/gc_allocator_census_test.rs"
-      - ".github/workflows/gc-root-map-witness.yml"
   workflow_dispatch:
 
 permissions:

@@ -1,15 +1,8 @@
 name: CML modern exact-domain transport candidate
+# Старий cml: перевіряється в SENS. Тут лише ручний запуск.
 on:
-  push:
-    branches: [master]
-    paths:
-      - "integration/current-sens-transport/**"
-      - "src/current_exact_optimizer.rs"
-      - "src/current_exact_model.rs"
-      - "src/core_profile.rs"
-      - "tests/core_profile_request_test.rs"
-      - ".github/workflows/current-sens-transport-candidate.yml"
   workflow_dispatch:
+
 permissions:
   contents: read
 jobs:

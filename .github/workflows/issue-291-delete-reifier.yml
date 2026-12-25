@@ -1,16 +1,8 @@
 name: Issue 291 delete legacy callable reifier
 
+# Старий cml: перевіряється в SENS. Тут лише ручний запуск.
 on:
-  pull_request:
-    paths:
-      - src/lower.rs
-      - src/build.rs
-      - tests/c_backend_test.rs
-      - tests/c_backend_conformance_test.rs
-      - tests/exact_q_mul_upstream_execution_test.rs
-      - tests/exact_rational_upstream_authority_test.rs
-      - manifest.scm
-      - .github/workflows/issue-291-delete-reifier.yml
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

@@ -1,16 +1,8 @@
 name: Sync sens language contract
 
+# Старий cml: перевіряється в SENS. Тут лише ручний запуск.
 on:
-  schedule:
-    - cron: "11 4 * * *"
-  workflow_dispatch: {}
-  # Any master update may consume SENS semantics, so refresh the pinned
-  # upstream authority instead of waiting for the daily cron.
-  push:
-    branches: [master]
-  # Every PR must prove that its compiler work is based on the exact pinned
-  # upstream SENS contract; semantic drift must fail before merge.
-  pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

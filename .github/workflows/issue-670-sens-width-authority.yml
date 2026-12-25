@@ -1,23 +1,8 @@
 name: issue-670-sens-width-authority
 
+# Старий cml: перевіряється в SENS. Тут лише ручний запуск.
 on:
-  pull_request:
-    paths:
-      - "external/sens"
-      - "upstream-revisions.lisp"
-      - "src/sens_compiler_export.rs"
-      - "tests/sens_width_authority_consumer_test.rs"
-      - ".github/scripts/check-sens-width-authority.py"
-      - ".github/workflows/issue-670-sens-width-authority.yml"
-  push:
-    branches: [master]
-    paths:
-      - "external/sens"
-      - "upstream-revisions.lisp"
-      - "src/sens_compiler_export.rs"
-      - "tests/sens_width_authority_consumer_test.rs"
-      - ".github/scripts/check-sens-width-authority.py"
-      - ".github/workflows/issue-670-sens-width-authority.yml"
+  workflow_dispatch:
 
 jobs:
   focused:

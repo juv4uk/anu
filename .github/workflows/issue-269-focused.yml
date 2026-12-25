@@ -2,11 +2,9 @@ name: Issue 269 focused numeric specialization Sid8
 
 # Re-run on current head after rustfmt debt repair.
 
+# Старий cml: перевіряється в SENS. Тут лише ручний запуск.
 on:
-  pull_request:
-    paths:
-      - src/numeric_specialization.rs
-      - .github/workflows/issue-269-focused.yml
+  workflow_dispatch:
 
 jobs:
   focused:

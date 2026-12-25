@@ -1,13 +1,8 @@
 name: Issue 449 real SENS oracle import
 
+# Старий cml: перевіряється в SENS. Тут лише ручний запуск.
 on:
-  pull_request:
-    paths:
-      - upstream-revisions.lisp
-      - scripts/check-sens-execution-conformance.py
-      - scripts/test-sens-execution-conformance-adapter.py
-      - .github/workflows/ci.yml
-      - .github/workflows/issue-449-real-oracle-import.yml
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

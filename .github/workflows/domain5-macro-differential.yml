@@ -1,22 +1,8 @@
 name: D5 macro differential
 
+# Старий cml: перевіряється в SENS. Тут лише ручний запуск.
 on:
-  pull_request:
-    branches: [master]
-    paths:
-      - "macros.lisp"
-      - "tests/domain5_macro_differential_test.rs"
-      - "contracts/cml-operations.lisp"
-      - "manifest.scm"
-      - ".github/workflows/domain5-macro-differential.yml"
-  push:
-    branches: [master]
-    paths:
-      - "macros.lisp"
-      - "tests/domain5_macro_differential_test.rs"
-      - "contracts/cml-operations.lisp"
-      - "manifest.scm"
-      - ".github/workflows/domain5-macro-differential.yml"
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

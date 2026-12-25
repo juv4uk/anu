@@ -1,12 +1,8 @@
 name: Issue 394 compute fixture health
 
+# Старий cml: перевіряється в SENS. Тут лише ручний запуск.
 on:
-  pull_request:
-    paths:
-      - tests/cpu_compute_differential_test.rs
-      - tests/cpu_parallel_compute_backend_test.rs
-      - tests/gpu_wgsl_test.rs
-      - .github/workflows/issue-394-compute-fixtures.yml
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

@@ -1,11 +1,8 @@
 name: Issue 291 standard lowering SID8 guard
 
+# Старий cml: перевіряється в SENS. Тут лише ручний запуск.
 on:
-  pull_request:
-    paths:
-      - tests/legacy_standard_lowering_guard_test.rs
-      - src/lower.rs
-      - .github/workflows/issue-291-focused.yml
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

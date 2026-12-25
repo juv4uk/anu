@@ -1,19 +1,9 @@
 name: Issue 630 executable C1 driver
 # canonical #630 driver gate; prerequisite audits are manual-only.
 
+# Старий cml: перевіряється в SENS. Тут лише ручний запуск.
 on:
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
-    paths:
-      - "external/sens"
-      - "upstream-revisions.lisp"
-      - "src/c1_driver_runtime.rs"
-      - "src/c_backend.rs"
-      - "src/sens_c1_artifact.rs"
-      - "src/sens_current_lowering.rs"
-      - "src/sens_rich_bridge.rs"
-      - "tests/current_sens_c0_lowering_test.rs"
-      - ".github/workflows/issue-630-c1-driver.yml"
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

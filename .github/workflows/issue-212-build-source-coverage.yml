@@ -1,16 +1,7 @@
 name: Issue 212 build-source coverage truth
 
+# Старий cml: перевіряється в SENS. Тут лише ручний запуск.
 on:
-  pull_request:
-    paths:
-      - "build.rs"
-      - "src/coverage.rs"
-      - "src/bin/cml-coverage.rs"
-      - "tests/coverage_ledger_test.rs"
-      - "tests/coverage_report_cli_test.rs"
-      - "tests/coverage_x86_canon_reconciliation_test.rs"
-      - "tests/coverage_x86_fixnum_limit_test.rs"
-      - ".github/workflows/issue-212-build-source-coverage.yml"
   workflow_dispatch:
 
 permissions:

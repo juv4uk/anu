@@ -1,10 +1,8 @@
 name: Issue 79 historical my-lisp UTF-8 stage profile
 
+# Старий cml: перевіряється в SENS. Тут лише ручний запуск.
 on:
-  pull_request:
-    paths:
-      - benchmarks/observed-my-lisp-utf8-stage-probe/**
-      - .github/workflows/issue-79-observed-utf8-stage-profile.yml
+  workflow_dispatch:
 
 # This exact SHA is an immutable workload measurement snapshot. It must not
 # be confused with #84's active observed-current channel.

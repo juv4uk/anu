@@ -1,29 +1,8 @@
 name: Issue 648 C1 to C2 fixed-point witness
 
+# Старий cml: перевіряється в SENS. Тут лише ручний запуск.
 on:
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
-    paths:
-      - "external/sens"
-      - "upstream-revisions.lisp"
-      - "src/c1_driver_runtime.rs"
-      - "src/c_backend.rs"
-      - "src/sens_c1_artifact.rs"
-      - "src/sens_current_lowering.rs"
-      - "src/sens_rich_bridge.rs"
-      - ".github/workflows/issue-648-selfhost-c2.yml"
   workflow_dispatch:
-  push:
-    branches: [master]
-    paths:
-      - "external/sens"
-      - "upstream-revisions.lisp"
-      - "src/c1_driver_runtime.rs"
-      - "src/c_backend.rs"
-      - "src/sens_c1_artifact.rs"
-      - "src/sens_current_lowering.rs"
-      - "src/sens_rich_bridge.rs"
-      - ".github/workflows/issue-648-selfhost-c2.yml"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

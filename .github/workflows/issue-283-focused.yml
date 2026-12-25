@@ -1,13 +1,8 @@
 name: Issue 283 registry-driven callable identity
 
+# Старий cml: перевіряється в SENS. Тут лише ручний запуск.
 on:
-  pull_request:
-    paths:
-      - build.rs
-      - src/canon.rs
-      - tests/registry_driven_canon_callables_test.rs
-      - tests/compute_analysis_test.rs
-      - .github/workflows/issue-283-focused.yml
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

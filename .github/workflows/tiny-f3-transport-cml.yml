@@ -1,11 +1,8 @@
 name: Candidate SENS tiny F3 and T5 exact transport in CML checkout
+# Старий cml: перевіряється в SENS. Тут лише ручний запуск.
 on:
-  push:
-    branches: [master]
-    paths:
-      - "tests/tiny_f3_to_cml_lowering_test.rs"
-      - ".github/workflows/tiny-f3-transport-cml.yml"
   workflow_dispatch:
+
 permissions:
   contents: read
 jobs:

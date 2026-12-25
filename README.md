@@ -70,6 +70,9 @@ python anu/anu.py anu/core/01-variables.anu
 
 [Що гарантовано і чому доводиться вірити](anu/MEZHI.md).
 
+З кореня репозиторію `cargo build --release` збирає компілятор Anu, а `cargo test`
+запускає всі його проби (потрібні Python і `rustc`).
+
 Стан: дослідна чернетка. Тести й порівняння двох перевірників - це перевірки, а не
 доведення всієї мови. Докладно: [CORE.md](anu/CORE.md),
 [ADR-007](docs/decisions/2026-12-23-rattle-core-subset.md),
@@ -81,7 +84,8 @@ python anu/anu.py anu/core/01-variables.anu
 22 грудня 2026 разом з усією історією переїхав у
 [SENS, тека `compiler/`](https://github.com/juv4uk/sens/tree/main/compiler). Там
 він і живе далі. Тут лишилися його код та [стара сторінка](docs/CML.md), бо на
-них ще посилаються інші репозиторії. Цей репозиторій раніше звався `juv4uk/cml`;
+них ще посилаються інші репозиторії; тут він уже не збирається й сам не
+перевіряється (опис старої збірки - `Cargo.cml.toml`). Цей репозиторій раніше звався `juv4uk/cml`;
 тепер його справа - Anu.
 
 ## English
@@ -96,6 +100,9 @@ Anu is a subset of Rust designed on Wirth's principles: every Anu program is a
 Rust program. One thing has one way to be written, nothing happens silently, and
 the language describes itself (`python anu/anu.py help`).
 
+From the repository root `cargo build --release` builds the Anu compiler and
+`cargo test` runs all its tests (Python and `rustc` are needed).
+
 A refusal names the line and column, shows the line and says what to write
 instead. Overflow, division by zero and out-of-bounds access stop the program.
 Overflow stops it when `anu` or `compiler.anu` builds the program; with plain `rustc -O`
@@ -108,7 +115,8 @@ separate language, Apache-2.0). A proof covers only what the `assert!`s say;
 moved, with its whole history, to
 [SENS, folder `compiler/`](https://github.com/juv4uk/sens/tree/main/compiler) on
 22 December 2026, and lives on there. Its code and [old page](docs/CML.md) remain
-here because other repositories still refer to them. This repository was
+here because other repositories still refer to them; it is no longer built or
+checked automatically here. This repository was
 previously named `juv4uk/cml`; it is now about Anu.
 
 ## Ліцензія та походження

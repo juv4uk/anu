@@ -1,22 +1,8 @@
 name: GPU SENS compiler export consumer
 
+# Старий cml: перевіряється в SENS. Тут лише ручний запуск.
 on:
   workflow_dispatch:
-  push:
-    branches: [master]
-    paths:
-      - "src/sens_compiler_export.rs"
-      - "tests/sens_compiler_export_consumer_test.rs"
-      - "tests/observed_current_sens_export_drift_test.rs"
-      - "tests/upstream_revision_channels_test.rs"
-      - ".github/workflows/issue-620-sens-export-consumer.yml"
-  pull_request:
-    paths:
-      - "src/sens_compiler_export.rs"
-      - "tests/sens_compiler_export_consumer_test.rs"
-      - "tests/observed_current_sens_export_drift_test.rs"
-      - "tests/upstream_revision_channels_test.rs"
-      - ".github/workflows/issue-620-sens-export-consumer.yml"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

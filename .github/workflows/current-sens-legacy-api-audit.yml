@@ -1,25 +1,8 @@
 name: Current SENS candidate - CML legacy API diagnostic audit (not a release)
+# Старий cml: перевіряється в SENS. Тут лише ручний запуск.
 on:
-  push:
-    branches: [master]
-    paths:
-      - "src/core_profile.rs"
-      - "src/ast.rs"
-      - "src/current_exact_model.rs"
-      - "src/current_exact_optimizer.rs"
-      - "integration/current-sens-transport/src/modern_ir.rs"
-      - "src/ir.rs"
-      - "src/lower.rs"
-      - "src/coverage.rs"
-      - "src/bin/cml-coverage.rs"
-      - "src/x86_lir.rs"
-      - "src/native_baseline.rs"
-      - "tests/native_perf_baseline_test.rs"
-      - "src/numeric_specialization.rs"
-      - "build.rs"
-      - "tests/core_profile_request_test.rs"
-      - ".github/workflows/current-sens-legacy-api-audit.yml"
   workflow_dispatch:
+
 permissions:
   contents: read
 jobs:

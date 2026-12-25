@@ -1,11 +1,8 @@
 name: Issue 279 focused compute CONS Sid8 effect
 
+# Старий cml: перевіряється в SENS. Тут лише ручний запуск.
 on:
-  pull_request:
-    paths:
-      - src/compute.rs
-      - tests/compute_analysis_test.rs
-      - .github/workflows/issue-279-focused.yml
+  workflow_dispatch:
 
 jobs:
   focused:

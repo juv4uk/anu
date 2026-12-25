@@ -1,20 +1,8 @@
 name: Issue 494 exact D3 compiler vertical
 
+# Старий cml: перевіряється в SENS. Тут лише ручний запуск.
 on:
-  pull_request:
-    branches: [master]
-    paths:
-      - "src/ast.rs"
-      - "src/lib.rs"
-      - "src/lower.rs"
-      - "src/macros.rs"
-      - "src/parser.rs"
-      - "src/sens_domain_bridge.rs"
-      - "src/sens_slot_bridge.rs"
-      - "tests/domain_bridge_slot_vertical_494_test.rs"
-      - "external/sens"
-      - "upstream-revisions.lisp"
-      - ".github/workflows/issue-494-focused.yml"
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

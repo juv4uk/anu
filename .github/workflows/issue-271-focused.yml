@@ -1,12 +1,8 @@
 name: Issue 271 focused x86 mod Sid8 identity
 
+# Старий cml: перевіряється в SENS. Тут лише ручний запуск.
 on:
-  pull_request:
-    paths:
-      - src/x86_freestanding.rs
-      - tests/exact_q_mod_admission_test.rs
-      - tests/exact_q_mod_x86_low3_parity_test.rs
-      - .github/workflows/issue-271-focused.yml
+  workflow_dispatch:
 
 jobs:
   focused:

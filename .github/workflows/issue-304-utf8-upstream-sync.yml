@@ -1,11 +1,8 @@
 name: Issue 304 repaired upstream UTF-8 closure
 
+# Старий cml: перевіряється в SENS. Тут лише ручний запуск.
 on:
-  pull_request:
-    paths:
-      - external/sens
-      - tests/utf8_decode_x86_replay_168_test.rs
-      - .github/workflows/issue-304-utf8-upstream-sync.yml
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

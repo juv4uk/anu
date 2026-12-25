@@ -1,8 +1,7 @@
 name: GPU runner worker live
 
+# Старий cml: перевіряється в SENS. Тут лише ручний запуск.
 on:
-  # One controlled CML GPU runner was restored by owner direction 2026-10-05.
-  # Keep physical-GPU execution manual-only while the lane is being requalified.
   workflow_dispatch:
 
 concurrency:

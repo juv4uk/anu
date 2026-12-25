@@ -1,11 +1,7 @@
 name: Issue 190 LIST callable admission
 
+# Старий cml: перевіряється в SENS. Тут лише ручний запуск.
 on:
-  pull_request:
-    paths:
-      - "build.rs"
-      - "tests/registry_driven_canon_callables_test.rs"
-      - ".github/workflows/issue-190-list-callable-admission.yml"
   workflow_dispatch:
 
 concurrency:

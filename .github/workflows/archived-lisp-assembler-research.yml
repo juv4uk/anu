@@ -1,14 +1,7 @@
 name: Archived Lisp assembler research provenance
 
+# Старий cml: перевіряється в SENS. Тут лише ручний запуск.
 on:
-  pull_request:
-    paths:
-      - "docs/research/lisp-assembler-comparative-notes.md"
-      - ".github/workflows/archived-lisp-assembler-research.yml"
-  push:
-    paths:
-      - "docs/research/lisp-assembler-comparative-notes.md"
-      - ".github/workflows/archived-lisp-assembler-research.yml"
   workflow_dispatch:
 
 permissions:

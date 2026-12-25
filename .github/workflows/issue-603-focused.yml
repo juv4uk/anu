@@ -1,13 +1,8 @@
 name: Issue 603 GPU admission lease
 
+# Старий cml: перевіряється в SENS. Тут лише ручний запуск.
 on:
-  pull_request:
-    branches: [master]
-    paths:
-      - "src/gpu_admission.rs"
-      - "src/bin/cml-gpu-worker.rs"
-      - "tests/gpu_admission_contention_test.rs"
-      - ".github/workflows/issue-603-focused.yml"
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
