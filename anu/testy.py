@@ -698,6 +698,8 @@ SIGNED_DIVISION = """fn main() {
 
 # Програми, які rustc приймає, а compiler.anu мовчки зібрав би інакше: мусить відмовити.
 MUST_REFUSE = [
+    ("пропущене поле запису", "struct S { x: u32, y: u32 } fn main() { let s = S { x: 1u32 }; }"),
+    ("повторене поле запису", "struct S { x: u32 } fn main() { let s = S { x: 1u32, x: 2u32 }; }"),
     ("запис як число в полі", "struct S { a: u32 } fn f() -> S { return S { a: 1u32 }; } fn main() { let t = S { a: f() }; }"),
     ("інший запис у return", "struct A { x: u32 } struct B { x: u32 } fn f() -> A { return B { x: 1u32 }; } fn main() {}"),
     ("запис аргументом значенням", "struct S { a: u32 } fn f() -> S { return S { a: 1u32 }; } fn g(x: u32) {} fn main() { g(f()); }"),
