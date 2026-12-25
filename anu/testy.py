@@ -638,6 +638,24 @@ fn main() {
 }
 """
 
+# Число без суфікса, а тип дає виклик процедури: s = f();
+INFERRED_CALL = """fn two() -> u32 {
+    return 2u32;
+}
+fn twice(x: u32) -> u32 {
+    return x * 2u32;
+}
+fn main() {
+    let mut s = 0;
+    s = two();
+    println!("{}", s);
+    let mut t = 0;
+    t = twice(21);
+    t += 1u32;
+    println!("{}", t);
+}
+"""
+
 # Вузькі числа: знак, межі, мінус, From, запис значенням із виклику в аргументах.
 NARROW = """#[derive(Clone, Copy)]
 struct P {
@@ -1126,6 +1144,7 @@ def own_compiler():
                 ("u16-sub", "overflow", "let a = 1u16; println!(\"{}\", a - 2u16);")):
             programs.append((name, word, "fn main() {\n    " + body + "\n}\n"))
         programs.append(("inferred", "", INFERRED))
+        programs.append(("inferred-call", "", INFERRED_CALL))
         for name, sign in (("min-divide", "/"), ("min-remainder", "%")):
             programs.append((name, "overflow", "fn main() {\n    let min = 0i64 - 9223372036854775807i64 - 1i64;\n"
                              f"    let m = 0i64 - 1i64;\n    println!(\"{{}}\", min {sign} m);\n}}\n"))

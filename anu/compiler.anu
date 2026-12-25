@@ -2443,6 +2443,11 @@ fn named_type(c: &C, j: usize) -> u32 {
     }
     let slot = find_local(c, c.start[j], c.span[j]);
     if slot == 256 {
+        // s = f(); - тип із результату процедури
+        let f = find_function(c, j);
+        if f < c.function_count && mark(c, j + 1, b'(') {
+            return c.results[f];
+        }
         return ANY;
     }
     let whole = mark(c, j + 1, b';') && c.local_lengths[slot] == 0 && !c.by_reference[slot];
