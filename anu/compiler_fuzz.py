@@ -127,7 +127,7 @@ class Program:
         if choice < 0.2:
             name = self.fresh("v")
             if self.r.random() < 0.2:
-                line = f"{pad}let mut {name} = {self.truth(scope)};"
+                line = f"{pad}let mut {name}: bool = {self.truth(scope)};"
                 scope["vars"].append((name, "bool", True))
             else:
                 line = f"{pad}let mut {name}: {kind} = {self.number(scope, kind)};"
@@ -175,7 +175,7 @@ class Program:
                 lines += [f"{pad}}} else {{"] + self.block(scope, depth + 1, indent + 1)
             return lines + [f"{pad}}}"]
         if choice < 0.8 and depth < 2:
-            name = self.fresh("i")
+            name = self.fresh("idx")
             body = self.block(scope, depth + 1, indent + 1)
             scope["vars"].append((name, "usize", False))
             return ([f"{pad}let mut {name} = 0usize;", f"{pad}while {name} < {self.r.randint(1, 4)}usize {{"]
