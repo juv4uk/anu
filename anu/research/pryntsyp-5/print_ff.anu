@@ -1,0 +1,4 @@
+// Print 255 as FF
+fn main() {
+    println!("FF");
+}

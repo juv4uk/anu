@@ -1,0 +1,34 @@
+// Longest word in input
+use system::read_stdin;
+
+fn is_space(c: u8) -> bool {
+    return c == b' ' || c == b'\n' || c == b'\t' || c == b'\r';
+}
+
+fn main() {
+    let mut text = [0u8; 262144];
+    let n = read_stdin(&mut text);
+    let mut longest_len: usize = 0;
+    let mut current_len: usize = 0;
+    let mut i = 0usize;
+
+    while i < n {
+        let c = text[i];
+        if is_space(c) {
+            if current_len > longest_len {
+                longest_len = current_len;
+            }
+            current_len = 0;
+        } else {
+            current_len += 1;
+        }
+        i += 1;
+    }
+    // check last word
+    if current_len > longest_len {
+        longest_len = current_len;
+    }
+
+    // print result
+    println!("longest: {}", longest_len);
+}

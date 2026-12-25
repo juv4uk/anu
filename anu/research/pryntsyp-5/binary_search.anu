@@ -1,0 +1,67 @@
+// Binary search in sorted numbers
+use system::read_stdin;
+
+fn is_space(c: u8) -> bool {
+    return c == b' ' || c == b'\n' || c == b'\t' || c == b'\r';
+}
+
+fn main() {
+    let mut text = [0u8; 262144];
+    let n = read_stdin(&mut text);
+    
+    // Parse first number as key
+    let mut key: u32 = 0;
+    let mut i = 0usize;
+    while i < n && text[i] >= b'0' && text[i] <= b'9' {
+        key = key * 10 + u32::from(text[i] - b'0');
+        i += 1;
+    }
+    
+    // Skip spaces
+    while i < n && is_space(text[i]) {
+        i += 1;
+    }
+    
+    // Parse sorted numbers
+    let mut numbers: [u32; 64] = [0; 64];
+    let mut count: usize = 0;
+    while i < n && count < 64 {
+        let mut num: u32 = 0;
+        let mut started = false;
+        while i < n && text[i] >= b'0' && text[i] <= b'9' {
+            started = true;
+            num = num * 10 + u32::from(text[i] - b'0');
+            i += 1;
+        }
+        if started {
+            numbers[count] = num;
+            count += 1;
+            // skip spaces after number
+            while i < n && is_space(text[i]) {
+                i += 1;
+            }
+        }
+    }
+    
+    // Binary search
+    let mut left: usize = 0;
+    let mut right: usize = count - 1;
+    let mut found = false;
+    while left <= right {
+        let mid: usize = (left + right) / 2;
+        if numbers[mid] == key {
+            found = true;
+        }
+        if !found && numbers[mid] < key {
+            left = mid + 1;
+        } else if !found && numbers[mid] > key {
+            right = mid - 1;
+        }
+    }
+    
+    if found {
+        println!("found: {}", key);
+    } else {
+        println!("not found: {}", key);
+    }
+}
