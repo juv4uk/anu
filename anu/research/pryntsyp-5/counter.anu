@@ -1,0 +1,33 @@
+// Count lines, words, and bytes from standard input
+use system::read_stdin;
+
+fn is_space(c: u8) -> bool {
+    return c == b' ' || c == b'\n' || c == b'\t' || c == b'\r';
+}
+
+fn main() {
+    let mut text = [0u8; 65536];
+    let n = read_stdin(&mut text);
+    let mut lines = 0usize;
+    let mut words = 0usize;
+    let mut in_word = false;
+    let mut i = 0usize;
+    while i < n {
+        let c = text[i];
+        if c == b'\n' {
+            lines += 1;
+        }
+        if is_space(c) {
+            in_word = false;
+        } else if !in_word {
+            in_word = true;
+            words += 1;
+        }
+        i += 1;
+    }
+    // a last line without a newline is a line too
+    if n > 0 && text[n - 1] != b'\n' {
+        lines += 1;
+    }
+    println!("lines: {lines}, words: {words}, bytes: {n}");
+}
