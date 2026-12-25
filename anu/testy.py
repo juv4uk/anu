@@ -254,7 +254,7 @@ def behaviour():
     paths = sorted(glob.glob(os.path.join(HERE, "semantics", "*.anu")) + glob.glob(os.path.join(HERE, "core", "[01]*.anu")))
     for path in paths:
         name = rel(path)
-        if name.endswith(("09-checker.anu", "15-compiler.anu")):
+        if name.endswith("09-checker.anu"):
             continue
         text = read(path)
         stdin = "".join(marks(text, "ввід"))
@@ -465,16 +465,50 @@ def linux_runner(folder):
     return None
 
 
+def self_hosting(compiler, source, folder):
+    """Зібраний anuc має зібрати власний вихідний файл ще раз."""
+    runner = linux_runner(folder)
+    if runner is None:
+        print("пропущено самозбірку: нема Linux (на Windows - WSL)")
+        return
+
+    code, first, err = core.run(compiler, source.encode(), timeout=60)
+    if code or not first.startswith(b"\x7fELF"):
+        detail = err or first[:200].decode("utf-8", "replace")
+        report("anuc збирає себе", "перше покоління не є ELF: " + detail)
+        return
+
+    stage1 = os.path.join(folder, "anuc-stage1")
+    with open(stage1, "wb") as target:
+        target.write(first)
+    os.chmod(stage1, 0o755)
+    if runner:
+        stage1 = "/mnt/" + stage1[0].lower() + stage1[2:].replace("\\", "/")
+    done = subprocess.run(runner + [stage1], input=source.encode(), capture_output=True, timeout=60)
+    if done.returncode or not done.stdout.startswith(b"\x7fELF"):
+        detail = done.stderr.decode("utf-8", "replace") or repr(done.stdout[:200])
+        report("anuc збирає себе", "згенерований anuc не зібрав власний файл: " + detail[:300])
+        return
+    report("anuc збирає себе", "")
+
+
 def own_compiler():
-    """core/15-compiler.anu пише програму x86-64; вона мусить поводитися, як зібрана компілятором Rust."""
+    """anuc.anu пише програму x86-64; вона мусить поводитися, як зібрана компілятором Rust."""
     with tempfile.TemporaryDirectory() as folder:
-        compiler, message = core.build(read(os.path.join(HERE, "core", "15-compiler.anu")), folder)
+        source = read(os.path.join(HERE, "anuc.anu"))
+        try:
+            Parser(source).program()
+            report("anuc написаний у межах ядра", "")
+        except Outside as error:
+            report("anuc написаний у межах ядра", str(error))
+        compiler, message = core.build(source, folder)
         if not compiler:
             report("компілятор ядром", "не компілюється: " + message.strip()[:300])
             return
         code, out, err = core.run(compiler, b"fn main() { let x = 1u64; }", timeout=60)
         report("компілятор ядром відмовляє в тому, чого не вміє",
                "" if out.startswith(b"not yet supported, line 1") else repr(out[:100]))
+        self_hosting(compiler, source, folder)
         runner = linux_runner(folder)
 
         def both(name, source):
