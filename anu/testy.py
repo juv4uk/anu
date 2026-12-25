@@ -594,6 +594,14 @@ fn main() {
 
 # Програми, які rustc приймає, а compiler.anu мовчки зібрав би інакше: мусить відмовити.
 MUST_REFUSE = [
+    ("присвоєння без mut", "fn main() { let x = 1u32; x = 2u32; }"),
+    ("+= без mut", "fn main() { let x = 1u32; x += 2u32; }"),
+    ("елемент масиву без mut", "fn main() { let a = [1u32; 3]; a[0usize] = 2u32; }"),
+    ("поле запису без mut", "struct S { a: u32 } fn main() { let s = S { a: 1u32 }; s.a = 2u32; }"),
+    ("запис через &", "struct S { a: u32 } fn f(s: &S) { s.a = 2u32; } fn main() {}"),
+    ("&mut від змінної без mut", "struct S { a: u32 } fn f(s: &mut S) { } fn main() { let s = S { a: 1u32 }; f(&mut s); }"),
+    ("&mut від параметра-посилання", "struct S { a: u32 } fn f(s: &mut S) { } fn g(s: &mut S) { f(&mut s); } fn main() {}"),
+    ("присвоєння сталій", "const N: u32 = 1; fn main() { N = 2u32; }"),
     ("! на числі", "fn main() { let x = 5u32; let y = !x; }"),
     ("посилання в змінній", "fn main() { let x = 5u32; let r = &x; }"),
     ("друк посилання", 'fn main() { let x = 5u32; println!("{}", &x); }'),

@@ -59,6 +59,9 @@ struct C {
     local_types: [u32; 256],
     local_lengths: [u32; 256],
     by_reference: [bool; 256],
+    // чи можна в змінну писати: let mut або параметр &mut
+    writable: [bool; 256],
+    mutable_next: bool,
     offsets: [u32; 256],
     local_count: usize,
     used: u32,
@@ -675,6 +678,7 @@ fn declare(c: &mut C, k: usize, kind: u32, length: u32, reference: bool) -> usiz
     c.local_types[slot] = kind;
     c.local_lengths[slot] = length;
     c.by_reference[slot] = reference;
+    c.writable[slot] = c.mutable_next;
     c.offsets[slot] = c.used;
     c.local_count += 1;
     return slot;
@@ -1026,15 +1030,29 @@ fn text_value(c: &mut C) -> u32 {
 }
 
 // Адреса аргументу: &місце, &mut місце або &b"...".
+fn need_writable(c: &mut C, k: usize, through: bool) {
+    let slot = find_local(c, c.start[k], c.span[k]);
+    if slot == 256 {
+        refuse(c);
+    } else if !c.writable[slot] || (!through && c.by_reference[slot]) {
+        refuse(c);
+    }
+}
+
 fn borrow(c: &mut C) -> u32 {
     expect(c, b'&');
-    if is(c, b"mut     ", 3) {
+    let mutable = is(c, b"mut     ", 3);
+    if mutable {
         advance(c);
     }
     if c.kind[c.at] == BYTES {
         return text_value(c);
     }
     let k = name(c);
+    // &mut бере лише змінну з let mut
+    if mutable {
+        need_writable(c, k, false);
+    }
     place(c, k);
     return ADDRESS;
 }
@@ -1546,10 +1564,12 @@ fn define_struct(c: &mut C, k: usize) {
 // let x: T = вираз; або let a = [вираз; N];
 fn define(c: &mut C) {
     advance(c);
-    if is(c, b"mut     ", 3) {
+    let mutable = is(c, b"mut     ", 3);
+    if mutable {
         advance(c);
     }
     let k = name(c);
+    c.mutable_next = mutable;
     let mut kind = ANY;
     if sign(c, b':') {
         advance(c);
@@ -1630,6 +1650,8 @@ fn assignment(c: &mut C, k: usize) {
     let end = c.at;
     c.at = start;
     place(c, k);
+    // присвоєння без mut rustc відхилив би
+    need_writable(c, k, true);
     let kind = c.type_kind;
     if c.type_length != 0 || kind >= STRUCT || !(sign(c, b'=') || double(c, b'+', b'=') || double(c, b'-', b'=')) {
         refuse(c);
@@ -1768,10 +1790,12 @@ fn function(c: &mut C) {
         let parameter = name(c);
         expect(c, b':');
         let reference = sign(c, b'&');
+        c.mutable_next = false;
         if reference {
             advance(c);
             if is(c, b"mut     ", 3) {
                 advance(c);
+                c.mutable_next = true;
             }
         }
         read_type(c);
@@ -2035,6 +2059,8 @@ fn main() {
         local_types: [0u32; 256],
         local_lengths: [0u32; 256],
         by_reference: [false; 256],
+        writable: [false; 256],
+        mutable_next: false,
         offsets: [0u32; 256],
         local_count: 0,
         used: 0,
