@@ -261,8 +261,6 @@ def translate(source, found=None, unwitnessed=None, proved=None):
         if tokens[i + 1][0] == "main":
             edits.append((tokens[first][1], tokens[end][1] + 1, ""))
             continue
-        if proved is not None:
-            proved.append(tokens[i + 1][0])
         unsigned = {tokens[k][0] for k in range(i + 3, body - 2)
                     if tokens[k + 1][0] == ":" and re.fullmatch(r"u(8|16|32|64|size)", tokens[k + 2][0])}
         requires, j, conditions = "", body + 1, []
@@ -277,6 +275,9 @@ def translate(source, found=None, unwitnessed=None, proved=None):
         if tokens[body - 2][0] == "->" and re.fullmatch(r"u(8|16|32|64|size)", tokens[body - 1][0]):
             unsigned |= {"result"}
         requires += "".join(f"    ensures {{ {clause} }}\n" for clause in promises(source, tokens, j, end, unsigned))
+        if proved is not None:  # те, що справді піде доказувачу: перекладач ми беремо на віру
+            said = "; ".join(f"{kind} {what}" for kind, what in re.findall(r"(requires|ensures) \{ (.*) \}", requires))
+            proved.append(f"{tokens[i + 1][0]}: {said or 'лише без паніки й завершується'}")
         if conditions and unwitnessed is not None:
             types, plain = parameters(source, source[tokens[i + 2][1]:tokens[body][1]], conditions)
             if witness(plain, types, constants) is None:
@@ -299,13 +300,14 @@ def write(path, text):
 
 
 def main():
+    sys.stdout.reconfigure(encoding="utf-8")  # у контрактах є ≤, якого не знає cp1251
     for path in sorted(glob.glob(os.path.join(HERE, "verify", "*", "core.anu"))):
         folder = os.path.dirname(path)
         name = os.path.basename(folder)
         found, unwitnessed, proved = {}, [], []
         write(os.path.join(folder, "src", "lib.rt"), translate(assemble(path)[0], found, unwitnessed, proved))
         # вирок стосується лише цих процедур: fn main у крейт не потрапляє
-        write(os.path.join(folder, "procedures"), ", ".join(proved) + "\n")
+        write(os.path.join(folder, "procedures"), "<br>".join(p.replace("|", "\\|") for p in proved) + "\n")
         mark = os.path.join(folder, "no_witness")
         if unwitnessed:
             write(mark, "".join(f"{f}\n" for f in unwitnessed))
@@ -320,7 +322,7 @@ def main():
         write(os.path.join(folder, "BUILD.bazel"),
               f'load("//bazel:rules.bzl", "rattle_library")\n\nrattle_library(\n    name = "{name}",\n)\n')
         write(os.path.join(folder, "proofs", "Lib.antt"), LEMMAS)
-        print(f"перекладено {name}: доводяться {', '.join(proved)}; main не доводиться")
+        print(f"перекладено {name} (main не доводиться)" + "".join(f"\n    {p}" for p in proved))
 
 
 if __name__ == "__main__":

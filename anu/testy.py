@@ -69,6 +69,11 @@ def witnesses():
         report("свідок " + " ; ".join(conditions), "" if got == expected else f"чекали {expected}, маємо {got}")
     types, plain = dokaz.parameters("struct V { a: u32, b: u32 }", "(v: &mut V)", ["v.a <= v.b"])
     report("свідок для полів запису", "" if dokaz.witness(plain, types) else "нема свідка для v.a <= v.b")
+    said = []
+    dokaz.translate("fn f(b: u32) -> u32 {\n    assert!(b != 0);\n    return 10u32 / b;\n}\n"
+                    "fn g() {\n}\nfn main() {\n}\n", proved=said)
+    report("вирок показує доведений контракт",
+           "" if said == ["f: requires 0 < b", "g: лише без паніки й завершується"] else repr(said))
 
 
 def counterexample():
