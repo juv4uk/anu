@@ -983,6 +983,26 @@ fn habit_hint(r: &R, n: u32, s: u32) -> bool {
         before_kind = r.kind[at - 1];
     }
     let value = at > 0 && (before_kind == NAME || before_kind == NUMBER || sign_at(r, at - 1, RPAREN) || sign_at(r, at - 1, RBRACKET));
+    if at >= 3 && kind == SIGN && k == COLON && r.kind[at - 1] == NAME && sign_at(r, at - 2, LBRACE) {
+        let mut j = at - 3;
+        let mut found = false;
+        let mut stop = false;
+        while !stop && !found {
+            if r.kind[j] == NAME && (r.code[j] == W_IF || r.code[j] == W_WHILE) {
+                found = true;
+            } else if r.kind[j] == SIGN && (r.code[j] == SEMI || r.code[j] == LBRACE || r.code[j] == RBRACE) {
+                stop = true;
+            } else if j == 0 {
+                stop = true;
+            } else {
+                j -= 1;
+            }
+        }
+        if found {
+            println!("outside core, line {n}: column {s}: a struct literal cannot be written in a condition: bind it to a variable first");
+            return true;
+        }
+    }
     if kind == SIGN {
         let mut bit = k == 15420 || k == 15934 || k == 94 || k == 4013116 || k == 4013630 || k == 15710 || k == 15654 || k == 15740;
         if k == AMP && value {

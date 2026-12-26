@@ -240,6 +240,15 @@ def habit(tokens, at, expected=()):
         return t('println! завжди має рядок: println!("")', 'println! always takes a string: println!("")')
     if tokens[at - 1][0] == "NAME" and ((text == "," and word(at - 2) in ("{", ",")) or (text == "}" and (word(at - 2) == "," or (word(at - 2) == "{" and expected == {"':'"})))):
         return t("поле запису пиши з значенням: S { a: a }", "write a struct field with its value: S { a: a }")
+    if text == ":" and at >= 3 and tokens[at - 1][0] == "NAME" and word(at - 2) == "{":
+        i = at - 3
+        while i >= 0:
+            if word(i) in ("if", "while"):
+                return t("літерал запису не можна писати в умові: спершу поклади його в змінну",
+                         "a struct literal cannot be written in a condition: bind it to a variable first")
+            if word(i) in (";", "{", "}"):
+                break
+            i -= 1
     if text == ",":
         depth = 0
         for i in range(at - 1, -1, -1):

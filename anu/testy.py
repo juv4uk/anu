@@ -328,6 +328,7 @@ FRAZY = ["there are no methods: write a function and call f(x); the length of [T
          "statements go inside a function, for example fn main",
          "assert is a macro: write assert!(condition);",
          'println is a macro: write println!("text", ...);',
+         "a struct literal cannot be written in a condition: bind it to a variable first",
          "a /// comment goes before an item and //! only at the top of a file: write // here",
          "! on a number flips bits and there are no bit operations; use ! only on a condition",
          "use is allowed only at the top level of the file, outside functions"]
@@ -402,6 +403,7 @@ def hints(binary):
               ("assert без !", "fn main() {\n    assert(true);\n}\n"),
               ("println без !", "fn main() {\n    println();\n}\n"),
               ("інструкція на верхньому рівні", "let x = 1u32;\nfn main() { }\n"),
+              ("літерал запису в умові", "struct S { a: u32 }\nfn main() {\n    let s = S { a: 1u32 };\n    if S { a: 1u32 } == s { }\n}\n"),
               ("звичка: узагальнення", "fn f<T>(a: u32) { }\nfn main() { }\n"),
               ("! перед числом", "fn main() {\n    let x = !5u32;\n}\n"),
               ("/// не на місці", "fn main() {\n    let x = 1u32;\n    /// хвіст\n}\n")]
@@ -444,6 +446,7 @@ HABITS = [
     ("else { }", "else is allowed only after if"),
     ("assert(true);", "assert is a macro"),
     ('println();', "println is a macro"),
+    ("if S { a: 1u32 } == s { }", "struct literal cannot be written in a condition"),
     ("let x = 1u32;\n    /// хвіст", "a /// comment goes before an item"), ("let yield = 1u32;", "reserved Rust word"),
     ("let gen = 1u32;", "reserved Rust word"),
 ]
