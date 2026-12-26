@@ -1,0 +1,6 @@
+fn main() {
+    let dividend: i32 = -17i32;
+    let divisor: i32 = 5i32;
+    println!("{}", dividend / divisor);
+    println!("{}", dividend % divisor);
+}

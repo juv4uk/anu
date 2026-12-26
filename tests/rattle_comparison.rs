@@ -14,6 +14,10 @@ const PROGRAMS: &[(&str, &str)] = &[
     ("equality", include_str!("rattle/equality.anu")),
     ("ordering", include_str!("rattle/ordering.anu")),
     ("functions", include_str!("rattle/functions.anu")),
+    (
+        "division_remainder",
+        include_str!("rattle/division_remainder.anu"),
+    ),
 ];
 
 struct ProgramResult {
