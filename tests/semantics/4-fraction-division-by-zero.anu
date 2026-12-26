@@ -1,10 +1,11 @@
 // panic: assertion failed
 mod fraction;
+use fraction::i12_new;
 use fraction::fraction_new;
 use fraction::fraction_div;
 
 fn main() {
-    let a = fraction_new(1i64, 2i64);
-    let b = fraction_new(0i64, 5i64);
+    let a = fraction_new(i12_new(1i16), i12_new(2i16));
+    let b = fraction_new(i12_new(0i16), i12_new(5i16));
     fraction_div(a, b);
 }

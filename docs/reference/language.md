@@ -148,7 +148,8 @@ in every function, and an out-of-range index still stops the program at run time
 ## 7. Modules
 
 `mod m { pub fn f() {} }` hides everything not marked `pub`. `use m::f;` makes a
-name available. Every name used must be declared in the same file.
+name available; `use crate::m::f;` names an item from the crate root. Every name
+used must be declared in the same file or belong to the automatic `system` module.
 `use` is written only at the top level of the file, not inside functions.
 
 A module may hold `const` and `pub const`, and a `const` may be an array length.
@@ -157,7 +158,8 @@ that builds the struct (see example 12-module-state.anu).
 
 `mod numbers;` at the start of a line adds the file `numbers.anu` from the
 program's folder or from `lib/`. Then `use numbers::number;`. Only `pub` names are
-visible. A module from a file does not add other files and does not use `system`.
+visible. A module from a file does not add other files or import `system` by
+default; it can name the root system module with `use crate::system::write_stdout;`.
 
 ## 8. Input and output
 

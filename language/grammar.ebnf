@@ -6,7 +6,7 @@
 
 program  = {item} .
 item     = derive ["pub"] struct | ["pub"] (const | struct | function | module)
-         | "use" ref {"::" ref} ";" .
+         | "use" ["crate" "::"] ref {"::" ref} ";" .
 derive   = "#" "[" "derive" "(" trait {"," trait} ")" "]" .
 trait    = "Clone" | "Copy" .
 const    = "const" def ":" type "=" expr ";" .

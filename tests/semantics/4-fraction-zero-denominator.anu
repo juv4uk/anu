@@ -1,9 +1,11 @@
 // panic: assertion failed
 mod fraction;
+use fraction::i12_new;
 use fraction::fraction_new;
 use fraction::fraction_num;
+use fraction::i12_get;
 
 fn main() {
-    let r = fraction_new(1i64, 0i64);
-    println!("{}", fraction_num(r));
+    let r = fraction_new(i12_new(1i16), i12_new(0i16));
+    println!("{}", i12_get(fraction_num(r)));
 }

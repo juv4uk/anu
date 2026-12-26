@@ -16,6 +16,7 @@ const W_MOD: u32 = 21;
 const W_FN: u32 = 13;
 const W_STRUCT: u32 = 30;
 const W_USE: u32 = 37;
+const W_CRATE: u32 = 7;
 const W_PUB: u32 = 24;
 const W_MUT: u32 = 23;
 const W_TRUE: u32 = 33;
@@ -620,6 +621,9 @@ fn item(r: &mut R) {
             item(r);
         }
     } else if !is_public && eat_word(r, W_USE) {
+        if eat_word(r, W_CRATE) {
+            require(r, PATH_SEP);
+        }
         use_name(r);
         while r.error_line == 0 && eat(r, PATH_SEP) {
             use_name(r);

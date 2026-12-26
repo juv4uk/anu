@@ -1,5 +1,8 @@
 // Exact fractions after SENS D12+: reduced, positive denominator, exact actions.
 mod fraction;
+use fraction::i12_new;
+use fraction::i12_get;
+use fraction::u12_get;
 use fraction::fraction_new;
 use fraction::fraction_add;
 use fraction::fraction_sub;
@@ -10,39 +13,72 @@ use fraction::fraction_eq;
 use fraction::fraction_is_int;
 use fraction::fraction_num;
 use fraction::fraction_den;
+use fraction::fraction_one;
 use fraction::fraction_print;
 use fraction::fraction_bits;
+use fraction::fraction_num_limb;
 
 fn main() {
-    let a = fraction_new(1i64, 3i64);
-    let b = fraction_new(1i64, 6i64);
+    let a = fraction_new(i12_new(1i16), i12_new(3i16));
+    let b = fraction_new(i12_new(1i16), i12_new(6i16));
     fraction_print(fraction_add(a, b));
     fraction_print(fraction_sub(a, b));
     fraction_print(fraction_mul(a, b));
     fraction_print(fraction_div(a, b));
     // 2/4 and 3/-6 are reduced at construction time
-    let c = fraction_new(2i64, 4i64);
-    let d = fraction_new(3i64, -6i64);
-    println!("{} {}", fraction_num(c), fraction_den(c));
-    println!("{} {}", fraction_num(d), fraction_den(d));
-    println!("{}", fraction_eq(c, fraction_new(1i64, 2i64)));
+    let c = fraction_new(i12_new(2i16), i12_new(4i16));
+    let d = fraction_new(i12_new(3i16), i12_new(-6i16));
+    println!("{} {}", i12_get(fraction_num(c)), u12_get(fraction_den(c)));
+    println!("{} {}", i12_get(fraction_num(d)), u12_get(fraction_den(d)));
+    println!("{}", fraction_eq(c, fraction_new(i12_new(1i16), i12_new(2i16))));
     println!("{}", fraction_cmp(a, b));
     println!("{}", fraction_is_int(fraction_div(a, a)));
     println!("{}", fraction_is_int(a));
     println!("{}", fraction_bits(a));
-    println!("{}", fraction_bits(fraction_new(2048i64, 1i64)));
-    println!("{}", fraction_bits(fraction_new(8388608i64, 1i64)));
-    println!("{}", fraction_bits(fraction_new(140737488355328i64, 1i64)));
-    let wide_product = fraction_mul(fraction_new(64i64, 1i64), fraction_new(64i64, 1i64));
+    let at_24 = fraction_add(fraction_new(i12_new(2047i16), i12_new(1i16)), fraction_one());
+    println!("{}", fraction_bits(at_24));
+    let mut at_48 = fraction_one();
+    let mut i = 0usize;
+    while i < 23usize {
+        at_48 = fraction_add(at_48, at_48);
+        i += 1usize;
+    }
+    println!("{}", fraction_bits(at_48));
+    let mut beyond_i64 = fraction_one();
+    i = 0usize;
+    while i < 63usize {
+        beyond_i64 = fraction_add(beyond_i64, beyond_i64);
+        i += 1usize;
+    }
+    println!("{}", fraction_bits(beyond_i64));
+    fraction_print(beyond_i64);
+    println!("{}", u12_get(fraction_num_limb(beyond_i64, 5usize)));
+    let mut at_192 = fraction_one();
+    i = 0usize;
+    while i < 95usize {
+        at_192 = fraction_add(at_192, at_192);
+        i += 1usize;
+    }
+    println!("{}", fraction_bits(at_192));
+    let mut two32 = fraction_one();
+    i = 0usize;
+    while i < 32usize {
+        two32 = fraction_add(two32, two32);
+        i += 1usize;
+    }
+    let big_square = fraction_mul(two32, two32);
+    println!("{}", fraction_bits(big_square));
+    fraction_print(big_square);
+    println!("{}", u12_get(fraction_num_limb(big_square, 5usize)));
+    let wide_product = fraction_mul(fraction_new(i12_new(64i16), i12_new(1i16)), fraction_new(i12_new(64i16), i12_new(1i16)));
     println!("{}", fraction_bits(wide_product));
     fraction_print(wide_product);
-    let reduced_wide = fraction_mul(fraction_new(2048i64, 1i64), fraction_new(1i64, 2048i64));
+    let reduced_wide = fraction_mul(fraction_new(i12_new(2047i16), i12_new(1i16)), fraction_new(i12_new(1i16), i12_new(2047i16)));
     println!("{}", fraction_bits(reduced_wide));
-    let min = 0i64 - 9223372036854775807i64 - 1i64;
-    fraction_print(fraction_new(min, -2i64));
-    fraction_print(fraction_new(0i64, min));
-    fraction_print(fraction_new(min, min));
-    fraction_print(fraction_new(min, 2i64));
+    fraction_print(fraction_new(i12_new(-2048i16), i12_new(1i16)));
+    fraction_print(fraction_new(i12_new(0i16), i12_new(-2048i16)));
+    fraction_print(fraction_new(i12_new(-2048i16), i12_new(-2048i16)));
+    fraction_print(fraction_new(i12_new(-2048i16), i12_new(2i16)));
 }
 // output: 1/2
 // output: 1/6
@@ -58,10 +94,16 @@ fn main() {
 // output: 24
 // output: 48
 // output: 96
+// output: 9223372036854775808
+// output: 8
+// output: 192
+// output: 96
+// output: 18446744073709551616
+// output: 16
 // output: 24
 // output: 4096
-// output: 24
-// output: 4611686018427387904
+// output: 12
+// output: -2048
 // output: 0
 // output: 1
-// output: -4611686018427387904
+// output: -1024
