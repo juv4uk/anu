@@ -54,12 +54,12 @@ See [the Ukrainian version](docs/LANGUAGE-POLICY.uk.md). Repository-wide cleanup
 
 > **25 December 2026: the Anu compiler compiled itself.** It is written in Anu and
 > emits x86-64 machine code with no C, assembler or linker; the second generation
-> matched the first byte for byte. [Record and how to check it](SAMOZBIRANNIA.md) (Ukrainian).
+> matched the first byte for byte. [Record and how to check it](docs/SELF-HOSTING.uk.md) (Ukrainian).
 
 It now builds every example in the repository (`anu.py build`); what it cannot
 build yet it refuses with `not yet supported`.
 
-**Language reference:** [English description](ZVIT.en.md) · [Український опис](ZVIT.md).
+**Language reference:** [English description](docs/reference/language.md) · [Український опис](docs/reference/language.uk.md).
 
 Anu is a subset of Rust designed on Wirth's principles: every Anu program is a
 Rust program. One thing has one way to be written, nothing happens silently, and
@@ -78,17 +78,17 @@ The Cargo package uses the standard binary-crate layout:
 - `tests/anu.rs` — an automatically discovered Rust integration test.
 
 Cargo discovers these targets from their conventional paths. The manifest does not
-override target paths or disable automatic target discovery. `compiler.anu` and
-`system.anu` remain language-source inputs read by `build.rs`. Release builds keep
+override target paths or disable automatic target discovery. `language/compiler.anu` and
+`language/system.anu` remain language-source inputs read by `build.rs`. Release builds keep
 overflow checks enabled as an explicit safety setting.
 
 A refusal names the line and column, shows the line and says what to write
 instead. Overflow, division by zero and out-of-bounds access stop the program.
-Overflow stops it when `anu` or `compiler.anu` builds the program; with plain `rustc -O`
+Overflow stops it when `anu` or `language/compiler.anu` builds the program; with plain `rustc -O`
 add `-C overflow-checks=on`, or it wraps silently.
 Requirements and promises written as plain `assert!` can be proved with Rattle (a
 separate language, Apache-2.0). A proof covers only what the `assert!`s say;
-`compiler.anu` itself is not proved. [How Anu and Rattle compare](PORIVNIANNIA.md)
+`language/compiler.anu` itself is not proved. [How Anu and Rattle compare](docs/COMPARISON.uk.md)
 (Ukrainian). Status: research draft.
 
 **CML is separated from Anu.** Its preserved source tree, build manifest, tests,
@@ -107,6 +107,10 @@ This repository was previously named `juv4uk/cml`.
 - `src/` — the Rust entry point for the Anu compiler.
 - `tests/` — the language-core examples, semantic regression cases, and proof corpus; see [tests/README.md](tests/README.md).
 - `experiments/` — reproducible studies of agents, small models, exhaustive checking, and SENS workloads; see [experiments/README.md](experiments/README.md).
+- `language/` — the compiler source, built-in system module, and formal grammar.
+- `tools/` — the Python checker, test runner, fuzzers, and measurement utilities.
+- `scripts/` — shell helpers for Rattle experiments.
+- `examples/` — small standalone Rattle examples.
 - `lib/` — Anu modules used by programs.
 - `docs/` — maintained project documentation, decisions, and language policy.
 - `research/` — language research, design notes, and prototypes.

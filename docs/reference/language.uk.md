@@ -1,7 +1,8 @@
 # Звіт малого ядра Anu
 
+[English version](language.md)
 Anu - підмножина мови Rust: кожна його програма є програмою Rust. Форму
-визначає `hramatyka.ebnf`, значення - цей звіт.
+визначає `../../language/grammar.ebnf`, значення - цей звіт.
 
 ## 1. Програма
 

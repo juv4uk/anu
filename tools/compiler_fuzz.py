@@ -15,6 +15,7 @@ import tempfile
 import core
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
 SIGNED = ("i8", "i16", "i32", "i64")
 NUMBERS = ("u8", "u16", "u32", "usize", "u64") + SIGNED
 # T::from з яких типів має rustc
@@ -379,7 +380,7 @@ def compare(count, seed, compiler_command=None):
     with tempfile.TemporaryDirectory() as folder:
         compiler = None
         if compiler_command is None:
-            with open(os.path.join(HERE, "compiler.anu"), encoding="utf-8") as source:
+            with open(os.path.join(ROOT, "language", "compiler.anu"), encoding="utf-8") as source:
                 compiler, message = core.build(source.read(), folder)
             if not compiler:
                 raise SystemExit("compiler.anu не компілюється: " + message[:500])

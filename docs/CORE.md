@@ -2,15 +2,15 @@
 
 ## Project documentation language
 
-English is the primary language for Anu's project documentation and AI-agent work. The English description of the language is [ZVIT.en.md](ZVIT.en.md); its Ukrainian counterpart is [ZVIT.md](ZVIT.md). New or substantially revised technical documentation and tasks must put English first and provide Ukrainian second.
+English is the primary language for Anu's project documentation and AI-agent work. The English description of the language is [reference/language.md](reference/language.md); its Ukrainian counterpart is [reference/language.uk.md](reference/language.uk.md). New or substantially revised technical documentation and tasks must put English first and provide Ukrainian second.
 
-This communication policy does not define or change Anu's programming-language syntax or alphabet. In particular, it is not permission to transliterate Ukrainian or to introduce Latinized Anu syntax. Such changes require the owner's explicit decision. See [the repository language policy](docs/LANGUAGE-POLICY.md).
+This communication policy does not define or change Anu's programming-language syntax or alphabet. In particular, it is not permission to transliterate Ukrainian or to introduce Latinized Anu syntax. Such changes require the owner's explicit decision. See [the repository language policy](LANGUAGE-POLICY.md).
 
 ## Мова документації
 
-Англійська — основна мова документації Anu та роботи ШІ-агентів. Англійський опис мови: [ZVIT.en.md](ZVIT.en.md); український відповідник: [ZVIT.md](ZVIT.md). Нові й суттєво оновлені технічні документи та задачі мають спочатку містити англійський текст, а потім український.
+Англійська — основна мова документації Anu та роботи ШІ-агентів. Англійський опис мови: [reference/language.md](reference/language.md); український відповідник: [reference/language.uk.md](reference/language.uk.md). Нові й суттєво оновлені технічні документи та задачі мають спочатку містити англійський текст, а потім український.
 
-Це правило спілкування не визначає й не змінює синтаксис або абетку мови програмування Anu. Воно не дозволяє транслітерувати українську чи вводити латинізований синтаксис Anu. Такі зміни можливі лише за прямим рішенням власника. Докладніше: [мовне правило репозиторію](docs/LANGUAGE-POLICY.md).
+Це правило спілкування не визначає й не змінює синтаксис або абетку мови програмування Anu. Воно не дозволяє транслітерувати українську чи вводити латинізований синтаксис Anu. Такі зміни можливі лише за прямим рішенням власника. Докладніше: [мовне правило репозиторію](LANGUAGE-POLICY.md).
 
 
 Назва - санскритське अणु, найменше, атом (і «А ну!»). Команда - `anu.py`.
@@ -21,8 +21,8 @@ This communication policy does not define or change Anu's programming-language s
 
 Статус: чорновик.
 
-- **Що означає** кожна конструкція: [ZVIT.md](ZVIT.md).
-- **Яка її форма:** [hramatyka.ebnf](hramatyka.ebnf). Еталонний перевірник читає
+- **Що означає** кожна конструкція: [reference/language.uk.md](reference/language.uk.md).
+- **Яка її форма:** [../language/grammar.ebnf](../language/grammar.ebnf). Еталонний перевірник читає
   саме цей файл, тож граматика й еталон розійтися не можуть.
 
 ## Мова про себе
@@ -40,13 +40,13 @@ python anu.py help
 Повідомлення про помилки - англійською, бо їх читають агенти. Українською:
 `$env:CORE_LANG = "uk"` (Linux: `CORE_LANG=uk`). Перевірник, написаний ядром,
 оточення не читає й говорить лише англійською. Опис (`anu.py help`) теж
-англійський: його звіт - [ZVIT.en.md](ZVIT.en.md), український
-[ZVIT.md](ZVIT.md). Обидва мусять говорити про той самий код, це перевіряє
+англійський: його звіт - [reference/language.md](reference/language.md), український
+[reference/language.uk.md](reference/language.uk.md). Обидва мусять говорити про той самий код, це перевіряє
 `testy.py`.
 
 ### Скільки коштує мова повідомлень
 
-Міряно 2026-12-24 ([tokens.py](tokens.py), токенізатор Qwen2.5-Coder; у Claude
+Міряно 2026-12-24 ([../tools/tokens.py](../tools/tokens.py), токенізатор Qwen2.5-Coder; у Claude
 свій, числа можуть відрізнятися):
 
 | що | українською | англійською | різниця |
@@ -63,7 +63,7 @@ python anu.py help
 
 `mod bits_uN;` / `bits_iN;` - числа від 1 до 63 бітів; `mod packed_uNxM;` - M
 чисел по N бітів впритул. Файлів на диску нема: текст модуля складає
-`core_check.py`.
+`tools/core_check.py`.
 
 Ціна щільності, міряна 2026-12-25 на одній машині (медіана з 5 запусків, 8 млн
 читань і записів): масив `[u16; 4096]` - 25 мс і 8192 байти, `packed_u12x4096` -
@@ -80,15 +80,15 @@ python anu.py help
 
 | Тема | Приклад |
 |---|---|
-| константи, `let`, перетворення `u64::from` | [01](tests/core/01-variables.anu) |
-| процедури, `&mut`, `return` | [02](tests/core/02-procedures.anu) |
-| `if`, `while` | [03](tests/core/03-control.anu) |
-| записи | [04](tests/core/04-structs.anu) |
-| масиви фіксованої довжини | [05](tests/core/05-arrays.anu) |
-| модулі | [06](tests/core/06-modules.anu) |
-| процедурний параметр | [07](tests/core/07-fn-parameter.anu) |
-| читання вводу й друк тексту через [system.anu](system.anu) | [08](tests/core/08-reader.anu) |
-| числа з вводу, масив у записі | [10](tests/core/10-stack-and-numbers.anu) |
+| константи, `let`, перетворення `u64::from` | [01](../tests/core/01-variables.anu) |
+| процедури, `&mut`, `return` | [02](../tests/core/02-procedures.anu) |
+| `if`, `while` | [03](../tests/core/03-control.anu) |
+| записи | [04](../tests/core/04-structs.anu) |
+| масиви фіксованої довжини | [05](../tests/core/05-arrays.anu) |
+| модулі | [06](../tests/core/06-modules.anu) |
+| процедурний параметр | [07](../tests/core/07-fn-parameter.anu) |
+| читання вводу й друк тексту через [../language/system.anu](../language/system.anu) | [08](../tests/core/08-reader.anu) |
+| числа з вводу, масив у записі | [10](../tests/core/10-stack-and-numbers.anu) |
 
 ## Що обрізано 2026-12-23
 
@@ -118,13 +118,13 @@ env CORE_KOMPILIATOR=rattle python3 testy.py
 
 ## Чи вірити компілятору
 
-[fuzz.py](fuzz.py) будує випадкові програми й окремо рахує в Python, що вони
+[../tools/fuzz.py](../tools/fuzz.py) будує випадкові програми й окремо рахує в Python, що вони
 мусять надрукувати і на якій дії зупинитися. Охоплено цілі типи, дії `+ - * / %`,
 порівняння, `if`, `while`, масив, `from`, виклики процедур, записи та їх копії,
 позики `&mut`, `assert!`. Модулі, рекурсія й текст тут не перевіряються.
 
 ```powershell
-env CORE_KOMPILIATOR=rattle python3 fuzz.py 300 1
+env CORE_KOMPILIATOR=rattle python3 tools/fuzz.py 300 1
 ```
 
 Скільки це триває (міряно 24.12.2026): у CI крок `testy.py` з Rattle - 302 с, з
@@ -137,12 +137,12 @@ env CORE_KOMPILIATOR=rattle python3 fuzz.py 300 1
 python anu.py build tests/core/03-control.anu control
 ```
 
-[compiler.anu](compiler.anu) - компілятор Anu, написаний на Anu. Читає програму, пише готову
+[../language/compiler.anu](../language/compiler.anu) - компілятор Anu, написаний на Anu. Читає програму, пише готову
 програму для Linux x86-64: заголовок ELF і команди, без C, асемблера й
 компонувальника.
 
-**Збирає сам себе** ([25.12.2026](SAMOZBIRANNIA.md)): те, що зібрав `rustc`, компілює `compiler.anu`;
-одержане компілює `compiler.anu` ще раз і дає той самий файл байт у байт. Це звіряє
+**Збирає сам себе** ([25.12.2026](SELF-HOSTING.uk.md)): те, що зібрав `rustc`, компілює `language/compiler.anu`;
+одержане компілює `language/compiler.anu` ще раз і дає той самий файл байт у байт. Це звіряє
 `testy.py` (на Windows через WSL).
 
 Збирає всі приклади з `tests/core/` і програми з `research/` (35 з 35 на 25.12.2026):
@@ -163,7 +163,7 @@ python anu.py build tests/core/03-control.anu control
   процедура параметром `fn(..) -> ..`;
 - `mod` у файлі й окремим файлом, `pub` і `use`, вузькі числа та щільні масиви.
 
-Випадкові диференційні проби `compiler_fuzz.py` зіставляють зібрану програму
+Випадкові диференційні проби `tools/compiler_fuzz.py` зіставляють зібрану програму
 з результатом `rustc`. Генератор включає масив у параметрі `&mut`, процедуру
 параметром `fn(..) -> ..`, `else if`, модулі `bits_*` і `packed_*`, сталі
 та від'ємні сталі. Перед обома компіляторами `core.assemble` розгортає
@@ -178,14 +178,14 @@ python anu.py build tests/core/03-control.anu control
 полів. Переповнення стека (надто глибока рекурсія) програма сама не ловить: її
 зупиняє ядро Linux.
 
-Межі коротко: [MEZHI.md](MEZHI.md).
+Межі коротко: [GUARANTEES.uk.md](GUARANTEES.uk.md).
 
 ## Доведення
 
-[dokaz.py](dokaz.py) перекладає програму ядра для Rattle: перші `assert!`
+[../tools/dokaz.py](../tools/dokaz.py) перекладає програму ядра для Rattle: перші `assert!`
 процедури стають вимогами до того, хто викликає, а `assert!` перед останнім
 `return імʼя;` - обіцянками, якими той користується. Приклади й межі -
-[verify](tests/verification/README.md). Працює в CI (Linux).
+[verification](../tests/verification/README.md). Працює в CI (Linux).
 
 «Довести» означає: доведено процедури програми. `fn main` у крейт не потрапляє,
 тож його виклики не перевірені; під час запуску їх стереже `assert!` у самій
@@ -193,9 +193,9 @@ python anu.py build tests/core/03-control.anu control
 
 ## Два перевірники
 
-[core_check.py](core_check.py) - еталон, що читає граматику з файла.
-[09-checker.anu](tests/core/09-checker.anu) - перевірник, написаний самим ядром;
-він приймає власний текст. [zvirka.py](zvirka.py) 2026-12-23 звірила їх на 6032
+[../tools/core_check.py](../tools/core_check.py) - еталон, що читає граматику з файла.
+[09-checker.anu](../tests/core/09-checker.anu) - перевірник, написаний самим ядром;
+він приймає власний текст. [../tools/zvirka.py](../tools/zvirka.py) 2026-12-23 звірила їх на 6032
 програмах, з них 3000 випадково породжені з граматики: розбіжностей у вироку й
 номері рядка - 0. Це свідчення на цих входах, не доведення.
 

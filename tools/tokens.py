@@ -9,7 +9,8 @@ import sys
 
 from transformers import AutoTokenizer
 
-sys.path.insert(0, os.getcwd())
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import core_check as c  # noqa: E402
 
 tok = AutoTokenizer.from_pretrained(sys.argv[1], local_files_only=True)
@@ -27,7 +28,7 @@ pairs = list(c.HINTS.values()) + [c.METHODS, c.STRINGS] + [(a[2], a[4]) for a in
 row("поради", "\n".join(p[0] for p in pairs), "\n".join(p[1] for p in pairs))
 
 said = {"uk": [], "en": []}
-for path in sorted(glob.glob("core/forbidden/*.anu")):
+for path in sorted(glob.glob(os.path.join(ROOT, "tests", "core", "forbidden", "*.anu"))):
     for lang in said:
         os.environ["CORE_LANG"] = lang
         try:
@@ -48,8 +49,8 @@ def code(text):
 
 before = "".join(code(old(p)) for p in ("core/09-perevirnyk.rt", "core/10-stek-i-chysla.rt", "biblioteka/chysla.rt"))
 now = subprocess.check_output(["git", "show", "eb975d64:research/rattle/core/09-checker.rt"]).decode("utf-8")
-now = code(now) + "".join(code(open(p, encoding="utf-8").read()) for p in ("core/10-stack-and-numbers.anu", "lib/numbers.anu"))
+now = code(now) + "".join(code(open(os.path.join(ROOT, p), encoding="utf-8").read()) for p in ("tests/core/10-stack-and-numbers.anu", "lib/numbers.anu"))
 row("код без коментарів, імена трансліт проти англійських", before, now)
 
-zvit = open("ZVIT.md", encoding="utf-8").read()
+zvit = open(os.path.join(ROOT, "docs", "reference", "language.uk.md"), encoding="utf-8").read()
 print(f"ZVIT.md (опис, українською): {n(zvit)} токенів, {len(zvit)} знаків")

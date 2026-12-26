@@ -11,6 +11,7 @@ import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
 SYSTEM = {"system", "read_stdin", "write_stdout", "u32_from_usize", "usize_from_u32"}  # єдині двері назовні: system.anu
 KEYWORDS = {
     "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum", "extern",
@@ -466,7 +467,7 @@ def assemble(path):
     def take(match):
         name = match[1]
         found = [f for f in (os.path.join(os.path.dirname(os.path.abspath(path)), name + ".anu"),
-                             os.path.join(HERE, "lib", name + ".anu")) if os.path.isfile(f)]
+                             os.path.join(ROOT, "lib", name + ".anu")) if os.path.isfile(f)]
         line = text.count("\n", 0, match.start()) + 1
         generated = "" if found else narrow(name) or packed(name)
         if generated:
@@ -505,7 +506,7 @@ def hint(token):
     return f" ({t(*HINTS[token])})" if token in HINTS else ""
 
 
-def load_grammar(path=os.path.join(HERE, "hramatyka.ebnf")):
+def load_grammar(path=os.path.join(ROOT, "language", "grammar.ebnf")):
     with open(path, encoding="utf-8") as source:
         text = re.sub(r"\(\*.*?\*\)", "", source.read(), flags=re.S)
     words = re.findall(r'"[^"]*"|\w+|[=.|\[\]{}()~+]', text)
@@ -723,28 +724,29 @@ class Parser:
 
 
 def describe():
-    """Повний опис мови з тих самих даних, якими вона перевіряється."""
-    def read(*parts):
-        with open(os.path.join(HERE, *parts), encoding="utf-8") as source:
+    """Full language description built from the same sources as the checker."""
+    def read(path):
+        with open(path, encoding="utf-8") as source:
             return source.read().rstrip()
 
     english = t("", "en") == "en"
-    grammar = read("hramatyka.ebnf")
-    if english:  # пояснення граматики - українською, тож тут його замінює англійське
+    grammar = read(os.path.join(ROOT, "language", "grammar.ebnf"))
+    if english:
         grammar = ("(* \"x\" - a sign or word; NAME NUMBER STRING BYTE BYTES - kinds of token; [x] optional;\n"
                    "   {x} zero or more; | or (the first that fits); ~x no struct literal here; +x allowed again;\n"
                    "   def - declares a name; ref - uses a name that must be declared in the file. *)\n"
                    + re.sub(r"\A\(\*.*?\*\)\s*", "\n", grammar, flags=re.S))
-    out = [read(t("ZVIT.md", "ZVIT.en.md")), "", t("## Граматика", "## Grammar"), "", grammar, "",
+    report = os.path.join(ROOT, "docs", "reference", "language.md" if english else "language.uk.md")
+    out = [read(report), "", t("## Граматика", "## Grammar"), "", grammar, "",
            t("## Чого нема і як писати замість того", "## What is missing and what to write instead"), ""]
     out += [f"- {token}: {t(*advice)}" for token, advice in HINTS.items()]
     out += ["", t("## Як запускати", "## How to run"), "",
-            t("python anu.py check програма.anu   - лише перевірити (друкує ok); стандартний ввід не читає.",
+            t("python anu.py check програма.ану   - лише перевірити (друкує ok); стандартний ввід не читає.",
               "python anu.py check program.anu   - check only (prints ok); does not read standard input."),
-            t("python anu.py програма.anu   - перевірити, зібрати, запустити; ввід - зі стандартного входу.",
+            t("python anu.py програма.ану   - перевірити, зібрати, запустити; ввід - зі стандартного входу.",
               "python anu.py program.anu   - check, build, run; input comes from standard input."),
-            t("python anu.py build програма.anu [файл]   - зібрати власним компілятором compiler.anu для Linux x86-64; уміє не всю мову.",
-              "python anu.py build program.anu [file]   - build with our own compiler compiler.anu for Linux x86-64; not the whole language."),
+            t("python anu.py build програма.ану [файл]   - зібрати власним компілятором language/compiler.anu для Linux x86-64; уміє не всю мову.",
+              "python anu.py build program.anu [file]   - build with our own compiler language/compiler.anu for Linux x86-64; not the whole language."),
             t("Коди виходу: 0 - гаразд, 1 - поза ядром, 2 - відмова компілятора, інше - зупинено під час роботи.",
               "Exit codes: 0 ok, 1 outside core, 2 compiler error, anything else - stopped while running."),
             t("Відмова «поза ядром, рядок N: стовпець M: ...» - від перевірника форми; "
@@ -754,16 +756,16 @@ def describe():
     out += ["", t("## Помилки компілятора й як написати правильно", "## Compiler errors and how to write it correctly"), ""]
     out += [f"- {t(what, en_what)}: {t(advice, en)}" for what, _, advice, en_what, en in ADVICE]
     out += ["", t("## Бібліотека (підключати: mod назва; use назва::ім'я;)", "## Library (use it: mod name; use name::item;)")]
-    for path in sorted(glob.glob(os.path.join(HERE, "lib", "*.anu"))):
+    for path in sorted(glob.glob(os.path.join(ROOT, "lib", "*.anu"))):
         out += ["", "#### " + os.path.basename(path), "", read(path)]
     out += ["", t("## Приклади (кожен працює)", "## Examples (every one works)")]
-    for path in sorted(glob.glob(os.path.join(HERE, "core", "0[1-8]-*.anu")) + glob.glob(os.path.join(HERE, "core", "1*.anu"))):
+    for path in sorted(glob.glob(os.path.join(ROOT, "tests", "core", "0[1-8]-*.anu")) + glob.glob(os.path.join(ROOT, "tests", "core", "1*.anu"))):
         code = read(path)
-        if english:  # позначки тестів - теж англійською
+        if english:
             code = (code.replace("// вивід:", "// output:").replace("// ввід:", "// input:")
                     .replace("// перетворення лише в ширший тип", "// convert only into a wider type"))
         out += ["", "### " + os.path.basename(path), "", code]
-    return "\n".join(out)
+    return "\\n".join(out)
 
 
 def main():

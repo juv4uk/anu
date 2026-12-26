@@ -61,7 +61,7 @@ def main():
         anu_binary = folder / "empty-anu"
         rust_binary = folder / "empty-rust"
         rattle_binary = folder / "empty-rattle"
-        run([sys.executable, str(HERE / "anu.py"), "build", str(source), str(anu_binary)])
+        run([sys.executable, str(ROOT / "anu.py"), "build", str(source), str(anu_binary)])
         rust_version = run(["rustc", "--version"])
         run(["rustc", "--edition=2021", "--crate-name", "empty_rs", "-C", "opt-level=0",
              "-C", "debuginfo=0", "-o", str(rust_binary), str(rust_source)])

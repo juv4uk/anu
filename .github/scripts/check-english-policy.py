@@ -24,6 +24,19 @@ TRANSLITERATED = {
 # Deliberate Unicode fixtures. Every exception has a reason and an owner.
 ALLOWED_PATHS = {
     "cml/tests/fixtures/знання.lisp": "Ukrainian identifier fixture; owner: Anu project owner.",
+    "tools/core.py": "Legacy development utility retains Ukrainian comments and diagnostics; migrate source comments under #761.",
+    "tools/core_check.py": "Legacy development utility retains Ukrainian comments and diagnostics; migrate source comments under #761.",
+    "tools/testy.py": "Legacy development utility retains Ukrainian comments and test labels; migrate source comments under #761.",
+    "tools/compiler_fuzz.py": "Legacy development utility retains Ukrainian comments and diagnostics; migrate source comments under #761.",
+    "tools/fuzz.py": "Legacy development utility retains Ukrainian comments and diagnostics; migrate source comments under #761.",
+    "tools/dokaz.py": "Legacy development utility retains Ukrainian comments and diagnostics; migrate source comments under #761.",
+    "tools/kontrpryklad.py": "Legacy development utility retains Ukrainian comments and diagnostics; migrate source comments under #761.",
+    "tools/zvirka.py": "Legacy development utility retains Ukrainian comments and diagnostics; migrate source comments under #761.",
+    "tools/tokens.py": "Legacy development utility retains Ukrainian comments and diagnostics; migrate source comments under #761.",
+    "tools/empty_program_size.py": "Legacy development utility retains Ukrainian comments and diagnostics; migrate source comments under #761.",
+    "scripts/checked.sh": "Legacy Rattle helper retains Ukrainian comments and messages; migrate source comments under #761.",
+    "scripts/rattle.sh": "Legacy Rattle helper retains Ukrainian comments and messages; migrate source comments under #761.",
+    "scripts/verify-rattle.sh": "Legacy Rattle validation helper retains Ukrainian comments and messages; migrate source comments under #761.",
     "cml/tests/fixtures/приклад.lisp": "Ukrainian source fixture; owner: Anu project owner.",
     "cml/tests/fixtures/програма.lisp": "Ukrainian source fixture; owner: Anu project owner.",
 }
@@ -41,15 +54,15 @@ EXCLUDED_PATH_REASONS = {
 CORE_DOCS = ("README.md", "AGENTS.md", "docs/LANGUAGE-POLICY.md")
 # Existing mixed-language technical records awaiting the separate #762 migration.
 ALLOWED_UKRAINIAN_DOCS = {
-    "CORE.md": "Legacy mixed-language Anu core guide; owner: Anu project owner; migrate under #762.",
-    "MEZHI.md": "Existing Ukrainian guarantees document; owner: Anu project owner; migrate under #762.",
-    "PORIVNIANNIA.md": "Existing Ukrainian comparison document; owner: Anu project owner; migrate under #762.",
-    "SAMOZBIRANNIA.md": "Existing Ukrainian self-build record; owner: Anu project owner; migrate under #762.",
+    "docs/CORE.md": "Legacy mixed-language Anu core guide; owner: Anu project owner; migrate under #762.",
     "docs/decisions/2026-12-23-rattle-core-subset.md": "Existing Ukrainian decision record; owner: Anu project owner; migrate under #762.",
     "docs/decisions/2026-12-24-agent-language-properties.md": "Existing Ukrainian decision record; owner: Anu project owner; migrate under #762.",
     "research/pryntsyp-5/anu_tech-characteristics.md": "Historical Ukrainian agent research notes; owner: Anu project owner; migrate under #762.",
     "research/rattle-dovidnyk/01-frontend.md": "Historical mixed-language research notes; owner: Anu project owner; migrate under #762.",
     "research/rattle-dovidnyk/04-dokazy.md": "Historical Ukrainian research notes; owner: Anu project owner; migrate under #762.",
+    "research/rattle-dovidnyk/02-konveier.md": "Historical Ukrainian research notes; owner: Anu project owner; migrate under #762.",
+    "research/rattle-dovidnyk/03-bekend.md": "Historical Ukrainian research notes; owner: Anu project owner; migrate under #762.",
+    "experiments/agent-evaluation/2/README.md": "Historical Ukrainian experiment record; owner: Anu project owner; migrate under #762.",
 }
 
 PYTHON = {".py"}

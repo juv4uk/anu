@@ -2,7 +2,7 @@ name: Мале ядро
 
 on:
   push:
-    paths: ['*.py', '*.anu', '*.ebnf', 'Cargo.toml', 'Cargo.lock', 'build.rs', 'src/**', 'tests/**', 'experiments/**', 'research/**', 'lib/**', 'system.anu', 'compiler.anu', '.github/workflows/rattle-core.yml']
+    paths: ['language/**', 'tools/**', 'scripts/**', 'examples/**', 'anu.py', 'testy.py', 'Cargo.toml', 'Cargo.lock', 'build.rs', 'src/**', 'tests/**', 'experiments/**', 'research/**', 'lib/**', '.github/workflows/rattle-core.yml']
   pull_request:
     paths: ['**', '.github/workflows/rattle-core.yml']
   workflow_dispatch:
@@ -26,7 +26,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: python3 testy.py --forma
+      - run: python3 tools/testy.py --forma
 
   rustc:
     name: Значення на rustc
@@ -59,7 +59,7 @@ jobs:
       - run: python experiments/sens-d3-placement/zvirka.py .sens
       - run: python experiments/sens-function-placement/zvirka.py .sens
       # компілятор проти незалежного обчислення: щоразу нові випадкові програми
-      - run: python fuzz.py 300 ${{ github.run_number }}
+      - run: python tools/fuzz.py 300 ${{ github.run_number }}
 
   rattle:
     name: Значення на Rattle
@@ -100,7 +100,7 @@ jobs:
           RATTLE_COMPILER: ${{ github.workspace }}/.rattle-artifact/rattle
           RATTLE_FORK: ${{ github.workspace }}/.rattle-fork
           RUNNER_NAME: ${{ runner.name }}
-        run: python3 empty_program_size.py
+        run: python3 tools/empty_program_size.py
 
       - name: Тести значення, приклади, два перевірники
         env:
@@ -111,4 +111,4 @@ jobs:
         run: |
           cargo build --release
           cargo test
-          python3 fuzz.py 100 ${{ github.run_number }}
+          python3 tools/fuzz.py 100 ${{ github.run_number }}

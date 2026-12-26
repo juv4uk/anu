@@ -1,7 +1,8 @@
 # Report of the Anu language
 
+[Ukrainian version](language.uk.md)
 Anu is a subset of Rust: every core program is a Rust program. The
-form is defined by `hramatyka.ebnf` (shown below), the meaning by this report.
+form is defined by `../../language/grammar.ebnf` (shown below), the meaning by this report.
 
 ## 1. Program
 

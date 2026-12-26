@@ -19,6 +19,7 @@ import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 from core_check import Outside, Parser, advise, assemble, describe, lex, refusal, t  # noqa: E402
 
@@ -51,7 +52,7 @@ def for_rattle(source):
 
 def adapt(source, compiler=COMPILER):
     """Текст для компілятора. Дописане стоїть у першому рядку й у кінці: номери рядків не зсуваються."""
-    door = read(os.path.join(HERE, "system.anu"))
+    door = read(os.path.join(ROOT, "language", "system.anu"))
     if compiler == "rattle":
         return "#![dialect(Checked)] " + for_rattle(source) + "\n" + door
     door = door.replace("    #![dialect(Rust)]\n", "")
@@ -73,7 +74,7 @@ def build(source, folder, found=None):
             command[1:1] = ["-C", "link-arg=/STACK:8388608"]  # як типовий стек Linux
         env = None
     else:
-        command = ["bash", os.path.join(HERE, "checked.sh"), path]
+        command = ["bash", os.path.join(ROOT, "scripts", "checked.sh"), path]
         env = dict(os.environ, CHECKED_OUT=binary)
     done = subprocess.run(command, capture_output=True, env=env, timeout=900)
     if done.returncode:
@@ -204,7 +205,7 @@ def pointed(error, source):
 
 def build_own(source, folder, target):
     """Зібрати compiler.anu (компілятором Rust) і ним - програму в файл target."""
-    compiler, message = build(read(os.path.join(HERE, "compiler.anu")), folder)
+    compiler, message = build(read(os.path.join(ROOT, "language", "compiler.anu")), folder)
     if not compiler:
         return message
     code, out, err = run(compiler, source.encode(), timeout=120)

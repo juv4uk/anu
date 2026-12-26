@@ -12,14 +12,14 @@ https://github.com/juv4uk/rattle; він лежить у `sens/compiler/external
 Тільки Linux x86-64. З PowerShell на Windows:
 
 ```powershell
-bash ./rattle.sh ./hello.rt
+bash ../scripts/rattle.sh ../examples/rattle/hello.rt
 ```
 
 Збірка йде без доказів, тому **починайте файл з `#![dialect(Rust)]`**.
 
 ## Що показали досліди
 
-Скрипт `perevirka.sh`, повний вивід - `rezultaty.txt`.
+Скрипт `../scripts/verify-rattle.sh`, повний вивід - `evidence/rattle-validation-2026-12-23.txt`.
 
 | Обіцянка | Результат |
 |---|---|
@@ -42,12 +42,12 @@ bash ./rattle.sh ./hello.rt
 ## Дослідний діалект `Checked`
 
 Рідний Rattle з одним увімкненим перемикачем: оператори перевіряються під час
-роботи. Латка `dialect-checked.patch` змінює
+роботи. Латка `../scripts/dialect-checked.patch` змінює
 `rattle/compiler/resolve/src/collect/options.rt` з upstream (Copyright 2026
 Anthropic PBC, Apache 2.0; змінений рядок позначено `Modified`).
 
 ```powershell
-bash ./checked.sh ./trap.rt
+bash ../scripts/checked.sh ../examples/rattle/trap.rt
 ```
 
 Перший запуск сам будує компілятор (на цій машині близько 4 хвилин), далі

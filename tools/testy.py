@@ -17,6 +17,7 @@ import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
 failed = []
 sys.path.insert(0, HERE)
 import compiler_fuzz  # noqa: E402
@@ -30,7 +31,7 @@ os.environ["CORE_LANG"] = "uk"
 
 
 def rel(path):
-    return os.path.relpath(path, HERE).replace(os.sep, "/")
+    return os.path.relpath(path, ROOT).replace(os.sep, "/")
 
 
 def read(path):
@@ -115,19 +116,19 @@ def compiler_fuzz_generator():
 
 
 def forma():
-    for path in sorted(glob.glob(os.path.join(HERE, "tests", "core", "*.anu")) + glob.glob(os.path.join(HERE, "tests", "semantics", "*.anu"))
-                       + glob.glob(os.path.join(HERE, "core", "errors", "*.anu"))):
+    for path in sorted(glob.glob(os.path.join(ROOT, "tests", "core", "*.anu")) + glob.glob(os.path.join(ROOT, "tests", "semantics", "*.anu"))
+                       + glob.glob(os.path.join(ROOT, "tests", "core", "errors", "*.anu"))):
         result = check(path)
         report("форма " + rel(path), result.stderr.decode().strip() if result.returncode else "")
-    for path in sorted(glob.glob(os.path.join(HERE, "core", "forbidden", "*.anu"))):
+    for path in sorted(glob.glob(os.path.join(ROOT, "tests", "core", "forbidden", "*.anu"))):
         result, why = check(path), marks(read(path), "відмова")
         said = result.stderr.decode().strip()
         problem = "" if result.returncode == 1 and why and why[0] in said else f"чекали відмову «{why}», а маємо: {said!r}"
         report("відмова " + rel(path), problem)
     described = run([sys.executable, os.path.join(HERE, "core_check.py"), "--opys"]).stdout.decode().replace("\r\n", "\n")
-    grammar = read(os.path.join(HERE, "hramatyka.ebnf")).rstrip()
+    grammar = read(os.path.join(ROOT, "language", "grammar.ebnf")).rstrip()
     # Ті самі приклади, що їх перелічує --opys: 01-08 і всі 1x, разом із новими.
-    examples = glob.glob(os.path.join(HERE, "core", "0[1-8]-*.anu")) + glob.glob(os.path.join(HERE, "core", "1*.anu"))
+    examples = glob.glob(os.path.join(ROOT, "tests", "core", "0[1-8]-*.anu")) + glob.glob(os.path.join(ROOT, "tests", "core", "1*.anu"))
     ok = grammar in described and described.count("\n### ") == len(examples) and "# Звіт малого ядра" in described
     report(f"--opys містить звіт, граматику й {len(examples)} прикладів", "" if ok else "чогось бракує")
     compiler_fuzz_generator()
@@ -135,7 +136,7 @@ def forma():
 
 def command():
     """Команда anu: check не запускає, відмова показує рядок і стрілку."""
-    anu = os.path.join(HERE, "anu.py")
+    anu = os.path.join(ROOT, "anu.py")
     with tempfile.TemporaryDirectory() as folder:
         for name, program, code, part in (
                 ("check приймає й не запускає", 'fn main() {\n    println!("run");\n}\n', 0, "ok"),
@@ -200,7 +201,7 @@ def widths():
         path = os.path.join(folder, "w.anu")
         with open(path, "w", encoding="utf-8", newline="\n") as target:
             target.write(program)
-        done = run([sys.executable, os.path.join(HERE, "anu.py"), path])
+        done = run([sys.executable, os.path.join(ROOT, "anu.py"), path])
         good = len(names) == 120 and done.stdout.strip() == b"ok"
         report("усі 120 вузьких ширин", "" if good else f"{len(names)}: {done.stderr.decode('utf-8', 'replace')[:300]}")
         for kind, line in (("u1", "u1_add(u1_new(1u8), u1_new(1u8))"), ("u12", "u12_sub(u12_new(0u16), u12_new(1u16))"),
@@ -211,7 +212,7 @@ def widths():
                 program += f"use bits_{kind}::{kind.upper()}_MAX;\n"
             with open(path, "w", encoding="utf-8", newline="\n") as target:
                 target.write(program + f"fn main() {{\n    let x = {line};\n}}\n")
-            done = run([sys.executable, os.path.join(HERE, "anu.py"), path])
+            done = run([sys.executable, os.path.join(ROOT, "anu.py"), path])
             report(f"{kind}: вихід за межі зупиняє", "" if stopped(done) else f"код {done.returncode}: {done.stderr[-300:]!r}")
 
 
@@ -243,7 +244,7 @@ def arithmetic():
             path = os.path.join(folder, "a.anu")
             with open(path, "w", encoding="utf-8", newline="\n") as target:
                 target.write(head + "fn main() {\n" + "".join(body) + '    println!("ok");\n}\n')
-            done = run([sys.executable, os.path.join(HERE, "anu.py"), path])
+            done = run([sys.executable, os.path.join(ROOT, "anu.py"), path])
             report(f"дії {name}: {len(body)} результатів", "" if done.stdout.strip() == b"ok" else done.stderr.decode("utf-8", "replace")[-300:])
 
 
@@ -265,17 +266,17 @@ def dense():
             path = os.path.join(folder, "d.anu")
             with open(path, "w", encoding="utf-8", newline="\n") as target:
                 target.write(head + f"fn main() {{\n    let mut p = {kind}_new();\n" + "".join(body) + '    println!("ok");\n}\n')
-            done = run([sys.executable, os.path.join(HERE, "anu.py"), path])
+            done = run([sys.executable, os.path.join(ROOT, "anu.py"), path])
             report(f"щільний масив {kind}", "" if done.stdout.strip() == b"ok" else done.stderr.decode("utf-8", "replace")[:300])
             if bits not in (8, 16, 32):
                 with open(path, "w", encoding="utf-8", newline="\n") as target:
                     target.write(head + f"fn main() {{\n    let mut p = {kind}_new();\n    {kind}_set(&mut p, 0usize, {top + 1}{base});\n}}\n")
-                done = run([sys.executable, os.path.join(HERE, "anu.py"), path])
+                done = run([sys.executable, os.path.join(ROOT, "anu.py"), path])
                 report(f"{kind}: завелике значення зупиняє", "" if stopped(done) else f"код {done.returncode}")
 
 
 def behaviour():
-    paths = sorted(glob.glob(os.path.join(HERE, "semantics", "*.anu")) + glob.glob(os.path.join(HERE, "core", "[01]*.anu")))
+    paths = sorted(glob.glob(os.path.join(ROOT, "tests", "semantics", "*.anu")) + glob.glob(os.path.join(ROOT, "tests", "core", "[01]*.anu")))
     for path in paths:
         name = rel(path)
         if name.endswith("09-checker.anu"):
@@ -310,7 +311,7 @@ def behaviour():
 
 def advice():
     """Кожна типова помилка компілятора дає пораду, однакову для обох."""
-    for path in sorted(glob.glob(os.path.join(HERE, "core", "errors", "*.anu"))):
+    for path in sorted(glob.glob(os.path.join(ROOT, "tests", "core", "errors", "*.anu"))):
         wanted = marks(read(path), "порада")
         source = assemble(path)[0]
         with tempfile.TemporaryDirectory() as folder:
@@ -378,7 +379,7 @@ def said_by_reference(text):
 def english():
     """Без CORE_LANG=uk в повідомленнях нема жодної української літери."""
     os.environ.pop("CORE_LANG", None)
-    paths = sorted(glob.glob(os.path.join(HERE, "core", "forbidden", "*.anu")))
+    paths = sorted(glob.glob(os.path.join(ROOT, "tests", "core", "forbidden", "*.anu")))
     for path in paths:
         said = check(path).stderr.decode()
         report("english " + rel(path), "" if said and not re.search("[а-яіїєґА-ЯІЇЄҐ]", said) else repr(said))
@@ -386,7 +387,7 @@ def english():
     cyrillic = [line for line in opys.splitlines() if re.search("[а-яіїєґА-ЯІЇЄҐ]", line)]
     report("english --opys", "" if "## 8. Input and output" in opys and not cyrillic else repr(cyrillic[:5]))
     # обидва звіти мусять говорити про той самий код: розділи й приклади коду в тексті
-    both = [read(os.path.join(HERE, name)) for name in ("ZVIT.md", "ZVIT.en.md")]
+    both = [read(os.path.join(ROOT, "docs", "reference", name)) for name in ("language.uk.md", "language.md")]
     spans = [{s for s in re.findall(r"`([^`\n]+)`", text) if not re.search("[а-яіїєґ]|text|name|cond", s)} for text in both]
     heads = [re.findall(r"(?m)^## (\d+)", text) for text in both]
     report("звіти українською й англійською збігаються",
@@ -433,7 +434,7 @@ def hints(binary):
               ("звичка: узагальнення", "fn f<T>(a: u32) { }\nfn main() { }\n"),
               ("! перед числом", "fn main() {\n    let x = !5u32;\n}\n"),
               ("/// не на місці", "fn main() {\n    let x = 1u32;\n    /// хвіст\n}\n")]
-    for path in sorted(glob.glob(os.path.join(HERE, "core", "forbidden", "*.anu"))):
+    for path in sorted(glob.glob(os.path.join(ROOT, "tests", "core", "forbidden", "*.anu"))):
         text = read(path)
         if not re.search(r"(?m)^mod \w+;", text):  # модулі з файлів дописує core.py
             cases.append((rel(path), text))
@@ -489,7 +490,7 @@ def habits():
             with open(path, "w", encoding="utf-8") as target:
                 target.write(text)
             env = dict(os.environ, CORE_LANG="en")
-            done = subprocess.run([sys.executable, os.path.join(HERE, "anu.py"), "check", path], capture_output=True, env=env)
+            done = subprocess.run([sys.executable, os.path.join(ROOT, "anu.py"), "check", path], capture_output=True, env=env)
             said = done.stderr.decode("utf-8", "replace")
             if phrase not in said:
                 wrong.append(f"{text.splitlines()[-2 if text.startswith('fn main') else 0]!r}: {said.splitlines()[0] if said else 'прийнято'}")
@@ -506,7 +507,7 @@ def messages():
             path = os.path.join(folder, "p.anu")
             with open(path, "w", encoding="utf-8") as target:
                 target.write(text)
-            said = run([sys.executable, os.path.join(HERE, "anu.py"), "check", path]).stderr.decode("utf-8", "replace")
+            said = run([sys.executable, os.path.join(ROOT, "anu.py"), "check", path]).stderr.decode("utf-8", "replace")
             report(name, "" if phrase in said else said)
     body = {"shum": "let mut s = 0u64;\n    let i = 1u32;\n    s += i;",
             "panika": "let a = [1u8; 2];\n    let mut i = 2usize;\n    println!(\"{}\", a[i]);"}
@@ -1070,7 +1071,7 @@ def self_hosting(compiler, source, folder):
         detail = f"не перевірено жодної програми (rustc відхилив {skipped})"
     report(f"compiler покоління 1 узгоджується з rustc на {checked} випадкових програмах", detail)
 
-    checker_source = read(glob.glob(os.path.join(HERE, "core", "09-checker.*"))[0])
+    checker_source = read(glob.glob(os.path.join(ROOT, "tests", "core", "09-checker.*"))[0])
     checker_built = subprocess.run(runner + [stage1], input=checker_source.encode(),
                                    capture_output=True, timeout=60)
     if checker_built.returncode or not checker_built.stdout.startswith(b"\x7fELF"):
@@ -1261,7 +1262,7 @@ fn main() {
 def own_compiler():
     """compiler.anu пише програму x86-64; вона мусить поводитися, як зібрана компілятором Rust."""
     with tempfile.TemporaryDirectory() as folder:
-        source = read(os.path.join(HERE, "compiler.anu"))
+        source = read(os.path.join(ROOT, "language", "compiler.anu"))
         try:
             Parser(source).program()
             report("compiler.anu написаний у межах ядра", "")
@@ -1282,16 +1283,16 @@ def own_compiler():
         report("компілятор ядром відмовляє, а не збирає інакше", ", ".join(wrong))
         self_hosting(compiler, source, folder)
         target = os.path.join(folder, "built")
-        done = run([sys.executable, os.path.join(HERE, "anu.py"), "build",
-                    os.path.join(HERE, "core", "03-control.anu"), target])
+        done = run([sys.executable, os.path.join(ROOT, "anu.py"), "build",
+                    os.path.join(ROOT, "tests", "core", "03-control.anu"), target])
         report("anu build пише програму власним компілятором",
                "" if done.returncode == 0 and os.path.exists(target) and open(target, "rb").read(4) == b"\x7fELF"
                else done.stderr.decode("utf-8", "replace")[-300:])
         runner = linux_runner(folder)
 
-        structs_source = glob.glob(os.path.join(HERE, "core", "04-structs.*"))[0]
+        structs_source = glob.glob(os.path.join(ROOT, "tests", "core", "04-structs.*"))[0]
         structs_target = os.path.join(folder, "built-structs")
-        done = run([sys.executable, os.path.join(HERE, "anu.py"), "build", structs_source, structs_target])
+        done = run([sys.executable, os.path.join(ROOT, "anu.py"), "build", structs_source, structs_target])
         report("anu build збирає core/04-structs.anu",
                "" if done.returncode == 0 and os.path.exists(structs_target)
                and open(structs_target, "rb").read(4) == b"\x7fELF"
@@ -1307,9 +1308,9 @@ def own_compiler():
                    "" if executed.returncode == 0 and executed.stdout == b"6 2\n" and not executed.stderr
                    else f"код {executed.returncode}, вивід {executed.stdout!r}, помилка {executed.stderr[:200]!r}")
 
-        fn_source = os.path.join(HERE, "core", "07-fn-parameter.anu")
+        fn_source = os.path.join(ROOT, "tests", "core", "07-fn-parameter.anu")
         fn_target = os.path.join(folder, "built-fn-parameter")
-        done = run([sys.executable, os.path.join(HERE, "anu.py"), "build", fn_source, fn_target])
+        done = run([sys.executable, os.path.join(ROOT, "anu.py"), "build", fn_source, fn_target])
         report("anu build збирає core/07-fn-parameter.anu",
                "" if done.returncode == 0 and os.path.exists(fn_target)
                and open(fn_target, "rb").read(4) == b"\x7fELF"
@@ -1381,7 +1382,7 @@ def own_compiler():
         programs.append(("signed-division", "", SIGNED_DIVISION))
         programs.append(("narrow", "", NARROW))
         for n, module in enumerate(("13-narrow-types", "14-packed-array")):
-            path = os.path.join(HERE, "core", module + ".anu")
+            path = os.path.join(ROOT, "tests", "core", module + ".anu")
             programs.append((f"narrow-module{n}", "", assemble(path)[0]))
         for name, word, body in (
                 ("i8-add", "overflow", "let a = 127i8; println!(\"{}\", a + 1i8);"),
@@ -1437,7 +1438,7 @@ def random_compiled():
 
 def self_checker():
     with tempfile.TemporaryDirectory() as folder:
-        binary, message = core.build(read(os.path.join(HERE, "core", "09-checker.anu")), folder)
+        binary, message = core.build(read(os.path.join(ROOT, "tests", "core", "09-checker.anu")), folder)
         if not binary:
             report("перевірник ядром", "не компілюється: " + message.strip()[:300])
             return
@@ -1447,7 +1448,8 @@ def self_checker():
         report("перевірник ядром збігається з еталоном", "" if done.returncode == 0 else done.stderr.decode()[-300:])
 
 
-if __name__ == "__main__":
+
+def main():
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stderr.reconfigure(encoding="utf-8")
     forma()
@@ -1470,3 +1472,8 @@ if __name__ == "__main__":
         random_compiled()
     print(f"невдач: {len(failed)}")
     sys.exit(1 if failed else 0)
+
+
+
+if __name__ == "__main__":
+    main()

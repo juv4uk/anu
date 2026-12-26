@@ -4,7 +4,8 @@
 set -eu
 [ $# -ge 1 ] && [ -f "$1" ] || { echo "виклик: rattle.sh програма.rt [аргументи...]" >&2; exit 2; }
 HERE=$(cd "$(dirname "$0")" && pwd)
-REPOS=$HERE/../..
+ROOT=$(cd "$HERE/.." && pwd)
+REPOS=$ROOT/../..
 REV=c735baaf8030a3118e87fad207e5935c9be24013
 C=${XDG_CACHE_HOME:-$HOME/.cache}/rattle-$REV
 if [ ! -f "$C/ready" ]; then

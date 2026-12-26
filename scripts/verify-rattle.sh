@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Перевірка заявлених можливостей Rattle запуском. Тільки Linux x86-64 (на Windows - WSL).
-# Виклик: perevirka.sh [шлях-до-форка-juv4uk/rattle]
+# Usage: verify-rattle.sh [path-to-juv4uk/rattle]
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
-FORK=${1:-$HERE/../../rattle}
-ART=$HERE/../../sens/compiler/external/rattle
+ROOT=$(cd "$HERE/.." && pwd)
+FORK=${1:-$ROOT/../../rattle}
+ART=$ROOT/../../sens/compiler/external/rattle
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 (cd "$ART" && sha256sum -c SHA256SUMS) || exit 1
 cp "$ART/rattle" "$T/rattle.bin" && chmod +x "$T/rattle.bin"

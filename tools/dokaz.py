@@ -28,6 +28,7 @@ import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 from core import for_rattle  # noqa: E402
 from core_check import Parser, assemble, lex  # noqa: E402
@@ -301,7 +302,7 @@ def write(path, text):
 
 def main():
     sys.stdout.reconfigure(encoding="utf-8")  # у контрактах є ≤, якого не знає cp1251
-    for path in sorted(glob.glob(os.path.join(HERE, "tests", "verification", "*", "core.anu"))):
+    for path in sorted(glob.glob(os.path.join(ROOT, "tests", "verification", "*", "core.anu"))):
         folder = os.path.dirname(path)
         name = os.path.basename(folder)
         found, unwitnessed, proved = {}, [], []

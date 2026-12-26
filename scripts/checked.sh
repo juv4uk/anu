@@ -5,11 +5,11 @@
 # RATTLE_FORK - форк juv4uk/rattle (типово поруч із cml).
 set -eu
 [ $# -ge 1 ] && [ -f "$1" ] || { echo "виклик: checked.sh програма.rt [аргументи...]" >&2; exit 2; }
-HERE=$(cd "$(dirname "$0")" && pwd); REPOS=$HERE/../..
+HERE=$(cd "$(dirname "$0")" && pwd); ROOT=$(cd "$HERE/.." && pwd); REPOS=$ROOT/../..
 ART=${RATTLE_ARTIFACT:-$REPOS/sens/compiler/external/rattle}
 FORK=${RATTLE_FORK:-$REPOS/rattle}
 REV=c735baaf8030a3118e87fad207e5935c9be24013
-C=${XDG_CACHE_HOME:-$HOME/.cache}/rattle-checked-$(cat "$HERE/dialect-checked.patch" "$HERE/generated/listings.rt" "$0" | sha256sum | cut -c1-16)
+C=${XDG_CACHE_HOME:-$HOME/.cache}/rattle-checked-$(cat "$HERE/dialect-checked.patch" "$ROOT/generated/listings.rt" "$0" | sha256sum | cut -c1-16)
 SRC=$(realpath "$1"); shift
 step_all() { # назва корінь прапорці-залежностей...
   local n=$1 root=$2 s; shift 2
@@ -28,7 +28,7 @@ if [ ! -f "$C/ready" ]; then
   cd "$C/src/rattle"
   # згенерований файл із проміжної збірки, щоб не будувати AnTT через Cargo (generated/README.md)
   mkdir -p build/stage1 build/compiler/backend/abi/tables/listings/src build/compiler/cli/source-hash/src
-  cp "$HERE/generated/listings.rt" build/compiler/backend/abi/tables/listings/src/lib.rt
+  cp "$ROOT/generated/listings.rt" build/compiler/backend/abi/tables/listings/src/lib.rt
   set +u; source bootstrap/steps.sh; set -u
   hash_compiler | compiler/cli/source-hash/quote.sh > build/compiler/cli/source-hash/src/lib.rt
   { compile "$C/given" build/stage1 compiler/cli/bootstrap; link "$C/given" build/stage1 bootstrap; } >&2

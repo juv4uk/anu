@@ -1,5 +1,6 @@
 # Fractions Implementation Summary for Anu
 
+[Ukrainian version](FRACTIONS-SUMMARY.uk.md)
 ## Overview
 Implemented an Anu library for reduced fractions stored as an `i64` numerator and denominator. It is inspired by exact-rational ideas in SENS D12+, but does not implement the SENS numeric-domain ladder or its domain-preserving widening.
 
@@ -10,10 +11,10 @@ Implemented an Anu library for reduced fractions stored as an `i64` numerator an
 - `tests/semantics/4-drib-division-by-zero.anu` - Division by zero test
 
 ## Files Modified
-- `ZVIT.md` - Ukrainian documentation (fractions section added)
-- `ZVIT.en.md` - English documentation (fractions section added)
-- `CORE.md` - Contents table updated with fractions example
-- `core_check.py` - Error messages updated to reference `mod drib`
+- `../reference/language.uk.md` - Ukrainian documentation (fractions section added)
+- `../reference/language.md` - English documentation (fractions section added)
+- `docs/CORE.md` - Contents table updated with fractions example
+- `tools/core_check.py` - Error messages updated to reference `mod drib`
 - `tests/core/09-checker.anu` - Self-hosted checker messages updated
 - `testy.py` - Habit messages updated, example count 14
 

@@ -39,4 +39,4 @@ jobs:
         run: |
           cargo build --release
           cargo test
-          python3 fuzz.py 100 ${{ github.run_number }}
+          python3 tools/fuzz.py 100 ${{ github.run_number }}

@@ -13,6 +13,7 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 from core_check import TOKEN, Outside, Parser, load_grammar  # noqa: E402
 
@@ -94,7 +95,7 @@ def cost(node, rules, seen):
 def main():
     binary, count = sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 3000
     sys.setrecursionlimit(20000)
-    files = sorted(glob.glob(os.path.join(HERE, "core", "*.anu")) + glob.glob(os.path.join(HERE, "core", "forbidden", "*.anu")))
+    files = sorted(glob.glob(os.path.join(ROOT, "tests", "core", "*.anu")) + glob.glob(os.path.join(HERE, "core", "forbidden", "*.anu")))
     texts = [open(f, encoding="utf-8").read() for f in files]
     seed = int(sys.argv[3]) if len(sys.argv) > 3 else 2026
     print(f"зерно випадковості: {seed}")

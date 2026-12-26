@@ -11,14 +11,14 @@ The compiler is an upstream work (Copyright 2026 Anthropic PBC, Apache-2.0). The
 Linux x86-64 only. From this directory, run:
 
 ```sh
-bash ./rattle.sh ./hello.rt
+bash ../scripts/rattle.sh ../examples/rattle/hello.rt
 ```
 
 The build runs without proof checking, so start the source file with `#![dialect(Rust)]`.
 
 ## Observed results
 
-The experiment script is `perevirka.sh`; its complete output is `rezultaty.txt`.
+The experiment script is `../scripts/verify-rattle.sh`; its complete output is `evidence/rattle-validation-2026-12-23.txt`.
 
 | Claim | Observation |
 |---|---|
@@ -36,10 +36,10 @@ Not checked: build-speed comparison with `rustc`, large demonstrations (zlib, ra
 
 ## Experimental `Checked` dialect
 
-This uses native Rattle with one option enabled: operations are checked at runtime. The patch `dialect-checked.patch` changes upstream file `rattle/compiler/resolve/src/collect/options.rt`. The upstream work is Copyright 2026 Anthropic PBC, Apache-2.0; the changed line is marked `Modified`.
+This uses native Rattle with one option enabled: operations are checked at runtime. The patch `../scripts/dialect-checked.patch` changes upstream file `rattle/compiler/resolve/src/collect/options.rt`. The upstream work is Copyright 2026 Anthropic PBC, Apache-2.0; the changed line is marked `Modified`.
 
 ```sh
-bash ./checked.sh ./trap.rt
+bash ../scripts/checked.sh ../examples/rattle/trap.rt
 ```
 
 The first run builds the compiler (about four minutes on the tested machine); later runs take seconds. A local `rattle` checkout and `stage1/stage1.tar.zst` from `sens/compiler/external/rattle` are required, together with the fork checkout.

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# This utility lives under tools/ with the other Anu development helpers.
 """Випадкові програми ядра проти незалежного обчислення в Python.
 
     fuzz.py [кількість] [зерно]
