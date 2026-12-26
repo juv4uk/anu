@@ -55,10 +55,10 @@ EXCLUDED_PATH_REASONS = {
 CORE_DOCS = ("README.md", "AGENTS.md", "docs/LANGUAGE-POLICY.md")
 # Frozen historical inputs intentionally retained verbatim; each exception has a reason and owner.
 ALLOWED_UKRAINIAN_DOCS = {
-    "experiments/agent-evaluation/description.md": "Frozen Ukrainian experiment input; preserve verbatim for historical reproducibility."
-    "experiments/agent-evaluation/tasks.md": "Frozen Ukrainian task prompt; preserve verbatim for historical reproducibility."
-    "experiments/agent-evaluation/2/description.md": "Frozen Ukrainian experiment input; preserve verbatim for historical reproducibility."
-    "experiments/agent-evaluation/2/tasks.md": "Frozen Ukrainian task prompt; preserve verbatim for historical reproducibility."
+    "experiments/agent-evaluation/description.md": "Frozen Ukrainian experiment input; preserve verbatim for historical reproducibility.",
+    "experiments/agent-evaluation/tasks.md": "Frozen Ukrainian task prompt; preserve verbatim for historical reproducibility.",
+    "experiments/agent-evaluation/2/description.md": "Frozen Ukrainian experiment input; preserve verbatim for historical reproducibility.",
+    "experiments/agent-evaluation/2/tasks.md": "Frozen Ukrainian task prompt; preserve verbatim for historical reproducibility.",
 }
 
 PYTHON = {".py"}
