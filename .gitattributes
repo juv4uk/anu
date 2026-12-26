@@ -1,3 +1,2 @@
 * text=auto eol=lf
-*.anu text eol=lf
 *.anu linguist-language=Rust
