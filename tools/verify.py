@@ -92,13 +92,26 @@ def cost(node, rules, seen):
     return 1 + cost(rules[node[1]], rules, seen + (node[1],))
 
 
+
+def display_result(value):
+    """Translate internal comparison labels before printing a failure."""
+    return (str(value).replace("надто глибоко", "too deeply nested")
+            .replace("рядок ", "line ").replace("аварія", "crash"))
+
+
+def display_source(value):
+    """Escape localized source text in failure snippets."""
+    value = str(value)
+    return value.encode("unicode_escape").decode("ascii") if re.search(r"[\u0400-\u04FF]", value) else value
+
+
 def main():
     binary, count = sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 3000
     sys.setrecursionlimit(20000)
     files = sorted(glob.glob(os.path.join(ROOT, "tests", "core", "*.anu")) + glob.glob(os.path.join(HERE, "core", "forbidden", "*.anu")))
     texts = [open(f, encoding="utf-8").read() for f in files]
     seed = int(sys.argv[3]) if len(sys.argv) > 3 else 2026
-    print(f"зерно випадковості: {seed}")
+    print(f"Random seed: {seed}")
     rng = random.Random(seed)
     rules = load_grammar()
     generated = []
@@ -117,11 +130,11 @@ def main():
             differ.append((a, b, text))
         else:
             lines_differ += a != b
-    print(f"звірено {len(cases)} (з них породжено з граматики {len(generated)}), еталон прийняв {accepted}")
-    print(f"розбіжностей у вироку {len(differ)}, лише в номері рядка {lines_differ}, "
-          f"породжених і відхилених {len(refused_generated)}")
+    print(f"Compared {len(cases)} cases ({len(generated)} generated from the grammar); reference accepted {accepted}.")
+    print(f"Verdict mismatches: {len(differ)}; line-number-only differences: {lines_differ}; "
+          f"generated cases rejected: {len(refused_generated)}.")
     for a, b, text in (differ + refused_generated)[:5]:
-        print(f"--- еталон: {a} | ядро: {b}\n    {text[:300]}")
+        print(f"--- reference: {display_result(a)} | core checker: {display_result(b)}\n    {display_source(text[:300])}")
     sys.exit(1 if differ or refused_generated else 0)
 
 

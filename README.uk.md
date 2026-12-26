@@ -17,11 +17,11 @@ python anu.py help
 ```
 
 ```powershell
-python anu.py check tests/tests/core/01-variables.anu
+python anu.py check tests/core/01-variables.anu
 ```
 
 ```powershell
-python anu.py tests/tests/core/01-variables.anu
+python anu.py tests/core/01-variables.anu
 ```
 
 Потрібні Python і `rustc`.

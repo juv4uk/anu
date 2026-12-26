@@ -16,21 +16,21 @@ def run(command, timeout=600):
     done = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=timeout)
     if done.returncode:
         detail = (done.stderr or done.stdout).strip()
-        raise RuntimeError(f"команда завершилася з кодом {done.returncode}: {' '.join(map(str, command))}\n{detail}")
+        raise RuntimeError(f"command exited with status {done.returncode}: {' '.join(map(str, command))}\n{detail}")
     return done.stdout.strip()
 
 
 def check_elf(path):
     data = path.read_bytes()
     if len(data) < 20 or data[:4] != b"\x7fELF" or data[4:6] != b"\x02\x01" or data[18:20] != b"\x3e\x00":
-        raise RuntimeError(f"{path.name} не є ELF x86-64")
+        raise RuntimeError(f"{path.name} is not an x86-64 ELF file")
 
 
 def build_and_run(label, path):
     check_elf(path)
     done = subprocess.run([path], capture_output=True, timeout=15)
     if done.returncode or done.stdout or done.stderr:
-        raise RuntimeError(f"{label}: код {done.returncode}, stdout={done.stdout!r}, stderr={done.stderr!r}")
+        raise RuntimeError(f"{label}: exit code {done.returncode}, stdout={done.stdout!r}, stderr={done.stderr!r}")
     return path.stat().st_size
 
 
@@ -47,7 +47,7 @@ def main():
     rattle = os.environ.get("RATTLE_COMPILER")
     rattle_fork = os.environ.get("RATTLE_FORK")
     if not rattle or not rattle_fork:
-        raise RuntimeError("потрібні змінні RATTLE_COMPILER і RATTLE_FORK")
+        raise RuntimeError("RATTLE_COMPILER and RATTLE_FORK environment variables are required")
 
     with tempfile.TemporaryDirectory(prefix="anu-empty-size-") as temporary:
         folder = Path(temporary)
@@ -87,33 +87,33 @@ def main():
             "Rattle": build_and_run("Rattle", rattle_binary),
         }
 
-    rattle_revision = os.environ.get("RATTLE_REV", "не вказано")
-    rattle_sha256 = os.environ.get("RATTLE_SHA256", "не вказано")
+    rattle_revision = os.environ.get("RATTLE_REV", "not specified")
+    rattle_sha256 = os.environ.get("RATTLE_SHA256", "not specified")
     report = "\n".join([
-        "### Розміри порожніх програм (Linux x86-64)",
+        "### Empty executable sizes (Linux x86-64)",
         "",
-        f"Commit: `{os.environ.get('GITHUB_SHA', 'локальний запуск')}`; runner: `{os.environ.get('RUNNER_NAME', 'локальний запуск')}`; Rust: `{rust_version}`.",
+        f"Commit: `{os.environ.get('GITHUB_SHA', 'local run')}`; runner: `{os.environ.get('RUNNER_NAME', 'local run')}`; Rust: `{rust_version}`.",
         f"Rattle revision: `{rattle_revision}`; SHA-256: `{rattle_sha256}`.",
         "",
-        "| Компілятор і режим | ELF на диску | Перевірка запуску |",
+        "| Compiler and mode | ELF size on disk | Execution check |",
         "|---|---:|---|",
-        f"| Anu (`anu.py build`, `compiler.anu`) | {sizes['Anu']} байт | exit 0, stdout/stderr порожні |",
-        f"| Rust (`rustc`, без оптимізації та debug info) | {sizes['Rust']} байт | exit 0, stdout/stderr порожні |",
-        f"| Rattle (`--unproved`, `std`) | {sizes['Rattle']} байт | exit 0, stdout/stderr порожні |",
+        f"| Anu (`anu.py build`, `compiler.anu`) | {sizes['Anu']} bytes | exit 0, stdout/stderr are empty |",
+        f"| Rust (`rustc`, without optimization or debug info) | {sizes['Rust']} bytes | exit 0, stdout/stderr are empty |",
+        f"| Rattle (`--unproved`, `std`) | {sizes['Rattle']} bytes | exit 0, stdout/stderr are empty |",
         "",
-        "Виміряно точну довжину ELF-файлу; це не оцінка пам'яті під час роботи чи швидкості. У файлах можуть відрізнятися runtime та склад бібліотек.",
+        "The exact ELF file size is measured; this is not a measure of runtime memory use or speed. The files may differ in runtime and linked libraries.",
     ])
     write_summary(report)
     annotation = "; ".join(f"{name} {size} B" for name, size in sizes.items())
-    print(f"::notice title=Розміри порожніх програм::{annotation} (ELF x86-64)")
+    print(f"::notice title=Empty executable sizes::{annotation} (ELF x86-64)")
 
 
 if __name__ == "__main__":
     try:
         main()
     except (OSError, RuntimeError, subprocess.SubprocessError) as error:
-        message = f"Порівняння порожніх програм не завершилося: {error}"
-        write_summary(f"### Розміри порожніх програм\n\n**Помилка:** `{message}`")
-        print("::error title=Порівняння порожніх програм::збірка або перевірка не пройшла; подробиці у звіті та журналі")
+        message = f"Empty executable size comparison failed: {error}"
+        write_summary(f"### Empty executable sizes\n\n**Error:** `{message}`")
+        print("::error title=Empty executable size comparison::build or execution check failed; see the step summary and log")
         print(message, file=sys.stderr)
         sys.exit(1)

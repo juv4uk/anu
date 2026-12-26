@@ -6,7 +6,7 @@
 
 Anu is a small programming language for AI agents. It is designed so that even a small language model can read the rules, understand valid programs, and produce correct code without guessing.
 
-Anu is not designed as a human-first language. Its main users are AI agents. Human-readable explanations are provided separately in Ukrainian.
+Anu is not designed as a human-first language. Its main users are AI agents. The main project documentation is in English; complete Ukrainian translations are provided in separate `.uk.md` files.
 
 Anu is a deliberately small subset of Rust, developed in the spirit of Niklaus Wirth:
 - one clear way to express each supported operation;
@@ -54,7 +54,7 @@ cargo build --release
 cargo test
 ```
 
-The public test entry point is `run_tests.py` at the repository root; its implementation is `tools/run_tests.py`. The standard Rust integration test in `tests/anu.rs` invokes the suite. The package uses Cargo's default target paths: `src/main.rs`, root `build.rs`, and `tests/anu.rs`. Some tests require Python and `rustc`.
+The public test entry point is `run_tests.py` at the repository root; its implementation is `tools/test_runner.py`. The standard Rust integration test in `tests/anu.rs` invokes the suite. The package uses Cargo's default target paths: `src/main.rs`, root `build.rs`, and `tests/anu.rs`. Some tests require Python and `rustc`.
 
 Never report a test as passed unless it was actually run and its result was observed. State clearly when a required tool or environment is unavailable.
 

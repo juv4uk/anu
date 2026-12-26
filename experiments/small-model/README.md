@@ -14,3 +14,12 @@ This experiment measures whether small local code models can write Anu programs.
 The models often ignored unsupported-syntax rules. The larger model also struggled with ordinary Rust: 11 of 20 programs did not compile, and six more printed answers in prose rather than the required format. The full Anu description exceeded the 4 GB GPU memory and used system memory.
 
 **Conclusion:** the tested models did not reach the project's threshold for fine-tuning. The evidence is limited to two models, one attempt per task, and twenty tasks; it is not a general measure of model capability.
+
+## Machine-readable report
+
+The optional JSON report uses stable English values:
+
+- `mode`: `rust`, `concise`, or `full`.
+- `verdict`: `accepted`, `unsafe`, `language`, `compiler`, `runtime_stop`, or `output`.
+
+These values are part of the report format and are not localized. Run `python3 experiments/small-model/evaluate.py --judge` to test the judge against known solutions without downloading model weights or using CUDA; the check requires `rustc`.

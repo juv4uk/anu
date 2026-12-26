@@ -103,7 +103,7 @@ class Reader:
         parts = [p for p in words(name.replace("_", " ")) if self.named[p]]
         near = {w for p in parts for w, n in self.together[p].items() if n >= 3}
         best = sorted(near, key=lambda w: (-sum(self.link(p, w) for p in parts), w))[:3]
-        return ", ".join(best) if parts else "назви не знає"
+        return ", ".join(best) if parts else "unknown name"
 
     def mark(self, name, options):
         scores = [round(self.score(name, option), 9) for option in options]
@@ -115,10 +115,10 @@ def main():
     library = sys.argv[1] if sys.argv[1:] else library_path()
     pairs = functions(library)
     if len(pairs) < 1000:
-        sys.exit(f"замало описів ({len(pairs)}): чи є компонент rust-src у {library}?")
+        sys.exit(f"Not enough documentation entries ({len(pairs)}); is the rust-src component installed at {library}?")
     reader = Reader(pairs)
-    print(f"## власний читач ({len(pairs)} функцій із документації Rust)\n")
-    print("| функція | назва | оцінка | слова, які вона викликає |")
+    print(f"## Vocabulary reader ({len(pairs)} documented Rust functions)\n")
+    print("| Function | Name | Score | Associated documentation words |")
     print("|---|---|---|---|")
     for group, _, names, questions in EXAM:
         for name in names + [CONTROL]:

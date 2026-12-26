@@ -76,7 +76,7 @@ def main():
             item["teacher"] = chances
             target.write(json.dumps(item, ensure_ascii=False) + "\n")
             if number % 100 == 0:
-                print(f"питання {number}", file=sys.stderr, flush=True)
+                print(f"Question {number}", file=sys.stderr, flush=True)
 
 
 if __name__ == "__main__":

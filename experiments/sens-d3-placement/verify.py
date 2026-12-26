@@ -58,5 +58,5 @@ with tempfile.TemporaryDirectory() as folder:
     core_time = time.time() - started
 got = out.decode().split("\n")[:-1]
 if code or got != expected:
-    sys.exit(f"НЕ збігається (код {code}) {err}\nмаємо  {got}\nчекали {expected}")
-print(f"збігається з оригіналом: {len(expected)} рядків; ядро {core_time:.2f} с, Python {python_time:.2f} с")
+    sys.exit(f"Mismatch (exit code {code}): {err}\nactual:   {got}\nexpected: {expected}")
+print(f"Matches original: {len(expected)} output lines; core {core_time:.2f}s, Python {python_time:.2f}s")

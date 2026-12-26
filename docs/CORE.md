@@ -31,7 +31,7 @@ python anu.py help
 
 Check a program without running it with \`anu.py check program.anu\`. A rejection shows the source line and a caret at the offending column. Exit codes: 0 means success, 1 means outside the core, and 2 means compiler rejection.
 
-Diagnostics are in English because agents read them. Set \`$env:CORE_LANG = "uk"\` for Ukrainian diagnostics (Linux: \`CORE_LANG=uk\`). The checker written in the core does not read the environment and speaks English only. The \`anu.py help\` description is also English: its canonical report is [reference/language.md](reference/language.md), with a Ukrainian translation at [reference/language.uk.md](reference/language.uk.md). Both must describe the same code; \`run_tests.py\` checks this.
+Diagnostics are in English because agents read them. Set \`$env:CORE_LANG = "uk"\` for Ukrainian diagnostics (Linux: \`CORE_LANG=uk\`). The checker written in the core does not read the environment and speaks English only. The \`anu.py help\` description is also English: its canonical report is [reference/language.md](reference/language.md), with a Ukrainian translation at [reference/language.uk.md](reference/language.uk.md). Both must describe the same code; \`run_tests.py\` checks this. The test runner sets `CORE_LANG=uk` for fixtures with Ukrainian expected output, then starts dedicated subprocess checks without the variable to verify the English default and with `CORE_LANG=uk` to verify opt-in localization.
 
 ### Token cost of diagnostic language
 

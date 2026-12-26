@@ -1,4 +1,4 @@
-<!-- vyshnia-logo -->
+<!-- anu-logo -->
 <h5 align="center"><samp>
 &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;,-.&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<br>
 &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/&nbsp;&nbsp;,'&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<br>
@@ -54,7 +54,7 @@ See [the Ukrainian version](docs/LANGUAGE-POLICY.uk.md). Repository-wide cleanup
 
 > **25 December 2026: the Anu compiler compiled itself.** It is written in Anu and
 > emits x86-64 machine code with no C, assembler or linker; the second generation
-> matched the first byte for byte. [Record and how to check it](docs/SELF-HOSTING.uk.md) (Ukrainian).
+> matched the first byte for byte. [self-hosting record](docs/SELF-HOSTING.md) and its [Ukrainian translation](docs/SELF-HOSTING.uk.md).
 
 It now builds every example in the repository (`anu.py build`); what it cannot
 build yet it refuses with `not yet supported`.
@@ -88,7 +88,7 @@ Overflow stops it when `anu` or `language/compiler.anu` builds the program; with
 add `-C overflow-checks=on`, or it wraps silently.
 Requirements and promises written as plain `assert!` can be proved with Rattle (a
 separate language, Apache-2.0). A proof covers only what the `assert!`s say;
-`language/compiler.anu` itself is not proved. [How Anu and Rattle compare](docs/COMPARISON.uk.md)
+`language/compiler.anu` itself is not proved. [Anu and Rattle comparison](docs/COMPARISON.md) and its [Ukrainian translation](docs/COMPARISON.uk.md)
 (Ukrainian). Status: research draft.
 
 **CML is separated from Anu.** Its preserved source tree, build manifest, tests,

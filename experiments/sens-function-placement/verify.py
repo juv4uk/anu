@@ -57,7 +57,7 @@ with tempfile.TemporaryDirectory() as folder:
     status, out, err = core.run(binary, data, timeout=600)
     core_time = time.time() - started
 if status:
-    sys.exit(f"код {status}: {err}")
+    sys.exit(f"Rattle exited with status {status}: {err}")
 got = {}
 for name, line in zip(names[8:], out.decode().split("\n")):
     width, code = map(int, line.split())
@@ -65,6 +65,6 @@ for name, line in zip(names[8:], out.decode().split("\n")):
 wrong = [n for n in expected if got.get(n) != expected[n]]
 if wrong or len(got) != len(expected):
     example = [(n, got.get(n), expected[n]) for n in wrong[:5]]
-    sys.exit(f"НЕ збігається: {len(wrong)} з {len(expected)}; приклади (ім'я, маємо, чекали): {example}")
-print(f"збігається з оригіналом: {len(expected)} функцій із {len(expected)}; вхід {len(data)} байтів; "
-      f"ядро {core_time:.2f} с, Python {python_time:.2f} с (без читання lib)")
+    sys.exit(f"Mismatch: {len(wrong)} of {len(expected)} functions; examples (name, actual, expected): {example}")
+print(f"Matches original: {len(expected)} of {len(expected)} functions; input {len(data)} bytes; "
+      f"core {core_time:.2f}s, Python {python_time:.2f}s (excluding library reads)")

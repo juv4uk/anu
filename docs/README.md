@@ -13,8 +13,9 @@
 
 ## Document exceptions
 
-These files are intentionally not ordinary English/ Ukrainian technical-document pairs:
+These files are intentional exceptions to the standard English/Ukrainian documentation-pair rule:
 
 - The root \`LICENSE\` is the sole normative license text. \`LICENSE.uk.md\` is an explanatory Ukrainian companion, not a translated or replacement license.
 - \`generated/README.md\` is generated documentation for a compiler snapshot. Change its generator or source input rather than hand-editing or translating the generated output.
-- \`experiments/agent-evaluation/description.md\` and \`tasks.md\`, plus the corresponding files under \`experiments/agent-evaluation/2/\`, are frozen Ukrainian inputs used in historical agent measurements. They remain unchanged so the original experiments can be reproduced.
+- \`experiments/agent-evaluation/description.md\` and \`tasks.md\`, plus the corresponding files under \`experiments/agent-evaluation/2/\`, are frozen Ukrainian prompts used in historical agent measurements. Preserve them verbatim so the original experiments can be reproduced.
+- \`experiments/agent-evaluation/2/t5.txt\` is the agent's original Ukrainian response to task t5. Preserve it verbatim as experimental evidence, not as current project documentation.

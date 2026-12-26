@@ -9,36 +9,36 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 ANU = os.path.join(HERE, "..", "..", "anu.py")
 # Program: (text to replace, replacement text).
-PROHRAMY = {
+PROGRAMS = {
     "integer-square-root-d24": ("krok: u32 = 2048", "krok: u32 = 1024"),
     "multiplication-d12": ("while y > 0", "while y > 1"),
     "addition-d12": ("return suma + p * misce;", "return suma;"),
 }
 
 
-def zapusk(path):
+def run_program(path):
     r = subprocess.run([sys.executable, ANU, path], capture_output=True, text=True, encoding="utf-8")
     return r.returncode, r.stdout.strip(), r.stdout + r.stderr
 
 
-vady = 0
-for nazva, (dobre, zle) in PROHRAMY.items():
-    path = os.path.join(HERE, nazva + ".anu")
+failures = 0
+for name, (expected_fragment, mutated_fragment) in PROGRAMS.items():
+    path = os.path.join(HERE, name + ".anu")
     with open(path, encoding="utf-8") as f:
-        tekst = f.read()
-    chekaly = tekst.split("// output:")[1].strip()
-    kod, vyvid, use = zapusk(path)
-    if kod != 0 or vyvid != chekaly:
-        vady += 1
-        print(f"ВАДА {nazva}: чекали {chekaly}, маємо код {kod}\n{use}")
-    assert tekst.count(dobre) == 1, nazva
+        source_text = f.read()
+    expected_output = source_text.split("// output:")[1].strip()
+    exit_code, stdout, output = run_program(path)
+    if exit_code != 0 or stdout != expected_output:
+        failures += 1
+        print(f"FAIL {name}: expected output {expected_output!r}, got exit code {exit_code}\n{output}")
+    assert source_text.count(expected_fragment) == 1, name
     with tempfile.TemporaryDirectory() as tmp:
-        zipsovana = os.path.join(tmp, "zipsovana.anu")
-        with open(zipsovana, "w", encoding="utf-8", newline="\n") as f:
-            f.write(tekst.replace(dobre, zle))
-        kod, _, use = zapusk(zipsovana)
-    if kod == 0 or "assertion failed" not in use:
-        vady += 1
-        print(f"ВАДА {nazva}: зіпсована програма не спинилася на обіцянці\n{use}")
-    print(f"{nazva}: перевірено {chekaly}")
-sys.exit(1 if vady else 0)
+        mutated_source = os.path.join(tmp, "mutated_source.anu")
+        with open(mutated_source, "w", encoding="utf-8", newline="\n") as f:
+            f.write(source_text.replace(expected_fragment, mutated_fragment))
+        exit_code, _, output = run_program(mutated_source)
+    if exit_code == 0 or "assertion failed" not in output:
+        failures += 1
+        print(f"FAIL {name}: mutated program did not stop at the asserted condition\n{output}")
+    print(f"PASS {name}: verified expected output {expected_output!r}")
+sys.exit(1 if failures else 0)

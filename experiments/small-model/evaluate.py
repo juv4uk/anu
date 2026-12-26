@@ -77,21 +77,21 @@ fn main() {
 
 # Known solutions: the judge must accept correct programs and reject incorrect ones.
 KNOWN = [
-    ("rust", "sum10", "fn main() { println!(\"{}\", (1..=10).sum::<u32>()); }", "так"),
-    ("rust", "sum10", "fn main() { println!(\"54\"); }", "вивід"),
-    ("opys", "bytes", "use system::read_stdin;\nfn main() { let mut b = [0u8; 262144]; let n = read_stdin(&mut b); println!(\"{n}\"); }", "так"),
-    ("opys", "sum10", "fn main() { let mut s = 0u32; for i in 1..11 { s += i; } println!(\"{s}\"); }", "мова"),
-    ("opys", "sum10", "fn main() { let x: u32 = true; println!(\"{x}\"); }", "компілятор"),
-    ("opys", "count", "mod numbers;\nuse numbers::number;\nuse system::read_stdin;\nfn main() { let mut b = [0u8; 262144]; let n = read_stdin(&mut b); let mut p = 0usize; let mut k = 0usize; while k < 7 { let x = number(&b, n, &mut p); assert!(x < 1000); k += 1; } println!(\"{k}\"); }", "так"),
+    ("rust", "sum10", "fn main() { println!(\"{}\", (1..=10).sum::<u32>()); }", "accepted"),
+    ("rust", "sum10", "fn main() { println!(\"54\"); }", "output"),
+    ("full", "bytes", "use system::read_stdin;\nfn main() { let mut b = [0u8; 262144]; let n = read_stdin(&mut b); println!(\"{n}\"); }", "accepted"),
+    ("full", "sum10", "fn main() { let mut s = 0u32; for i in 1..11 { s += i; } println!(\"{s}\"); }", "language"),
+    ("full", "sum10", "fn main() { let x: u32 = true; println!(\"{x}\"); }", "compiler"),
+    ("full", "count", "mod numbers;\nuse numbers::number;\nuse system::read_stdin;\nfn main() { let mut b = [0u8; 262144]; let n = read_stdin(&mut b); let mut p = 0usize; let mut k = 0usize; while k < 7 { let x = number(&b, n, &mut p); assert!(x < 1000); k += 1; } println!(\"{k}\"); }", "accepted"),
 ]
 
 
 def judge(mode, task, source):
-    """Result fields: accepted | language | compiler | runtime stop | output | unsafe behavior."""
+    """Result fields: accepted | unsafe | language | compiler | runtime_stop | output."""
     _, _, stdin, expected = task
     # Model-generated code is executed, so file, network, and process access are disabled.
     if re.search(r"std::(fs|process|net|env|os)\b|\bunsafe\b|\binclude\w*!|\bextern\b|#\[path", source):
-        return "небезпечне", ""
+        return "unsafe", ""
     with tempfile.TemporaryDirectory() as folder:
         if mode == "rust":
             text = source
@@ -103,21 +103,21 @@ def judge(mode, task, source):
                 text = assemble(path)[0]
                 Parser(text).program()
             except (Outside, RecursionError) as error:
-                return "мова", str(error)[:200]
+                return "language", str(error)[:200]
         if mode == "rust":
             binary, message = build_rust(text, folder)
         else:
             binary, message = core.build(text, folder)
         if not binary:
-            return "компілятор", message[:200]
+            return "compiler", message[:200]
         try:
             code, out, err = core.run(binary, stdin.encode(), timeout=10)
         except Exception as error:
-            return "падіння", type(error).__name__
+            return "runtime_stop", type(error).__name__
         if code != 0:
-            return "падіння", err[-200:]
+            return "runtime_stop", err[-200:]
         got = out.decode("utf-8", "replace").strip().replace("\r\n", "\n")
-        return ("так", "") if got == expected else ("вивід", got[:100])
+        return ("accepted", "") if got == expected else ("output", got[:100])
 
 
 def build_rust(text, folder):
@@ -130,7 +130,7 @@ def build_rust(text, folder):
 
 def prompt(mode, text):
     head = {"rust": "You write complete Rust programs using only the standard library.",
-            "opys": describe(), "korotko": CRIB}[mode]
+            "full": describe(), "concise": CRIB}[mode]
     ask = text + " Answer with one complete program in a ```rust block."
     return [{"role": "system", "content": head}, {"role": "user", "content": ask}]
 
@@ -147,7 +147,7 @@ def exam(folder, report):
     tokenizer = AutoTokenizer.from_pretrained(folder, local_files_only=True)
     model = AutoModelForCausalLM.from_pretrained(folder, local_files_only=True, dtype=torch.float16).to("cuda").eval()
     rows = []
-    for mode in ("rust", "korotko", "opys"):
+    for mode in ("rust", "concise", "full"):
         for task in TASKS:
             ids = tokenizer.apply_chat_template(prompt(mode, task[1]), add_generation_prompt=True,
                                                 return_tensors="pt", return_dict=True).to("cuda")
@@ -159,11 +159,11 @@ def exam(folder, report):
             rows.append({"mode": mode, "task": task[0], "verdict": verdict, "why": why, "tokens_in": length,
                          "source": source})
             print(f"{mode:8} {task[0]:10} {verdict}", flush=True)
-        passed = sum(1 for r in rows if r["mode"] == mode and r["verdict"] == "так")
-        print(f"== {mode}: {passed} з {len(TASKS)}", flush=True)
+        passed = sum(1 for r in rows if r["mode"] == mode and r["verdict"] == "accepted")
+        print(f"== {mode}: {passed}/{len(TASKS)} accepted", flush=True)
         with open(report, "w", encoding="utf-8") as out:
             json.dump(rows, out, ensure_ascii=False, indent=1)
-    print(f"пам'ять карти, пік: {torch.cuda.max_memory_allocated() // 2**20} МіБ")
+    print(f"Peak GPU memory: {torch.cuda.max_memory_allocated() // 2**20} MiB")
 
 
 def self_test():
@@ -172,13 +172,13 @@ def self_test():
     for mode, name, source, expected in KNOWN:
         verdict, why = judge(mode, by_name[name], source)
         bad += verdict != expected
-        print(f"{'так' if verdict == expected else 'НІ '} {mode} {name}: {verdict} (чекали {expected}) {why if verdict != expected else ''}")
+        print(f"{'PASS' if verdict == expected else 'FAIL'} {mode} {name}: {verdict} (expected {expected}) {why if verdict != expected else ''}")
     sys.exit(1 if bad else 0)
 
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     sys.setrecursionlimit(20000)
-    if sys.argv[1:] == ["--suddia"]:
+    if sys.argv[1:] == ["--judge"]:
         self_test()
     exam(sys.argv[1], sys.argv[2])
