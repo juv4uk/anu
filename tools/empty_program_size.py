@@ -88,18 +88,18 @@ def main():
         }
 
     rattle_revision = os.environ.get("RATTLE_REV", "not specified")
-    rattle_sha256 = os.environ.get("RATTLE_SHA256", "не вказано")
+    rattle_sha256 = os.environ.get("RATTLE_SHA256", "not specified")
     report = "\n".join([
         "### Empty executable sizes (Linux x86-64)",
         "",
-        f"Commit: `{os.environ.get('GITHUB_SHA', 'local run')}`; runner: `{os.environ.get('RUNNER_NAME', 'локальний запуск')}`; Rust: `{rust_version}`.",
+        f"Commit: `{os.environ.get('GITHUB_SHA', 'local run')}`; runner: `{os.environ.get('RUNNER_NAME', 'local run')}`; Rust: `{rust_version}`.",
         f"Rattle revision: `{rattle_revision}`; SHA-256: `{rattle_sha256}`.",
         "",
         "| Compiler and mode | ELF size on disk | Execution check |",
         "|---|---:|---|",
         f"| Anu (`anu.py build`, `compiler.anu`) | {sizes['Anu']} bytes | exit 0, stdout/stderr are empty |",
-        f"| Rust (`rustc`, without optimization or debug info) | {sizes['Rust']} байт | exit 0, stdout/stderr порожні |",
-        f"| Rattle (`--unproved`, `std`) | {sizes['Rattle']} байт | exit 0, stdout/stderr порожні |",
+        f"| Rust (`rustc`, without optimization or debug info) | {sizes['Rust']} bytes | exit 0, stdout/stderr are empty |",
+        f"| Rattle (`--unproved`, `std`) | {sizes['Rattle']} bytes | exit 0, stdout/stderr are empty |",
         "",
         "The exact ELF file size is measured; this is not a measure of runtime memory use or speed. The files may differ in runtime and linked libraries.",
     ])
