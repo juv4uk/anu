@@ -470,6 +470,25 @@ def english():
     good = label == "Witness for struct fields" and detail == "expected 1, got 2"
     good = good and not _CYRILLIC.search(escaped) and "\\u" in escaped
     report("test runner output is English-first", "" if good else f"label={label!r}; detail={detail!r}; escaped={escaped!r}")
+
+    untranslated_labels = [
+        source for source, _ in _LABEL_REPLACEMENTS
+        if _CYRILLIC.search(_english_text(source))
+    ]
+    direct_output_lines = [
+        f"{number}: {line.strip()}"
+        for number, line in enumerate(read(__file__).splitlines(), 1)
+        if "print(" in line and _CYRILLIC.search(line)
+    ]
+    source_output_ok = not untranslated_labels and not direct_output_lines
+    source_output_detail = (
+        f"untranslated labels={untranslated_labels[:5]}; "
+        f"non-English print lines={direct_output_lines[:5]}"
+    )
+    report(
+        "test runner labels and direct output stay English",
+        "" if source_output_ok else source_output_detail,
+    )
     os.environ["CORE_LANG"] = "uk"
 
 
