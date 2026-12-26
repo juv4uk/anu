@@ -19,11 +19,11 @@
 
 # Anu
 
-**Автор · Author:** [AHAPXICT](https://github.com/juv4uk)
+**Author · Автор:** [AHAPXICT](https://github.com/juv4uk)
 
-**Виправлення історичної атрибуції інструментів:** [заява власника](docs/AUTHORSHIP-ATTRIBUTION-CORRECTION-2026-12-23.md).
+**Historical tool-attribution correction · Виправлення історичної атрибуції інструментів:** [owner statement · заява власника](docs/AUTHORSHIP-ATTRIBUTION-CORRECTION-2026-12-23.md).
 
-**Мала мова для агентів · A small language for agents** — अणु, найменше, атом.
+**A small language for agents · Мала мова для агентів** — अणु, найменше, атом.
 
 ## Repository language / Мова репозиторію
 
@@ -47,6 +47,8 @@ This is a documentation rule, **not** permission to change Anu's syntax or alpha
 
 It now builds every example in the repository (`anu.py build`); what it cannot
 build yet it refuses with `not yet supported`.
+
+**Language reference:** [English description](anu/ZVIT.en.md) · [Український опис](anu/ZVIT.md).
 
 Anu is a subset of Rust designed on Wirth's principles: every Anu program is a
 Rust program. One thing has one way to be written, nothing happens silently, and
