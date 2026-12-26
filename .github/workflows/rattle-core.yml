@@ -56,8 +56,8 @@ jobs:
             contracts
             experiments/function-placement
             lib
-      - run: python experiments/sens-d3-placement/zvirka.py .sens
-      - run: python experiments/sens-function-placement/zvirka.py .sens
+      - run: python experiments/sens-d3-placement/verify.py .sens
+      - run: python experiments/sens-function-placement/verify.py .sens
       # компілятор проти незалежного обчислення: щоразу нові випадкові програми
       - run: python tools/fuzz.py 300 ${{ github.run_number }}
 
