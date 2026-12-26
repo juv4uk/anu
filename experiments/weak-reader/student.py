@@ -87,12 +87,12 @@ def main():
     student = [shares(weights, rows(i)) for i in test]
     counter = [[reader.score(i["name"], o) for o in i["options"]] for i in test]
 
-    print(f"## імітатор: {learned} відповідей для навчання, {len(test)} назв для перевірки\n")
-    print("| хто | правильно | згоден з учителем |")
+    print(f"## Student model: {learned} training answers, {len(test)} held-out names\n")
+    print("| Model | Top-choice accuracy | Agreement with teacher |")
     print("|---|---|---|")
     teacher_top = [best(i["teacher"]) for i in test]
-    for title, answers in (("учитель (велика)", [i["teacher"] for i in test]),
-                           ("учень (мала)", student), ("лише лічильник", counter)):
+    for title, answers in (("Teacher (large)", [i["teacher"] for i in test]),
+                           ("Student (small)", student), ("Word-count baseline", counter)):
         tops = [best(a) for a in answers]
         right = agreement([(t, 0) for t in tops])
         print(f"| {title} | {right:.0%} | {agreement(list(zip(tops, teacher_top))):.0%} |")
@@ -102,7 +102,7 @@ def main():
         theirs, mine = exam[item["group"], item["name"]]
         theirs.append(item["teacher"][0])
         mine.append(shares(weights, rows(item))[0])
-    print("\n| функція | назва | учитель | учень |")
+    print("\n| Function | Name | Teacher score | Student score |")
     print("|---|---|---|---|")
     all_theirs, all_mine = [], []
     for (group, name), (theirs, mine) in exam.items():
@@ -110,7 +110,7 @@ def main():
         all_theirs.append(a)
         all_mine.append(b)
         print(f"| {group} | `{name}` | {a:.2f} | {b:.2f} |")
-    print(f"\nЗв'язок оцінок на нашому іспиті (кореляція): {correlation(all_theirs, all_mine):.2f}")
+    print(f"\nScore correlation on the held-out exam: {correlation(all_theirs, all_mine):.2f}")
 
 
 if __name__ == "__main__":
