@@ -83,16 +83,17 @@ does not truncate: `1 / 2 == 1/2`. `%` is available only for explicitly typed
 integers. Integer division drops the fraction toward zero:
 `-7i32 / 2i32 == -3i32`, `-7i32 % 2i32 == -1i32`.
 
-Rational division by zero, rational magnitudes beyond 768 bits, integer
-overflow, and an index out of bounds **stop the program** with an explanation.
-Nothing is silently replaced. The same holds for `-x` and `x / -1` on the
-smallest signed integer. An integer that does not fit its type, and overflow in
-a `const`, do not compile.
+Under the specified rational semantics, division by zero and magnitudes beyond
+768 bits are errors. Integer overflow and an index out of bounds **stop the
+program** with an explanation. Nothing is silently replaced. The same holds
+for `-x` and `x / -1` on the smallest signed integer. An integer that does not
+fit its type, and overflow in a `const`, do not compile.
 
-The default `anu.py` Rust backend checks this. Plain `rustc -O` does not check
-integer overflow: it needs `-C overflow-checks=on`. Default rational values are
-not yet supported by `compiler.anu` or the Rattle backend; `anu.py build` rejects
-them instead of compiling them with different meaning.
+The current Rust CLI uses the self-hosted compiler and supports its documented
+integer core. It does not implement the exact rational semantics above and
+rejects rational expressions with `not yet supported`. The rational overflow
+rules describe the language contract but are not yet executable in the standard
+compiler.
 
 The stack is limited (`ulimit -s`, usually 8 MiB). Too deep recursion or too big
 a local array stops the program ("stack exhausted"); it does not corrupt memory.

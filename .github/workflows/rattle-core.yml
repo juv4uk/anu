@@ -2,7 +2,7 @@ name: Anu core
 
 on:
   push:
-    paths: ['language/**', 'tools/**', 'scripts/**', 'examples/**', 'anu.py', 'run_tests.py', 'Cargo.toml', 'Cargo.lock', 'build.rs', 'src/**', 'tests/**', 'experiments/**', 'research/**', 'lib/**', '.github/workflows/rattle-core.yml']
+    paths: ['language/**', 'tools/**', 'scripts/**', 'examples/**', 'Cargo.toml', 'Cargo.lock', 'build.rs', 'src/**', 'tests/**', 'experiments/**', 'research/**', 'lib/**', '.github/workflows/rattle-core.yml']
   pull_request:
     paths: ['**', '.github/workflows/rattle-core.yml']
   workflow_dispatch:
@@ -26,7 +26,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: python3 tools/test_runner.py --check-only
+      - run: cargo test --test anu
 
   rustc:
     name: Values on rustc
@@ -39,7 +39,6 @@ jobs:
     timeout-minutes: 30
     env:
       SEED: ${{ github.run_number }}
-      PYTHONUTF8: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustc --version
@@ -61,8 +60,6 @@ jobs:
             lib
       - run: python experiments/sens-d3-placement/verify.py .sens
       - run: python experiments/sens-function-placement/verify.py .sens
-      # Compare compiler output with an independent evaluator using fresh random programs each run.
-      - run: python tools/fuzz.py 300 ${{ github.run_number }}
 
   rattle:
     name: Values on Rattle
@@ -105,13 +102,11 @@ jobs:
           RUNNER_NAME: ${{ runner.name }}
         run: python3 tools/empty_program_size.py
 
-      - name: Value tests, examples, and both checkers
+      - name: Value tests and examples
         env:
-          CORE_COMPILER: rattle
           RATTLE_ARTIFACT: ${{ github.workspace }}/.rattle-artifact
           RATTLE_FORK: ${{ github.workspace }}/.rattle-fork
           SEED: ${{ github.run_number }}
         run: |
           cargo build --release
           cargo test
-          python3 tools/fuzz.py 100 ${{ github.run_number }}

@@ -1,13 +1,117 @@
+use std::fs;
+use std::path::PathBuf;
 use std::process::Command;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+fn root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+fn test_directory(name: &str) -> PathBuf {
+    let ticks = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("system clock is before UNIX epoch")
+        .as_nanos();
+    let path = root()
+        .join("target")
+        .join(format!("anu-test-{}-{name}-{ticks}", std::process::id()));
+    fs::create_dir_all(&path).expect("create test output directory");
+    path
+}
+
+fn anu(args: &[&str]) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_anu"))
+        .args(args)
+        .current_dir(root())
+        .output()
+        .expect("start Rust Anu executable")
+}
 
 #[test]
-fn language_suite() {
-    let python = if cfg!(windows) { "python" } else { "python3" };
-    let status = Command::new(python)
-        .args(["-X", "utf8", "tools/test_runner.py"])
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .status()
-        .expect("failed to start Python");
+fn help_is_available_without_python() {
+    let output = anu(&["help"]);
+    assert!(output.status.success());
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("anu check <source.anu>"));
+    assert!(text.contains("anu build <source.anu> <output>"));
+}
 
-    assert!(status.success(), "Anu test suite failed with status {status}");
+#[test]
+fn check_accepts_a_supported_integer_program() {
+    let output = anu(&["check", "tests/core/03-control.anu"]);
+    assert!(
+        output.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "ok");
+}
+
+#[test]
+fn build_emits_a_linux_executable() {
+    let directory = test_directory("build");
+    let executable = directory.join("program");
+    let output = anu(&[
+        "build",
+        "tests/core/03-control.anu",
+        executable.to_str().expect("UTF-8 test path"),
+    ]);
+    assert!(
+        output.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let bytes = fs::read(executable).expect("read compiled executable");
+    assert!(bytes.starts_with(b"\x7fELF"));
+    fs::remove_dir_all(directory).expect("remove test output directory");
+}
+
+#[test]
+fn self_hosted_compiler_builds_its_source() {
+    let directory = test_directory("self-host");
+    let executable = directory.join("compiler");
+    let output = anu(&[
+        "build",
+        "language/compiler.anu",
+        executable.to_str().expect("UTF-8 test path"),
+    ]);
+    assert!(
+        output.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let bytes = fs::read(executable).expect("read self-built compiler");
+    assert!(bytes.starts_with(b"\x7fELF"));
+    fs::remove_dir_all(directory).expect("remove test output directory");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn run_executes_a_compiled_program() {
+    let directory = test_directory("run");
+    let source = directory.join("program.anu");
+    fs::write(&source, "fn main() { println!(\"native\"); }\n").expect("write program");
+    let output = anu(&["run", source.to_str().expect("UTF-8 test path")]);
+    assert!(
+        output.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "native\n");
+    fs::remove_dir_all(directory).expect("remove test output directory");
+}
+
+#[test]
+fn default_rational_programs_are_rejected_by_the_current_compiler() {
+    let directory = test_directory("rational");
+    let source = directory.join("rational.anu");
+    fs::write(&source, "fn main() { let third = 1 / 3; }\n").expect("write rational fixture");
+    let output = anu(&["check", source.to_str().expect("UTF-8 test path")]);
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("not yet supported"));
+    fs::remove_dir_all(directory).expect("remove test output directory");
 }

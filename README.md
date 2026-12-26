@@ -61,14 +61,15 @@ features are rejected with `not yet supported`.
 
 **Language reference:** [English description](docs/reference/language.md) · [Ukrainian description](docs/reference/language.uk.md).
 
-Anu uses a small Rust-like syntax designed on Wirth's principles, but its default
-numeric semantics are exact rational values, not Rust's default integer or
-floating-point behavior. Explicit integer types retain checked fixed-width
-arithmetic. One thing has one way to be written, nothing happens silently, and
-the language describes itself (`python anu.py help`).
+Anu uses a small Rust-like syntax designed on Wirth's principles. The language
+specifies exact rational values by default, but the current self-hosted compiler
+supports its documented integer subset and refuses default rationals. One thing
+has one way to be written, nothing happens silently, and the language describes
+itself (`anu help`).
 
-From the repository root, `cargo build --release` builds the Anu compiler and
-`cargo test` runs the complete Anu suite (Python and `rustc` are needed).
+From the repository root, `cargo build --release` builds the Rust Anu compiler
+and `cargo test` runs its Rust integration tests. Neither command needs Python.
+The compiler emits Linux x86-64 executables; `anu run` needs Linux or WSL.
 
 ## Standard Rust package layout
 
@@ -85,10 +86,8 @@ override target paths or disable automatic target discovery. `language/compiler.
 overflow checks enabled as an explicit safety setting.
 
 A refusal names the line and column, shows the line and says what to write
-instead. Rational division by zero, bounded rational overflow, integer overflow,
-and out-of-bounds access stop the program. The self-hosted compiler does not yet
-support default rationals and refuses them; plain `rustc -O` needs
-`-C overflow-checks=on` for integer overflow checks.
+instead. The current compiler rejects default rational values; supported integer
+overflow, division by zero, and out-of-bounds access stop the program.
 Requirements and promises written as plain `assert!` can be proved with Rattle (a
 separate language, Apache-2.0). A proof covers only what the `assert!`s say;
 `language/compiler.anu` itself is not proved. [Anu and Rattle comparison](docs/COMPARISON.md) and its [Ukrainian translation](docs/COMPARISON.uk.md)
@@ -111,7 +110,7 @@ This repository was previously named `juv4uk/cml`.
 - `tests/` — the language-core examples, semantic regression cases, and proof corpus; see [tests/README.md](tests/README.md).
 - `experiments/` — reproducible studies of agents, small models, exhaustive checking, and SENS workloads; see [experiments/README.md](experiments/README.md).
 - `language/` — the compiler source, built-in system module, and formal grammar.
-- `tools/` — the Python checker, test runner, fuzzers, and measurement utilities.
+- `tools/` — optional analysis, fuzzing, proof, and measurement utilities; they are not used by the compiler executable or Cargo tests.
 - `scripts/` — shell helpers for Rattle experiments.
 - `examples/` — small standalone Rattle examples.
 - `lib/` — Anu modules used by programs.

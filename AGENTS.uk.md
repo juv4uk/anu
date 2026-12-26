@@ -48,14 +48,14 @@ Anu має свідомо малий, подібний до Rust синтакс�
 Запускай перевірки, які стосуються зміненого коду. Типові команди з кореня репозиторію:
 
 ```sh
-python anu.py help
-python anu.py check path/to/program.anu
-python anu.py path/to/program.anu
+cargo run -- help
+cargo run -- check path/to/program.anu
+cargo run -- path/to/program.anu
 cargo build --release
 cargo test
 ```
 
-Публічна точка запуску перевірок Anu — кореневий файл `run_tests.py`, реалізація лежить у `tools/test_runner.py`. Стандартний інтеграційний тест Rust у `tests/anu.rs` запускає набір перевірок Anu. Пакет використовує стандартні шляхи Cargo: `src/main.rs`, кореневий `build.rs` і `tests/anu.rs`. Деяким тестам потрібні Python і `rustc`.
+Публічна команда перевірок — `cargo test`; `tests/anu.rs` перевіряє Rust CLI й self-hosted compiler без Python. Пакет використовує стандартні шляхи Cargo: `src/main.rs`, кореневий `build.rs` і `tests/anu.rs`. Компілятор поки відхиляє раціональні числа за замовчуванням і підтримує лише описану цілочислову підмножину.
 
 Не повідомляй, що тест пройшов, якщо його справді не запускав і не бачив результату. Чітко зазначай, коли потрібний інструмент або середовище недоступні.
 

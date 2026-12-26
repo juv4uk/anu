@@ -12,7 +12,7 @@ This communication policy does not define or change the Anu programming-language
 
 ## Project
 
-The name is Sanskrit अणु, meaning the smallest thing or atom (and sounding like “A nu!”). The command-line entry point is \`anu.py\`.
+The name is Sanskrit अणु, meaning the smallest thing or atom (and sounding like “A nu!”). The command-line entry point is the Rust binary \`anu\`.
 
 Anu uses a small Rust-like syntax, but its default numeric semantics are exact rational values and differ from Rust. This report and its grammar define the language, not an individual compiler ([ADR-007](decisions/2026-12-23-rattle-core-subset.md)). The project began from the “Rattle Core” direction in AHAPXICT's research in ecosystem.
 
@@ -23,15 +23,15 @@ Status: draft.
 
 ## Self-description
 
-One command prints the complete language description: grammar, unsupported features and their replacements, input reading, and working examples. An agent does not need to read the repository.
+The Rust command-line program provides \`help\`, \`check\`, \`build\`, and \`run\`. The grammar and language reference are maintained in separate files.
 
 \`\`\`powershell
-python anu.py help
+anu help
 \`\`\`
 
-Check a program without running it with \`anu.py check program.anu\`. A rejection shows the source line and a caret at the offending column. Exit codes: 0 means success, 1 means outside the core, and 2 means compiler rejection.
+Check a program without running it with \`anu check program.anu\`. A rejection shows the source line and a caret at the offending column. Exit code 0 means success; nonzero means the compiler rejected the program or could not complete the command.
 
-Diagnostics are in English because agents read them. Set \`$env:CORE_LANG = "uk"\` for Ukrainian diagnostics (Linux: \`CORE_LANG=uk\`). The checker written in the core does not read the environment and speaks English only. The \`anu.py help\` description is also English: its canonical report is [reference/language.md](reference/language.md), with a Ukrainian translation at [reference/language.uk.md](reference/language.uk.md). Both must describe the same code; \`run_tests.py\` checks this. The test runner sets `CORE_LANG=uk` for fixtures with Ukrainian expected output, then starts dedicated subprocess checks without the variable to verify the English default and with `CORE_LANG=uk` to verify opt-in localization.
+The Rust compiler reports diagnostics in English. Python reference tools are optional development utilities; they are not called by the compiler executable or by \`cargo test\`.
 
 ### Token cost of diagnostic language
 
@@ -53,7 +53,7 @@ Packed-array cost was measured on 2026-12-25 on one machine (median of five runs
 
 ## Default rational arithmetic
 
-The standard \`anu.py\` Rust backend lowers unsuffixed numbers to exact rational values. The fraction library stores magnitudes in checked 12-bit limbs and currently stops beyond a fixed 768-bit limit. Explicit integer types and suffixes retain fixed-width checked arithmetic. The self-hosted compiler and Rattle backend do not yet support default rational values; the command refuses them instead of generating integer results.
+The language specification defines unsuffixed numbers as exact rational values. The current Rust compiler does not implement that behavior and refuses default rational values; it supports its documented integer subset. The former Python runtime has been removed. Rational arithmetic must not be described as supported until the Rust compiler and its tests implement it.
 
 ## Admission rule (W0 profile, `3)
 
@@ -79,23 +79,23 @@ The core removed \`for\` (use \`while\`), a trailing expression as a function re
 
 ## Testing
 
-Run the full suite with \`rustc\` on Windows or Linux:
+Run the Rust compiler tests on Windows or Linux:
 
 \`\`\`powershell
-python run_tests.py
+cargo test
 \`\`\`
 
-Run an individual program:
+Run a supported program (Linux or WSL):
 
 \`\`\`powershell
-python anu.py tests/core/01-variables.anu
+anu run tests/core/03-control.anu
 \`\`\`
 
-The second compiler, Rattle, is supported on Linux only:
-
-\`\`\`powershell
-env CORE_COMPILER=rattle python3 run_tests.py
-\`\`\`
+The Rust integration tests cover the CLI, a supported integer program,
+self-building the compiler source, and rejection of default rational values. A
+runtime smoke test runs on Linux. These tests do not require Python. Optional
+research and proof tools under \`tools/\` are still Python programs and are not
+part of \`cargo test\`.
 
 ## Compiler confidence
 
@@ -105,17 +105,17 @@ env CORE_COMPILER=rattle python3 run_tests.py
 env CORE_COMPILER=rattle python3 tools/fuzz.py 300 1
 \`\`\`
 
-Runtime measurements from 2026-12-24: in CI, the \`run_tests.py\` Rattle step took 302 seconds; with \`rustc\`, it took 20 seconds on Linux and 90 seconds on Windows, mostly due to compilation. Building Rattle itself took 199 and 94 minutes. On the owner's PC, the Rattle tests did not finish within ten minutes at about 04:20 on 2026-12-24.
+Earlier test-runner timing measurements are historical and do not describe the current Rust test suite.
 
 ## Compiler
 
 \`\`\`powershell
-python anu.py build tests/core/03-control.anu control
+anu build tests/core/03-control.anu control
 \`\`\`
 
 [../language/compiler.anu](../language/compiler.anu) is the Anu compiler written in Anu. It reads a program and emits a complete Linux x86-64 executable: an ELF header and machine instructions, without C, assembly source, or a linker.
 
-**It builds itself** ([25 December 2026](SELF-HOSTING.md)): the compiler built by \`rustc\` compiles \`language/compiler.anu\`; that output compiles \`language/compiler.anu\` again and produces a byte-for-byte identical file. \`run_tests.py\` checks this (through WSL on Windows).
+The compiler source is written in Anu and the Rust bootstrap builds it. Current integration tests verify that it can compile its own source into a Linux ELF executable; they do not check byte-for-byte self-hosting parity.
 
 The self-hosted compiler builds its supported integer examples and programs in \`research/\`; it rejects default rational examples until its code generator supports them:
 
@@ -125,9 +125,9 @@ The self-hosted compiler builds its supported integer examples and programs in \
 - \`fn\` with \`&\` and \`&mut\`. Numeric references in parameters (\`&u32\`, \`&u8\`) can be read through \`*x\` and passed onward. An \`&mut\` reference can be passed as \`&\`; writes through \`&\` and passing \`&\` where \`&mut\` is required are rejected. Function parameters can themselves be functions: \`fn(..) -> ..\`.
 - Inline and file-based \`mod\`, \`pub\`, \`use\`, narrow integers, and packed arrays.
 
-Random differential tests in \`tools/compiler_fuzz.py\` compare explicitly typed integer programs with \`rustc\`. The generator covers arrays passed through \`&mut\`, function parameters of type \`fn(..) -> ..\`, \`else if\`, \`bits_*\` and \`packed_*\` modules, constants, and negative constants. Default rational arithmetic intentionally differs from Rust and is not included in this comparison. This broadens the test sample but does not prove compiler correctness.
+Optional differential and fuzz tools under \`tools/\` compare selected integer programs with Rust or independently compute expected results. These scripts require Python when used; they are not part of the runtime or the standard \`cargo test\` suite.
 
-Type checking is partial: the input must already be accepted by the Rust compiler. For struct literals, the compiler checks each field's type and visibility and detects missing or duplicate fields. The program does not detect stack overflow from excessive recursion; the Linux kernel stops it.
+Type checking is partial. For struct literals, the compiler checks each field's type and visibility and detects missing or duplicate fields. The program does not detect stack overflow from excessive recursion; the Linux kernel stops it.
 
 A concise list of guarantees and limits is in [GUARANTEES.md](GUARANTEES.md).
 
@@ -139,10 +139,10 @@ A concise list of guarantees and limits is in [GUARANTEES.md](GUARANTEES.md).
 
 ## Two checkers
 
-[../tools/core_check.py](../tools/core_check.py) is the reference checker and reads the grammar from a file. [09-checker.anu](../tests/core/09-checker.anu) is the checker written in the core; it accepts its own source. On 2026-12-23, [../tools/verify.py](../tools/verify.py) compared the two on 6032 programs, including 3000 random programs generated from the grammar. There were zero differences in verdicts or line numbers. This is evidence for those inputs, not a proof.
+[../tools/core_check.py](../tools/core_check.py) is an optional Python reference checker and reads the grammar from a file. [09-checker.anu](../tests/core/09-checker.anu) is a checker example written in Anu. On 2026-12-23, [../tools/verify.py](../tools/verify.py) compared them on 6032 programs, including 3000 random programs generated from the grammar. There were zero differences in verdicts or line numbers. This is historical evidence for those inputs, not a proof, and these tools are not invoked by the Rust compiler or \`cargo test\`.
 
-Both checkers give the same permitted replacement advice. \`run_tests.py\` compares their hints on rejection examples and on a probe for each hint. The core checker does not print bytes in the middle of a line, so it displays a name or character on the next line.
+The reference and Anu checker examples have historically used matching replacement advice. The Rust integration suite does not currently test that comparison.
 
 The core checker knows the same rejections and hints as the reference checker: Rust-specific patterns (\`habit()\`: bitwise operations with an exact shift replacement, hexadecimal numbers, slices, \`if\` as a value, \`let\` without a value, generics, an empty \`println!()\`, struct fields without values, and tuples), \`!\` before a number, and misplaced \`///\` or \`//!\` comments. It does not yet know Rust reserved words (\`try\`, \`gen\`, \`final\`, \`yield\`), \`f32\`/\`f64\`, \`u32::MAX\` and similar constants, narrow-integer module names such as \`bits_u12\`, or braces in \`println!\` strings.
 
-**Limits:** the checker validates syntax, names, and the presence of \`main\`; the compiler checks types and borrows. The compiler by itself accepts some unsupported constructs; \`core.py\` enforces that boundary.
+**Limits:** the current Rust CLI uses the self-hosted compiler and rejects default rational values. The Python reference checker and related helpers are optional research tools, not runtime components.

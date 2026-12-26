@@ -4,9 +4,9 @@
 
 This directory holds Anu's language test material.
 
-- `anu.rs` is Cargo's standard integration-test entry point. It runs the full suite through the root-level `run_tests.py`.
+- `anu.rs` is Cargo's standard Rust integration-test entry point. It exercises the Rust CLI and self-hosted compiler directly.
 - `core/` contains the supported-core examples, error cases, and deliberately forbidden-language fixtures.
 - `semantics/` contains executable cases for the language behavior documented in the [language reference](../docs/reference/language.md).
 - `verification/` contains proof-oriented examples and inputs for Rattle. These are proof cases, not Rust crates, and they do not prove the Anu compiler itself.
 
-Run the regular suite from the repository root with `cargo test`. Run the Python language suite directly with `python run_tests.py`. The proof corpus has its own scripts and CI steps.
+Run the compiler integration tests from the repository root with `cargo test`. They do not invoke Python. The proof corpus has separate tools and CI steps.
