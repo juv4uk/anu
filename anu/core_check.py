@@ -551,9 +551,18 @@ class Parser:
         elif not advice and text == "const":
             advice = t(" (const лише на верхньому рівні файлу чи в mod, не в процедурі)",
                        " (const is allowed only at the top level of the file or in mod, not inside functions)")
+        elif not advice and "'let'" in self.expected and text in ("struct", "fn", "mod", "pub", "#"):
+            advice = t(" (оголошення лише на верхньому рівні файлу, поза процедурами)",
+                       " (declarations go only at the top level of the file, outside functions)")
         elif not advice and "'let'" in self.expected and text == "{":
             advice = t(" (вкладеного блоку нема: оголошуй змінні в тілі процедури)",
                        " (there are no nested blocks: declare variables in the procedure body)")
+        elif not advice and "'let'" in self.expected and text == "else":
+            advice = t(" (else лише після if)", " (else is allowed only after if)")
+        elif not advice and "'fn'" in self.expected and "'const'" in self.expected \
+                and text in ("let", "return", "println", "if", "while", "assert", "else"):
+            advice = t(" (інструкції пишуть у тілі процедури, наприклад у fn main)",
+                       " (statements go inside a function, for example fn main)")
         elif not advice and "'let'" in self.expected:
             advice = t(" (тут інструкція; значення повертай через return)",
                        " (a statement is expected here (return a value with return))")
@@ -596,6 +605,12 @@ class Parser:
                                               f"column {column}: name {name!r} belongs to module system"))
         for _, name, line, column in names["ref"]:
             if name not in declared | SYSTEM:
+                if name == "assert":
+                    raise Outside(f"{line}: " + t(f"стовпець {column}: assert - макрос: пиши assert!(condition);",
+                                                  f"column {column}: assert is a macro: write assert!(condition);"))
+                if name == "println":
+                    raise Outside(f"{line}: " + t(f'стовпець {column}: println - макрос: пиши println!("текст", ...);',
+                                                  f'column {column}: println is a macro: write println!("text", ...);'))
                 if name in ("f32", "f64"):
                     raise Outside(f"{line}: " + t(f"стовпець {column}: дробових чисел нема: рахуй у цілих",
                                                   f"column {column}: there are no fractions: count in integers"))

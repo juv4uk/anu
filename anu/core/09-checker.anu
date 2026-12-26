@@ -1162,6 +1162,8 @@ fn print_hint(r: &R, n: u32, s: u32) -> bool {
             println!("outside core, line {n}: column {s}: '|' is not allowed here (there are no closures or bit operations; declare a separate fn)");
         } else if k == LBRACE && r.at_start {
             println!("outside core, line {n}: column {s}: '{{' is not allowed here (there are no nested blocks: declare variables in the procedure body)");
+        } else if k == HASH && r.at_start {
+            println!("outside core, line {n}: column {s}: '#' is not allowed here (declarations go only at the top level of the file, outside functions)");
         } else {
             return false;
         }
@@ -1208,6 +1210,10 @@ fn print_hint(r: &R, n: u32, s: u32) -> bool {
         println!("outside core, line {n}: column {s}: 'use' is not allowed here (use is allowed only at the top level of the file, outside functions)");
     } else if k == W_CONST {
         println!("outside core, line {n}: column {s}: 'const' is not allowed here (const is allowed only at the top level of the file or in mod, not inside functions)");
+    } else if r.at_start && (k == W_STRUCT || k == W_FN || k == W_MOD || k == W_PUB) {
+        println!("outside core, line {n}: column {s}: declarations go only at the top level of the file, outside functions");
+    } else if r.at_start && k == W_ELSE {
+        println!("outside core, line {n}: column {s}: else is allowed only after if");
     } else {
         return false;
     }
@@ -1220,6 +1226,11 @@ fn report_general(r: &R, n: u32, s: u32) {
     if r.reason == 3 {
         println!("outside core, line {n}: column {s}: a name is expected here, but found:");
     } else if r.reason == 6 {
+        if r.kind[r.de] == NAME && (r.code[r.de] == W_LET || r.code[r.de] == W_IF || r.code[r.de] == W_WHILE
+                || r.code[r.de] == W_RETURN || r.code[r.de] == W_PRINTLN || r.code[r.de] == W_ASSERT || r.code[r.de] == W_ELSE) {
+            println!("outside core, line {n}: column {s}: statements go inside a function, for example fn main");
+            return;
+        }
         println!("outside core, line {n}: column {s}: this is not part of the core (the top level has const, struct, fn, mod, use):");
     } else if c == RPAREN {
         println!("outside core, line {n}: column {s}: expected ')', but found:");
@@ -1285,8 +1296,14 @@ fn report(r: &R) {
         print_slice(r, r.start[r.de], r.span[r.de]);
     } else if r.reason == 5 {
         let s = column(r, r.start[r.de]);
-        println!("outside core, line {n}: column {s}: name is not declared in this file (there is no std, Box or Vec; declare your own or use a fixed-length array):");
-        print_slice(r, r.start[r.de], r.span[r.de]);
+        if r.kind[r.de] == NAME && r.code[r.de] == W_ASSERT {
+            println!("outside core, line {n}: column {s}: assert is a macro: write assert!(condition);");
+        } else if r.kind[r.de] == NAME && r.code[r.de] == W_PRINTLN {
+            println!("outside core, line {n}: column {s}: println is a macro: write println!(\"text\", ...);");
+        } else {
+            println!("outside core, line {n}: column {s}: name is not declared in this file (there is no std, Box or Vec; declare your own or use a fixed-length array):");
+            print_slice(r, r.start[r.de], r.span[r.de]);
+        }
     } else if r.reason == 8 {
         println!("outside core, line {n}: nesting is too deep");
     } else if r.reason == 9 {
