@@ -11,7 +11,7 @@ A new subagent learned the language only from `core_check.py --opys`. The task w
 | Attempts before a correct program | 1 |
 | Checker refusals and compiler errors | 0 |
 | Independent judge ([judge.py](judge.py)) | 211 of 211 mazes |
-| Our checker (`09-perevirnyk.rt`) | accepted |
+| Our checker | accepted |
 | Second compiler, Rattle | compiled and returned the correct answer for the 3×3 example |
 
 Program: [labirynt.rt](labirynt.rt), exactly as written by the agent.
