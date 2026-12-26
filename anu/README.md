@@ -1,5 +1,10 @@
 # Дослідження Rattle
 
+> **Repository language / Мова репозиторію:** English first, Ukrainian second. Anu is built primarily for AI agents; keep project documentation and task text English-first, then add Ukrainian explanations for the owner. Use ordinary Ukrainian Cyrillic, not transliteration. This does not authorize changing Anu's syntax or alphabet. See [docs/LANGUAGE-POLICY.md](../docs/LANGUAGE-POLICY.md).
+
+> **Мова репозиторію:** спочатку англійська, потім українська. Anu створюється передусім для ШІ-агентів; документацію й задачі оформлюй англійською, після чого додавай українське пояснення власникові. Українську пиши кирилицею, без транслітерації. Це не дозволяє змінювати синтаксис чи абетку Anu. Див. [docs/LANGUAGE-POLICY.md](../docs/LANGUAGE-POLICY.md).
+
+
 Чи тримаються заявлені можливості Rattle, якщо перевірити їх запуском.
 
 Компілятор - чужий твір (Copyright 2026 Anthropic PBC, Apache 2.0). Досліджується
