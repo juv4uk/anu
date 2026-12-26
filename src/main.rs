@@ -115,12 +115,6 @@ mod tests {
     }
 
     #[test]
-    fn rust_host_enforces_source_size_limit() {
-        assert!(compiler::cli::cli_system::source_is_supported(262144));
-        assert!(!compiler::cli::cli_system::source_is_supported(262145));
-    }
-
-    #[test]
     fn rust_host_reads_only_one_byte_past_source_limit() {
         let mut supported = std::io::Cursor::new(vec![b'x'; 262144]);
         let source = compiler::cli::cli_system::read_limited_source(&mut supported)

@@ -14,10 +14,6 @@ pub mod cli_system {
 
     static COMPILED_OUTPUT: Mutex<Option<CompiledOutput>> = Mutex::new(None);
 
-    pub fn source_is_supported(length: usize) -> bool {
-        length <= super::CLI_MAX_SOURCE_BYTES
-    }
-
     pub fn read_limited_source<R: Read>(reader: R) -> io::Result<Vec<u8>> {
         let mut source = Vec::new();
         let mut limited = reader.take((super::CLI_MAX_SOURCE_BYTES + 1) as u64);
@@ -156,9 +152,7 @@ pub mod cli_system {
                 return None;
             }
         };
-        let anu_supports_source = super::cli_source_is_supported(source.len());
-        let rust_supports_source = source_is_supported(source.len());
-        if !anu_supports_source || !rust_supports_source {
+        if !super::cli_source_is_supported(source.len()) {
             super::cli_write_source_size_error(write_stderr_byte);
             return None;
         }
