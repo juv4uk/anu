@@ -335,8 +335,8 @@ def self_test() -> None:
     assert len(semicolon_comments(lisp)) == 1
     w0 = 'MODULE Demo; (* real comment *) END Demo;\n'
     assert len(wirth_comments(w0)) == 1
-    assert comment_for_policy("tests/core/example.anu", "// output: Ukrainian text") == "// output:"
-    assert comment_for_policy("tools/core.py", "// output: Ukrainian text") == "// output: Ukrainian text"
+    assert comment_for_policy("tests/core/example.anu", "// output: український текст") == "// output:"
+    assert comment_for_policy("tools/core.py", "// output: український текст") == "// output: український текст"
     assert sibling_link_exists("[Ukrainian version](README.uk.md)", "README.uk.md")
 
 
@@ -408,7 +408,7 @@ def main() -> int:
             for number, content in enumerate(source.splitlines(), 1):
                 if number in changed and CYRILLIC.search(content):
                     errors.append(
-                        f"{path}:{number}: Ukrainian text in an English canonical document; "
+                        f"{path}:{number}: український текст in an English canonical document; "
                         "move it to the .uk.md counterpart."
                     )
         for number, comment in comments_for(path, source):

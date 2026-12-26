@@ -26,7 +26,7 @@ for nazva, (dobre, zle) in PROHRAMY.items():
     path = os.path.join(HERE, nazva + ".anu")
     with open(path, encoding="utf-8") as f:
         tekst = f.read()
-    chekaly = tekst.split("// вивід:")[1].strip()
+    chekaly = tekst.split("// output:")[1].strip()
     kod, vyvid, use = zapusk(path)
     if kod != 0 or vyvid != chekaly:
         vady += 1
