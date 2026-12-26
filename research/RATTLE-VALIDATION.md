@@ -1,6 +1,6 @@
 # Rattle validation notes
 
-[Українська версія](RATTLE-VALIDATION.uk.md)
+[Ukrainian version](RATTLE-VALIDATION.uk.md)
 
 This document records a local validation experiment. It does not claim that the upstream Rattle compiler is owned by this repository.
 
