@@ -46,7 +46,7 @@ For source and project files:
 
 This policy applies to maintained Anu files at the repository root and to Anu's `docs/`, `.github/`, scripts, examples, tests, and build configuration. The former CML project is isolated under `cml/` as a separate archive; its preserved source tree and historical workflows are not part of Anu's active source or CI. Third-party vendored material, upstream submodules, generated snapshots, binary fixtures, and historical records must not be rewritten blindly; preserve provenance and handle any necessary migration explicitly.
 
-See [the Ukrainian version](docs/LANGUAGE-POLICY.uk.md). Repository-wide cleanup is tracked in [ANU-7](https://github.com/juv4uk/issues/759).
+See [the Ukrainian version](docs/LANGUAGE-POLICY.uk.md). Repository-wide cleanup is tracked in [ANU-7](https://github.com/juv4uk/anu/issues/759).
 
 ## English
 
@@ -65,8 +65,22 @@ Anu is a subset of Rust designed on Wirth's principles: every Anu program is a
 Rust program. One thing has one way to be written, nothing happens silently, and
 the language describes itself (`python anu.py help`).
 
-From the repository root `cargo build --release` builds the Anu compiler and
-`cargo test` runs all its tests (Python and `rustc` are needed).
+From the repository root, `cargo build --release` builds the Anu compiler and
+`cargo test` runs the complete Anu suite (Python and `rustc` are needed).
+
+## Standard Rust package layout
+
+The Cargo package uses the standard binary-crate layout:
+
+- `Cargo.toml` and `Cargo.lock` — package manifest and lockfile.
+- `build.rs` — the default Cargo build script.
+- `src/main.rs` — the default binary target, named `anu`.
+- `tests/anu.rs` — an automatically discovered Rust integration test.
+
+Cargo discovers these targets from their conventional paths. The manifest does not
+override target paths or disable automatic target discovery. `compiler.anu` and
+`system.anu` remain language-source inputs read by `build.rs`. Release builds keep
+overflow checks enabled as an explicit safety setting.
 
 A refusal names the line and column, shows the line and says what to write
 instead. Overflow, division by zero and out-of-bounds access stop the program.

@@ -2,7 +2,7 @@ name: Мале ядро
 
 on:
   push:
-    paths: ['*.py', '*.anu', '*.ebnf', 'core/**', 'chytach/**', 'verify/**', 'agent-test/**', 'research/**', 'lib/**', 'semantics/**', 'sens-d3/**', 'sens-placer/**', 'perebir/**', 'system.anu', 'compiler.anu', '.github/workflows/rattle-core.yml']
+    paths: ['*.py', '*.anu', '*.ebnf', 'Cargo.toml', 'Cargo.lock', 'build.rs', 'src/**', 'tests/**', 'core/**', 'chytach/**', 'verify/**', 'agent-test/**', 'research/**', 'lib/**', 'semantics/**', 'sens-d3/**', 'sens-placer/**', 'perebir/**', 'system.anu', 'compiler.anu', '.github/workflows/rattle-core.yml']
   pull_request:
     paths: ['**', '.github/workflows/rattle-core.yml']
   workflow_dispatch:
@@ -43,7 +43,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustc --version
-      - run: python testy.py
+      - run: cargo build --release
+      - run: cargo test
       - run: python perebir/proba.py
       # перша справжня задача проти оригіналу в SENS (зафіксована ревізія)
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -108,5 +109,6 @@ jobs:
           RATTLE_FORK: ${{ github.workspace }}/.rattle-fork
           SEED: ${{ github.run_number }}
         run: |
-          python3 testy.py
+          cargo build --release
+          cargo test
           python3 fuzz.py 100 ${{ github.run_number }}

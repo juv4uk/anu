@@ -26,7 +26,10 @@ Read these files in this order:
 3. [ZVIT.en.md](ZVIT.en.md) — English language report.
 4. [hramatyka.ebnf](hramatyka.ebnf) — current grammar.
 5. [compiler.anu](compiler.anu) — compiler written in Anu.
-6. [docs/LANGUAGE-POLICY.md](docs/LANGUAGE-POLICY.md) — repository-wide language rules.
+6. [src/main.rs](src/main.rs) — the standard Rust binary entry point.
+7. [build.rs](build.rs) — the standard Cargo build script.
+8. [tests/anu.rs](tests/anu.rs) — the standard Rust integration-test target.
+9. [docs/LANGUAGE-POLICY.md](docs/LANGUAGE-POLICY.md) — repository-wide language rules.
 
 The Ukrainian versions are separate files. Open the corresponding `.uk.md` file when a human-language explanation is needed.
 
@@ -51,7 +54,7 @@ cargo build --release
 cargo test
 ```
 
-The Anu test runner is `testy.py` at the repository root. The Cargo test target invokes the Anu test suite. Some tests require Python and `rustc`.
+The Anu test runner is `testy.py` at the repository root. The standard Rust integration test in `tests/anu.rs` invokes the suite. The package uses Cargo's default target paths: `src/main.rs`, root `build.rs`, and `tests/anu.rs`. Some tests require Python and `rustc`.
 
 Never report a test as passed unless it was actually run and its result was observed. State clearly when a required tool or environment is unavailable.
 

@@ -1,31 +1,11 @@
-# Default build: the Anu compiler, written in Anu.
-#   cargo build --release     - build compiler.anu
-#   cargo test                - run the Anu test suite (testy.py)
-# The preserved CML project has its own manifest at cml/Cargo.toml.
 [package]
 name = "anu"
 version = "0.1.0"
-edition = "2021"
+edition = "2024"
 license-file = "LICENSE"
-build = "cargo_build.rs"
-autolib = false
-autobins = false
-autoexamples = false
-autotests = false
-autobenches = false
 
-[[bin]]
-name = "anu"
-path = "cargo_main.rs"
-test = false
+[dependencies]
 
-[[test]]
-name = "anu"
-path = "cargo_test.rs"
-harness = false
-
-[profile.dev]
-overflow-checks = true
-
+# Keep overflow checks enabled in optimized builds.
 [profile.release]
 overflow-checks = true

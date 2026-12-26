@@ -16,7 +16,7 @@
 //
 // Expression values are on the processor stack; variables are in the procedure frame. Every
 // memory location has an address; values are read from and written to that address.
-// The ELF header layout was checked against src/elf64.rs in this repository.
+// The ELF header layout was checked against the preserved CML reference at cml/src/elf64.rs.
 use system::read_stdin;
 use system::write_stdout;
 
