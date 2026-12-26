@@ -98,6 +98,7 @@ jobs:
         env:
           RATTLE_COMPILER: ${{ github.workspace }}/.rattle-artifact/rattle
           RATTLE_FORK: ${{ github.workspace }}/.rattle-fork
+          RUNNER_NAME: ${{ runner.name }}
         run: python3 anu/empty_program_size.py
 
       - name: Тести значення, приклади, два перевірники
