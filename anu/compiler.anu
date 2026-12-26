@@ -1,22 +1,22 @@
-// // compiler.anu - Anu compiler written in Anu. It builds itself.
-// // It reads a program and writes a Linux x86-64 executable: an ELF header and instructions,
-// // without C, assembly, or a linker. Type checking is partial:
-// // the input must already be accepted by the checker and the Rust compiler.
+// compiler.anu - Anu compiler written in Anu. It builds itself.
+// It reads a program and writes a Linux x86-64 executable: an ELF header and instructions,
+// without C, assembly, or a linker. Type checking is partial:
+// the input must already be accepted by the checker and the Rust compiler.
 //
-// // It supports the features used by its own source: const (numbers and byte strings), struct (including nested fields),
-// // fn with & and &mut references, let, arrays [v; N] with bounds checks and Copy-array copies,
-// // including arrays of structs and nested arrays [[T; M]; N], = += -=, while, if, else, return, + - * / %,
-// // overflow stops the program, comparisons, && || !, u32::from and usize::from,
-// // assert!, println! with one {} and {name}, and the system module.
-// // Literal types must be explicit: let x = 0u32 or let x: u32 = 0.
-// // Copy arrays are copied; arrays with other elements are moved byte by byte.
-// // Numeric references in parameters (&u32, &u8) can be read through *x and passed on;
-// // &mut can be passed as &, but cannot be written through & or passed where &mut is required.
-// // Assigning a struct or array to an element is not supported yet.
+// It supports the features used by its own source: const (numbers and byte strings), struct (including nested fields),
+// fn with & and &mut references, let, arrays [v; N] with bounds checks and Copy-array copies,
+// including arrays of structs and nested arrays [[T; M]; N], = += -=, while, if, else, return, + - * / %,
+// overflow stops the program, comparisons, && || !, u32::from and usize::from,
+// assert!, println! with one {} and {name}, and the system module.
+// Literal types must be explicit: let x = 0u32 or let x: u32 = 0.
+// Copy arrays are copied; arrays with other elements are moved byte by byte.
+// Numeric references in parameters (&u32, &u8) can be read through *x and passed on;
+// &mut can be passed as &, but cannot be written through & or passed where &mut is required.
+// Assigning a struct or array to an element is not supported yet.
 //
-// // Expression values are on the processor stack; variables are in the procedure frame. Every
-// // memory location has an address; values are read from and written to that address.
-// // The ELF header layout was checked against src/elf64.rs in this repository.
+// Expression values are on the processor stack; variables are in the procedure frame. Every
+// memory location has an address; values are read from and written to that address.
+// The ELF header layout was checked against src/elf64.rs in this repository.
 use system::read_stdin;
 use system::write_stdout;
 
@@ -28,11 +28,11 @@ const SIGN: u8 = 4;
 const BYTE: u8 = 5;
 const BYTES: u8 = 6;
 
-// // Types. ANY is an unsuffixed literal whose type comes from context; I64 is a signed 64-bit integer.
+// Types. ANY is an unsuffixed literal whose type comes from context; I64 is a signed 64-bit integer.
 const ANY: u32 = 0;
 const U32: u32 = 1;
 const U8: u32 = 2;
-// // On x86-64, u64 and usize are the same type.
+// On x86-64, u64 and usize are the same type.
 const USIZE: u32 = 3;
 const BOOL: u32 = 4;
 const I64: u32 = 5;
@@ -42,9 +42,9 @@ const I16: u32 = 8;
 const I32: u32 = 9;
 const STRUCT: u32 = 10;
 const FUNCTION: u32 = 32;
-// // Not a value: an array, struct, or reference. It is only passed on.
+// Not a value: an array, struct, or reference. It is only passed on.
 const ADDRESS: u32 = 100;
-// // An array type whose elements are arrays: ARRAY plus an index in the type table.
+// An array type whose elements are arrays: ARRAY plus an index in the type table.
 const ARRAY: u32 = 200;
 
 const LOAD: u32 = 4194304;
@@ -60,24 +60,24 @@ struct C {
     at: usize,
     failed: bool,
     depth: u32,
-    // // Output program: it is assembled here; forward jumps are patched later.
+    // Output program: it is assembled here; forward jumps are patched later.
     out: [u8; 262144],
     length: usize,
     chunk: [u8; 262144],
-    // // Visible variables: name (token index), type, array length (0 means not an array),
-    // // whether it is a reference, and the start offset from rbp.
+    // Visible variables: name (token index), type, array length (0 means not an array),
+    // whether it is a reference, and the start offset from rbp.
     locals: [usize; 256],
     local_types: [u32; 256],
     local_lengths: [u32; 256],
     by_reference: [bool; 256],
-    // // Whether a variable is writable: let mut or an &mut parameter.
+    // Whether a variable is writable: let mut or an &mut parameter.
     writable: [bool; 256],
     mutable_next: bool,
     offsets: [u32; 256],
     local_count: usize,
     used: u32,
     most_used: u32,
-    // // Constants: a number or the address of bytes in the program (then length is nonzero).
+    // Constants: a number or the address of bytes in the program (then length is nonzero).
     constants: [usize; 256],
     values: [usize; 256],
     constant_types: [u32; 256],
@@ -97,12 +97,12 @@ struct C {
     functions: [usize; 256],
     addresses: [usize; 256],
     results: [u32; 256],
-    // // Array length returned by a procedure; 0 means the result is not an array.
+    // Array length returned by a procedure; 0 means the result is not an array.
     results_length: [u32; 256],
-    // // Number of parameters and result type of the procedure being compiled.
+    // Number of parameters and result type of the procedure being compiled.
     arity: [u32; 256],
-    // // Parameters of all procedures, stored in sequence: type, array length, and passing mode:
-    // // 0 by value, 1 by &, 2 by &mut. first is the first parameter of the procedure.
+    // Parameters of all procedures, stored in sequence: type, array length, and passing mode:
+    // 0 by value, 1 by &, 2 by &mut. first is the first parameter of the procedure.
     first: [usize; 256],
     parameter_kinds: [u32; 1024],
     parameter_lengths: [u32; 1024],
@@ -114,21 +114,21 @@ struct C {
     function_type_parameters: [u32; 1024],
     function_type_count: usize,
     function_type_parameter_count: usize,
-    // // What the last computed address points to; mode 0 means it is not a reference.
+    // What the last computed address points to; mode 0 means it is not a reference.
     address_kind: u32,
     address_length: u32,
     address_mode: u8,
-    // // The number follows the minus sign: -128i8 fits, although 128i8 does not.
+    // The number follows the minus sign: -128i8 fits, although 128i8 does not.
     negative: bool,
-    // // Modules: the module containing a token, whether pub precedes it,
-    // // and the written "module::" prefix. These words are removed from the token stream.
+    // Modules: the module containing a token, whether pub precedes it,
+    // and the written "module::" prefix. These words are removed from the token stream.
     module: [u8; 65536],
     exported: [bool; 65536],
     qualified: [u8; 65536],
     module_start: [usize; 8],
     module_span: [usize; 8],
     module_count: usize,
-    // // use module::name; at the top level: what is imported and from where.
+    // use module::name; at the top level: what is imported and from where.
     import_start: [usize; 64],
     import_span: [usize; 64],
     import_from: [u8; 64],
@@ -142,22 +142,22 @@ struct C {
     function_values: [usize; 4096],
     function_value_names: [usize; 4096],
     function_value_count: usize,
-    // // Type of the last parsed place or declaration.
+    // Type of the last parsed place or declaration.
     type_kind: u32,
     type_length: u32,
-    // // Nested arrays: ARRAY plus an index. The element type is
-    // // (array_elem_kinds[i], array_elem_lengths[i]); the number of elements is array_counts[i].
+    // Nested arrays: ARRAY plus an index. The element type is
+    // (array_elem_kinds[i], array_elem_lengths[i]); the number of elements is array_counts[i].
     array_elem_kinds: [u32; 32],
     array_elem_lengths: [u32; 32],
     array_counts: [u32; 32],
     array_type_count: usize,
-    // // Type of the value returned by an expression: kind and array length.
+    // Type of the value returned by an expression: kind and array length.
     value_kind: u32,
     value_length: u32,
     print: usize,
     print_bool: usize,
     print_signed: usize,
-    // // How to print each argument of the current println!.
+    // How to print each argument of the current println!.
     printers: [usize; 8],
     read: usize,
     add_stop: usize,
@@ -172,7 +172,7 @@ struct C {
 
 const MESSAGES: [u8; 194] = *b"panicked: add overflow\npanicked: sub overflow\npanicked: mul overflow\npanicked: divide by zero\npanicked: index out of bounds\npanicked: assertion failed\npanicked: no return\npanicked: div overflow\n";
 
-// // ---- Tokens ----
+// ---- Tokens ----
 
 fn is_letter(c: u8) -> bool {
     return (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') || c == b'_';
@@ -186,7 +186,7 @@ fn is_blank(c: u8) -> bool {
     return c == b' ' || c == b'\n' || c == b'\r' || c == b'\t';
 }
 
-// // Two-byte operators: == != <= >= && || += -= ->
+// Two-byte operators: == != <= >= && || += -= ->
 fn is_pair(a: u8, b: u8) -> bool {
     return (b == b'=' && (a == b'=' || a == b'!' || a == b'<' || a == b'>' || a == b'+' || a == b'-'))
         || (a == b'&' && b == b'&') || (a == b'|' && b == b'|') || (a == b'-' && b == b'>');
@@ -265,7 +265,7 @@ fn tokenize(c: &mut C) {
     c.line[k] = line;
 }
 
-// // The first failure stops translation; all later loops see end of input.
+// The first failure stops translation; all later loops see end of input.
 fn refuse(c: &mut C) {
     if !c.failed {
         c.failed = true;
@@ -322,9 +322,9 @@ fn name(c: &mut C) -> usize {
     return k;
 }
 
-// // ---- Modules ----
+// ---- Modules ----
 
-// // Module number named by token k, or 0.
+// Module number named by token k, or 0.
 fn module_named(c: &C, k: usize) -> u8 {
     let mut i = 0usize;
     let mut number = 1u8;
@@ -338,13 +338,13 @@ fn module_named(c: &C, k: usize) -> u8 {
     return 0;
 }
 
-// // Whether token k is symbol a.
+// Whether token k is symbol a.
 fn mark(c: &C, k: usize, a: u8) -> bool {
     return c.kind[k] == SIGN && c.span[k] == 1 && c.t[c.start[k]] == a;
 }
 
-// // Modules become a flat token stream: "mod name {", "}", "pub", "use module::name;"
-// // and "module::" are removed; visibility is stored for each token.
+// Modules become a flat token stream: "mod name {", "}", "pub", "use module::name;"
+// and "module::" are removed; visibility is stored for each token.
 fn modules(c: &mut C) {
     let mut r = 0usize;
     while r + 1 < c.count {
@@ -370,7 +370,7 @@ fn modules(c: &mut C) {
             q = module_named(c, r);
         }
         if is_text(c, r, b"mod     ", 3) {
-            // // Nested mod declarations and mod declarations from compiler.anu are not supported.
+            // Nested mod declarations and mod declarations from compiler.anu are not supported.
             if inside != 0 || r + 2 >= c.count || !mark(c, r + 2, b'{') {
                 c.at = r;
                 refuse(c);
@@ -387,7 +387,7 @@ fn modules(c: &mut C) {
             public = true;
             r += 1;
         } else if inside != 0 && (q != 0 || (is_text(c, r, b"use     ", 3) && r + 1 < c.count && module_named(c, r + 1) != 0)) {
-            // // rustc does not resolve foreign module names this way: use crate:: or super::.
+            // rustc does not resolve foreign module names this way: use crate:: or super::.
             c.at = r;
             refuse(c);
         } else if is_text(c, r, b"use     ", 3) && r + 5 < c.count && module_named(c, r + 1) != 0 {
@@ -433,8 +433,8 @@ fn modules(c: &mut C) {
     }
 }
 
-// // Whether token k can refer to the declaration at token d; otherwise reject.
-// // pub precedes fn, const, or struct, so it is on the token before the name.
+// Whether token k can refer to the declaration at token d; otherwise reject.
+// pub precedes fn, const, or struct, so it is on the token before the name.
 fn see(c: &mut C, k: usize, d: usize) {
     let home = c.module[d];
     let here = c.module[k];
@@ -456,19 +456,19 @@ fn see(c: &mut C, k: usize, d: usize) {
     }
 }
 
-// // A field without pub is visible only inside its struct's module.
+// A field without pub is visible only inside its struct's module.
 fn see_field(c: &mut C, k: usize, d: usize) {
     if c.module[k] != c.module[d] && !c.exported[d] {
         refuse(c);
     }
 }
 
-// // Whether module home contains a visible declaration with this name.
+// Whether module home contains a visible declaration with this name.
 fn declared(c: &C, d: usize, home: u8, start: usize, span: usize) -> bool {
     return c.module[d] == home && c.exported[d - 1] && same_bytes(c, d, start, span);
 }
 
-// // rustc would reject use of a missing or private item.
+// rustc would reject use of a missing or private item.
 fn check_imports(c: &mut C) {
     let mut i = 0usize;
     while i < c.import_count {
@@ -498,7 +498,7 @@ fn check_imports(c: &mut C) {
     }
 }
 
-// // ---- Bytes and instructions ----
+// ---- Bytes and instructions ----
 
 fn put(c: &mut C, b: u8) {
     c.out[c.length] = b;
@@ -521,7 +521,7 @@ fn put4(c: &mut C, a: u8, b: u8, d: u8, e: u8) {
     put2(c, d, e);
 }
 
-// // The kernel cannot narrow u32 to u8, so the low byte must be extracted.
+// The kernel cannot narrow u32 to u8, so the low byte must be extracted.
 fn low(value: u32) -> u8 {
     let mut left = value % 256;
     let mut byte = 0u8;
@@ -532,7 +532,7 @@ fn low(value: u32) -> u8 {
     return byte;
 }
 
-// // Number of bytes; least significant byte first.
+// Number of bytes; least significant byte first.
 fn put_number(c: &mut C, value: u32, size: u32) {
     let mut rest = value;
     let mut i = 0u32;
@@ -551,7 +551,7 @@ fn zeros(c: &mut C, count: u32) {
     }
 }
 
-// // A backward offset is stored as its two's-complement distance: 2^32 - distance.
+// A backward offset is stored as its two's-complement distance: 2^32 - distance.
 fn negative(distance: u32) -> u32 {
     if distance == 0 {
         return 0;
@@ -559,7 +559,7 @@ fn negative(distance: u32) -> u32 {
     return 4294967295 - (distance - 1);
 }
 
-// // Write the distance from the end of these four bytes back to target.
+// Write the distance from the end of these four bytes back to target.
 fn patch(c: &mut C, at: usize, target: usize) {
     let from_at = system::u32_from_usize(at + 4);
     let to = system::u32_from_usize(target);
@@ -580,7 +580,7 @@ fn here(c: &mut C, at: usize) {
     patch(c, at, target);
 }
 
-// // Reserve four zero bytes for a jump; return their position.
+// Reserve four zero bytes for a jump; return their position.
 fn hole(c: &mut C) -> usize {
     let at = c.length;
     zeros(c, 4);
@@ -592,7 +592,7 @@ fn jump_to(c: &mut C, target: usize) {
     patch(c, at, target);
 }
 
-// // Address of the program byte at offset at.
+// Address of the program byte at offset at.
 fn address(at: usize) -> u32 {
     return LOAD + system::u32_from_usize(at);
 }
@@ -625,7 +625,7 @@ fn push_value(c: &mut C, value: u32) {
     push(c);
 }
 
-// // A number wider than 32 bits needs mov rax, imm64.
+// A number wider than 32 bits needs mov rax, imm64.
 fn push_wide(c: &mut C, value: usize) {
     if value < 4294967296 {
         push_value(c, system::u32_from_usize(value));
@@ -645,13 +645,13 @@ fn syscall(c: &mut C) {
     put2(c, b'\x0F', b'\x05');
 }
 
-// // Conditional jump (second opcode byte) to a known location.
+// Conditional jump (second opcode byte) to a known location.
 fn jump_if(c: &mut C, condition: u8, target: usize) {
     put2(c, b'\x0F', condition);
     jump_to(c, target);
 }
 
-// // mov rax, [rbp+offset] and mov [rbp+offset], rax.
+// mov rax, [rbp+offset] and mov [rbp+offset], rax.
 fn load_slot(c: &mut C, offset: u32) {
     put3(c, b'\x48', b'\x8B', b'\x85');
     put_number(c, offset, 4);
@@ -671,45 +671,45 @@ fn leave(c: &mut C) {
     put2(c, b'\x5D', b'\xC3'); // pop rbp; ret
 }
 
-// // ---- Fixed part of each program ----
+// ---- Fixed part of each program ----
 
 fn elf_header(c: &mut C) {
     put(c, b'\x7F');
     put3(c, b'E', b'L', b'F');
-    put3(c, b'\x02', b'\x01', b'\x01'); // // 64-bit, little-endian, version 1
+    put3(c, b'\x02', b'\x01', b'\x01'); // 64-bit, little-endian, version 1
     zeros(c, 9);
-    put_number(c, 2, 2); // // executable file
+    put_number(c, 2, 2); // executable file
     put_number(c, 62, 2); // x86-64
     put_number(c, 1, 4);
-    put_number(c, 4194424, 4); // // entry point: 0x400000 + 120
+    put_number(c, 4194424, 4); // entry point: 0x400000 + 120
     zeros(c, 4);
-    put_number(c, 64, 4); // // the program header table follows the header immediately
+    put_number(c, 64, 4); // the program header table follows the header immediately
     zeros(c, 4);
-    zeros(c, 8); // // no section headers
+    zeros(c, 8); // no section headers
     zeros(c, 4);
     put_number(c, 64, 2);
     put_number(c, 56, 2);
-    put_number(c, 1, 2); // // one segment
+    put_number(c, 1, 2); // one segment
     put_number(c, 64, 2);
     zeros(c, 4);
-    put_number(c, 1, 4); // // load
-    put_number(c, 5, 4); // // read and execute
+    put_number(c, 1, 4); // load
+    put_number(c, 5, 4); // read and execute
     zeros(c, 8);
     put_number(c, LOAD, 4);
     zeros(c, 4);
     put_number(c, LOAD, 4);
     zeros(c, 4);
-    zeros(c, 16); // // file and memory lengths; appended at the end
+    zeros(c, 16); // file and memory lengths; appended at the end
     put_number(c, 4096, 4);
     zeros(c, 4);
 }
 
-// // Write a message to stderr and exit with code 101.
+// Write a message to stderr and exit with code 101.
 fn stop_routine(c: &mut C, from_at: usize, length: usize) -> usize {
     let start = c.length;
     set_eax(c, 1);
     set_edi(c, 2);
-    put3(c, b'\x48', b'\x8D', b'\x35'); // // lea rsi, [message]
+    put3(c, b'\x48', b'\x8D', b'\x35'); // lea rsi, [message]
     put_number(c, 19, 4);
     set_edx(c, system::u32_from_usize(length));
     syscall(c);
@@ -724,7 +724,7 @@ fn stop_routine(c: &mut C, from_at: usize, length: usize) -> usize {
     return start;
 }
 
-// // Print rax as a decimal number.
+// Print rax as a decimal number.
 fn print_routine(c: &mut C) {
     c.print = c.length;
     put4(c, b'\x48', b'\x83', b'\xEC', b'\x20'); // sub rsp, 32
@@ -732,13 +732,13 @@ fn print_routine(c: &mut C) {
     put2(c, b'\x24', b'\x20');
     put(c, b'\xB9'); // mov ecx, 10
     put_number(c, 10, 4);
-    put2(c, b'\x31', b'\xD2'); // // loop: xor edx, edx
+    put2(c, b'\x31', b'\xD2'); // loop: xor edx, edx
     put3(c, b'\x48', b'\xF7', b'\xF1'); // div rcx
     put3(c, b'\x80', b'\xC2', b'0'); // add dl, '0'
     put3(c, b'\x48', b'\xFF', b'\xCE'); // dec rsi
     put2(c, b'\x88', b'\x16'); // mov [rsi], dl
     test_rax(c);
-    put2(c, b'\x75', b'\xEE'); // // jnz to the start of the loop
+    put2(c, b'\x75', b'\xEE'); // jnz to the start of the loop
     put3(c, b'\x48', b'\x8D', b'\x54'); // lea rdx, [rsp+32]
     put2(c, b'\x24', b'\x20');
     put3(c, b'\x48', b'\x29', b'\xF2'); // sub rdx, rsi
@@ -752,7 +752,7 @@ fn print_routine(c: &mut C) {
 fn print_signed_routine(c: &mut C) {
     c.print_signed = c.length;
     test_rax(c);
-    put2(c, b'\x0F', b'\x89'); // // jns: non-negative number
+    put2(c, b'\x0F', b'\x89'); // jns: non-negative number
     let positive = hole(c);
     push(c);
     put4(c, b'\x48', b'\x83', b'\xEC', b'\x08');
@@ -774,10 +774,10 @@ fn print_signed_routine(c: &mut C) {
     put(c, b'\xC3');
 }
 
-// // Print true or false from the value in rax.
+// Print true or false from the value in rax.
 fn bool_routine(c: &mut C) {
     let words = c.length + 2;
-    put2(c, b'\xEB', b'\x09'); // // jump past the words
+    put2(c, b'\xEB', b'\x09'); // jump past the words
     put4(c, b't', b'r', b'u', b'e');
     put(c, b'f');
     put4(c, b'a', b'l', b's', b'e');
@@ -786,33 +786,33 @@ fn bool_routine(c: &mut C) {
     put_number(c, address(words), 4);
     set_edx(c, 4);
     test_rax(c);
-    put2(c, b'\x75', b'\x0A'); // // jnz: print
+    put2(c, b'\x75', b'\x0A'); // jnz: print
     put(c, b'\xBE'); // mov esi, "false"
     put_number(c, address(words + 4), 4);
     set_edx(c, 5);
-    set_eax(c, 1); // // print
+    set_eax(c, 1); // print
     set_edi(c, 1);
     syscall(c);
     put(c, b'\xC3');
 }
 
-// // Read all input into [rsi], at most 262144 bytes; rax is the number of bytes read.
+// Read all input into [rsi], at most 262144 bytes; rax is the number of bytes read.
 fn read_routine(c: &mut C) {
     c.read = c.length;
     put3(c, b'\x45', b'\x31', b'\xC0'); // xor r8d, r8d
-    set_edx(c, 262144); // // loop
+    set_edx(c, 262144); // loop
     put3(c, b'\x4C', b'\x29', b'\xC2'); // sub rdx, r8
-    put2(c, b'\x74', b'\x19'); // // jz: input buffer is full
+    put2(c, b'\x74', b'\x19'); // jz: input buffer is full
     put2(c, b'\x31', b'\xC0'); // xor eax, eax
     put2(c, b'\x31', b'\xFF'); // xor edi, edi
     syscall(c);
     test_rax(c);
     jump_if(c, b'\x88', c.assert_stop); // js
-    put2(c, b'\x74', b'\x27'); // // jz: input is complete
+    put2(c, b'\x74', b'\x27'); // jz: input is complete
     put3(c, b'\x48', b'\x01', b'\xC6'); // add rsi, rax
     put3(c, b'\x49', b'\x01', b'\xC0'); // add r8, rax
-    put2(c, b'\xEB', b'\xDD'); // // jump to the loop
-    put4(c, b'\x48', b'\x83', b'\xEC', b'\x08'); // // full: even one more byte means the input is too long
+    put2(c, b'\xEB', b'\xDD'); // jump to the loop
+    put4(c, b'\x48', b'\x83', b'\xEC', b'\x08'); // full: even one more byte means the input is too long
     put3(c, b'\x48', b'\x89', b'\xE6'); // mov rsi, rsp
     set_edx(c, 1);
     put2(c, b'\x31', b'\xC0');
@@ -821,25 +821,25 @@ fn read_routine(c: &mut C) {
     put4(c, b'\x48', b'\x83', b'\xC4', b'\x08');
     test_rax(c);
     jump_if(c, b'\x85', c.assert_stop); // jnz
-    put3(c, b'\x4C', b'\x89', b'\xC0'); // // done: mov rax, r8
+    put3(c, b'\x4C', b'\x89', b'\xC0'); // done: mov rax, r8
     put(c, b'\xC3');
 }
 
-// // Write all rdx bytes from [rsi] to stdout.
+// Write all rdx bytes from [rsi] to stdout.
 fn write_all(c: &mut C) {
     put3(c, b'\x48', b'\x85', b'\xD2'); // test rdx, rdx
-    put2(c, b'\x74', b'\x1D'); // // jz: exit the loop
-    set_eax(c, 1); // // loop
+    put2(c, b'\x74', b'\x1D'); // jz: exit the loop
+    set_eax(c, 1); // loop
     set_edi(c, 1);
     syscall(c);
     test_rax(c);
     jump_if(c, b'\x8E', c.assert_stop); // jle
     put3(c, b'\x48', b'\x01', b'\xC6'); // add rsi, rax
     put3(c, b'\x48', b'\x29', b'\xC2'); // sub rdx, rax
-    put2(c, b'\x75', b'\xE3'); // // jnz: repeat the loop
+    put2(c, b'\x75', b'\xE3'); // jnz: repeat the loop
 }
 
-// // ---- Names ----
+// ---- Names ----
 
 fn same_bytes(c: &C, k: usize, from_at: usize, length: usize) -> bool {
     if c.span[k] != length {
@@ -856,7 +856,7 @@ fn same(c: &C, a: usize, b: usize) -> bool {
     return same_bytes(c, a, c.start[b], c.span[b]);
 }
 
-// // Position of the last visible variable with this name, or 256.
+// Position of the last visible variable with this name, or 256.
 fn find_local(c: &C, from_at: usize, length: usize) -> usize {
     let mut i = c.local_count;
     while i > 0 {
@@ -900,7 +900,7 @@ fn find_function(c: &C, k: usize) -> usize {
     return i;
 }
 
-// // Size in bytes of a value of a scalar type.
+// Size in bytes of a value of a scalar type.
 fn bytes_of(kind: u32) -> u32 {
     if kind == U8 || kind == BOOL || kind == I8 {
         return 1;
@@ -920,7 +920,7 @@ fn is_integer(kind: u32) -> bool {
     return kind == U8 || kind == U16 || kind == U32 || kind == USIZE || is_signed(kind);
 }
 
-// // Maximum value of a type; usize and u64 use the full word.
+// Maximum value of a type; usize and u64 use the full word.
 fn largest(kind: u32) -> usize {
     if kind == U8 {
         return 255;
@@ -942,7 +942,7 @@ fn largest(kind: u32) -> usize {
 
 fn element_size(c: &C, kind: u32) -> u32 {
     if kind >= ARRAY {
-        // // The element is an array: its size.
+        // The element is an array: its size.
         let i = system::usize_from_u32(kind - ARRAY);
         let inner = element_size(c, c.array_elem_kinds[i]);
         if c.array_elem_lengths[i] != 0 {
@@ -962,7 +962,7 @@ fn element_size(c: &C, kind: u32) -> u32 {
     return bytes_of(kind);
 }
 
-// // Size in bytes, rounded up to a multiple of eight.
+// Size in bytes, rounded up to a multiple of eight.
 fn room(c: &C, kind: u32, length: u32) -> u32 {
     let mut bytes = element_size(c, kind);
     if length > 0 {
@@ -992,9 +992,9 @@ fn declare(c: &mut C, k: usize, kind: u32, length: u32, reference: bool) -> usiz
     return slot;
 }
 
-// // ---- Types and literals ----
+// ---- Types and literals ----
 
-// // Simple type named by token k, or ANY.
+// Simple type named by token k, or ANY.
 fn type_at(c: &C, k: usize) -> u32 {
     if is_text(c, k, b"u32     ", 3) {
         return U32;
@@ -1032,12 +1032,12 @@ fn struct_type(c: &C, k: usize) -> u32 {
     return kind;
 }
 
-// // Kind belongs to a struct (STRUCT .. STRUCT + number of structs - 1).
+// Kind belongs to a struct (STRUCT .. STRUCT + number of structs - 1).
 fn is_struct_kind(c: &C, kind: u32) -> bool {
     return kind >= STRUCT && kind < STRUCT + system::u32_from_usize(c.struct_count);
 }
 
-// // Type-table index for an array of n elements of type (ek, el); identical types share an index.
+// Type-table index for an array of n elements of type (ek, el); identical types share an index.
 fn intern_array(c: &mut C, ek: u32, el: u32, count: u32) -> u32 {
     let mut i = 0usize;
     while i < c.array_type_count {
@@ -1058,7 +1058,7 @@ fn intern_array(c: &mut C, ek: u32, el: u32, count: u32) -> u32 {
     return ARRAY + system::u32_from_usize(i);
 }
 
-// // Array type returned by an expression of kind kind: (kind, length) in value_kind and value_length.
+// Array type returned by an expression of kind kind: (kind, length) in value_kind and value_length.
 fn value_type(c: &mut C, kind: u32) {
     if kind >= ARRAY {
         let i = system::usize_from_u32(kind - ARRAY);
@@ -1075,7 +1075,7 @@ fn value_type(c: &mut C, kind: u32) {
     c.value_length = 0;
 }
 
-// // Type of an array stored in a variable: (address_kind, address_length) -> ARRAY + index.
+// Type of an array stored in a variable: (address_kind, address_length) -> ARRAY + index.
 fn array_value_kind(c: &mut C, ak: u32, al: u32) -> u32 {
     if ak >= ARRAY {
         return ak;
@@ -1083,7 +1083,7 @@ fn array_value_kind(c: &mut C, ak: u32, al: u32) -> u32 {
     return intern_array(c, ak, 0, al);
 }
 
-// // Array length: a number or a constant.
+// Array length: a number or a constant.
 fn length_of(c: &mut C) -> u32 {
     let mut value = 0u32;
     if c.kind[c.at] == NUMBER {
@@ -1103,12 +1103,12 @@ fn length_of(c: &mut C) -> u32 {
     return value;
 }
 
-// // T, struct, or [T; N]: result in type_kind and type_length.
+// T, struct, or [T; N]: result in type_kind and type_length.
 fn read_type(c: &mut C) {
     if sign(c, b'[') {
         advance(c);
         if sign(c, b'[') {
-            // // [[T; M]; N]: the element is an array.
+            // [[T; M]; N]: the element is an array.
             read_type(c);
             let ek = c.type_kind;
             let el = c.type_length;
@@ -1126,7 +1126,7 @@ fn read_type(c: &mut C) {
         }
         let mut kind = type_at(c, c.at);
         if kind == ANY {
-            // // [Struct; N]: the array element is a struct.
+            // [Struct; N]: the array element is a struct.
             kind = struct_type(c, c.at);
             if kind != ANY {
                 let named = find_struct(c, c.at);
@@ -1170,7 +1170,7 @@ fn scalar_kind(kind: u32) -> bool {
     return kind == BOOL || is_integer(kind);
 }
 
-// // Parameter type; currently fn types accept only scalar arguments and results.
+// Parameter type; currently fn types accept only scalar arguments and results.
 fn read_parameter_type(c: &mut C) {
     if !is(c, b"fn      ", 2) {
         read_type(c);
@@ -1264,7 +1264,7 @@ fn hex(c: u8) -> u32 {
     return u32::from(c - b'A') + 10;
 }
 
-// // Text byte at position i; after a backslash comes one or three more characters.
+// Text byte at position i; after a backslash comes one or three more characters.
 fn decoded(c: &C, i: usize) -> u32 {
     let first = c.t[i];
     if first != b'\\' {
@@ -1294,7 +1294,7 @@ fn width(c: &C, i: usize) -> usize {
     return 2;
 }
 
-// // Put the bytes from b"..." at token k into the program; return their count.
+// Put the bytes from b"..." at token k into the program; return their count.
 fn data(c: &mut C, k: usize) -> u32 {
     let mut i = c.start[k] + 2;
     let end = c.start[k] + c.span[k] - 1;
@@ -1308,7 +1308,7 @@ fn data(c: &mut C, k: usize) -> u32 {
     return count;
 }
 
-// // Literal suffix type.
+// Literal suffix type.
 fn suffix(c: &C, k: usize) -> u32 {
     let n = c.span[k];
     let s = c.start[k];
@@ -1340,7 +1340,7 @@ fn suffix(c: &C, k: usize) -> u32 {
     return ANY;
 }
 
-// // Numeric or byte literal value.
+// Numeric or byte literal value.
 fn number(c: &mut C) -> usize {
     let k = c.at;
     if c.kind[k] == BYTE {
@@ -1374,7 +1374,7 @@ fn number(c: &mut C) -> usize {
         i += 1;
     }
     let mut most = largest(kind);
-    // // There is one extra negative value; unsigned types cannot be negative.
+    // There is one extra negative value; unsigned types cannot be negative.
     if c.negative && is_signed(kind) {
         most += 1;
     }
@@ -1385,14 +1385,14 @@ fn number(c: &mut C) -> usize {
     return value;
 }
 
-// // ---- Memory places ----
+// ---- Memory places ----
 
-// // Read instructions: address on the stack -> value on the stack.
+// Read instructions: address on the stack -> value on the stack.
 fn load(c: &mut C, kind: u32) {
     pop(c);
     let size = bytes_of(kind);
     if is_signed(kind) && size < 8 {
-        // // Signed values are kept sign-extended to all 64 bits.
+        // Signed values are kept sign-extended to all 64 bits.
         put(c, b'\x48');
         if size == 1 {
             put3(c, b'\x0F', b'\xBE', b'\x00'); // movsx rax, byte
@@ -1413,7 +1413,7 @@ fn load(c: &mut C, kind: u32) {
     push(c);
 }
 
-// // From the stack: value and address.
+// From the stack: value and address.
 fn store(c: &mut C, kind: u32) {
     put2(c, b'\x59', b'\x58'); // pop rcx; pop rax
     move_to(c, kind);
@@ -1433,7 +1433,7 @@ fn move_to(c: &mut C, kind: u32) {
     }
 }
 
-// // Put the address of a variable, field, or element on the stack; type is in type_kind and type_length.
+// Put the address of a variable, field, or element on the stack; type is in type_kind and type_length.
 fn place(c: &mut C, k: usize) {
     let slot = find_local(c, c.start[k], c.span[k]);
     if slot < 256 {
@@ -1467,7 +1467,7 @@ fn place(c: &mut C, k: usize) {
             if i < c.field_count && c.type_length == 0 {
                 see_field(c, f, c.fields[i]);
                 pop(c);
-                put2(c, b'\x48', b'\x05'); // // add rax, offset
+                put2(c, b'\x48', b'\x05'); // add rax, offset
                 put_number(c, c.field_offsets[i], 4);
                 push(c);
                 c.type_kind = c.field_types[i];
@@ -1486,16 +1486,16 @@ fn place(c: &mut C, k: usize) {
             need(c, USIZE, index);
             expect(c, b']');
             pop(c);
-            put2(c, b'\x48', b'\x3D'); // // cmp rax, length
+            put2(c, b'\x48', b'\x3D'); // cmp rax, length
             put_number(c, length, 4);
             jump_if(c, b'\x83', c.bounds_stop); // jae
-            put3(c, b'\x48', b'\x69', b'\xC0'); // // imul rax, rax, size
+            put3(c, b'\x48', b'\x69', b'\xC0'); // imul rax, rax, size
             put_number(c, element_size(c, kind), 4);
             put(c, b'\x59'); // pop rcx
             put3(c, b'\x48', b'\x01', b'\xC8'); // add rax, rcx
             push(c);
             if kind >= ARRAY {
-                // // The element is an array: its kind and length come from the type table.
+                // The element is an array: its kind and length come from the type table.
                 let e = system::usize_from_u32(kind - ARRAY);
                 c.type_kind = c.array_elem_kinds[e];
                 c.type_length = c.array_elem_lengths[e];
@@ -1507,12 +1507,12 @@ fn place(c: &mut C, k: usize) {
     }
 }
 
-// // Copy the stack value (nothing else is below it) to each of length elements at the address on top.
+// Copy the stack value (nothing else is below it) to each of length elements at the address on top.
 fn fill(c: &mut C, kind: u32, length: u32) {
     if kind >= ARRAY {
-        // // [[T; M]; N]: the element is an array; copy it length times.
+        // [[T; M]; N]: the element is an array; copy it length times.
         put2(c, b'\x5F', b'\x5E'); // pop rdi; pop rsi
-        put3(c, b'\x48', b'\x89', b'\xF2'); // // mov rdx, rsi: source start
+        put3(c, b'\x48', b'\x89', b'\xF2'); // mov rdx, rsi: source start
         let size = element_size(c, kind);
         let mut i = 0u32;
         while i < length {
@@ -1540,9 +1540,9 @@ fn fill(c: &mut C, kind: u32, length: u32) {
     }
 }
 
-// // ---- Expressions ----
+// ---- Expressions ----
 
-// // The actual type must be want; an unsuffixed literal (ANY) fits any expected type.
+// The actual type must be want; an unsuffixed literal (ANY) fits any expected type.
 fn need(c: &mut C, want: u32, got: u32) {
     if want != ANY && got != ANY && want != got {
         refuse(c);
@@ -1555,8 +1555,8 @@ fn need_number(c: &mut C, kind: u32) {
     }
 }
 
-// // Types of the two operands. Reject when both are untyped: rustc would choose the type.
-// // Arrays, structs, and references cannot be used in arithmetic or comparisons: those are addresses.
+// Types of the two operands. Reject when both are untyped: rustc would choose the type.
+// Arrays, structs, and references cannot be used in arithmetic or comparisons: those are addresses.
 fn unite(c: &mut C, a: u32, b: u32) -> u32 {
     if a >= STRUCT || b >= STRUCT {
         refuse(c);
@@ -1571,7 +1571,7 @@ fn unite(c: &mut C, a: u32, b: u32) -> u32 {
     return b;
 }
 
-// // b"..." is already a reference: its bytes are stored in the program, and their address goes on the stack.
+// b"..." is already a reference: its bytes are stored in the program, and their address goes on the stack.
 fn text_value(c: &mut C) -> u32 {
     put(c, b'\xE9');
     let over = hole(c);
@@ -1585,7 +1585,7 @@ fn text_value(c: &mut C) -> u32 {
     return ADDRESS;
 }
 
-// // Argument address: &place, &mut place, or &b"...".
+// Argument address: &place, &mut place, or &b"...".
 fn need_writable(c: &mut C, k: usize, through: bool) {
     let slot = find_local(c, c.start[k], c.span[k]);
     if slot == 256 {
@@ -1605,7 +1605,7 @@ fn borrow(c: &mut C) -> u32 {
         return text_value(c);
     }
     let k = name(c);
-    // // &mut can only take a variable declared with let mut.
+    // &mut can only take a variable declared with let mut.
     if mutable {
         need_writable(c, k, false);
     }
@@ -1619,13 +1619,13 @@ fn borrow(c: &mut C) -> u32 {
     return ADDRESS;
 }
 
-// // Is this an &mut numeric parameter? Its frame slot stores an address; read and write through *.
+// Is this an &mut numeric parameter? Its frame slot stores an address; read and write through *.
 fn scalar_reference(c: &C, k: usize) -> bool {
     let slot = find_local(c, c.start[k], c.span[k]);
     return slot < 256 && c.by_reference[slot] && c.local_lengths[slot] == 0 && c.local_types[slot] < STRUCT;
 }
 
-// // Buffer for system: &[u8; 262144], or &mut for input.
+// Buffer for system: &[u8; 262144], or &mut for input.
 fn buffer(c: &mut C, mode: u8) {
     borrow(c);
     if c.address_kind != U8 || c.address_length != 262144 || c.address_mode < mode {
@@ -1633,13 +1633,13 @@ fn buffer(c: &mut C, mode: u8) {
     }
 }
 
-// // The argument must match parameter i; otherwise the procedure would read
-// // a number as an address or access unrelated memory.
+// The argument must match parameter i; otherwise the procedure would read
+// a number as an address or access unrelated memory.
 fn argument(c: &mut C, i: usize, got: u32) {
     let kind = c.parameter_kinds[i];
     let mode = c.parameter_modes[i];
     if mode == 0 && kind >= STRUCT && !is_function_kind(kind) {
-        // // By-value argument: the value from a call or the value itself, not a reference to it.
+        // By-value argument: the value from a call or the value itself, not a reference to it.
         if got != kind && (got != ADDRESS || c.address_mode != 0 || c.address_kind != kind || c.address_length != 0) {
             refuse(c);
         }
@@ -1679,7 +1679,7 @@ fn function_type_of(c: &C, f: usize) -> u32 {
     return ANY;
 }
 
-// // Procedures in the system module; the name has already been read.
+// Procedures in the system module; the name has already been read.
 fn builtin(c: &mut C, k: usize) -> u32 {
     let length = c.span[k];
     let first = c.t[c.start[k]];
@@ -1698,7 +1698,7 @@ fn builtin(c: &mut C, k: usize) -> u32 {
         let size = expression(c);
         need(c, USIZE, size);
         put2(c, b'\x5A', b'\x5E'); // pop rdx; pop rsi
-        put3(c, b'\x48', b'\x81', b'\xFA'); // // cmp rdx, buffer length
+        put3(c, b'\x48', b'\x81', b'\xFA'); // cmp rdx, buffer length
         put_number(c, 262144, 4);
         jump_if(c, b'\x87', c.bounds_stop); // ja
         write_all(c);
@@ -1720,7 +1720,7 @@ fn builtin(c: &mut C, k: usize) -> u32 {
     return result;
 }
 
-// // Call a procedure; arguments remain on the stack until it returns.
+// Call a procedure; arguments remain on the stack until it returns.
 fn call(c: &mut C, k: usize) {
     let mut count = 0u32;
     let f = find_function(c, k);
@@ -1737,7 +1737,7 @@ fn call(c: &mut C, k: usize) {
             argument(c, i, got);
             let kind = c.parameter_kinds[i];
             if c.parameter_modes[i] == 0 && kind >= STRUCT && !is_function_kind(kind) {
-                // // Copy now: the struct from the call is below the top of the stack and the next argument would overwrite it.
+                // Copy now: the struct from the call is below the top of the stack and the next argument would overwrite it.
                 let copy = declare(c, k, kind, 0, false);
                 c.local_count -= 1;
                 pop(c);
@@ -1754,7 +1754,7 @@ fn call(c: &mut C, k: usize) {
         }
     }
     expect(c, b')');
-    // // With a different argument count, the procedure would read unrelated data from the caller's stack.
+    // With a different argument count, the procedure would read unrelated data from the caller's stack.
     if f < c.function_count && c.arity[f] != count {
         refuse(c);
     }
@@ -1810,14 +1810,14 @@ fn function_value(c: &mut C, k: usize) -> u32 {
         refuse(c);
         return U32;
     }
-    // // A private procedure in a module cannot be passed as a value, just as it cannot be called.
+    // A private procedure in a module cannot be passed as a value, just as it cannot be called.
     see(c, k, c.functions[f]);
     let kind = function_type_of(c, f);
     if kind == ANY {
         refuse(c);
         return U32;
     }
-    put3(c, b'\x48', b'\x8D', b'\x05'); // // lea rax, [rip + procedure address]
+    put3(c, b'\x48', b'\x8D', b'\x05'); // lea rax, [rip + procedure address]
     assert!(c.function_value_count < 4096);
     let i = c.function_value_count;
     c.function_values[i] = hole(c);
@@ -1827,7 +1827,7 @@ fn function_value(c: &mut C, k: usize) -> u32 {
     return kind;
 }
 
-// // Does rustc allow T::from conversion from source? k is the name of T in the source.
+// Does rustc allow T::from conversion from source? k is the name of T in the source.
 fn widens(c: &C, k: usize, target: u32, source: u32) -> bool {
     if source == ANY || source == target {
         return true;
@@ -1838,7 +1838,7 @@ fn widens(c: &C, k: usize, target: u32, source: u32) -> bool {
     if source == BOOL {
         return true;
     }
-    // // usize::from accepts only u8, u16, and usize itself.
+    // usize::from accepts only u8, u16, and usize itself.
     if is_text(c, k, b"usize   ", 5) {
         return source == U8 || source == U16;
     }
@@ -1848,7 +1848,7 @@ fn widens(c: &C, k: usize, target: u32, source: u32) -> bool {
     return bytes_of(source) < bytes_of(target);
 }
 
-// // Whether the current place contains "::" after the name.
+// Whether the current place contains "::" after the name.
 fn path(c: &C) -> bool {
     return sign(c, b':');
 }
@@ -1869,7 +1869,7 @@ fn primary(c: &mut C) -> u32 {
         return kind;
     } else if sign(c, b'!') {
         advance(c);
-        // // Bitwise ! on integers is not supported by compiler.anu.
+        // Bitwise ! on integers is not supported by compiler.anu.
         if primary(c) != BOOL {
             refuse(c);
         }
@@ -1888,16 +1888,16 @@ fn primary(c: &mut C) -> u32 {
         }
         pop(c);
         put3(c, b'\x48', b'\xF7', b'\xD8'); // neg rax
-        jump_if(c, b'\x80', c.over_stop); // // jo: minimum i64
+        jump_if(c, b'\x80', c.over_stop); // jo: minimum i64
         if bytes_of(kind) < 8 {
-            put2(c, b'\x48', b'\x3D'); // // cmp rax, maximum
+            put2(c, b'\x48', b'\x3D'); // cmp rax, maximum
             put_number(c, system::u32_from_usize(largest(kind)), 4);
             jump_if(c, b'\x8F', c.over_stop); // jg
         }
         push(c);
         return kind;
     } else if sign(c, b'*') {
-        // // *x: value through a numeric reference.
+        // *x: value through a numeric reference.
         advance(c);
         let k = name(c);
         if c.failed || !scalar_reference(c, k) {
@@ -1924,7 +1924,7 @@ fn primary(c: &mut C) -> u32 {
         return BOOL;
     }
     if c.kind[c.at] == NAME && find_struct(c, c.at) < c.struct_count && mark(c, c.at + 1, b'{') {
-        // // Struct literal in an expression: use a temporary variable and put its address on the stack.
+        // Struct literal in an expression: use a temporary variable and put its address on the stack.
         let kind = struct_type(c, c.at);
         c.mutable_next = false;
         define_struct(c, c.at, false);
@@ -1947,7 +1947,7 @@ fn primary(c: &mut C) -> u32 {
         if target == ANY {
             return builtin(c, f); // system::...
         }
-        // // u32::from(x), usize::from(x): the value remains unchanged.
+        // u32::from(x), usize::from(x): the value remains unchanged.
         expect(c, b'(');
         let source = expression(c);
         if !widens(c, k, target, source) {
@@ -1980,7 +1980,7 @@ fn primary(c: &mut C) -> u32 {
             return ADDRESS;
         }
         if c.results[i] >= STRUCT && c.results[i] < ADDRESS {
-            // // Struct result: copy it now because the callee's frame will be cleared.
+            // Struct result: copy it now because the callee's frame will be cleared.
             let slot = declare(c, k, c.results[i], 0, false);
             c.local_count -= 1;
             copy_from_rax(c, slot, c.results[i], 0);
@@ -2010,10 +2010,10 @@ fn primary(c: &mut C) -> u32 {
     let before = c.at;
     place(c, k);
     let kind = c.type_kind;
-    // // An array or struct is not read; its address follows. A numeric reference without *
-    // // is only passed on, so its address is used here too.
+    // An array or struct is not read; its address follows. A numeric reference without *
+    // is only passed on, so its address is used here too.
     if c.type_length != 0 || (kind >= STRUCT && !is_function_kind(kind)) || scalar_reference(c, k) {
-        // // It is a reference only when the parameter itself is passed on.
+        // It is a reference only when the parameter itself is passed on.
         c.address_kind = kind;
         c.address_length = c.type_length;
         c.address_mode = 0;
@@ -2029,8 +2029,8 @@ fn primary(c: &mut C) -> u32 {
     return kind;
 }
 
-// // The two top stack values -> operation in rax and rcx -> back to the stack.
-// // movabs rdx, the minimum signed value, sign-extended to 64 bits.
+// The two top stack values -> operation in rax and rcx -> back to the stack.
+// movabs rdx, the minimum signed value, sign-extended to 64 bits.
 fn smallest_to_rdx(c: &mut C, size: u32) {
     put2(c, b'\x48', b'\xBA');
     let mut i = 1u32;
@@ -2046,7 +2046,7 @@ fn smallest_to_rdx(c: &mut C, size: u32) {
     }
 }
 
-// // Stop execution when an operation overflows.
+// Stop execution when an operation overflows.
 fn stop_of(c: &C, op: u8) -> usize {
     if op == b'+' {
         return c.add_stop;
@@ -2058,7 +2058,7 @@ fn stop_of(c: &C, op: u8) -> usize {
     return c.over_stop;
 }
 
-// // Values narrower than 64 bits use 32-bit arithmetic; check that the result fits the type.
+// Values narrower than 64 bits use 32-bit arithmetic; check that the result fits the type.
 fn narrow_result(c: &mut C, op: u8, kind: u32) {
     let size = bytes_of(kind);
     let stop = stop_of(c, op);
@@ -2074,13 +2074,13 @@ fn narrow_result(c: &mut C, op: u8, kind: u32) {
         }
         put3(c, b'\x48', b'\x63', b'\xC0'); // movsxd rax, eax
     } else if size < 4 {
-        put(c, b'\x3D'); // // cmp eax, maximum
+        put(c, b'\x3D'); // cmp eax, maximum
         put_number(c, system::u32_from_usize(largest(kind)), 4);
         jump_if(c, b'\x87', stop); // ja
     }
 }
 
-// // The two top stack values -> operation in rax and rcx -> back to the stack.
+// The two top stack values -> operation in rax and rcx -> back to the stack.
 fn arithmetic(c: &mut C, op: u8, kind: u32) {
     let wide = bytes_of(kind) == 8;
     let signed = is_signed(kind);
@@ -2117,10 +2117,10 @@ fn arithmetic(c: &mut C, op: u8, kind: u32) {
         put2(c, b'\x85', b'\xC9'); // test rcx
         jump_if(c, b'\x84', c.div_stop); // jz
         if signed {
-            // // Minimum value divided by -1: 64-bit arithmetic would raise a CPU signal; on
-            // // narrower types, the remainder would be zero instead of stopping execution.
+            // Minimum value divided by -1: 64-bit arithmetic would raise a CPU signal; on
+            // narrower types, the remainder would be zero instead of stopping execution.
             put4(c, b'\x48', b'\x83', b'\xF9', b'\xFF'); // cmp rcx, -1
-            put2(c, b'\x75', b'\x13'); // // jne: skip the 19 bytes of checks
+            put2(c, b'\x75', b'\x13'); // jne: skip the 19 bytes of checks
             smallest_to_rdx(c, bytes_of(kind));
             put3(c, b'\x48', b'\x39', b'\xD0'); // cmp rax, rdx
             jump_if(c, b'\x84', c.over_stop);
@@ -2177,7 +2177,7 @@ fn sum(c: &mut C) -> u32 {
     return kind;
 }
 
-// // Condition code for unsigned numbers (the second byte of set..), or 0.
+// Condition code for unsigned numbers (the second byte of set..), or 0.
 fn condition(c: &C, kind: u32) -> u8 {
     if is_signed(kind) {
         if sign(c, b'<') {
@@ -2231,8 +2231,8 @@ fn comparison(c: &mut C) -> u32 {
     return left;
 }
 
-// // Evaluate the right side of && and || only if the left side did not decide the result.
-// // jump is the second byte of the branch over it: jz for &&, jnz for ||.
+// Evaluate the right side of && and || only if the left side did not decide the result.
+// jump is the second byte of the branch over it: jz for &&, jnz for ||.
 fn short_circuit(c: &mut C, jump: u8) -> usize {
     put4(c, b'\x48', b'\x8B', b'\x04', b'\x24'); // mov rax, [rsp]
     test_rax(c);
@@ -2276,7 +2276,7 @@ fn condition_of(c: &mut C) {
     need(c, BOOL, kind);
 }
 
-// // Condition is on top of the stack; jump if false. Return the position where the address must be written.
+// Condition is on top of the stack; jump if false. Return the position where the address must be written.
 fn unless(c: &mut C) -> usize {
     pop(c);
     test_rax(c);
@@ -2284,9 +2284,9 @@ fn unless(c: &mut C) -> usize {
     return hole(c);
 }
 
-// // ---- Printing ----
+// ---- Printing ----
 
-// // Write token bytes from from_at to end to stdout; {{ and }} each produce one brace.
+// Write token bytes from from_at to end to stdout; {{ and }} each produce one brace.
 fn print_text(c: &mut C, from_at: usize, end: usize) {
     if from_at >= end {
         return;
@@ -2306,7 +2306,7 @@ fn print_text(c: &mut C, from_at: usize, end: usize) {
         count += 1;
     }
     here(c, over);
-    put(c, b'\xBE'); // // mov esi, address
+    put(c, b'\xBE'); // mov esi, address
     put_number(c, address(at), 4);
     set_edx(c, count);
     write_all(c);
@@ -2321,7 +2321,7 @@ fn print_newline(c: &mut C) {
     put4(c, b'\x48', b'\x83', b'\xC4', b'\x08');
 }
 
-// // {NAME} constant: numeric only.
+// {NAME} constant: numeric only.
 fn print_constant(c: &mut C, from_at: usize, length: usize) {
     let mut i = 0usize;
     while i < c.constant_count && !same_bytes(c, c.constants[i], from_at, length) {
@@ -2348,7 +2348,7 @@ fn print_variable(c: &mut C, from_at: usize, length: usize) {
         refuse(c);
         return;
     }
-    // // Read exactly the number of bytes for the type; the rest of the word may contain old data.
+    // Read exactly the number of bytes for the type; the rest of the word may contain old data.
     let kind = c.local_types[slot];
     if kind >= STRUCT {
         refuse(c);
@@ -2373,7 +2373,7 @@ fn printer_of(c: &C, kind: u32) -> usize {
     return c.print;
 }
 
-// // println!("text {} {name}", value, value);
+// println!("text {} {name}", value, value);
 fn print_statement(c: &mut C) {
     advance(c);
     expect(c, b'!');
@@ -2384,7 +2384,7 @@ fn print_statement(c: &mut C) {
         return;
     }
     advance(c);
-    // // First evaluate all values: Rust evaluates arguments before it writes the first byte.
+    // First evaluate all values: Rust evaluates arguments before it writes the first byte.
     let mut count = 0usize;
     while sign(c, b',') && count < 8 {
         advance(c);
@@ -2438,9 +2438,9 @@ fn print_statement(c: &mut C) {
     put_number(c, 8 * system::u32_from_usize(count), 4);
 }
 
-// // ---- Statements ----
+// ---- Statements ----
 
-// // let x = Struct { field: value, field: [value; N] };
+// let x = Struct { field: value, field: [value; N] };
 fn define_struct(c: &mut C, k: usize, semicolon: bool) {
     let kind = struct_type(c, c.at);
     let named = find_struct(c, c.at);
@@ -2448,7 +2448,7 @@ fn define_struct(c: &mut C, k: usize, semicolon: bool) {
     advance(c);
     expect(c, b'{');
     let slot = declare(c, k, kind, 0, false);
-    // // Field values cannot see the new variable name yet: hide the name without moving the counter.
+    // Field values cannot see the new variable name yet: hide the name without moving the counter.
     let saved = c.locals[slot];
     c.locals[slot] = c.count;
     let mut assigned = [false; 128];
@@ -2469,7 +2469,7 @@ fn define_struct(c: &mut C, k: usize, semicolon: bool) {
             let got = expression(c);
             let nested = !array && is_struct_kind(c, c.field_types[i]) && c.field_lengths[i] == 0;
             if nested {
-                // // Struct field: the stack contains the source address, not a number.
+                // Struct field: the stack contains the source address, not a number.
                 if got != c.field_types[i] && (got != ADDRESS || c.address_mode != 0 || c.address_kind != c.field_types[i] || c.address_length != 0) {
                     refuse(c);
                 }
@@ -2481,20 +2481,20 @@ fn define_struct(c: &mut C, k: usize, semicolon: bool) {
                 length_of(c);
                 expect(c, b']');
             }
-            put3(c, b'\x48', b'\x8D', b'\x85'); // // lea rax, [field]
+            put3(c, b'\x48', b'\x8D', b'\x85'); // lea rax, [field]
             let offset = negative(c.offsets[slot] - c.field_offsets[i]);
             put_number(c, offset, 4);
             if array {
                 push(c);
                 fill(c, c.field_types[i], c.field_lengths[i]);
             } else if nested {
-                put(c, b'\x5E'); // // pop rsi: source address
+                put(c, b'\x5E'); // pop rsi: source address
                 put3(c, b'\x48', b'\x89', b'\xC7'); // mov rdi, rax
-                put(c, b'\xB9'); // // mov ecx, struct size
+                put(c, b'\xB9'); // mov ecx, struct size
                 put_number(c, element_size(c, c.field_types[i]), 4);
                 put2(c, b'\xF3', b'\xA4'); // rep movsb
             } else {
-                put(c, b'\x59'); // // pop rcx: the value was pushed first
+                put(c, b'\x59'); // pop rcx: the value was pushed first
                 move_to(c, c.field_types[i]);
             }
             if sign(c, b',') {
@@ -2537,30 +2537,30 @@ fn copyable(c: &C, kind: u32) -> bool {
 }
 
 fn copy_struct(c: &mut C, from: usize, to: usize, kind: u32) {
-    put3(c, b'\x48', b'\x8D', b'\xB5'); // // lea rsi, [rbp+source]
+    put3(c, b'\x48', b'\x8D', b'\xB5'); // lea rsi, [rbp+source]
     put_number(c, slot_offset(c, from), 4);
-    put3(c, b'\x48', b'\x8D', b'\xBD'); // // lea rdi, [rbp+destination]
+    put3(c, b'\x48', b'\x8D', b'\xBD'); // lea rdi, [rbp+destination]
     put_number(c, slot_offset(c, to), 4);
-    put(c, b'\xB9'); // // mov ecx, struct size
+    put(c, b'\xB9'); // mov ecx, struct size
     put_number(c, element_size(c, kind), 4);
     put2(c, b'\xF3', b'\xA4'); // rep movsb
 }
 
 fn copy_array(c: &mut C, from: usize, to: usize, kind: u32, length: u32) {
-    put3(c, b'\x48', b'\x8D', b'\xB5'); // // lea rsi, [rbp+source]
+    put3(c, b'\x48', b'\x8D', b'\xB5'); // lea rsi, [rbp+source]
     put_number(c, slot_offset(c, from), 4);
-    put3(c, b'\x48', b'\x8D', b'\xBD'); // // lea rdi, [rbp+destination]
+    put3(c, b'\x48', b'\x8D', b'\xBD'); // lea rdi, [rbp+destination]
     put_number(c, slot_offset(c, to), 4);
-    put(c, b'\xB9'); // // mov ecx, array size in bytes
+    put(c, b'\xB9'); // mov ecx, array size in bytes
     put_number(c, element_size(c, kind) * length, 4);
     put2(c, b'\xF3', b'\xA4'); // rep movsb
 }
 
-// // let x: T = expression; or let a = [expression; N];
-// // Array list [a, b, c]: the first value is already on the stack; the remaining values follow,
-// // then all values are moved into the array from last to first.
-// // [x; N] or [a, b, c] in an expression: use a temporary variable and put its address on the stack;
-// // returns kind ARRAY plus its index (the array type).
+// let x: T = expression; or let a = [expression; N];
+// Array list [a, b, c]: the first value is already on the stack; the remaining values follow,
+// then all values are moved into the array from last to first.
+// [x; N] or [a, b, c] in an expression: use a temporary variable and put its address on the stack;
+// returns kind ARRAY plus its index (the array type).
 fn array_value(c: &mut C) -> u32 {
     let open = c.at;
     advance(c);
@@ -2592,7 +2592,7 @@ fn array_value(c: &mut C) -> u32 {
                 }
                 value_type(c, item);
                 if c.value_kind == ANY {
-                    // // Unsuffixed literal: its type comes from context.
+                    // Unsuffixed literal: its type comes from context.
                 } else if ek == ANY {
                     ek = c.value_kind;
                     el = c.value_length;
@@ -2627,13 +2627,13 @@ fn array_value(c: &mut C) -> u32 {
             put3(c, b'\x48', b'\x8D', b'\x85');
             put_number(c, negative(c.offsets[slot] - i * size), 4);
             if is_struct_kind(c, ek) || el != 0 {
-                put(c, b'\x5E'); // // pop rsi: element address
+                put(c, b'\x5E'); // pop rsi: element address
                 put3(c, b'\x48', b'\x89', b'\xC7'); // mov rdi, rax
                 put(c, b'\xB9');
                 put_number(c, size, 4);
                 put2(c, b'\xF3', b'\xA4'); // rep movsb
             } else {
-                put(c, b'\x59'); // // pop rcx: value
+                put(c, b'\x59'); // pop rcx: value
                 move_to(c, ek);
             }
         }
@@ -2646,7 +2646,7 @@ fn array_value(c: &mut C) -> u32 {
     return kind;
 }
 
-// // let x = [[T; M]; N] or [[..], [..]]; the first element is on the stack, with type (ek, el).
+// let x = [[T; M]; N] or [[..], [..]]; the first element is on the stack, with type (ek, el).
 fn define_nested(c: &mut C, k: usize, ek: u32, el: u32, kind: u32, want: u32, annotated: bool) {
     let mut count = 1u32;
     let mut repeat = false;
@@ -2693,7 +2693,7 @@ fn define_nested(c: &mut C, k: usize, ek: u32, el: u32, kind: u32, want: u32, an
         i -= 1;
         put3(c, b'\x48', b'\x8D', b'\x85');
         put_number(c, negative(c.offsets[slot] - i * size), 4);
-        put(c, b'\x5E'); // // pop rsi: element address
+        put(c, b'\x5E'); // pop rsi: element address
         put3(c, b'\x48', b'\x89', b'\xC7'); // mov rdi, rax
         put(c, b'\xB9');
         put_number(c, size, 4);
@@ -2708,7 +2708,7 @@ fn define_list(c: &mut C, k: usize, first: u32, want: u32) {
         advance(c);
         if !sign(c, b']') {
             let mut found = expression(c);
-            // // Struct in a list: its address is on the stack, and its kind is in address_kind.
+            // Struct in a list: its address is on the stack, and its kind is in address_kind.
             if found == ADDRESS && c.address_mode == 0 && c.address_length == 0 && is_struct_kind(c, c.address_kind) {
                 found = c.address_kind;
             }
@@ -2734,22 +2734,22 @@ fn define_list(c: &mut C, k: usize, first: u32, want: u32) {
         put3(c, b'\x48', b'\x8D', b'\x85'); // lea rax, [rbp+..]
         put_number(c, negative(c.offsets[slot] - i * size), 4);
         if is_struct_kind(c, kind) {
-            put(c, b'\x5E'); // // pop rsi: element address
+            put(c, b'\x5E'); // pop rsi: element address
             put3(c, b'\x48', b'\x89', b'\xC7'); // mov rdi, rax
             put(c, b'\xB9');
             put_number(c, size, 4);
             put2(c, b'\xF3', b'\xA4'); // rep movsb
         } else {
-            put(c, b'\x59'); // // pop rcx: value
+            put(c, b'\x59'); // pop rcx: value
             move_to(c, kind);
         }
     }
 }
 
-// // Infer the type of an unsuffixed integer variable (let mut s = 0;) from the first use
-// // in its block that states a type: return s, s += a suffixed constant, a variable, or an array element.
-// // This is only a guess: every later use is checked as usual. If no such use exists, the type is
-// // ANY and compilation fails: rustc would choose i32, which is not supported here.
+// Infer the type of an unsuffixed integer variable (let mut s = 0;) from the first use
+// in its block that states a type: return s, s += a suffixed constant, a variable, or an array element.
+// This is only a guess: every later use is checked as usual. If no such use exists, the type is
+// ANY and compilation fails: rustc would choose i32, which is not supported here.
 fn inferred(c: &mut C, k: usize) -> u32 {
     let start = c.at;
     let mut depth = 0u32;
@@ -2767,7 +2767,7 @@ fn inferred(c: &mut C, k: usize) -> u32 {
             }
         } else if c.kind[j] == NAME && same(c, j, k) && !mark(c, j - 1, b'.') {
             if is_text(c, j - 1, b"let     ", 3) || is_text(c, j - 1, b"mut     ", 3) {
-                // // Another variable with the same name is now in scope.
+                // Another variable with the same name is now in scope.
                 done = true;
             } else if is_text(c, j - 1, b"return  ", 6) && mark(c, j + 1, b';') {
                 found = c.result;
@@ -2788,7 +2788,7 @@ fn inferred(c: &mut C, k: usize) -> u32 {
     return found;
 }
 
-// // Type of the value starting at token j when it can be read without evaluating it.
+// Type of the value starting at token j when it can be read without evaluating it.
 fn named_type(c: &C, j: usize) -> u32 {
     if c.kind[j] == NUMBER && mark(c, j + 1, b';') {
         return suffix(c, j);
@@ -2798,7 +2798,7 @@ fn named_type(c: &C, j: usize) -> u32 {
     }
     let slot = find_local(c, c.start[j], c.span[j]);
     if slot == 256 {
-        // // s = f();: type comes from the procedure result.
+        // s = f();: type comes from the procedure result.
         let f = find_function(c, j);
         if f < c.function_count && mark(c, j + 1, b'(') {
             return c.results[f];
@@ -2822,7 +2822,7 @@ fn define(c: &mut C) {
     let k = name(c);
     c.mutable_next = mutable;
     let mut kind = ANY;
-    // // Declared array length; 0 means not named.
+    // Declared array length; 0 means not named.
     let mut want = 0u32;
     let mut annotated = false;
     if sign(c, b':') {
@@ -2894,7 +2894,7 @@ fn define(c: &mut C) {
     }
     let value = c.at;
     let mut found = expression(c);
-    // // Struct or array in an expression: its address is on the stack; its kind is in address_kind/address_length.
+    // Struct or array in an expression: its address is on the stack; its kind is in address_kind/address_length.
     if found == ADDRESS && c.address_mode == 0 && c.address_length == 0 && is_struct_kind(c, c.address_kind) {
         found = c.address_kind;
     } else if found == ADDRESS && c.address_mode == 0 && c.address_length != 0 {
@@ -2903,7 +2903,7 @@ fn define(c: &mut C) {
     if array && !c.failed {
         value_type(c, found);
         if c.value_length != 0 {
-            // // Array element: [[T; M]; N].
+            // Array element: [[T; M]; N].
             define_nested(c, k, c.value_kind, c.value_length, kind, want, annotated);
             return;
         }
@@ -2916,7 +2916,7 @@ fn define(c: &mut C) {
         advance(c);
         kind = inferred(c, k);
         c.at = value + 1;
-        // // 300 does not fit in u8; rustc would reject it.
+        // 300 does not fit in u8; rustc would reject it.
         if kind != ANY {
             c.at = value;
             let amount = number(c);
@@ -2925,7 +2925,7 @@ fn define(c: &mut C) {
             }
         }
     }
-    // // [u32; N] cannot be assigned to a number, and a number cannot be assigned to an array.
+    // [u32; N] cannot be assigned to a number, and a number cannot be assigned to an array.
     if annotated && array == (want == 0) {
         refuse(c);
     }
@@ -2947,7 +2947,7 @@ fn define(c: &mut C) {
         }
     }
     expect(c, b';');
-    // // A name becomes visible only after its initializer: let x = x + 1 sees the old x.
+    // A name becomes visible only after its initializer: let x = x + 1 sees the old x.
     let slot = declare(c, k, kind, length, false);
     if array {
         put3(c, b'\x48', b'\x8D', b'\x85');
@@ -2960,7 +2960,7 @@ fn define(c: &mut C) {
     }
 }
 
-// // Token holding =, +=, or -= for this assignment.
+// Token holding =, +=, or -= for this assignment.
 fn operator(c: &mut C) {
     let mut depth = 0u32;
     while c.at < c.count && !(depth == 0 && (sign(c, b'=') || double(c, b'+', b'=') || double(c, b'-', b'='))) {
@@ -2975,9 +2975,9 @@ fn operator(c: &mut C) {
     }
 }
 
-// // place = v; place += v; place -= v;
-// // Rust first evaluates the right side, then the place (including its index):
-// // parse twice so the generated instructions keep the same order.
+// place = v; place += v; place -= v;
+// Rust first evaluates the right side, then the place (including its index):
+// parse twice so the generated instructions keep the same order.
 fn assignment(c: &mut C, k: usize) {
     let start = c.at;
     operator(c);
@@ -2996,7 +2996,7 @@ fn assignment(c: &mut C, k: usize) {
     let end = c.at;
     c.at = start;
     place(c, k);
-    // // rustc would reject assignment without mut.
+    // rustc would reject assignment without mut.
     need_writable(c, k, true);
     let kind = c.type_kind;
     if c.type_length != 0 || kind >= STRUCT || !(sign(c, b'=') || double(c, b'+', b'=') || double(c, b'-', b'=')) {
@@ -3010,7 +3010,7 @@ fn assignment(c: &mut C, k: usize) {
     if !plain {
         need_number(c, kind);
     }
-    put2(c, b'\x58', b'\x59'); // // pop rax: address; pop rcx: value
+    put2(c, b'\x58', b'\x59'); // pop rax: address; pop rcx: value
     if plain {
         move_to(c, kind);
     } else {
@@ -3023,8 +3023,8 @@ fn assignment(c: &mut C, k: usize) {
     }
 }
 
-// // Struct return value: rax holds its byte address in this procedure's frame. The caller
-// // copies the bytes into its own storage immediately, before anything else is pushed.
+// Struct return value: rax holds its byte address in this procedure's frame. The caller
+// copies the bytes into its own storage immediately, before anything else is pushed.
 fn return_struct(c: &mut C) {
     if c.result_length != 0 {
         return_array(c);
@@ -3032,7 +3032,7 @@ fn return_struct(c: &mut C) {
     }
     let local = find_local(c, c.start[c.at], c.span[c.at]);
     if c.kind[c.at] == NAME && find_struct(c, c.at) < c.struct_count && mark(c, c.at + 1, b'{') {
-        // // return Struct { ... };: use a temporary variable first.
+        // return Struct { ... };: use a temporary variable first.
         let kind = struct_type(c, c.at);
         need(c, c.result, kind);
         c.mutable_next = false;
@@ -3043,10 +3043,10 @@ fn return_struct(c: &mut C) {
         advance(c);
         expect(c, b';');
     } else {
-        // // Procedure call with the same result type, or a struct address from an expression.
+        // Procedure call with the same result type, or a struct address from an expression.
         let kind = expression(c);
         if kind == ADDRESS && c.address_mode == 0 && c.address_length == 0 && c.address_kind == c.result {
-            // // The address is already in rax after pop.
+            // The address is already in rax after pop.
         } else {
             need(c, c.result, kind);
             if kind != c.result {
@@ -3058,8 +3058,8 @@ fn return_struct(c: &mut C) {
     }
 }
 
-// // Array return value: rax holds its byte address in this procedure's frame. The caller
-// // copies it immediately, just as it does for a struct.
+// Array return value: rax holds its byte address in this procedure's frame. The caller
+// copies it immediately, just as it does for a struct.
 fn return_array(c: &mut C) {
     let local = find_local(c, c.start[c.at], c.span[c.at]);
     if local < 256 && !c.by_reference[local] && c.local_types[local] == c.result
@@ -3070,7 +3070,7 @@ fn return_array(c: &mut C) {
     } else if sign(c, b'[') {
         return_array_literal(c);
     } else {
-        // // An array expression only: address plus result length, not a reference.
+        // An array expression only: address plus result length, not a reference.
         let kind = expression(c);
         if kind != ADDRESS || c.address_mode != 0 || c.address_kind != c.result || c.address_length != c.result_length {
             refuse(c);
@@ -3080,7 +3080,7 @@ fn return_array(c: &mut C) {
     }
 }
 
-// // return [v; N] or return [a, b, c]; array_value creates a temporary array.
+// return [v; N] or return [a, b, c]; array_value creates a temporary array.
 fn return_array_literal(c: &mut C) {
     let kind = array_value(c);
     if kind < ARRAY || c.address_mode != 0 || c.address_kind != c.result || c.address_length != c.result_length {
@@ -3090,13 +3090,13 @@ fn return_array_literal(c: &mut C) {
     expect(c, b';');
 }
 
-// // lea rax, [variable]
+// lea rax, [variable]
 fn address_of(c: &mut C, slot: usize) {
     put3(c, b'\x48', b'\x8D', b'\x85');
     put_number(c, slot_offset(c, slot), 4);
 }
 
-// // let x = procedure(...); for a struct result, copy bytes into the new variable.
+// let x = procedure(...); for a struct result, copy bytes into the new variable.
 fn define_from_call(c: &mut C, k: usize, kind: u32, length: u32) {
     let f = name(c);
     call(c, f);
@@ -3105,12 +3105,12 @@ fn define_from_call(c: &mut C, k: usize, kind: u32, length: u32) {
     copy_from_rax(c, slot, kind, length);
 }
 
-// // Copy the struct at the address in rax into variable slot.
+// Copy the struct at the address in rax into variable slot.
 fn copy_from_rax(c: &mut C, slot: usize, kind: u32, length: u32) {
     put3(c, b'\x48', b'\x89', b'\xC6'); // mov rsi, rax
     put3(c, b'\x48', b'\x8D', b'\xBD'); // lea rdi, [rbp+..]
     put_number(c, slot_offset(c, slot), 4);
-    put(c, b'\xB9'); // // mov ecx, size
+    put(c, b'\xB9'); // mov ecx, size
     let mut size = element_size(c, kind);
     if length != 0 {
         size = size * length;
@@ -3192,7 +3192,7 @@ fn statement(c: &mut C) {
             }
             expect(c, b';');
         } else {
-            // // rustc would reject x = v without * for a numeric reference.
+            // rustc would reject x = v without * for a numeric reference.
             if scalar_reference(c, k) && !sign(c, b'.') {
                 refuse(c);
             }
@@ -3237,7 +3237,7 @@ fn block(c: &mut C) {
     c.depth -= 1;
 }
 
-// // Parameters are above the return address; the last parameter is nearest.
+// Parameters are above the return address; the last parameter is nearest.
 fn function(c: &mut C) {
     advance(c);
     let k = name(c);
@@ -3247,7 +3247,7 @@ fn function(c: &mut C) {
     }
     put(c, b'\x55'); // push rbp
     put3(c, b'\x48', b'\x89', b'\xE5'); // mov rbp, rsp
-    put3(c, b'\x48', b'\x81', b'\xEC'); // // sub rsp, frame
+    put3(c, b'\x48', b'\x81', b'\xEC'); // sub rsp, frame
     let frame = hole(c);
     c.local_count = 0;
     c.used = 0;
@@ -3266,7 +3266,7 @@ fn function(c: &mut C) {
             }
         }
         read_parameter_type(c);
-        // // Pass by value only for numbers, functions, and structs with derive(Clone, Copy).
+        // Pass by value only for numbers, functions, and structs with derive(Clone, Copy).
         if !reference && (c.type_length != 0 || (c.type_kind >= STRUCT && !is_function_kind(c.type_kind) && !copyable(c, c.type_kind))) {
             refuse(c);
         }
@@ -3293,7 +3293,7 @@ fn function(c: &mut C) {
         load_slot(c, 16 + 8 * system::u32_from_usize(count - 1 - p));
         let kind = c.local_types[p];
         if !c.by_reference[p] && kind >= STRUCT && !is_function_kind(kind) {
-            // // An address was passed: copy the struct into this frame.
+            // An address was passed: copy the struct into this frame.
             copy_from_rax(c, p, kind, 0);
         } else {
             store_slot(c, slot_offset(c, p));
@@ -3301,7 +3301,7 @@ fn function(c: &mut C) {
         p += 1;
     }
     block(c);
-    // // Reaching the end without return must stop, not return an arbitrary value.
+    // Reaching the end without return must stop, not return an arbitrary value.
     if c.result != ANY {
         put(c, b'\xE9');
         jump_to(c, c.return_stop);
@@ -3313,9 +3313,9 @@ fn function(c: &mut C) {
     c.length = end;
 }
 
-// // ---- Declarations ----
+// ---- Declarations ----
 
-// // Skip a declaration up to ; or } at depth zero.
+// Skip a declaration up to ; or } at depth zero.
 fn skip(c: &mut C) {
     let mut depth = 0u32;
     let mut done = false;
@@ -3334,7 +3334,7 @@ fn skip(c: &mut C) {
     }
 }
 
-// // const NAME: type = number; or = *b"...";
+// const NAME: type = number; or = *b"...";
 fn constant(c: &mut C) {
     advance(c);
     let k = name(c);
@@ -3364,7 +3364,7 @@ fn constant(c: &mut C) {
         c.negative = true;
         let value = number(c);
         c.negative = false;
-        // // Two's-complement: 0 means the value did not overflow.
+        // Two's-complement: 0 means the value did not overflow.
         if value > 0 {
             c.values[i] = 18446744073709551615 - value + 1;
         }
@@ -3396,7 +3396,7 @@ fn structure(c: &mut C) {
         let f = name(c);
         expect(c, b':');
         read_type(c);
-        // // A field may be a struct, but not itself or an array of structs.
+        // A field may be a struct, but not itself or an array of structs.
         if c.type_kind >= STRUCT && !(c.type_length == 0 && is_struct_kind(c, c.type_kind) && c.type_kind != owner) {
             refuse(c);
         }
@@ -3446,7 +3446,7 @@ fn derive(c: &mut C) {
     }
 }
 
-// // Names of constants, structs, and procedures must be known in advance.
+// Names of constants, structs, and procedures must be known in advance.
 fn declarations(c: &mut C) {
     while c.at < c.count {
         if sign(c, b'#') {
@@ -3471,7 +3471,7 @@ fn declarations(c: &mut C) {
                 c.functions[i] = c.at + 1;
                 c.arity[i] = 0;
                 c.function_count += 1;
-                // // The result type follows "->" and ends before the first "{".
+                // The result type follows "->" and ends before the first "{".
                 while c.at < c.count && !sign(c, b'{') {
                     if double(c, b'-', b'>') {
                         c.results[i] = type_at(c, c.at + 1);
@@ -3500,7 +3500,7 @@ fn declarations(c: &mut C) {
     }
 }
 
-// // Parameters of each procedure are read after all structs and constants are known.
+// Parameters of each procedure are read after all structs and constants are known.
 fn signatures(c: &mut C) {
     let mut f = 0usize;
     while f < c.function_count && !c.failed {
@@ -3544,7 +3544,7 @@ fn signatures(c: &mut C) {
     }
 }
 
-// // Each call gets the address of its procedure.
+// Each call gets the address of its procedure.
 fn link(c: &mut C) {
     let mut i = 0usize;
     while i < c.call_count && !c.failed {
@@ -3572,7 +3572,7 @@ fn link(c: &mut C) {
 
 fn program(c: &mut C) {
     elf_header(c);
-    // // Entry point: call main and exit with code 0.
+    // Entry point: call main and exit with code 0.
     put(c, b'\xE8');
     let start = hole(c);
     set_edi(c, 0);
@@ -3619,7 +3619,7 @@ fn program(c: &mut C) {
     c.length = end;
 }
 
-// // write_stdout writes 262144 bytes at a time, so the program runs in chunks.
+// write_stdout writes 262144 bytes at a time, so the program runs in chunks.
 fn emit(c: &mut C) {
     let mut at = 0usize;
     while at < c.length {
