@@ -65,14 +65,14 @@ def main():
     with tempfile.TemporaryDirectory() as folder:
         binary, message = core.build(assemble(sys.argv[1])[0], folder)
         if not binary:
-            sys.exit("не компілюється: " + message[:500])
+            sys.exit("Program did not compile: " + message[:500])
         bad = []
         for i, rows in enumerate(cases):
             text = "\n".join(rows) + ("\n" if i % 2 else "")
             code, out, err = core.run(binary, text.encode(), timeout=20)
             if code != 0 or not verdict(rows, out.decode("utf-8", "replace").replace("\r\n", "\n")):
                 bad.append((i, code, rows[:4], out[:80], err[-200:]))
-    print(f"пройдено {len(cases) - len(bad)} з {len(cases)}")
+    print(f"Passed {len(cases) - len(bad)} of {len(cases)} cases")
     for item in bad[:4]:
         print(item)
 
