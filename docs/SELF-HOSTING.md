@@ -21,8 +21,8 @@ Run the current Rust checks from the repository root with:
 cargo test
 ```
 
-On Linux, the integration suite checks byte-for-byte parity between two native
-compiler generations, then checks that the second generation compiles and runs
+On Linux, the integration suite checks byte-for-byte parity across three native
+compiler generations, then checks that the third generation compiles and runs
 a small Anu program. Other platforms check that the compiler source builds into
 a Linux ELF executable, which they cannot run locally. These regressions check
 reproducibility and a basic execution path for the current source, not full

@@ -243,7 +243,6 @@ fn self_hosted_compiler_generations_are_byte_identical() {
     fs::set_permissions(&generation_two_path, permissions)
         .expect("make second compiler generation executable");
 
-    let program = b"fn main() { println!(\"self-hosted\"); }\n";
     let mut compiler = Command::new(&generation_two_path)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -254,14 +253,55 @@ fn self_hosted_compiler_generations_are_byte_identical() {
         .stdin
         .take()
         .expect("compiler stdin is piped")
+        .write_all(&source)
+        .expect("send source to second compiler generation");
+    let generation_three = compiler
+        .wait_with_output()
+        .expect("wait for third compiler generation");
+    assert!(
+        generation_three.status.success(),
+        "generation three failed\nstdout length: {}\nstderr: {}",
+        generation_three.stdout.len(),
+        String::from_utf8_lossy(&generation_three.stderr)
+    );
+    assert!(generation_three.stdout.starts_with(b"\x7fELF"));
+    assert_eq!(
+        generation_three.stdout,
+        generation_two.stdout,
+        "compiler generations differ: generation two is {} bytes, generation three is {} bytes",
+        generation_two.stdout.len(),
+        generation_three.stdout.len()
+    );
+
+    let generation_three_path = directory.join("compiler-generation-three");
+    fs::write(&generation_three_path, &generation_three.stdout)
+        .expect("write third compiler generation");
+    let mut permissions = fs::metadata(&generation_three_path)
+        .expect("read third compiler generation metadata")
+        .permissions();
+    permissions.set_mode(0o755);
+    fs::set_permissions(&generation_three_path, permissions)
+        .expect("make third compiler generation executable");
+
+    let program = b"fn main() { println!(\"self-hosted\"); }\n";
+    let mut compiler = Command::new(&generation_three_path)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("start third compiler generation");
+    compiler
+        .stdin
+        .take()
+        .expect("compiler stdin is piped")
         .write_all(program)
-        .expect("send program to second compiler generation");
+        .expect("send program to third compiler generation");
     let compiled_program = compiler
         .wait_with_output()
         .expect("wait for compiled program");
     assert!(
         compiled_program.status.success(),
-        "generation two failed to compile a program\nstdout length: {}\nstderr: {}",
+        "generation three failed to compile a program\nstdout length: {}\nstderr: {}",
         compiled_program.stdout.len(),
         String::from_utf8_lossy(&compiled_program.stderr)
     );
