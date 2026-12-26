@@ -52,7 +52,7 @@ python anu.py help
 | код без коментарів: трансліт проти англійських імен | 11836 | 10739 | у 1,10 раза |
 
 Знаків в англійських повідомленнях навіть трохи більше: дорожче коштує саме
-кирилиця. Увесь опис (`--opys`, з граматикою, бібліотекою й прикладами): українською
+кирилиця. Увесь опис (`--describe`, з граматикою, бібліотекою й прикладами): українською
 7523 токени, англійською 5950, у 1,26 раза менше.
 
 ## Вузькі числа й щільні масиви
@@ -109,7 +109,7 @@ python anu.py tests/core/01-variables.anu
 Другий компілятор, Rattle (лише Linux):
 
 ```powershell
-env CORE_KOMPILIATOR=rattle python3 run_tests.py
+env CORE_COMPILER=rattle python3 run_tests.py
 ```
 
 ## Чи вірити компілятору
@@ -120,7 +120,7 @@ env CORE_KOMPILIATOR=rattle python3 run_tests.py
 позики `&mut`, `assert!`. Модулі, рекурсія й текст тут не перевіряються.
 
 ```powershell
-env CORE_KOMPILIATOR=rattle python3 tools/fuzz.py 300 1
+env CORE_COMPILER=rattle python3 tools/fuzz.py 300 1
 ```
 
 Скільки це триває (міряно 24.12.2026): у CI крок `run_tests.py` з Rattle - 302 с, з

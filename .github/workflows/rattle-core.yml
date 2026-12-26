@@ -26,7 +26,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: python3 tools/test_runner.py --forma
+      - run: python3 tools/test_runner.py --check-only
 
   rustc:
     name: Values on rustc
@@ -104,7 +104,7 @@ jobs:
 
       - name: Value tests, examples, and both checkers
         env:
-          CORE_KOMPILIATOR: rattle
+          CORE_COMPILER: rattle
           RATTLE_ARTIFACT: ${{ github.workspace }}/.rattle-artifact
           RATTLE_FORK: ${{ github.workspace }}/.rattle-fork
           SEED: ${{ github.run_number }}

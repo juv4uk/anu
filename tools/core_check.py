@@ -774,9 +774,9 @@ def main():
     sys.stderr.reconfigure(encoding="utf-8")
     sys.setrecursionlimit(20000)
     if len(sys.argv) != 2:
-        sys.exit(t("виклик: core_check.py програма.anu   або   core_check.py --opys",
-                   "usage: core_check.py program.anu   or   core_check.py --opys"))
-    if sys.argv[1] == "--opys":
+        sys.exit(t("виклик: core_check.py програма.anu   або   core_check.py --describe",
+                   "usage: core_check.py program.anu   or   core_check.py --describe"))
+    if sys.argv[1] == "--describe":
         print(describe())
         return
     place = str

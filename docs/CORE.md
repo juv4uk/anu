@@ -43,7 +43,7 @@ Measured on 2026-12-24 with [../tools/tokens.py](../tools/tokens.py) and the Qwe
 | 29 full rejection messages | 1773 | 1271 | 1.39× |
 | Code without comments: transliterated names vs English names | 11836 | 10739 | 1.10× |
 
-English diagnostics contain slightly more characters. The extra token cost comes from Cyrillic. The complete description (\`--opys\`, including grammar, library, and examples) used 7523 Ukrainian tokens and 5950 English tokens, 1.26× fewer in English.
+English diagnostics contain slightly more characters. The extra token cost comes from Cyrillic. The complete description (\`--describe\`, including grammar, library, and examples) used 7523 Ukrainian tokens and 5950 English tokens, 1.26× fewer in English.
 
 ## Narrow integers and packed arrays
 
@@ -90,7 +90,7 @@ python anu.py tests/core/01-variables.anu
 The second compiler, Rattle, is supported on Linux only:
 
 \`\`\`powershell
-env CORE_KOMPILIATOR=rattle python3 run_tests.py
+env CORE_COMPILER=rattle python3 run_tests.py
 \`\`\`
 
 ## Compiler confidence
@@ -98,7 +98,7 @@ env CORE_KOMPILIATOR=rattle python3 run_tests.py
 [../tools/fuzz.py](../tools/fuzz.py) generates random programs and independently computes in Python what they must print and where they must stop. Coverage includes integer types, \`+ - * / %\`, comparisons, \`if\`, \`while\`, arrays, \`from\`, function calls, structs and copies, \`&mut\` borrows, and \`assert!\`. Modules, recursion, and text are not covered by this fuzzer.
 
 \`\`\`powershell
-env CORE_KOMPILIATOR=rattle python3 tools/fuzz.py 300 1
+env CORE_COMPILER=rattle python3 tools/fuzz.py 300 1
 \`\`\`
 
 Runtime measurements from 2026-12-24: in CI, the \`run_tests.py\` Rattle step took 302 seconds; with \`rustc\`, it took 20 seconds on Linux and 90 seconds on Windows, mostly due to compilation. Building Rattle itself took 199 and 94 minutes. On the owner's PC, the Rattle tests did not finish within ten minutes at about 04:20 on 2026-12-24.

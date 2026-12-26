@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Tests for the small language core.
 
-    run_tests.py --forma      run the checker only (no compiler): examples, expected refusals, and language help
+    run_tests.py --check-only      run the checker only (no compiler): examples, expected refusals, and language help
     run_tests.py          do the same and run programs: semantic assertions, examples, and checker comparison
-                          CORE_KOMPILIATOR selects the compiler (rustc by default, or Rattle).
+                          CORE_COMPILER selects the compiler (rustc by default, or Rattle).
 
 Expected results are stored in source comments:
 `// output:`, `// panic:`, `// does not compile:`, `// input:`, and `// refusal:`.
@@ -115,7 +115,7 @@ def compiler_fuzz_generator():
     report("compiler_fuzz: межа bool та імена індексів (зерна 2026–2085)", "; ".join(problems))
 
 
-def forma():
+def check_form():
     for path in sorted(glob.glob(os.path.join(ROOT, "tests", "core", "*.anu")) + glob.glob(os.path.join(ROOT, "tests", "semantics", "*.anu"))
                        + glob.glob(os.path.join(ROOT, "tests", "core", "errors", "*.anu"))):
         result = check(path)
@@ -125,7 +125,7 @@ def forma():
         said = result.stderr.decode().strip()
         problem = "" if result.returncode == 1 and why and why[0] in said else f"чекали відмову «{why}», а маємо: {said!r}"
         report("відмова " + rel(path), problem)
-    described = run([sys.executable, os.path.join(HERE, "core_check.py"), "--opys"]).stdout.decode().replace("\r\n", "\n")
+    described = run([sys.executable, os.path.join(HERE, "core_check.py"), "--describe"]).stdout.decode().replace("\r\n", "\n")
     grammar = read(os.path.join(ROOT, "language", "grammar.ebnf")).rstrip()
     grammar = re.sub(r"\A\(\*.*?\*\)\s*", "", grammar, flags=re.S).strip()
     # Use the same examples as the language description: 01-08 and all 1x files, plus newer examples.
@@ -139,7 +139,7 @@ def forma():
     title_ok = any(title in described for title in report_titles)
     ok = grammar_ok and heading_count == len(examples) and title_ok
     detail = "" if ok else f"grammar={grammar_ok}; examples={heading_count}/{len(examples)}; report_title={title_ok}"
-    report(f"--opys містить звіт, граматику й {len(examples)} прикладів", detail)
+    report(f"--describe містить звіт, граматику й {len(examples)} прикладів", detail)
     compiler_fuzz_generator()
 
 
@@ -392,9 +392,9 @@ def english():
     for path in paths:
         said = check(path).stderr.decode()
         report("english " + rel(path), "" if said and not re.search("[а-яіїєґА-ЯІЇЄҐ]", said) else repr(said))
-    opys = run([sys.executable, os.path.join(HERE, "core_check.py"), "--opys"]).stdout.decode("utf-8")
+    opys = run([sys.executable, os.path.join(HERE, "core_check.py"), "--describe"]).stdout.decode("utf-8")
     cyrillic = [line for line in opys.splitlines() if re.search("[а-яіїєґА-ЯІЇЄҐ]", line)]
-    report("english --opys", "" if "## 8. Input and output" in opys and not cyrillic else repr(cyrillic[:5]))
+    report("english --describe", "" if "## 8. Input and output" in opys and not cyrillic else repr(cyrillic[:5]))
     # Both reports must describe the same code, sections, and code examples.
     both = [read(os.path.join(ROOT, "docs", "reference", name)) for name in ("language.uk.md", "language.md")]
     spans = [{s for s in re.findall(r"`([^`\n]+)`", text) if not re.search("[а-яіїєґ]|text|name|cond", s)} for text in both]
@@ -1503,11 +1503,11 @@ def self_checker():
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stderr.reconfigure(encoding="utf-8")
-    forma()
+    check_form()
     english()
     witnesses()
     counterexample()
-    if sys.argv[1:] != ["--forma"]:
+    if sys.argv[1:] != ["--check-only"]:
         print(f"компілятор: {core.COMPILER}")
         behaviour()
         command()
