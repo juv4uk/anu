@@ -17,7 +17,6 @@
 // Expression values are on the processor stack; variables are in the procedure frame. Every
 // memory location has an address; values are read from and written to that address.
 // The ELF header layout was checked against the preserved CML reference at cml/src/elf64.rs.
-use system::read_stdin;
 use system::write_stdout;
 
 const END: u8 = 0;
@@ -563,15 +562,13 @@ fn negative(distance: u32) -> u32 {
 fn patch(c: &mut C, at: usize, target: usize) {
     let from_at = system::u32_from_usize(at + 4);
     let to = system::u32_from_usize(target);
-    let mut value = 0u32;
-    if to >= from_at {
-        value = to - from_at;
-    } else {
-        value = negative(from_at - to);
-    }
     let end = c.length;
     c.length = at;
-    put_number(c, value, 4);
+    if to >= from_at {
+        put_number(c, to - from_at, 4);
+    } else {
+        put_number(c, negative(from_at - to), 4);
+    }
     c.length = end;
 }
 

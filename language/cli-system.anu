@@ -43,7 +43,7 @@ pub mod cli_system {
     }
 
     pub fn compile_stdin() -> i32 {
-        super::super::compile_stdin();
+        super::super::main();
         0
     }
 
