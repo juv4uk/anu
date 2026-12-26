@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Tests for the small language core.
 
-    testy.py --forma      run the checker only (no compiler): examples, expected refusals, and language help
-    testy.py              do the same and run programs: semantic assertions, examples, and checker comparison
+    run_tests.py --forma      run the checker only (no compiler): examples, expected refusals, and language help
+    run_tests.py          do the same and run programs: semantic assertions, examples, and checker comparison
                           CORE_KOMPILIATOR selects the compiler (rustc by default, or Rattle).
 
 Expected results are stored in source comments:

@@ -16,7 +16,7 @@ Implemented an Anu library for reduced fractions stored as an `i64` numerator an
 - `docs/CORE.md` - Contents table updated with fractions example
 - `tools/core_check.py` - Error messages updated to reference `mod fraction`
 - `tests/core/09-checker.anu` - Self-hosted checker messages updated
-- `testy.py` - Habit messages updated, example count 14
+- `run_tests.py` - Habit messages updated, example count 14
 
 ## Key Behavior
 - `mod fraction;` imports the fraction library
@@ -32,7 +32,7 @@ Implemented an Anu library for reduced fractions stored as an `i64` numerator an
 - `println!` works via `fraction_print`
 
 ## Tests
-- `python testy.py` → exit 0, 0 failures
+- `python run_tests.py` → exit 0, 0 failures
 - `python anu.py check tests/core/15-fraction.anu` → ok with correct output
 - `python anu.py tests/core/15-fraction.anu` → runs and prints correct values
 

@@ -7,7 +7,7 @@ import sys
 TOOLS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tools")
 sys.path.insert(0, TOOLS)
 
-from testy import main
+from test_runner import main
 
 if __name__ == "__main__":
     main()

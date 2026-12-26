@@ -18,7 +18,7 @@ The run was reproduced on Windows 11 with WSL (Kali Linux), using `rustc 1.101.0
 Run the complete checks from the repository root with:
 
 ```powershell
-python testy.py
+python run_tests.py
 ```
 
 The suite checks that the generations match. This demonstrates self-reproduction, not compiler correctness. Differential tests compare selected compiler behavior with `rustc`; the compiler is not formally proved. See [Anu guarantees](GUARANTEES.md).
