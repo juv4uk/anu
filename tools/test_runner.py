@@ -141,7 +141,7 @@ def witnesses():
     prove.translate("fn f(b: u32) -> u32 {\n    assert!(b != 0);\n    return 10u32 / b;\n}\n"
                     "fn g() {\n}\nfn main() {\n}\n", proved=said)
     report("вирок показує доведений контракт",
-           "" if said == ["f: requires 0 < b", "g: лише без паніки й завершується"] else repr(said))
+           "" if said == ["f: requires 0 < b", "g: does not panic and terminates"] else repr(said))
 
 
 def counterexample():
