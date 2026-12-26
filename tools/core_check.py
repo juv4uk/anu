@@ -765,7 +765,7 @@ def describe():
             code = (code.replace("// вивід:", "// output:").replace("// ввід:", "// input:")
                     .replace("// перетворення лише в ширший тип", "// convert only into a wider type"))
         out += ["", "### " + os.path.basename(path), "", code]
-    return "\\n".join(out)
+    return "\n".join(out)
 
 
 def main():
