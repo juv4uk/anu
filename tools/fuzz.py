@@ -313,12 +313,12 @@ def main():
     bad = [r for r in results if r[0] is not None]
     kinds = {}
     for r in results:
-        kinds[r[3] or "дійшла до кінця"] = kinds.get(r[3] or "дійшла до кінця", 0) + 1
-    print(f"зерно {first}: програм {count}, розбіжностей {len(bad)}")
+        kinds[r[3] or "completed normally"] = kinds.get(r[3] or "completed normally", 0) + 1
+    print(f"Seed {first}: {count} programs, {len(bad)} mismatches")
     for kind, number in sorted(kinds.items(), key=lambda x: -x[1]):
         print(f"  {number:4}  {kind}")
     for seed, why, source, _ in bad[:3]:
-        print(f"--- програма {seed}: {why}\n{source}")
+        print(f"--- Program {seed}: {why}\n{source}")
     sys.exit(1 if bad else 0)
 
 
