@@ -1,0 +1,10 @@
+// паніка: assertion failed
+mod drib;
+use drib::drib_new;
+use drib::drib_div;
+
+fn main() {
+    let a = drib_new(1i64, 2i64);
+    let b = drib_new(0i64, 5i64);
+    drib_div(a, b);
+}
