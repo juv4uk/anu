@@ -127,7 +127,7 @@ def forma():
     described = run([sys.executable, os.path.join(HERE, "core_check.py"), "--opys"]).stdout.decode().replace("\r\n", "\n")
     grammar = read(os.path.join(HERE, "hramatyka.ebnf")).rstrip()
     # Ті самі приклади, що їх перелічує --opys: 01-08 і всі 1x, разом із новими.
-    examples = glob.glob(os.path.join(HERE, "core", "0[1-8]-*.anu")) + glob.glob(os.path.join(HERE, "core", "1*.ану"))
+    examples = glob.glob(os.path.join(HERE, "core", "0[1-8]-*.anu")) + glob.glob(os.path.join(HERE, "core", "1*.anu"))
     ok = grammar in described and described.count("\n### ") == len(examples) and "# Звіт малого ядра" in described
     report(f"--opys містить звіт, граматику й {len(examples)} прикладів", "" if ok else "чогось бракує")
     compiler_fuzz_generator()
