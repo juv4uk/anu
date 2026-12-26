@@ -283,49 +283,54 @@ fn self_hosted_compiler_generations_are_byte_identical() {
     fs::set_permissions(&generation_three_path, permissions)
         .expect("make third compiler generation executable");
 
-    let program = b"fn main() { println!(\"self-hosted\"); }\n";
-    let mut compiler = Command::new(&generation_three_path)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("start third compiler generation");
-    compiler
-        .stdin
-        .take()
-        .expect("compiler stdin is piped")
-        .write_all(program)
-        .expect("send program to third compiler generation");
-    let compiled_program = compiler
-        .wait_with_output()
-        .expect("wait for compiled program");
-    assert!(
-        compiled_program.status.success(),
-        "generation three failed to compile a program\nstdout length: {}\nstderr: {}",
-        compiled_program.stdout.len(),
-        String::from_utf8_lossy(&compiled_program.stderr)
-    );
-    assert!(compiled_program.stdout.starts_with(b"\x7fELF"));
+    let programs: [(&str, &str, &[u8]); 2] = [
+        ("control", include_str!("core/03-control.anu"), b"120 5\n"),
+        ("arrays", include_str!("core/05-arrays.anu"), b"42\n"),
+    ];
+    for (name, program, expected_stdout) in programs {
+        let mut compiler = Command::new(&generation_three_path)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("start third compiler generation");
+        compiler
+            .stdin
+            .take()
+            .expect("compiler stdin is piped")
+            .write_all(program.as_bytes())
+            .expect("send program to third compiler generation");
+        let compiled_program = compiler
+            .wait_with_output()
+            .expect("wait for compiled program");
+        assert!(
+            compiled_program.status.success(),
+            "generation three failed to compile {name}\nstdout length: {}\nstderr: {}",
+            compiled_program.stdout.len(),
+            String::from_utf8_lossy(&compiled_program.stderr)
+        );
+        assert!(compiled_program.stdout.starts_with(b"\x7fELF"));
 
-    let executable = directory.join("self-hosted-program");
-    fs::write(&executable, compiled_program.stdout).expect("write self-hosted program");
-    let mut permissions = fs::metadata(&executable)
-        .expect("read self-hosted program metadata")
-        .permissions();
-    permissions.set_mode(0o755);
-    fs::set_permissions(&executable, permissions).expect("make self-hosted program executable");
+        let executable = directory.join(format!("self-hosted-{name}"));
+        fs::write(&executable, compiled_program.stdout).expect("write self-hosted program");
+        let mut permissions = fs::metadata(&executable)
+            .expect("read self-hosted program metadata")
+            .permissions();
+        permissions.set_mode(0o755);
+        fs::set_permissions(&executable, permissions).expect("make self-hosted program executable");
 
-    let output = Command::new(&executable)
-        .output()
-        .expect("run self-hosted program");
-    assert!(
-        output.status.success(),
-        "self-hosted program failed\nstdout: {}\nstderr: {}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert_eq!(output.stdout, b"self-hosted\n");
-    assert!(output.stderr.is_empty());
+        let output = Command::new(&executable)
+            .output()
+            .expect("run self-hosted program");
+        assert!(
+            output.status.success(),
+            "self-hosted {name} program failed\nstdout: {}\nstderr: {}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(output.stdout, expected_stdout, "wrong output from {name}");
+        assert!(output.stderr.is_empty());
+    }
 
     fs::remove_dir_all(directory).expect("remove self-host parity directory");
 }
