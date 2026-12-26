@@ -200,7 +200,7 @@ pub mod cli_system {
             eprintln!("output path is not valid UTF-8");
             return false;
         };
-        match fs::write(path, &output[..output_length]) {
+        match write_executable(Path::new(path), &output[..output_length]) {
             Ok(()) => true,
             Err(error) => {
                 eprintln!("cannot write {path}: {error}");
@@ -217,7 +217,7 @@ pub mod cli_system {
                 return 1;
             }
         };
-        if let Err(error) = fs::write(&executable, &output[..output_length]) {
+        if let Err(error) = write_executable(&executable, &output[..output_length]) {
             eprintln!("cannot write temporary executable: {error}");
             let _ = fs::remove_file(&executable);
             return 1;
@@ -242,6 +242,16 @@ pub mod cli_system {
         };
         let _ = fs::remove_file(executable);
         status
+    }
+
+    fn write_executable(path: &Path, contents: &[u8]) -> io::Result<()> {
+        fs::write(path, contents)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(path, fs::Permissions::from_mode(0o755))?;
+        }
+        Ok(())
     }
 
     #[cfg(target_os = "windows")]

@@ -85,6 +85,18 @@ fn build_emits_a_linux_executable() {
     );
     let bytes = fs::read(executable).expect("read compiled executable");
     assert!(bytes.starts_with(b"\x7fELF"));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let permissions = fs::metadata(&executable)
+            .expect("read compiled executable metadata")
+            .permissions();
+        assert_ne!(
+            permissions.mode() & 0o111,
+            0,
+            "compiled output is not executable"
+        );
+    }
     fs::remove_dir_all(directory).expect("remove test output directory");
 }
 
