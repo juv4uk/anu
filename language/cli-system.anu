@@ -70,14 +70,11 @@ pub mod cli_system {
     ) -> bool {
         let mut source_path = [0u8; 4096];
         let source_length = argument(source_index, &mut source_path);
-        let mut output = [0u8; 262144];
-        let mut output_length = 0usize;
-        if !compile_path(&source_path, source_length, &mut output, &mut output_length) {
+        let Some(output) = compile_path(&source_path, source_length) else {
             *COMPILED_OUTPUT.lock().expect("compiled output lock") = None;
             return false;
-        }
-        *COMPILED_OUTPUT.lock().expect("compiled output lock") =
-            Some(output[..output_length].to_vec());
+        };
+        *COMPILED_OUTPUT.lock().expect("compiled output lock") = Some(output);
         true
     }
 
@@ -133,34 +130,29 @@ pub mod cli_system {
         run_compiled_output(&output)
     }
 
-    fn compile_path(
-        source_path: &[u8; 4096],
-        source_length: usize,
-        output: &mut [u8; 262144],
-        output_length: &mut usize,
-    ) -> bool {
+    fn compile_path(source_path: &[u8; 4096], source_length: usize) -> Option<Vec<u8>> {
         let Ok(path) = std::str::from_utf8(&source_path[..source_length]) else {
             eprintln!("source path is not valid UTF-8");
-            return false;
+            return None;
         };
         let source = match fs::File::open(path).and_then(read_limited_source) {
             Ok(source) => source,
             Err(error) => {
                 eprintln!("cannot read {path}: {error}");
-                return false;
+                return None;
             }
         };
         let anu_supports_source = super::cli_source_is_supported(source.len());
         let rust_supports_source = source_is_supported(source.len());
         if !anu_supports_source || !rust_supports_source {
             super::cli_write_source_size_error(write_stderr_byte);
-            return false;
+            return None;
         }
         let executable = match std::env::current_exe() {
             Ok(executable) => executable,
             Err(error) => {
                 eprintln!("cannot locate anu: {error}");
-                return false;
+                return None;
             }
         };
         let mut child = match Command::new(executable)
@@ -173,7 +165,7 @@ pub mod cli_system {
             Ok(child) => child,
             Err(error) => {
                 eprintln!("cannot start compiler: {error}");
-                return false;
+                return None;
             }
         };
         if let Err(error) = child
@@ -183,28 +175,22 @@ pub mod cli_system {
             .write_all(&source)
         {
             eprintln!("cannot send source to compiler: {error}");
-            return false;
+            return None;
         }
         let result = match child.wait_with_output() {
             Ok(result) => result,
             Err(error) => {
                 eprintln!("cannot wait for compiler: {error}");
-                return false;
+                return None;
             }
         };
         if !result.stderr.is_empty() {
             if let Err(error) = io::stderr().write_all(&result.stderr) {
                 eprintln!("cannot write compiler diagnostics: {error}");
-                return false;
+                return None;
             }
         }
-        if result.stdout.len() > output.len() {
-            eprintln!("compiler output exceeds 262144 bytes");
-            return false;
-        }
-        *output_length = result.stdout.len();
-        output[..*output_length].copy_from_slice(&result.stdout);
-        true
+        Some(result.stdout)
     }
 
     pub fn write_output(

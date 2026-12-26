@@ -2,6 +2,8 @@ const CLI_MAX_PATH_BYTES: usize = 4096;
 const CLI_PATH_ERROR: [u8; 33] = *b"argument path exceeds 4096 bytes\n";
 const CLI_MAX_SOURCE_BYTES: usize = 262144;
 const CLI_SOURCE_SIZE_ERROR: [u8; 28] = *b"source exceeds 262144 bytes\n";
+const CLI_MAX_OUTPUT_BYTES: usize = 262144;
+const CLI_OUTPUT_SIZE_ERROR: [u8; 37] = *b"compiler output exceeds 262144 bytes\n";
 
 fn cli_name_is(name: &[u8; 16], length: usize, expected: &[u8; 16], expected_length: usize) -> bool {
     if length != expected_length {
@@ -25,6 +27,10 @@ pub fn cli_source_is_supported(length: usize) -> bool {
     return length <= CLI_MAX_SOURCE_BYTES;
 }
 
+pub fn cli_output_is_supported(length: usize) -> bool {
+    return length <= CLI_MAX_OUTPUT_BYTES;
+}
+
 fn cli_write_path_error(write_stderr_byte: fn(u8) -> i32) {
     let mut i = 0usize;
     while i < 33 {
@@ -37,6 +43,14 @@ pub fn cli_write_source_size_error(write_stderr_byte: fn(u8) -> i32) {
     let mut i = 0usize;
     while i < 28 {
         write_stderr_byte(CLI_SOURCE_SIZE_ERROR[i]);
+        i += 1;
+    }
+}
+
+fn cli_write_output_size_error(write_stderr_byte: fn(u8) -> i32) {
+    let mut i = 0usize;
+    while i < 37 {
+        write_stderr_byte(CLI_OUTPUT_SIZE_ERROR[i]);
         i += 1;
     }
 }
@@ -231,6 +245,10 @@ pub fn cli_main(
         return 1;
     }
     let output_length = compiled_output_length();
+    if !cli_output_is_supported(output_length) {
+        cli_write_output_size_error(write_stderr_byte);
+        return 1;
+    }
     if !cli_output_is_elf(
         output_length,
         compiled_output_byte(0),

@@ -54,6 +54,12 @@ mod tests {
     }
 
     #[test]
+    fn anu_cli_enforces_compiled_output_size_limit() {
+        assert!(compiler::cli::cli_output_is_supported(262144));
+        assert!(!compiler::cli::cli_output_is_supported(262145));
+    }
+
+    #[test]
     fn rust_host_enforces_source_size_limit() {
         assert!(compiler::cli::cli_system::source_is_supported(262144));
         assert!(!compiler::cli::cli_system::source_is_supported(262145));
