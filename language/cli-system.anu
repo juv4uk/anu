@@ -4,9 +4,11 @@ pub mod cli_system {
     use std::io::{self, Read, Write};
     use std::path::Path;
     use std::process::{self, Command, Stdio};
+    use std::sync::Mutex;
     use std::time::{SystemTime, UNIX_EPOCH};
 
     const MAX_SOURCE_BYTES: usize = 262144;
+    static COMPILED_OUTPUT: Mutex<Option<Vec<u8>>> = Mutex::new(None);
 
     pub fn source_is_supported(length: usize) -> bool {
         length <= MAX_SOURCE_BYTES
@@ -63,63 +65,75 @@ pub mod cli_system {
         0
     }
 
-    fn compile_argument(
+    pub fn compile_source(
         source_index: usize,
-        output: &mut [u8; 262144],
-        output_length: &mut usize,
     ) -> bool {
         let mut source_path = [0u8; 4096];
         let source_length = argument(source_index, &mut source_path);
-        if !compile_source(&source_path, source_length, output, output_length) {
+        let mut output = [0u8; 262144];
+        let mut output_length = 0usize;
+        if !compile_path(&source_path, source_length, &mut output, &mut output_length) {
+            *COMPILED_OUTPUT.lock().expect("compiled output lock") = None;
             return false;
         }
-        if !super::cli_output_is_elf(
-            *output_length,
-            output[0],
-            output[1],
-            output[2],
-            output[3],
-        ) {
-            write_stderr(output, *output_length);
-            return false;
-        }
+        *COMPILED_OUTPUT.lock().expect("compiled output lock") =
+            Some(output[..output_length].to_vec());
         true
     }
 
-    pub fn check_source(source_index: usize) -> i32 {
-        let mut output = [0u8; 262144];
-        let mut output_length = 0usize;
-        if compile_argument(source_index, &mut output, &mut output_length) {
-            return 0;
-        }
-        1
+    pub fn compiled_output_length() -> usize {
+        COMPILED_OUTPUT
+            .lock()
+            .expect("compiled output lock")
+            .as_ref()
+            .map_or(0, Vec::len)
     }
 
-    pub fn build_source(source_index: usize, output_index: usize) -> i32 {
-        let mut output = [0u8; 262144];
-        let mut output_length = 0usize;
-        if !compile_argument(source_index, &mut output, &mut output_length) {
-            return 1;
-        }
+    pub fn compiled_output_byte(index: usize) -> u8 {
+        COMPILED_OUTPUT
+            .lock()
+            .expect("compiled output lock")
+            .as_ref()
+            .and_then(|output| output.get(index).copied())
+            .unwrap_or(0)
+    }
 
+    pub fn write_compiled_output() -> i32 {
+        if let Some(output) = COMPILED_OUTPUT
+            .lock()
+            .expect("compiled output lock")
+            .as_ref()
+        {
+            let _ = io::stderr().write_all(output);
+        }
+        0
+    }
+
+    pub fn build_output(output_index: usize) -> bool {
         let mut output_path = [0u8; 4096];
         let output_path_length = argument(output_index, &mut output_path);
-        if write_output(&output_path, output_path_length, &output, output_length) {
-            return 0;
-        }
-        1
+        let Some(output) = COMPILED_OUTPUT
+            .lock()
+            .expect("compiled output lock")
+            .clone()
+        else {
+            return false;
+        };
+        write_output(&output_path, output_path_length, &output)
     }
 
-    pub fn run_source(source_index: usize) -> i32 {
-        let mut output = [0u8; 262144];
-        let mut output_length = 0usize;
-        if !compile_argument(source_index, &mut output, &mut output_length) {
+    pub fn run_output() -> i32 {
+        let Some(output) = COMPILED_OUTPUT
+            .lock()
+            .expect("compiled output lock")
+            .clone()
+        else {
             return 1;
-        }
-        run_output(&output, output_length)
+        };
+        run_compiled_output(&output)
     }
 
-    pub fn compile_source(
+    fn compile_path(
         source_path: &[u8; 4096],
         source_length: usize,
         output: &mut [u8; 262144],
@@ -193,21 +207,16 @@ pub mod cli_system {
         true
     }
 
-    pub fn write_stderr(output: &[u8; 262144], output_length: usize) {
-        let _ = io::stderr().write_all(&output[..output_length.min(output.len())]);
-    }
-
     pub fn write_output(
         output_path: &[u8; 4096],
         output_path_length: usize,
-        output: &[u8; 262144],
-        output_length: usize,
+        output: &[u8],
     ) -> bool {
         let Ok(path) = std::str::from_utf8(&output_path[..output_path_length]) else {
             eprintln!("output path is not valid UTF-8");
             return false;
         };
-        match write_executable(Path::new(path), &output[..output_length]) {
+        match write_executable(Path::new(path), output) {
             Ok(()) => true,
             Err(error) => {
                 eprintln!("cannot write {path}: {error}");
@@ -216,7 +225,7 @@ pub mod cli_system {
         }
     }
 
-    pub fn run_output(output: &[u8; 262144], output_length: usize) -> i32 {
+    fn run_compiled_output(output: &[u8]) -> i32 {
         let executable = match temporary_executable() {
             Ok(path) => path,
             Err(error) => {
@@ -224,7 +233,7 @@ pub mod cli_system {
                 return 1;
             }
         };
-        if let Err(error) = write_executable(&executable, &output[..output_length]) {
+        if let Err(error) = write_executable(&executable, output) {
             eprintln!("cannot write temporary executable: {error}");
             let _ = fs::remove_file(&executable);
             return 1;

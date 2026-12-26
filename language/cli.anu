@@ -180,9 +180,12 @@ pub fn cli_main(
     command_name_byte: fn(usize) -> u8,
     count_arguments: fn() -> usize,
     argument_length: fn(usize) -> usize,
-    check_source: fn(usize) -> i32,
-    build_source: fn(usize, usize) -> i32,
-    run_source: fn(usize) -> i32,
+    compile_source: fn(usize) -> bool,
+    compiled_output_length: fn() -> usize,
+    compiled_output_byte: fn(usize) -> u8,
+    write_compiled_output: fn() -> i32,
+    build_output: fn(usize) -> bool,
+    run_output: fn() -> i32,
     write_stderr_byte: fn(u8) -> i32,
     compile_stdin: fn() -> i32,
 ) -> i32 {
@@ -217,18 +220,32 @@ pub fn cli_main(
             return 1;
         }
     }
+    if !compile_source(source_index) {
+        return 1;
+    }
+    let output_length = compiled_output_length();
+    if !cli_output_is_elf(
+        output_length,
+        compiled_output_byte(0),
+        compiled_output_byte(1),
+        compiled_output_byte(2),
+        compiled_output_byte(3),
+    ) {
+        write_compiled_output();
+        return 1;
+    }
     if action == 1 {
-        let status = check_source(source_index);
-        if status == 0 {
-            println!("ok");
-        }
-        return status;
+        println!("ok");
+        return 0;
     }
     if action == 2 {
-        return build_source(source_index, 2);
+        if build_output(2) {
+            return 0;
+        }
+        return 1;
     }
     if action == 3 {
-        return run_source(source_index);
+        return run_output();
     }
     return 2;
 }
