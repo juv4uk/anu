@@ -2,7 +2,9 @@
    "x" - punctuation or keyword;  NAME NUMBER STRING BYTE BYTES - token kinds;
    [x] - optional;  {x} - zero or more;  | - alternative (first match wins);
    ~x - struct literals are forbidden here (conditions);  +x - allowed again inside parentheses;
-   def - name declaration;  ref - name use that must be declared in the file.   *)
+   def - name declaration;  ref - name use that must be declared in the file;
+   NUMBER is a decimal integer or decimal-point literal. Unsuffixed literals
+   are exact rational values by default; integer suffixes select integer types. *)
 
 program  = {item} .
 item     = derive ["pub"] struct | ["pub"] (const | struct | function | module)

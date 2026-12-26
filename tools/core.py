@@ -21,9 +21,213 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
-from core_check import Outside, Parser, advise, assemble, describe, lex, refusal, t  # noqa: E402
+from core_check import Outside, Parser, advise, assemble, describe, lex, lower_default_rationals, refusal, t  # noqa: E402
 
 COMPILER = os.environ.get("CORE_COMPILER", os.environ.get("CORE_KOMPILIATOR", "rustc"))
+RATIONAL_SUPPORT = r'''
+fn anu_rational_literal(value: &str) -> Fraction {
+    let bytes = value.as_bytes();
+    let mut at = 0usize;
+    let mut negative = false;
+    if bytes[at] == b'-' {
+        negative = true;
+        at += 1usize;
+    } else if bytes[at] == b'+' {
+        at += 1usize;
+    }
+    let one = fraction::fraction_one();
+    let ten = fraction::fraction_new(fraction::i12_new(10i16), fraction::i12_new(1i16));
+    let mut numerator = fraction::fraction_new(fraction::i12_new(0i16), fraction::i12_new(1i16));
+    let mut denominator = one;
+    let mut after_decimal = false;
+    while at < bytes.len() {
+        let byte = bytes[at];
+        if byte == b'.' {
+            after_decimal = true;
+        } else {
+            let digit = fraction::fraction_new(
+                fraction::i12_new(i16::from(byte - b'0')),
+                fraction::i12_new(1i16),
+            );
+            numerator = fraction::fraction_add(fraction::fraction_mul(numerator, ten), digit);
+            if after_decimal {
+                denominator = fraction::fraction_mul(denominator, ten);
+            }
+        }
+        at += 1usize;
+    }
+    let mut result = fraction::fraction_div(numerator, denominator);
+    if negative {
+        result = fraction::fraction_neg(result);
+    }
+    return result;
+}
+
+fn anu_rational_magnitude(value: Fraction, denominator: bool) -> String {
+    let mut digits = [0u16; 64];
+    let mut length = 64usize;
+    let mut i = 0usize;
+    while i < 64usize {
+        if denominator {
+            digits[i] = fraction::u12_get(fraction::fraction_den_limb(value, i));
+        } else {
+            digits[i] = fraction::u12_get(fraction::fraction_num_limb(value, i));
+        }
+        i += 1usize;
+    }
+    while length > 0usize && digits[length - 1usize] == 0u16 {
+        length -= 1usize;
+    }
+    if length == 0usize {
+        return "0".to_string();
+    }
+    let mut reversed = [0u8; 256];
+    let mut count = 0usize;
+    while length > 0usize {
+        let mut remainder = 0u32;
+        i = length;
+        while i > 0usize {
+            i -= 1usize;
+            let current = remainder * 4096u32 + u32::from(digits[i]);
+            digits[i] = (current / 10u32) as u16;
+            remainder = current % 10u32;
+        }
+        reversed[count] = b'0' + remainder as u8;
+        count += 1usize;
+        while length > 0usize && digits[length - 1usize] == 0u16 {
+            length -= 1usize;
+        }
+    }
+    let mut output = String::new();
+    while count > 0usize {
+        count -= 1usize;
+        output.push(char::from(reversed[count]));
+    }
+    return output;
+}
+
+impl std::ops::Add for Fraction {
+    type Output = Fraction;
+    fn add(self, rhs: Fraction) -> Fraction { fraction::fraction_add(self, rhs) }
+}
+impl std::ops::Sub for Fraction {
+    type Output = Fraction;
+    fn sub(self, rhs: Fraction) -> Fraction { fraction::fraction_sub(self, rhs) }
+}
+impl std::ops::Mul for Fraction {
+    type Output = Fraction;
+    fn mul(self, rhs: Fraction) -> Fraction { fraction::fraction_mul(self, rhs) }
+}
+impl std::ops::Div for Fraction {
+    type Output = Fraction;
+    fn div(self, rhs: Fraction) -> Fraction { fraction::fraction_div(self, rhs) }
+}
+impl std::ops::Neg for Fraction {
+    type Output = Fraction;
+    fn neg(self) -> Fraction { fraction::fraction_neg(self) }
+}
+impl std::ops::AddAssign for Fraction {
+    fn add_assign(&mut self, rhs: Fraction) { *self = fraction::fraction_add(*self, rhs); }
+}
+impl std::ops::SubAssign for Fraction {
+    fn sub_assign(&mut self, rhs: Fraction) { *self = fraction::fraction_sub(*self, rhs); }
+}
+fn anu_rational_from_integer<T: std::fmt::Display>(value: T) -> Fraction {
+    let text = value.to_string();
+    return anu_rational_literal(&text);
+}
+macro_rules! anu_integer_rational_ops {
+    ($kind:ty) => {
+        impl std::ops::Add<Fraction> for $kind {
+            type Output = Fraction;
+            fn add(self, rhs: Fraction) -> Fraction { anu_rational_from_integer(self) + rhs }
+        }
+        impl std::ops::Sub<Fraction> for $kind {
+            type Output = Fraction;
+            fn sub(self, rhs: Fraction) -> Fraction { anu_rational_from_integer(self) - rhs }
+        }
+        impl std::ops::Mul<Fraction> for $kind {
+            type Output = Fraction;
+            fn mul(self, rhs: Fraction) -> Fraction { anu_rational_from_integer(self) * rhs }
+        }
+        impl std::ops::Div<Fraction> for $kind {
+            type Output = Fraction;
+            fn div(self, rhs: Fraction) -> Fraction { anu_rational_from_integer(self) / rhs }
+        }
+        impl std::ops::Add<$kind> for Fraction {
+            type Output = Fraction;
+            fn add(self, rhs: $kind) -> Fraction { self + anu_rational_from_integer(rhs) }
+        }
+        impl std::ops::Sub<$kind> for Fraction {
+            type Output = Fraction;
+            fn sub(self, rhs: $kind) -> Fraction { self - anu_rational_from_integer(rhs) }
+        }
+        impl std::ops::Mul<$kind> for Fraction {
+            type Output = Fraction;
+            fn mul(self, rhs: $kind) -> Fraction { self * anu_rational_from_integer(rhs) }
+        }
+        impl std::ops::Div<$kind> for Fraction {
+            type Output = Fraction;
+            fn div(self, rhs: $kind) -> Fraction { self / anu_rational_from_integer(rhs) }
+        }
+        impl std::cmp::PartialEq<Fraction> for $kind {
+            fn eq(&self, rhs: &Fraction) -> bool { anu_rational_from_integer(*self) == *rhs }
+        }
+        impl std::cmp::PartialOrd<Fraction> for $kind {
+            fn partial_cmp(&self, rhs: &Fraction) -> Option<std::cmp::Ordering> {
+                anu_rational_from_integer(*self).partial_cmp(rhs)
+            }
+        }
+        impl std::cmp::PartialEq<$kind> for Fraction {
+            fn eq(&self, rhs: &$kind) -> bool { *self == anu_rational_from_integer(*rhs) }
+        }
+        impl std::cmp::PartialOrd<$kind> for Fraction {
+            fn partial_cmp(&self, rhs: &$kind) -> Option<std::cmp::Ordering> {
+                self.partial_cmp(&anu_rational_from_integer(*rhs))
+            }
+        }
+    };
+}
+anu_integer_rational_ops!(i8);
+anu_integer_rational_ops!(i16);
+anu_integer_rational_ops!(i32);
+anu_integer_rational_ops!(i64);
+anu_integer_rational_ops!(isize);
+anu_integer_rational_ops!(u8);
+anu_integer_rational_ops!(u16);
+anu_integer_rational_ops!(u32);
+anu_integer_rational_ops!(u64);
+anu_integer_rational_ops!(usize);
+impl std::cmp::PartialEq for Fraction {
+    fn eq(&self, rhs: &Fraction) -> bool { fraction::fraction_eq(*self, *rhs) }
+}
+impl std::cmp::Eq for Fraction {}
+impl std::cmp::PartialOrd for Fraction {
+    fn partial_cmp(&self, rhs: &Fraction) -> Option<std::cmp::Ordering> {
+        match fraction::fraction_cmp(*self, *rhs) {
+            -1 => Some(std::cmp::Ordering::Less),
+            0 => Some(std::cmp::Ordering::Equal),
+            1 => Some(std::cmp::Ordering::Greater),
+            _ => None,
+        }
+    }
+}
+impl std::fmt::Display for Fraction {
+    fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if fraction::fraction_sign(*self) < 0 {
+            std::fmt::Write::write_str(output, "-")?;
+        }
+        let numerator = anu_rational_magnitude(*self, false);
+        std::fmt::Write::write_str(output, &numerator)?;
+        if !fraction::fraction_is_int(*self) {
+            std::fmt::Write::write_str(output, "/")?;
+            let denominator = anu_rational_magnitude(*self, true);
+            std::fmt::Write::write_str(output, &denominator)?;
+        }
+        Ok(())
+    }
+}
+'''
 
 
 def read(path):
@@ -50,24 +254,40 @@ def for_rattle(source):
     return source
 
 
-def adapt(source, compiler=COMPILER):
+def adapt(source, compiler=COMPILER, rational=False):
     """Prepare compiler input. Added text stays on the first line and at the end, so source line numbers do not move."""
     door = read(os.path.join(ROOT, "language", "system.anu"))
     if compiler == "rattle":
         return "#![dialect(Checked)] " + for_rattle(source) + "\n" + door
     door = door.replace("    #![dialect(Rust)]\n", "")
     # A compile-time overflow must also stop the program at runtime.
-    return "#![allow(warnings, arithmetic_overflow, unconditional_panic)] " + source + "\n" + door
+    support = RATIONAL_SUPPORT if rational else ""
+    return "#![allow(warnings, arithmetic_overflow, unconditional_panic)] " + source + "\n" + door + support
 
 
 def build(source, folder, found=None):
     """Return (program path, "") or (None, compiler error message).
 
     Parsed rustc errors are appended to found when that list is supplied."""
+    source, rational = lower_default_rationals(source)
+    if rational and COMPILER != "rustc":
+        return None, "the Rattle compiler does not yet support default rational values"
+    if rational and "__ANU_FILE_MODULE__:fraction" not in source:
+        with open(os.path.join(ROOT, "lib", "fraction.anu"), encoding="utf-8-sig") as module:
+            fraction_module = "mod fraction { // __ANU_FILE_MODULE__:fraction\n" + module.read().rstrip("\n") + "\n}\n"
+        declaration = re.search(r"(?m)^mod fraction;[ \t]*(?://.*)?$", source)
+        if declaration:
+            source = source[:declaration.start()] + fraction_module.rstrip("\n") + source[declaration.end():]
+            if not re.search(r"(?m)^use (?:crate::)?fraction::Fraction;", source):
+                source += "\nuse fraction::Fraction;\n"
+        elif not re.search(r"\bmod fraction\s*\{", source):
+            if not re.search(r"(?m)^use (?:crate::)?fraction::Fraction;", source):
+                source += "\nuse fraction::Fraction;\n"
+            source += "\n" + fraction_module
     path = os.path.join(folder, "main.rs" if COMPILER == "rustc" else "main.rt")
     binary = os.path.join(folder, "main.exe" if os.name == "nt" else "main")
     with open(path, "w", encoding="utf-8", newline="\n") as target:
-        target.write(adapt(source))
+        target.write(adapt(source, rational=rational))
     if COMPILER == "rustc":
         command = ["rustc", "--edition", "2021", "--crate-name", "anu_program", "-C", "overflow-checks=on", "-C", "opt-level=2", "--error-format=json", "-o", binary, path]
         if os.name == "nt":
@@ -242,6 +462,9 @@ def main():
         sys.exit(t(f"не читається {program}: файл не в UTF-8", f"cannot read {program}: the file is not UTF-8"))
     except OSError:
         sys.exit(t(f"не читається {program}: нема такого файла", f"cannot read {program}: no such file"))
+    if own and lower_default_rationals(source)[1]:
+        print("not yet supported: default rational values in compiler.anu", file=sys.stderr)
+        sys.exit(1)
     if not shutil.which("rustc" if COMPILER == "rustc" else "bash"):
         print(t(f"не знайдено {COMPILER}: постав Rust (rustup) і додай у PATH",
                 f"{COMPILER} not found: install Rust (rustup) and put it on PATH"), file=sys.stderr)

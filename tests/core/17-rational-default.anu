@@ -1,0 +1,21 @@
+// Unsuffixed numbers are exact rational values by default.
+fn main() {
+    let third = 1 / 3;
+    let sixth = 1 / 6;
+    let whole = 4u32;
+    let mut typed_later = 0;
+    typed_later = 5000000000u64;
+    let beyond_u64 = 18446744073709551616;
+    println!("{} {}", third + sixth, 0.125 + 0.125);
+    println!("{}", -1 / 2);
+    println!("{} {} {} {}", third - sixth, third * sixth, third / sixth, third == 2 / 6);
+    println!("{} {} {}", whole + 1 / 2, 1 / 2 + whole, whole > 7 / 2);
+    println!("{}", typed_later);
+    println!("{}", beyond_u64);
+}
+// output: 1/2 1/4
+// output: -1/2
+// output: 1/6 1/18 2 true
+// output: 9/2 9/2 true
+// output: 5000000000
+// output: 18446744073709551616

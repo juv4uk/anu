@@ -319,6 +319,12 @@ fn tokenize(r: &mut R) {
             while i < r.n && (is_digit(r.t[i]) || r.t[i] == b'_') {
                 i += 1;
             }
+            if i + 1 < r.n && r.t[i] == b'.' && is_digit(r.t[i + 1]) {
+                i += 1;
+                while i < r.n && (is_digit(r.t[i]) || r.t[i] == b'_') {
+                    i += 1;
+                }
+            }
             let end = word_end(r, i);
             if end > i {
                 let w = word_number(r, i, end - i);
@@ -1085,15 +1091,6 @@ fn habit_hint(r: &R, n: u32, s: u32) -> bool {
                 return true;
             }
         }
-    }
-    // Fractions: 1.5.
-    if kind == SIGN && k == DOT && before_kind == NUMBER {
-        println!("outside core, line {n}: column {s}: there are no fractions: count in integers");
-        return true;
-    }
-    if at > 1 && kind == NUMBER && sign_at(r, at - 1, DOT) && r.kind[at - 2] == NUMBER {
-        println!("outside core, line {n}: column {s}: there are no fractions: count in integers");
-        return true;
     }
     // Slices: .. or &a[..].
     if kind == SIGN && k == DOT_DOT {

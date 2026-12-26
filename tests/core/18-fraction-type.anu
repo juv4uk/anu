@@ -1,0 +1,9 @@
+// Fraction is available as a type without a numeric literal in the source.
+fn identity(value: Fraction) -> Fraction {
+    return value;
+}
+
+fn main() {
+    println!("fraction type ready");
+}
+// output: fraction type ready

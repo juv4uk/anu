@@ -14,6 +14,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 SYSTEM = {"system", "read_stdin", "write_stdout", "u32_from_usize", "usize_from_u32"}  # The system module is the only interface to the outside world.
+INTEGER_TYPES = {"i8", "i16", "i32", "i64", "isize", "u8", "u16", "u32", "u64", "usize"}
 KEYWORDS = {
     "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum", "extern",
     "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub",
@@ -25,7 +26,7 @@ TOKEN = re.compile(
     r"|(?P<BYTE>b'(?:\\(?:x[0-9a-fA-F]{2}|[ntr0\\'\"])|[ -&(-\[\]-~])')"
     r'|(?P<BYTES>b"(?:\\.|[^"\\])*")'
     r'|(?P<STRING>"(?:\\.|[^"\\])*")'
-    r"|(?P<NUMBER>\d[\d_]*(?:[iu](?:8|16|32|64|size))?)"
+    r"|(?P<NUMBER>\d[\d_]*(?:\.\d[\d_]*)?(?:[iu](?:8|16|32|64|size))?)"
     r"|(?P<NAME>[^\W\d]\w*)"
     r"|(?P<sign><<=|>>=|\.\.|::|->|==|!=|<=|>=|&&|\|\||<<|>>|\+=|-=|\*=|/=|%=|&=|\|=|\^=|[-+*/%&|^!<>=.,;:(){}\[\]#])",
     re.S,
@@ -301,8 +302,6 @@ def habit(tokens, at, expected=()):
         return said
     if before == "0" and text[:1] in ("x", "o", "b") and kind == "NAME":
         return t("числа лише десяткові", "numbers are decimal only")
-    if (text == "." and tokens[at - 1][0] == "NUMBER") or (before == "." and at > 1 and tokens[at - 2][0] == "NUMBER"):
-        return t("дробових чисел нема: рахуй у цілих", "there are no fractions: count in integers")
     if text == ".." or (text == "]" and word(at - 2) == "[" and word(at - 3) == "&"):
         return t("зрізів нема: передай &[T; N] і окремо довжину n", "there are no slices: pass &[T; N] and the length n")
     if text == "if" and before == "=":
@@ -457,6 +456,336 @@ def packed(name):
     return text
 
 
+def lower_default_rationals(source):
+    """Lower unsuffixed numeric literals to exact Fraction values for rustc."""
+    tokens = lex(source)[:-1]
+    words = [token[1] for token in tokens]
+    line_starts = [0] + [match.end() for match in re.finditer("\n", source)]
+    fraction_module = re.search(r"(?m)^mod fraction \{ // __ANU_FILE_MODULE__:fraction$", source)
+    protected_from = fraction_module.start() if fraction_module else len(source) + 1
+
+    def source_offset(index):
+        _, _, line, column = tokens[index]
+        return line_starts[line - 1] + column - 1
+
+    pairs, stack = {}, []
+    openings = {"(": ")", "[": "]", "{": "}"}
+    for i, word in enumerate(words):
+        if word in openings:
+            stack.append(i)
+        elif word in (")", "]", "}") and stack and openings[words[stack[-1]]] == word:
+            pairs[stack.pop()] = i
+
+    def split_ranges(start, end):
+        ranges, first, at = [], start, start
+        while at < end:
+            if words[at] in openings and at in pairs:
+                at = pairs[at] + 1
+                continue
+            if words[at] == ",":
+                ranges.append((first, at))
+                first = at + 1
+            at += 1
+        if first < end:
+            ranges.append((first, end))
+        return ranges
+
+    signatures, returns, return_types, function_ranges = {}, {}, {}, []
+    for i, word in enumerate(words):
+        if source_offset(i) >= protected_from or word != "fn" or i + 2 >= len(words) or words[i + 2] != "(":
+            continue
+        close = pairs.get(i + 2)
+        if close is None:
+            continue
+        params = []
+        for start, end in split_ranges(i + 3, close):
+            colon = next((j for j in range(start, end) if words[j] == ":"), end)
+            params.append(any(words[j] in INTEGER_TYPES for j in range(colon + 1, end)))
+        body = close + 1
+        result_end = body
+        result_integer, result_type = False, ""
+        if body < len(words) and words[body] == "->":
+            result_end = body + 1
+            while result_end < len(words) and words[result_end] != "{":
+                result_end += 1
+            result_integer = any(words[j] in INTEGER_TYPES for j in range(body + 1, result_end))
+            result_type = next((words[j] for j in range(body + 1, result_end)
+                                if tokens[j][0] == "NAME" and words[j] not in ("mut",)), "")
+            body = result_end
+        else:
+            while body < len(words) and words[body] != "{":
+                body += 1
+        if body < len(words) and words[body] == "{" and body in pairs:
+            function_ranges.append((body, pairs[body], result_integer))
+        signatures[words[i + 1]] = params
+        returns[words[i + 1]] = True if result_integer else False if result_type == "Fraction" else None
+        return_types[words[i + 1]] = result_type
+
+    integer_names, rational_names = set(), set()
+    struct_fields, struct_names = {}, set()
+    for i, word in enumerate(words):
+        if source_offset(i) >= protected_from or word != "struct" or i + 2 >= len(words):
+            continue
+        opening = next((j for j in range(i + 2, len(words)) if words[j] == "{"), None)
+        if opening is None or opening not in pairs:
+            continue
+        name = words[i + 1]
+        struct_names.add(name)
+        struct_fields[name] = {}
+        for first, last in split_ranges(opening + 1, pairs[opening]):
+            colon = next((j for j in range(first, last) if words[j] == ":"), last)
+            if first < colon:
+                struct_fields[name][words[first]] = any(words[j] in INTEGER_TYPES for j in range(colon + 1, last))
+
+    struct_variables = {}
+    for i, word in enumerate(words):
+        if source_offset(i) >= protected_from:
+            continue
+        if word == "fn" and i + 2 < len(words) and words[i + 2] == "(":
+            close = pairs.get(i + 2, i + 2)
+            for first, last in split_ranges(i + 3, close):
+                if first < last:
+                    colon = next((j for j in range(first, last) if words[j] == ":"), last)
+                    if any(words[j] in INTEGER_TYPES for j in range(colon + 1, last)):
+                        integer_names.add(words[first])
+                    type_name = next((words[j] for j in range(colon + 1, last) if words[j] in struct_names), "")
+                    if type_name:
+                        struct_variables[words[first]] = type_name
+                    elif colon < last and "Fraction" in words[colon + 1:last]:
+                        rational_names.add(words[first])
+        if word not in ("let", "const"):
+            continue
+        name_at = i + 1 + (words[i + 1] == "mut" if i + 1 < len(words) else 0)
+        if name_at >= len(words) or tokens[name_at][0] != "NAME":
+            continue
+        end = name_at + 1
+        while end < len(words) and words[end] not in ("=", ";", "{", "}"):
+            end += 1
+        colon = next((j for j in range(name_at + 1, end) if words[j] == ":"), end)
+        if any(words[j] in INTEGER_TYPES for j in range(colon + 1, end)):
+            integer_names.add(words[name_at])
+            type_name = next((words[j] for j in range(colon + 1, end) if words[j] in struct_names), "")
+            if type_name:
+                struct_variables[words[name_at]] = type_name
+            continue
+        if colon < end and "Fraction" in words[colon + 1:end]:
+            rational_names.add(words[name_at])
+            continue
+        type_name = next((words[j] for j in range(colon + 1, end) if words[j] in struct_names), "")
+        if type_name:
+            struct_variables[words[name_at]] = type_name
+            continue
+        if end < len(words) and words[end] == "=" and end + 1 < len(words):
+            stop = end + 1
+            while stop < len(words) and words[stop] not in (";", "}"):
+                if words[stop] in openings and stop in pairs:
+                    stop = pairs[stop] + 1
+                else:
+                    stop += 1
+            expression = words[end + 1:stop]
+            record_type = next((item for item in expression[:2] if item in struct_names), "")
+            if record_type:
+                struct_variables[words[name_at]] = record_type
+                continue
+            if any(re.fullmatch(r"\d[\d_]*[iu](?:8|16|32|64|size)", item) for item in expression):
+                typed = next((re.search(r"[iu](?:8|16|32|64|size)$", item)[0]
+                              for item in expression if re.fullmatch(r"\d[\d_]*[iu](?:8|16|32|64|size)", item)), "")
+                if typed in INTEGER_TYPES:
+                    integer_names.add(words[name_at])
+            else:
+                integer_source = any(item in integer_names or item in INTEGER_TYPES
+                                     or returns.get(item) is True for item in expression)
+                rational_source = any(item in rational_names or returns.get(item) is False for item in expression)
+                typed_suffixes = [re.search(r"[iu](?:8|16|32|64|size)$", item)
+                                  for item in expression if re.fullmatch(r"\d[\d_]*[iu](?:8|16|32|64|size)", item)]
+                if typed_suffixes:
+                    integer_names.add(words[name_at])
+                elif integer_source and not rational_source:
+                    integer_names.add(words[name_at])
+                elif rational_source or any("." in item and re.match(r"\d", item) for item in expression) \
+                        or any(re.fullmatch(r"\d[\d_]*", item) for item in expression):
+                    rational_names.add(words[name_at])
+                else:
+                    called = next((item for item in expression if item in return_types), "")
+                    if called and return_types[called] in struct_names:
+                        struct_variables[words[name_at]] = return_types[called]
+                    else:
+                        copied = next((item for item in expression if item in struct_variables), "")
+                        if copied:
+                            struct_variables[words[name_at]] = struct_variables[copied]
+
+    for body, end, result_integer in function_ranges:
+        if result_integer:
+            for i in range(body + 1, end - 1):
+                if words[i] == "return" and tokens[i + 1][0] == "NAME":
+                    integer_names.add(words[i + 1])
+
+    for _ in range(len(words)):
+        changed = False
+        for i, word in enumerate(words[:-1]):
+            if tokens[i][0] != "NAME" or words[i + 1] not in ("=", "+=", "-=", "*=", "/="):
+                continue
+            stop = i + 2
+            while stop < len(words) and words[stop] not in (";", "}"):
+                if words[stop] in openings and stop in pairs:
+                    stop = pairs[stop] + 1
+                else:
+                    stop += 1
+            expression = words[i + 2:stop]
+            integer_source = any(item in integer_names or item in INTEGER_TYPES
+                                 or returns.get(item) is True
+                                 or re.fullmatch(r"\d[\d_]*[iu](?:8|16|32|64|size)", item) for item in expression)
+            rational_source = any(item in rational_names or returns.get(item) is False for item in expression)
+            if integer_source and not rational_source and word not in integer_names:
+                integer_names.add(word)
+                rational_names.discard(word)
+                changed = True
+            elif rational_source and word not in rational_names:
+                rational_names.add(word)
+                changed = True
+        if not changed:
+            break
+
+    # An index expression is always a usize context, including an inferred loop counter.
+    for opening, close in pairs.items():
+        if source_offset(opening) >= protected_from or words[opening] != "[" or close <= opening + 1 or not (
+                opening and (tokens[opening - 1][0] == "NAME" or words[opening - 1] in (")", "]", "."))):
+            continue
+        for i in range(opening + 1, close):
+            if tokens[i][0] == "NAME" and words[i] not in KEYWORDS:
+                integer_names.add(words[i])
+                rational_names.discard(words[i])
+    rational_names.difference_update(integer_names)
+
+    def integer_context(at):
+        # Array indexes and array lengths are discrete, not rational values.
+        for opening, close in pairs.items():
+            if opening >= at or close <= at or words[opening] != "[":
+                continue
+            if opening and (tokens[opening - 1][0] == "NAME" or words[opening - 1] in (")", "]", ".")):
+                return True
+            depth = 0
+            for j in range(opening + 1, at):
+                if words[j] in openings:
+                    depth += 1
+                elif words[j] in (")", "]", "}"):
+                    depth -= 1
+                elif words[j] == ";" and depth == 0:
+                    return True
+
+        # A record field's declared type determines the value in its initializer.
+        for opening, close in pairs.items():
+            if words[opening] != "{" or not opening or words[opening - 1] not in struct_fields \
+                    or not opening < at < close:
+                continue
+            for first, last in split_ranges(opening + 1, at + 1):
+                if first <= at < last:
+                    colon = next((j for j in range(first, last) if words[j] == ":"), last)
+                    if colon < last and struct_fields[words[opening - 1]].get(words[first], False):
+                        return True
+
+        # A field access keeps its declared integer type in assignments and arithmetic.
+        statement_start = at - 1
+        while statement_start > 0 and words[statement_start - 1] not in (";", "{", "}"):
+            statement_start -= 1
+        for j in range(statement_start, at - 2):
+            if words[j + 1] == "." and words[j + 2] in struct_fields.get(struct_variables.get(words[j], ""), {}):
+                if struct_fields[struct_variables[words[j]]][words[j + 2]]:
+                    return True
+
+        # An explicit integer annotation determines the literal type.
+        boundary, nesting = at, 0
+        while boundary > 0:
+            previous = words[boundary - 1]
+            if previous in (")", "]", "}"):
+                nesting += 1
+            elif previous in ("(", "[", "{") and nesting:
+                nesting -= 1
+            elif nesting == 0 and previous in (";", "{", "}"):
+                break
+            boundary -= 1
+        declaration = next((j for j in range(at - 1, boundary - 1, -1) if words[j] in ("let", "const")), None)
+        if declaration is not None:
+            equal = next((j for j in range(declaration + 1, at) if words[j] == "="), None)
+            if equal is not None:
+                colon = next((j for j in range(declaration + 1, equal) if words[j] == ":"), None)
+                if colon is not None and any(words[j] in INTEGER_TYPES for j in range(colon + 1, equal)):
+                    return True
+
+        # Use the declared parameter type at direct calls, and the result type at return.
+        enclosing_calls = [opening for opening, close in pairs.items()
+                           if words[opening] == "(" and opening < at < close and opening > 0
+                           and tokens[opening - 1][0] == "NAME"]
+        if enclosing_calls:
+            opening = max(enclosing_calls)
+            params = signatures.get(words[opening - 1], ())
+            argument = 0
+            j = opening + 1
+            while j < at:
+                if words[j] in openings and j in pairs and pairs[j] < at:
+                    j = pairs[j] + 1
+                    continue
+                if words[j] == ",":
+                    argument += 1
+                j += 1
+            if argument < len(params) and params[argument]:
+                return True
+        for body, end, result_integer in function_ranges:
+            if body < at < end and result_integer:
+                statement = at - 1
+                while statement > body and words[statement] not in (";", "{", "}"):
+                    statement -= 1
+                if "return" in words[statement + 1:at]:
+                    return True
+
+        # A ratio of unsuffixed numeric literals is rational even beside an integer operand.
+        if at > 1 and words[at - 1] == "/" and tokens[at - 2][0] == "NUMBER" \
+                and not re.search(r"[iu](?:8|16|32|64|size)$", words[at - 2]) \
+                and not re.search(r"[iu](?:8|16|32|64|size)$", words[at]):
+            return False
+        if at + 2 < len(words) and words[at + 1] == "/" and tokens[at + 2][0] == "NUMBER" \
+                and not re.search(r"[iu](?:8|16|32|64|size)$", words[at]) \
+                and not re.search(r"[iu](?:8|16|32|64|size)$", words[at + 2]):
+            return False
+
+        # A known integer operand keeps the neighboring unsuffixed literal integer.
+        statement = at - 1
+        while statement > 0 and words[statement] not in (";", "{", "}"):
+            statement -= 1
+        end = at + 1
+        while end < len(words) and words[end] not in (";", "{", "}"):
+            end += 1
+        segment = words[statement + 1:end]
+        has_integer = any(item in integer_names or item in INTEGER_TYPES or returns.get(item) is True
+                          or re.fullmatch(r"\d[\d_]*[iu](?:8|16|32|64|size)", item) for item in segment)
+        has_rational = any(item in rational_names or returns.get(item) is False for item in segment)
+        return has_integer and not has_rational
+
+    replacements = []
+    has_fraction_type = False
+    for i, (kind, raw, line, column) in enumerate(tokens):
+        if kind == "NAME" and raw == "Fraction" and source_offset(i) < protected_from:
+            has_fraction_type = True
+        if kind != "NUMBER":
+            continue
+        at = line_starts[line - 1] + column - 1
+        if at >= protected_from:
+            continue
+        suffix = re.search(r"[iu](?:8|16|32|64|size)$", raw)
+        if suffix:
+            if "." in raw:
+                raise Outside(f"{line}: " + t("десятковий дріб не має цілочислового суфікса", "a decimal fraction cannot have an integer suffix"))
+            continue
+        if "." not in raw and integer_context(i):
+            continue
+        exact = raw.replace("_", "")
+        replacements.append((at, at + len(raw), f'crate::anu_rational_literal("{exact}")'))
+
+    for start, end, replacement in reversed(replacements):
+        source = source[:start] + replacement + source[end:]
+    return source, bool(replacements) or has_fraction_type
+
+
 def assemble(path):
     """Return the program text with file-based modules and a function that maps each line to its file.
 
@@ -486,10 +815,29 @@ def assemble(path):
 
     modules = []
     whole = re.sub(r"(?m)^mod (\w+);[ \t]*(?://.*)?$", take, text)
-    for name, module in modules:
-        whole += f"mod {name} {{\n"
-        places.append((whole.count("\n") + 1, name + ".anu"))
-        whole += module + "}\n"
+
+    def with_modules(root, loaded, record_places=False):
+        result = root
+        for name, module in loaded:
+            result += f"mod {name} {{ // __ANU_FILE_MODULE__:{name}\n"
+            if record_places:
+                places.append((result.count("\n") + 1, name + ".anu"))
+            result += module + "}\n"
+        return result
+
+    probe = with_modules(whole, modules)
+    _, has_rational_literals = lower_default_rationals(probe)
+    if has_rational_literals:
+        if re.search(r"\bmod fraction\s*\{", whole):
+            raise Outside("1: " + t("ім'я fraction зарезервоване для точних чисел", "the name fraction is reserved for exact numbers"))
+        if not any(name == "fraction" for name, _ in modules):
+            with open(os.path.join(ROOT, "lib", "fraction.anu"), encoding="utf-8-sig") as module:
+                modules.append(("fraction", module.read().rstrip("\n") + "\n"))
+        if not re.search(r"(?m)^use (?:crate::)?fraction::Fraction;", whole):
+            whole += "use fraction::Fraction;\n"
+        modules.sort(key=lambda item: item[0] == "fraction")
+
+    whole = with_modules(whole, modules, True)
 
     def place(line):
         for start, name in reversed(places):
@@ -703,8 +1051,8 @@ class Parser:
                     raise Outside(f"{line}: " + t(f'стовпець {column}: println - макрос: пиши println!("текст", ...);',
                                                   f'column {column}: println is a macro: write println!("text", ...);'))
                 if name in ("f32", "f64"):
-                    raise Outside(f"{line}: " + t(f"стовпець {column}: дробових чисел нема: рахуй у цілих",
-                                                  f"column {column}: there are no fractions: count in integers"))
+                    raise Outside(f"{line}: " + t(f"стовпець {column}: типи з рухомою комою не підтримуються; числа за замовчуванням точні",
+                                                  f"column {column}: floating-point types are not supported; numbers are exact by default"))
                 if re.fullmatch(r"[ui](8|16|32|64|size)", name):
                     raise Outside(f"{line}: " + t(f"стовпець {column}: {name}::MAX та подібного нема: напиши число чи const",
                                                   f"column {column}: there is no {name}::MAX and the like: write the number or a const"))

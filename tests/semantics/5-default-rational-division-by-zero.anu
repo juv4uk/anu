@@ -1,0 +1,5 @@
+// panic: assertion failed
+fn main() {
+    let zero = 1 / 0;
+    println!("{}", zero);
+}

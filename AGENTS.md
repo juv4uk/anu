@@ -8,7 +8,7 @@ Anu is a small programming language for AI agents. It is designed so that even a
 
 Anu is not designed as a human-first language. Its main users are AI agents. The main project documentation is in English; complete Ukrainian translations are provided in separate `.uk.md` files.
 
-Anu is a deliberately small subset of Rust, developed in the spirit of Niklaus Wirth:
+Anu has deliberately small Rust-like syntax, developed in the spirit of Niklaus Wirth. Its default numeric semantics differ from Rust: unsuffixed numbers are exact rational values.
 - one clear way to express each supported operation;
 - explicit behavior and explicit errors;
 - a small grammar and a short specification;
@@ -37,7 +37,8 @@ The Ukrainian versions are separate files. Open the corresponding `.uk.md` file 
 
 - Keep the language small. Add a feature only when a concrete program needs it and its behavior can be specified and tested.
 - Prefer direct rules and simple examples. Avoid idioms, hidden context, clever shortcuts, and ambiguous wording.
-- For syntax that belongs to the supported Rust subset, compare behavior with `rustc`. Do not claim parity without a test.
+- For explicitly typed integer operations that share Rust semantics, compare behavior with `rustc`. Default rational arithmetic deliberately differs and needs its own regression tests.
+- Unsuffixed numeric literals are exact rational values; explicit integer types or suffixes select fixed-width integer behavior.
 - Unsupported syntax must fail clearly with `not yet supported`.
 - Do not change language semantics, keywords, syntax, or source alphabet without the owner's explicit decision.
 - Do not claim that a property is proved, supported, self-hosted, or verified unless the repository contains a reproducible test or other direct evidence.

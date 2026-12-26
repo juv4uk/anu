@@ -6,9 +6,9 @@ This page separates behavior that is enforced by the current Anu toolchain from 
 
 ## Enforced behavior
 
-When a program is compiled by the Anu command or by the self-hosted compiler, arithmetic overflow, division by zero, out-of-bounds array access, and a failed `assert!` stop the program. Plain optimized `rustc` builds need overflow checks enabled explicitly.
+In the standard `anu.py` Rust backend, rational division by zero, rational magnitudes beyond 768 bits, integer overflow, out-of-bounds array access, and a failed `assert!` stop the program. The self-hosted compiler rejects default rational values and supports only its documented integer subset. Plain optimized `rustc` builds need overflow checks enabled explicitly.
 
-Numeric conversions are explicit. Rattle has proved selected procedure contracts recorded in the [verification corpus](../tests/verification/README.md); those proofs establish only the stated assertions and preconditions.
+Integer conversions do not silently narrow. A mixed operation between a built-in typed integer and a rational value produces an exact rational value. Rattle has proved selected procedure contracts recorded in the [verification corpus](../tests/verification/README.md); those proofs establish only the stated assertions and preconditions.
 
 ## Trusted components
 
@@ -21,7 +21,7 @@ The current workflow still trusts:
 
 ## What is not guaranteed
 
-The compiler's self-reproduction does not prove its correctness. Differential tests and fuzzing compare selected behavior with `rustc`, but testing is not a proof. The self-hosted compiler checks only a subset of Rust's type rules; `anu build` therefore asks `rustc` to check the program first.
+The compiler's self-reproduction does not prove its correctness. Differential tests and fuzzing compare explicitly typed integer behavior with `rustc`; default rational arithmetic intentionally differs and has separate regression tests. Testing is not a proof. The self-hosted compiler checks only a subset of Rust's type rules; `anu build` therefore asks `rustc` to check the program first.
 
 Stack exhaustion, timing, memory consumption, side channels, hostile code, and a compromised build machine are outside the current guarantees. Formal proofs cover selected procedures, not `main` or the entire compiler.
 

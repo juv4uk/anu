@@ -1,8 +1,9 @@
 # Report of the Anu language
 
 [Ukrainian version](language.uk.md)
-Anu is a subset of Rust: every core program is a Rust program. The
-form is defined by `../../language/grammar.ebnf` (shown below), the meaning by this report.
+Anu uses a small subset of Rust syntax, with its meaning defined by this report.
+Default rational arithmetic intentionally differs from Rust. The form is
+defined by `../../language/grammar.ebnf` (shown below).
 
 ## 1. Program
 
@@ -11,8 +12,8 @@ Execution starts at `fn main()` with no parameters and no result. Comments: `//`
 continued with `\` at the end of a line.
 
 A name is a letter or `_`, then letters, digits, `_`. Rust keywords are not
-names. Numbers are decimal only; `_` may separate digits: `1_000`. There is no
-`0x..` in the core.
+names. Numbers are decimal only; `_` may separate digits: `1_000` and `1_000.25`.
+There is no `0x..` in the core. A decimal point requires digits on both sides.
 
 ## 2. Types
 
@@ -20,6 +21,7 @@ names. Numbers are decimal only; `_` may separate digits: `1_000`. There is no
 |---|---|
 | `i8 i16 i32 i64 isize` | signed integers |
 | `u8 u16 u32 u64 usize` | unsigned integers |
+| `Fraction` | exact rational values; available when the program uses rational values |
 | `bool` | `true`, `false` |
 | `[T; N]` | N values of type T; N is known at compile time |
 | struct name | the fields of the struct |
@@ -36,15 +38,20 @@ A packed array is `mod packed_u12x8;`: 8 numbers of 12 bits in 12 bytes, with
 `u12x8_new`, `u12x8_get`, `u12x8_set` (see example 14-packed-array.anu). It saves
 memory, and each operation costs more than with an ordinary array.
 
-Prefer to write the type of a number: `5u32`, `let x: u64 = 5;`.
+An unsuffixed number is an exact rational value by default. `1` is `1/1`,
+`1/3` is one third, and `0.125` is exactly `1/8`; no floating-point rounding
+is used. No `mod fraction;` import is needed for these values. The current
+implementation has a fixed 768-bit magnitude limit; an operation beyond it
+stops the program.
+
+Use a suffix or an explicit type when an operation must use a fixed-width
+integer: `5u32`, `let x: u64 = 5;`. Integer-only operations keep their declared
+integer type and its checked range. When a built-in typed integer is combined with a
+rational value, the integer is treated as an exact value with denominator 1.
 
 `b'a'` is one ASCII character as a `u8` number (`b'\n'`, `b'\''`, `b'\x41'`).
 Write `c == b'('`, not `c == 40`. There is no character type. Escapes in `b'x'`:
 `\n \t \r \0 \\ \' \" \x41`.
-
-A number without a suffix takes its type from the declaration or from the other
-side of the operator; if nothing fixes it, it is `i32`. Different number types
-do not mix in one operation: convert first.
 
 `b"abc"` is a `&[u8; 3]`: element `b"abc"[1]`, a copy of the array `*b"abc"`.
 Arrays of `bool` and arrays of arrays are copied too. An array may be a struct field.
@@ -71,16 +78,21 @@ of the same value; a violation is rejected at compile time.
 
 From weakest: `||`; `&&`; comparisons `== != < > <= >=` (no chains); `+ -`;
 `* / %`; unary `- ! * & &mut`. `||` and `&&` do not evaluate the right side when
-the answer is already known. Integer division drops the fraction toward zero:
-`-7 / 2 == -3`, `-7 % 2 == -1`.
+the answer is already known. On rational values, `+ - * /` are exact and `/`
+does not truncate: `1 / 2 == 1/2`. `%` is available only for explicitly typed
+integers. Integer division drops the fraction toward zero:
+`-7i32 / 2i32 == -3i32`, `-7i32 % 2i32 == -1i32`.
 
-Overflow, division by zero and an index out of bounds **stop the program** with
-an explanation. Nothing is silently replaced. The same for `-x` and `x / -1` on
-the smallest signed number. A number that does not fit its type, and overflow in
+Rational division by zero, rational magnitudes beyond 768 bits, integer
+overflow, and an index out of bounds **stop the program** with an explanation.
+Nothing is silently replaced. The same holds for `-x` and `x / -1` on the
+smallest signed integer. An integer that does not fit its type, and overflow in
 a `const`, do not compile.
 
-`anu` and `compiler.anu` guarantee this. Plain `rustc -O` does not check overflow: it
-needs `-C overflow-checks=on`.
+The default `anu.py` Rust backend checks this. Plain `rustc -O` does not check
+integer overflow: it needs `-C overflow-checks=on`. Default rational values are
+not yet supported by `compiler.anu` or the Rattle backend; `anu.py build` rejects
+them instead of compiling them with different meaning.
 
 The stack is limited (`ulimit -s`, usually 8 MiB). Too deep recursion or too big
 a local array stops the program ("stack exhausted"); it does not corrupt memory.

@@ -14,7 +14,7 @@ This communication policy does not define or change the Anu programming-language
 
 The name is Sanskrit अणु, meaning the smallest thing or atom (and sounding like “A nu!”). The command-line entry point is \`anu.py\`.
 
-Anu is a Rust subset whose language is defined by this report and its grammar, not by a compiler ([ADR-007](decisions/2026-12-23-rattle-core-subset.md)). The project began from the “Rattle Core” direction in AHAPXICT's research in ecosystem.
+Anu uses a small Rust-like syntax, but its default numeric semantics are exact rational values and differ from Rust. This report and its grammar define the language, not an individual compiler ([ADR-007](decisions/2026-12-23-rattle-core-subset.md)). The project began from the “Rattle Core” direction in AHAPXICT's research in ecosystem.
 
 Status: draft.
 
@@ -50,6 +50,10 @@ English diagnostics contain slightly more characters. The extra token cost comes
 \`mod bits_uN;\` and \`bits_iN;\` provide integers from 1 to 63 bits. \`mod packed_uNxM;\` packs M N-bit values without gaps. These modules are generated in memory by \`tools/core_check.py\`; no module files are stored on disk.
 
 Packed-array cost was measured on 2026-12-25 on one machine (median of five runs, eight million reads and writes): \`[u16; 4096]\` took 25 ms and used 8192 bytes; \`packed_u12x4096\` took 270 ms and used 6144 bytes. This saves one quarter of memory at roughly ten times the runtime. Use packed arrays only when memory is the limiting resource.
+
+## Default rational arithmetic
+
+The standard \`anu.py\` Rust backend lowers unsuffixed numbers to exact rational values. The fraction library stores magnitudes in checked 12-bit limbs and currently stops beyond a fixed 768-bit limit. Explicit integer types and suffixes retain fixed-width checked arithmetic. The self-hosted compiler and Rattle backend do not yet support default rational values; the command refuses them instead of generating integer results.
 
 ## Admission rule (W0 profile, `3)
 
@@ -113,7 +117,7 @@ python anu.py build tests/core/03-control.anu control
 
 **It builds itself** ([25 December 2026](SELF-HOSTING.md)): the compiler built by \`rustc\` compiles \`language/compiler.anu\`; that output compiles \`language/compiler.anu\` again and produces a byte-for-byte identical file. \`run_tests.py\` checks this (through WSL on Windows).
 
-The compiler builds every example in \`tests/core/\` and the programs in \`research/\` (35 of 35 on 2026-12-25):
+The self-hosted compiler builds its supported integer examples and programs in \`research/\`; it rejects default rational examples until its code generator supports them:
 
 - Integer types \`u8\`, \`u16\`, \`u32\`, \`u64\`, \`usize\`, \`i8\`, \`i16\`, \`i32\`, \`i64\`, and \`bool\`. Overflow and division by zero stop the program. Negation is supported for signed numbers. \`T::from\` only converts to a wider type.
 - \`const\`, \`let\` with an explicit type or a type inferred from a constant or variable, \`while\`, \`if\` / \`else if\`, \`assert!\`, \`println!\`, and the \`system\` module.
@@ -121,7 +125,7 @@ The compiler builds every example in \`tests/core/\` and the programs in \`resea
 - \`fn\` with \`&\` and \`&mut\`. Numeric references in parameters (\`&u32\`, \`&u8\`) can be read through \`*x\` and passed onward. An \`&mut\` reference can be passed as \`&\`; writes through \`&\` and passing \`&\` where \`&mut\` is required are rejected. Function parameters can themselves be functions: \`fn(..) -> ..\`.
 - Inline and file-based \`mod\`, \`pub\`, \`use\`, narrow integers, and packed arrays.
 
-Random differential tests in \`tools/compiler_fuzz.py\` compare compiled programs with \`rustc\`. The generator covers arrays passed through \`&mut\`, function parameters of type \`fn(..) -> ..\`, \`else if\`, \`bits_*\` and \`packed_*\` modules, constants, and negative constants. Before either compiler is called, \`core.assemble\` expands embedded modules, so both compilers receive the same source text. This broadens the test sample but does not prove compiler correctness.
+Random differential tests in \`tools/compiler_fuzz.py\` compare explicitly typed integer programs with \`rustc\`. The generator covers arrays passed through \`&mut\`, function parameters of type \`fn(..) -> ..\`, \`else if\`, \`bits_*\` and \`packed_*\` modules, constants, and negative constants. Default rational arithmetic intentionally differs from Rust and is not included in this comparison. This broadens the test sample but does not prove compiler correctness.
 
 Type checking is partial: the input must already be accepted by the Rust compiler. For struct literals, the compiler checks each field's type and visibility and detects missing or duplicate fields. The program does not detect stack overflow from excessive recursion; the Linux kernel stops it.
 
@@ -139,6 +143,6 @@ A concise list of guarantees and limits is in [GUARANTEES.md](GUARANTEES.md).
 
 Both checkers give the same permitted replacement advice. \`run_tests.py\` compares their hints on rejection examples and on a probe for each hint. The core checker does not print bytes in the middle of a line, so it displays a name or character on the next line.
 
-The core checker knows the same rejections and hints as the reference checker: Rust-specific patterns (\`habit()\`: bitwise operations with an exact shift replacement, hexadecimal numbers, fractions, slices, \`if\` as a value, \`let\` without a value, generics, an empty \`println!()\`, struct fields without values, and tuples), \`!\` before a number, and misplaced \`///\` or \`//!\` comments. It does not yet know Rust reserved words (\`try\`, \`gen\`, \`final\`, \`yield\`), \`f32\`/\`f64\`, \`u32::MAX\` and similar constants, narrow-integer module names such as \`bits_u12\`, or braces in \`println!\` strings.
+The core checker knows the same rejections and hints as the reference checker: Rust-specific patterns (\`habit()\`: bitwise operations with an exact shift replacement, hexadecimal numbers, slices, \`if\` as a value, \`let\` without a value, generics, an empty \`println!()\`, struct fields without values, and tuples), \`!\` before a number, and misplaced \`///\` or \`//!\` comments. It does not yet know Rust reserved words (\`try\`, \`gen\`, \`final\`, \`yield\`), \`f32\`/\`f64\`, \`u32::MAX\` and similar constants, narrow-integer module names such as \`bits_u12\`, or braces in \`println!\` strings.
 
 **Limits:** the checker validates syntax, names, and the presence of \`main\`; the compiler checks types and borrows. The compiler by itself accepts some unsupported constructs; \`core.py\` enforces that boundary.

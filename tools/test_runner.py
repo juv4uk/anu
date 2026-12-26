@@ -430,7 +430,6 @@ FRAZY = ["there are no methods: write a function and call f(x); the length of [T
          "a statement is an assignment or a call",
          # Rust-specific patterns: the self-hosted checker must use the same wording.
          "there are no tuples: declare a struct", "numbers are decimal only",
-         "there are no fractions: count in integers",
          "there are no bit operations", "instead of << 3 write * 8", "instead of >> 2 write / 4",
          "there are no slices: pass &[T; N] and the length n",
          "if gives no value: write let mut x = ...; and assign inside if",
@@ -566,7 +565,6 @@ def hints(binary):
               # Rust-specific patterns and two new checker refusals must match the reference output.
               ("звичка: кортеж", "fn main() {\n    let x = (1u32, 2u32);\n}\n"),
               ("звичка: шістнадцяткове", "fn main() {\n    let x = 0x10u32;\n}\n"),
-              ("звичка: дріб", "fn main() {\n    let x = 1.5;\n}\n"),
               ("звичка: зсув ліворуч", "fn main() {\n    let x = 1u32 << 3;\n}\n"),
               ("звичка: зсув праворуч", "fn main() {\n    let x = 64u32 >> 2;\n}\n"),
               ("звичка: побітове і", "fn main() {\n    let x = 1u32 & 2u32;\n}\n"),
@@ -616,9 +614,9 @@ def hints(binary):
 
 # Rust-specific patterns and the word that the English rejection must contain.
 HABITS = [
-    ("let x = (1u32, 2u32);", "no tuples"), ("let x = 0x10u32;", "decimal only"), ("let x = 1.5;", "no fractions"),
+    ("let x = (1u32, 2u32);", "no tuples"), ("let x = 0x10u32;", "decimal only"),
     ("let x = 1u32 << 3;", "write * 8"), ("let x = 64u32 >> 2;", "write / 4"), ("let x = 1u32 & 2u32;", "no bit operations"),
-    ("let x: f64 = 1;", "no fractions"), ("let x = u32::MAX;", "no u32::MAX"), ("let x: u32;", "always has a value"),
+    ("let x: f64 = 1;", "floating-point types are not supported"), ("let x = u32::MAX;", "no u32::MAX"), ("let x: u32;", "always has a value"),
     ("let a = [1u8; 4]; let s = &a[0..2];", "no slices"), ("let x = if true { 1u32 };", "if gives no value"),
     ("println!();", "always takes a string"), ("let x = !5u32;", "no bit operations"),
     ("const K: u32 = 1;", "const is allowed only at the top level"),
@@ -1481,6 +1479,13 @@ def own_compiler():
         report("anu build пише програму власним компілятором",
                "" if done.returncode == 0 and os.path.exists(target) and open(target, "rb").read(4) == b"\x7fELF"
                else done.stderr.decode("utf-8", "replace")[-300:])
+        rational_target = os.path.join(folder, "built-rational")
+        rational_source = os.path.join(ROOT, "tests", "core", "17-rational-default.anu")
+        done = run([sys.executable, os.path.join(ROOT, "anu.py"), "build", rational_source, rational_target])
+        detail = done.stderr.decode("utf-8", "replace")
+        report("anu build clearly refuses default rationals",
+               "" if done.returncode == 1 and "not yet supported" in detail and not os.path.exists(rational_target)
+               else f"код {done.returncode}, stderr {detail[-200:]!r}, target exists={os.path.exists(rational_target)}")
         runner = linux_runner(folder)
 
         structs_source = glob.glob(os.path.join(ROOT, "tests", "core", "04-structs.*"))[0]

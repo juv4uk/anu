@@ -56,13 +56,15 @@ See [the Ukrainian version](docs/LANGUAGE-POLICY.uk.md). Repository-wide cleanup
 > emits x86-64 machine code with no C, assembler or linker; the second generation
 > matched the first byte for byte. [self-hosting record](docs/SELF-HOSTING.md) and its [Ukrainian translation](docs/SELF-HOSTING.uk.md).
 
-It now builds every example in the repository (`anu.py build`); what it cannot
-build yet it refuses with `not yet supported`.
+The self-hosted compiler builds its supported integer programs; unsupported
+features are rejected with `not yet supported`.
 
 **Language reference:** [English description](docs/reference/language.md) · [Ukrainian description](docs/reference/language.uk.md).
 
-Anu is a subset of Rust designed on Wirth's principles: every Anu program is a
-Rust program. One thing has one way to be written, nothing happens silently, and
+Anu uses a small Rust-like syntax designed on Wirth's principles, but its default
+numeric semantics are exact rational values, not Rust's default integer or
+floating-point behavior. Explicit integer types retain checked fixed-width
+arithmetic. One thing has one way to be written, nothing happens silently, and
 the language describes itself (`python anu.py help`).
 
 From the repository root, `cargo build --release` builds the Anu compiler and
@@ -83,9 +85,10 @@ override target paths or disable automatic target discovery. `language/compiler.
 overflow checks enabled as an explicit safety setting.
 
 A refusal names the line and column, shows the line and says what to write
-instead. Overflow, division by zero and out-of-bounds access stop the program.
-Overflow stops it when `anu` or `language/compiler.anu` builds the program; with plain `rustc -O`
-add `-C overflow-checks=on`, or it wraps silently.
+instead. Rational division by zero, bounded rational overflow, integer overflow,
+and out-of-bounds access stop the program. The self-hosted compiler does not yet
+support default rationals and refuses them; plain `rustc -O` needs
+`-C overflow-checks=on` for integer overflow checks.
 Requirements and promises written as plain `assert!` can be proved with Rattle (a
 separate language, Apache-2.0). A proof covers only what the `assert!`s say;
 `language/compiler.anu` itself is not proved. [Anu and Rattle comparison](docs/COMPARISON.md) and its [Ukrainian translation](docs/COMPARISON.uk.md)
