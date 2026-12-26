@@ -4,7 +4,7 @@ on:
   push:
     paths: ['*.py', '*.anu', '*.ebnf', 'core/**', 'chytach/**', 'verify/**', 'agent-test/**', 'research/**', 'lib/**', 'semantics/**', 'sens-d3/**', 'sens-placer/**', 'perebir/**', 'system.anu', 'compiler.anu', '.github/workflows/rattle-core.yml']
   pull_request:
-    paths: ['**', '.github/workflows/rattle-core.yml']
+    paths: ['*.py', '*.anu', '*.ebnf', 'core/**', 'chytach/**', 'verify/**', 'agent-test/**', 'research/**', 'lib/**', 'semantics/**', 'sens-d3/**', 'sens-placer/**', 'perebir/**', 'system.anu', 'compiler.anu', '.github/workflows/rattle-core.yml']
   workflow_dispatch:
   # щотижня: тримає компілятор у кеші й ловить гниття
   schedule:
