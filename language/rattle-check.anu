@@ -16,6 +16,9 @@ fn rattle_expected_length(program: usize) -> usize {
     if program == 4 {
         return 2;
     }
+    if program == 5 {
+        return 6;
+    }
     return 0;
 }
 
@@ -66,6 +69,26 @@ fn rattle_expected_byte(program: usize, index: usize) -> u8 {
             return b'2';
         }
         if index == 1 {
+            return b'\n';
+        }
+    }
+    if program == 5 {
+        if index == 0 {
+            return b'e';
+        }
+        if index == 1 {
+            return b'q';
+        }
+        if index == 2 {
+            return b'u';
+        }
+        if index == 3 {
+            return b'a';
+        }
+        if index == 4 {
+            return b'l';
+        }
+        if index == 5 {
             return b'\n';
         }
     }

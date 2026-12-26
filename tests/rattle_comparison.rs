@@ -11,6 +11,7 @@ const PROGRAMS: &[(&str, &str)] = &[
     ("array", include_str!("rattle/array.anu")),
     ("branch", include_str!("rattle/branch.anu")),
     ("branch_else", include_str!("rattle/branch_else.anu")),
+    ("equality", include_str!("rattle/equality.anu")),
 ];
 
 struct ProgramResult {
