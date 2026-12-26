@@ -59,7 +59,7 @@ See [the Ukrainian version](docs/LANGUAGE-POLICY.uk.md). Repository-wide cleanup
 It now builds every example in the repository (`anu.py build`); what it cannot
 build yet it refuses with `not yet supported`.
 
-**Language reference:** [English description](docs/reference/language.md) · [Український опис](docs/reference/language.uk.md).
+**Language reference:** [English description](docs/reference/language.md) · [Ukrainian description](docs/reference/language.uk.md).
 
 Anu is a subset of Rust designed on Wirth's principles: every Anu program is a
 Rust program. One thing has one way to be written, nothing happens silently, and
