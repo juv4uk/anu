@@ -19,11 +19,14 @@
 
 # Anu
 
-**Author · Автор:** [AHAPXICT](https://github.com/juv4uk)
+[Ukrainian translation](README.uk.md)
 
-**Historical tool-attribution correction · Виправлення історичної атрибуції інструментів:** [owner statement · заява власника](docs/AUTHORSHIP-ATTRIBUTION-CORRECTION-2026-12-23.md).
 
-**A small language for agents · Мала мова для агентів** — अणु, найменше, атом.
+**Author:** [AHAPXICT](https://github.com/juv4uk)
+
+**Historical tool-attribution correction:** [owner statement](docs/AUTHORSHIP-ATTRIBUTION-CORRECTION-2026-12-23.md).
+
+**A small language for AI agents.**
 
 ## Repository language policy
 
@@ -43,7 +46,7 @@ For source and project files:
 
 This policy applies repository-wide to first-party maintained files, including files under `anu/`, `docs/`, `tests/`, `.github/`, scripts, examples, and build configuration. Third-party vendored material, upstream submodules, generated snapshots, binary fixtures, and historical records are not to be rewritten blindly; preserve provenance and handle any necessary migration explicitly.
 
-See [the Ukrainian version](LANGUAGE-POLICY.uk.md).
+See [the Ukrainian version](LANGUAGE-POLICY.uk.md). Repository-wide cleanup is tracked in [ANU-7](https://github.com/juv4uk/anu/issues/759).
 
 ## English
 
