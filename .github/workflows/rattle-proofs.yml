@@ -53,16 +53,16 @@ jobs:
         run: |
           cp -r tests/verification fork/rattle/verify
           cd fork/rattle
-          echo "| приклад | чекали | маємо | секунд | що доводиться |" > result.md
+          echo "| example | expected | actual | seconds | proved |" > result.md
           echo "|---|---|---|---|---|" >> result.md
           for d in verify/*/; do
             name=$(basename "$d"); expected=$(cat "$d/expected"); start=$SECONDS
-            if bazel build --disk_cache=$HOME/.cache/rattle-disk --repository_cache=$HOME/.cache/rattle-repos //verify/$name:$name > $name.log 2>&1; then got=довести; else got=відхилити; fi
-            if grep -qE 'missing input file|no such (target|package)|Error in ' $name.log; then got=помилка-збірки; fi
+            if bazel build --disk_cache=$HOME/.cache/rattle-disk --repository_cache=$HOME/.cache/rattle-repos //verify/$name:$name > $name.log 2>&1; then got=prove; else got=reject; fi
+            if grep -qE 'missing input file|no such (target|package)|Error in ' $name.log; then got=build-error; fi
             # Requirements with no satisfying values make a proof vacuous.
-            if [ "$got" = довести ] && [ -f "$d/no_witness" ]; then got="не перевірено"; fi
+            if [ "$got" = prove ] && [ -f "$d/no_witness" ]; then got=unverified; fi
             # A core.anu example proves its functions without main; a handwritten crate is proved in full.
-            if [ -f "$d/procedures" ]; then what="$(cat "$d/procedures") (без main)"; else what="рідний крейт"; fi
+            if [ -f "$d/procedures" ]; then what="$(cat "$d/procedures") (no main)"; else what="native crate"; fi
             echo "| $name | $expected | $got | $((SECONDS-start)) | $what |" >> result.md
             echo "::group::$name"; grep -vE '^\s*$' $name.log | tail -n 40; echo "::endgroup::"
           done
@@ -76,7 +76,7 @@ jobs:
           fi
           # Verdicts are visible on the run page without signing in; any mismatch with the expected result fails the job.
           awk -F'|' 'NR>2 { gsub(/^ +| +$/,"",$2); gsub(/^ +| +$/,"",$3); gsub(/^ +| +$/,"",$4)
-                            printf "%s=%s%s\n", $2, $4, ($3==$4 || $3=="невідомо" ? "" : " (expected " $3 ")") }' result.md > verdicts.txt
+                            printf "%s=%s%s\n", $2, $4, ($3==$4 || $3=="unknown" ? "" : " (expected " $3 ")") }' result.md > verdicts.txt
           echo "::notice title=Verdicts${{ inputs.no_cache && ' without cache' || '' }} (procedures only, main is not proved)::$(sed -z 's/\n/; /g' verdicts.txt)"
           if grep -q 'expected ' verdicts.txt; then
             echo "::error title=Verdict mismatch::$(grep 'expected ' verdicts.txt | sed -z 's/\n/; /g')"
