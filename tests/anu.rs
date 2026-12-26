@@ -37,6 +37,25 @@ fn help_is_available_without_python() {
 }
 
 #[test]
+fn cli_errors_are_rendered_by_anu_to_stderr() {
+    let invalid = anu(&["check"]);
+    assert_eq!(invalid.status.code(), Some(2));
+    assert!(invalid.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8_lossy(&invalid.stderr),
+        "invalid arguments; run `anu help` for usage\n"
+    );
+
+    let unknown = anu(&["not-a-command", "extra"]);
+    assert_eq!(unknown.status.code(), Some(2));
+    assert!(unknown.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8_lossy(&unknown.stderr),
+        "unknown command; run `anu help` for usage\n"
+    );
+}
+
+#[test]
 fn check_accepts_a_supported_integer_program() {
     let output = anu(&["check", "tests/core/03-control.anu"]);
     assert!(

@@ -10,7 +10,7 @@ fn main() {
         compiler::cli::cli_system::check_source,
         compiler::cli::cli_system::build_source,
         compiler::cli::cli_system::run_source,
-        compiler::cli::cli_system::write_cli_error,
+        compiler::cli::cli_system::write_stderr_byte,
         compiler::cli::cli_system::compile_stdin,
     );
     std::process::exit(status);

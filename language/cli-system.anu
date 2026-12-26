@@ -33,13 +33,11 @@ pub mod cli_system {
         std::env::args().skip(1).count()
     }
 
-    pub fn write_cli_error(action: u32) -> i32 {
-        if action == 4 {
-            eprintln!("invalid arguments; run `anu help` for usage");
-        } else {
-            eprintln!("unknown command; run `anu help` for usage");
+    pub fn write_stderr_byte(byte: u8) -> i32 {
+        match io::stderr().write_all(&[byte]) {
+            Ok(()) => 0,
+            Err(_) => 1,
         }
-        2
     }
 
     pub fn compile_stdin() -> i32 {

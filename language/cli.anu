@@ -71,6 +71,81 @@ pub fn cli_usage() {
     println!("Anu self-hosted compiler\n\nUsage:\n  anu help\n  anu check <source.anu>\n  anu build <source.anu> <output>\n  anu run <source.anu>\n  anu <source.anu>\n\nThe compiler currently supports its documented integer core. Unsupported forms, including default rational values, are refused.");
 }
 
+fn cli_write_help_suffix(write_stderr_byte: fn(u8) -> i32) {
+    write_stderr_byte(b' ');
+    write_stderr_byte(b'`');
+    write_stderr_byte(b'a');
+    write_stderr_byte(b'n');
+    write_stderr_byte(b'u');
+    write_stderr_byte(b' ');
+    write_stderr_byte(b'h');
+    write_stderr_byte(b'e');
+    write_stderr_byte(b'l');
+    write_stderr_byte(b'p');
+    write_stderr_byte(b'`');
+    write_stderr_byte(b' ');
+    write_stderr_byte(b'f');
+    write_stderr_byte(b'o');
+    write_stderr_byte(b'r');
+    write_stderr_byte(b' ');
+    write_stderr_byte(b'u');
+    write_stderr_byte(b's');
+    write_stderr_byte(b'a');
+    write_stderr_byte(b'g');
+    write_stderr_byte(b'e');
+    write_stderr_byte(b'\n');
+}
+
+fn cli_error(action: u32, write_stderr_byte: fn(u8) -> i32) -> i32 {
+    if action == 4 {
+        write_stderr_byte(b'i');
+        write_stderr_byte(b'n');
+        write_stderr_byte(b'v');
+        write_stderr_byte(b'a');
+        write_stderr_byte(b'l');
+        write_stderr_byte(b'i');
+        write_stderr_byte(b'd');
+        write_stderr_byte(b' ');
+        write_stderr_byte(b'a');
+        write_stderr_byte(b'r');
+        write_stderr_byte(b'g');
+        write_stderr_byte(b'u');
+        write_stderr_byte(b'm');
+        write_stderr_byte(b'e');
+        write_stderr_byte(b'n');
+        write_stderr_byte(b't');
+        write_stderr_byte(b's');
+        write_stderr_byte(b';');
+        write_stderr_byte(b' ');
+        write_stderr_byte(b'r');
+        write_stderr_byte(b'u');
+        write_stderr_byte(b'n');
+    } else {
+        write_stderr_byte(b'u');
+        write_stderr_byte(b'n');
+        write_stderr_byte(b'k');
+        write_stderr_byte(b'n');
+        write_stderr_byte(b'o');
+        write_stderr_byte(b'w');
+        write_stderr_byte(b'n');
+        write_stderr_byte(b' ');
+        write_stderr_byte(b'c');
+        write_stderr_byte(b'o');
+        write_stderr_byte(b'm');
+        write_stderr_byte(b'm');
+        write_stderr_byte(b'a');
+        write_stderr_byte(b'n');
+        write_stderr_byte(b'd');
+        write_stderr_byte(b';');
+        write_stderr_byte(b' ');
+        write_stderr_byte(b'r');
+        write_stderr_byte(b'u');
+        write_stderr_byte(b'n');
+    }
+    cli_write_help_suffix(write_stderr_byte);
+    return 2;
+}
+
 pub fn cli_main(
     command_name_length: fn() -> usize,
     command_name_byte: fn(usize) -> u8,
@@ -78,7 +153,7 @@ pub fn cli_main(
     check_source: fn(usize) -> i32,
     build_source: fn(usize, usize) -> i32,
     run_source: fn(usize) -> i32,
-    write_cli_error: fn(u32) -> i32,
+    write_stderr_byte: fn(u8) -> i32,
     compile_stdin: fn() -> i32,
 ) -> i32 {
     let mut name = [0u8; 16];
@@ -98,7 +173,7 @@ pub fn cli_main(
         return 0;
     }
     if action == 4 || action == 5 {
-        return write_cli_error(action);
+        return cli_error(action, write_stderr_byte);
     }
 
     let source_index = cli_source_argument(&name, length, action);
