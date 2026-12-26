@@ -1,5 +1,7 @@
 # Дослідження Rattle
 
+[English version](RATTLE-VALIDATION.md)
+
 Чи тримаються заявлені можливості Rattle, якщо перевірити їх запуском.
 
 Компілятор - чужий твір (Copyright 2026 Anthropic PBC, Apache 2.0). Досліджується

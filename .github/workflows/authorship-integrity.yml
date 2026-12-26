@@ -40,6 +40,10 @@ jobs:
             fetch --no-tags --quiet origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/pull/head"
           git cat-file -e "${PR_HEAD_SHA}^{commit}"
 
+      - name: Test automatic commit-message cleanup
+        shell: bash
+        run: sh scripts/test-clean-commit-message.sh
+
       - name: Validate commit authorship metadata and trailers
         env:
           EVENT_NAME: ${{ github.event_name }}

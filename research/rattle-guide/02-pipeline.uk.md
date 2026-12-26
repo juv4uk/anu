@@ -1,4 +1,6 @@
 <!-- SPDX-License-Identifier: LicenseRef-VOLNOSTI -->
+
+[English version](02-pipeline.md)
 Описаний код: Rattle, Copyright 2026 Anthropic PBC, Apache-2.0, коміт `964c98a009c6a0d360878e6400a96a7dd45be063`.
 
 # Середина конвеєра Rattle: від команди до MIR і далі

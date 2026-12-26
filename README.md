@@ -116,6 +116,6 @@ This repository was previously named `juv4uk/cml`.
 - `examples/` — small standalone Rattle examples.
 - `lib/` — Anu modules used by programs.
 - `docs/` — maintained project documentation, decisions, and language policy.
-- `research/` — language research, design notes, and prototypes.
+- `research/` — [research index](research/README.md), technical studies, evidence, and preserved prototypes.
 - `generated/` — generated listings and their notices.
 - `cml/` — the preserved, separate CML archive; it is not part of the Anu Cargo package.

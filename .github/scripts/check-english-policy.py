@@ -43,7 +43,11 @@ EXCLUDED_PATH_REASONS = {
     "third_party": "Third-party code; owner: upstream maintainers.",
     "external": "External submodule content; owner: upstream maintainers.",
     "generated": "Generated files are checked through their source inputs; owner: source generator.",
-    "research": "Verbatim historical research snapshots from ecosystem; owner: Anu project owner.",
+    "research/docs": "Dated research and specification snapshots imported from ecosystem; retained as historical records; owner: Anu project owner.",
+    "research/plans": "Original dated research plans imported from ecosystem; retained as historical records; owner: Anu project owner.",
+    "research/pryntsyp-4": "Frozen historical agent experiment and original evidence; owner: Anu project owner.",
+    "research/pryntsyp-5": "Frozen historical agent experiment and original evidence; owner: Anu project owner.",
+    "research/prototypes": "Preserved experimental prototype code and contemporaneous research records; owner: Anu project owner.",
 }
 
 # Frozen experiment prompts are deliberately kept byte-for-byte unchanged.
@@ -73,7 +77,14 @@ TEST_ANNOTATION = re.compile(r"^// (?:output|input|panic|does not compile|refusa
 
 
 def excluded(path: str) -> bool:
-    return any(part in EXCLUDED_PATH_REASONS for part in Path(path).parts)
+    normalized = Path(path).as_posix()
+    for marker in EXCLUDED_PATH_REASONS:
+        if "/" in marker:
+            if normalized == marker or normalized.startswith(marker + "/"):
+                return True
+        elif marker in Path(path).parts:
+            return True
+    return False
 
 
 def path_error(path: str) -> str | None:
@@ -422,6 +433,14 @@ def self_test() -> None:
     assert path_error(fixtures["path_transliteration"])
     assert path_error("MEZHI.md")
     assert path_error("cml/tests/fixtures/знання.lisp") is None
+    assert not excluded("research/README.md")
+    assert not excluded("research/RATTLE-VALIDATION.md")
+    assert not excluded("research/rattle-guide/01-frontend.md")
+    assert excluded("research/docs/language/CHARTER-2026-12-23.uk.md")
+    assert excluded("research/plans/LANGUAGE-CORE-PROGRAM-151-159-2026-12-23.uk.md")
+    assert excluded("research/pryntsyp-4/README.md")
+    assert excluded("research/pryntsyp-5/README.md")
+    assert excluded("research/prototypes/rattle_w0/README.md")
     assert any(CYRILLIC.search(value) for _, value in python_comments(fixtures["python_comment"]))
     assert python_comments(fixtures["python_string"]) == []
     assert any(CYRILLIC.search(value) for _, value in python_comments(fixtures["python_docstring"]))
