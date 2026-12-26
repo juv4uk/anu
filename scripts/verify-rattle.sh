@@ -26,20 +26,20 @@ echo 'fn main() { let mut n = 0u32; std::thread::scope(|s| { s.spawn(|| n += 1);
 for d in "" '#![dialect(Rust)]'; do
   echo "== 2. runtime checks without proofs, ${d:-native dialect}"
   for o in "" -O3; do
-    printf '%s\nfn main() { let secret = [7777u32; 1]; let a = [1u32, 2, 3]; let i = std::hint::black_box(3usize); println!("за межею: {} {}", a[i], secret[0]); }\n' "$d" | t oob_read $o
-    printf '%s\nfn main() { let mut v = vec![1u32, 2, 3]; let w = vec![5u32, 5, 5]; let mut i = 3usize; while i < 12 { v[std::hint::black_box(i)] = 99; i += 1; } println!("сусід: {:?}", w); }\n' "$d" | t oob_write $o
+    printf '%s\nfn main() { let secret = [7777u32; 1]; let a = [1u32, 2, 3]; let i = std::hint::black_box(3usize); println!("out of bounds: {} {}", a[i], secret[0]); }\n' "$d" | t oob_read $o
+    printf '%s\nfn main() { let mut v = vec![1u32, 2, 3]; let w = vec![5u32, 5, 5]; let mut i = 3usize; while i < 12 { v[std::hint::black_box(i)] = 99; i += 1; } println!("neighbor: {:?}", w); }\n' "$d" | t oob_write $o
     printf '%s\nfn main() { let x = std::hint::black_box(255u8); let y = x + 1; println!("{y}"); }\n' "$d" | t overflow $o
   done
 done
 echo 'fn add_ten(x: u32) -> u32 ensures { result = x } { x + 10 } fn main() { println!("{}", add_ten(1)); }' | t false_contract
 
 echo "== 3. incremental rebuild after a source change"
-echo '#![dialect(Rust)]' > inc.rt; echo 'fn main() { println!("версія 0"); }' >> inc.rt
+echo '#![dialect(Rust)]' > inc.rt; echo 'fn main() { println!("version 0"); }' >> inc.rt
 coproc C { $R build --unproved --incremental --crate-name inc --output out/inc --library-crates $ALL $LIBS "inc=$W/inc.rt,core,std" 2>&1; }
 ok() { while read -r line <&"${C[0]}"; do [ "$line" = ok ] || [ "$line" = failed ] && break; done; }
 ms() { echo $((($(date +%s%N) - $1) / 1000000)); }
 a=$(date +%s%N); ok; echo "first build: $(ms $a) ms"
-for i in 1 2 3 4 5; do printf '#![dialect(Rust)]\nfn main() { println!("версія %s"); }\n' $i > inc.rt; a=$(date +%s%N); echo >&"${C[1]}"; ok; echo "change $i: $(ms $a) ms, program output: $(./out/inc)"; done
+for i in 1 2 3 4 5; do printf '#![dialect(Rust)]\nfn main() { println!("version %s"); }\n' $i > inc.rt; a=$(date +%s%N); echo >&"${C[1]}"; ok; echo "change $i: $(ms $a) ms, program output: $(./out/inc)"; done
 kill "$C_PID" 2>/dev/null
 
 echo "== 4. sieve to 50,000,000, three passes (average of five runs)"
