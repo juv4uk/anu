@@ -1,0 +1,12 @@
+// panic: assertion failed
+mod fraction;
+use fraction::fraction_from_decimal;
+
+fn main() {
+    let mut input = [0u8; 262144];
+    input[0] = b'1';
+    input[1] = b'.';
+    input[2] = b'.';
+    input[3] = b'2';
+    fraction_from_decimal(&input, 4usize);
+}

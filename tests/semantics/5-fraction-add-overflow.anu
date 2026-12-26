@@ -1,0 +1,15 @@
+// panic: assertion failed
+mod fraction;
+use fraction::i12_new;
+use fraction::fraction_new;
+use fraction::fraction_add;
+
+fn main() {
+    let mut value = fraction_new(i12_new(-1i16), i12_new(1i16));
+    let mut i = 0usize;
+    while i < 767usize {
+        value = fraction_add(value, value);
+        i += 1usize;
+    }
+    fraction_add(value, value);
+}

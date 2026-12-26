@@ -299,6 +299,21 @@ fn big_divide_small(value: [u12; 64], divisor: u16) -> SmallDivision {
     return SmallDivision { quotient: quotient, remainder: remainder };
 }
 
+fn big_multiply_small(value: [u12; 64], multiplier: u16) -> [u12; 64] {
+    assert!(multiplier > 0 && multiplier < BASE);
+    let mut result = big_zero();
+    let mut carry = 0u16;
+    let mut i = 0usize;
+    while i < LIMBS {
+        let current = u12_get(value[i]) * multiplier + carry;
+        result[i] = u12_new(current % BASE);
+        carry = current / BASE;
+        i += 1usize;
+    }
+    assert!(carry == 0);
+    return result;
+}
+
 fn fraction_fits(num: [u12; 64], den: [u12; 64], sign: i8, bits: usize) -> bool {
     if big_bit_length(den) >= bits {
         return false;
@@ -370,6 +385,77 @@ pub fn fraction_one() -> Fraction {
 
 pub fn fraction_from_int(n: i12) -> Fraction {
     return fraction_new(n, i12_new(1i16));
+}
+
+fn fraction_decimal_digit(byte: u8) -> u16 {
+    if byte == b'0' {
+        return 0u16;
+    }
+    if byte == b'1' {
+        return 1u16;
+    }
+    if byte == b'2' {
+        return 2u16;
+    }
+    if byte == b'3' {
+        return 3u16;
+    }
+    if byte == b'4' {
+        return 4u16;
+    }
+    if byte == b'5' {
+        return 5u16;
+    }
+    if byte == b'6' {
+        return 6u16;
+    }
+    if byte == b'7' {
+        return 7u16;
+    }
+    if byte == b'8' {
+        return 8u16;
+    }
+    assert!(byte == b'9');
+    return 9u16;
+}
+
+pub fn fraction_from_decimal(input: &[u8; 262144], length: usize) -> Fraction {
+    assert!(length > 0 && length <= 262144usize);
+    let mut at = 0usize;
+    let mut sign = 1i8;
+    if input[at] == b'-' {
+        sign = -1;
+        at += 1usize;
+    } else if input[at] == b'+' {
+        at += 1usize;
+    }
+    assert!(at < length);
+    let mut numerator = big_zero();
+    let mut denominator = big_from_u16(1u16);
+    let mut before_decimal = 0usize;
+    let mut after_decimal = 0usize;
+    let mut saw_decimal = false;
+    while at < length {
+        let byte = input[at];
+        if byte == b'.' {
+            assert!(!saw_decimal && before_decimal > 0 && at + 1usize < length);
+            saw_decimal = true;
+        } else {
+            assert!(byte >= b'0' && byte <= b'9');
+            numerator = big_multiply_small(numerator, 10u16);
+            numerator = big_add(numerator, big_from_u16(fraction_decimal_digit(byte)));
+            if saw_decimal {
+                denominator = big_multiply_small(denominator, 10u16);
+                after_decimal += 1usize;
+            } else {
+                before_decimal += 1usize;
+            }
+        }
+        at += 1usize;
+    }
+    assert!(before_decimal > 0);
+    assert!(!saw_decimal || after_decimal > 0);
+    return fraction_new_at_width(sign, numerator, denominator, 12usize);
 }
 
 fn fraction_to_i12(value: [u12; 64], negative: bool) -> i12 {
