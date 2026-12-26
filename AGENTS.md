@@ -66,6 +66,7 @@ Never report a test as passed unless it was actually run and its result was obse
 - Keep changes small and focused. Add a regression test for every behavior change.
 - Work on the existing `master` branch. Do not create branches, force-push, or rewrite Git history.
 - Do not add AI agents or tools as authors or co-authors. Do not add `Co-authored-by` trailers for tools.
+- Before creating commits in a clone, run `sh scripts/install-hooks.sh` once. The local `commit-msg` hook removes known software co-author trailers and unmistakable tool promotional bylines. It preserves human co-authors and unrelated commit metadata.
 - When finished, report what changed, the commit SHA, tests actually run, and anything not checked.
 
 ## Repository language
