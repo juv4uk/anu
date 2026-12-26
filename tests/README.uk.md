@@ -5,7 +5,7 @@
 У цій теці зібрано матеріали для перевірки мови Anu.
 
 - `anu.rs` — стандартний інтеграційний тест Cargo мовою Rust. Він напряму перевіряє Rust CLI та self-hosted compiler.
-- `rattle_comparison.rs` — порівнює спільні приклади ядра без переповнення з pinned-компілятором Rattle. Окремий Ubuntu CI job передає компілятор і бібліотеку; для запуску задай `RATTLE_COMPILER` і `RATTLE_LIBRARY`, а тоді виконай `cargo test --test rattle_comparison -- --ignored`.
+- `rattle_comparison.rs` використовує Rust для запуску Anu та pinned-компілятора Rattle, а потім передає результати процесів перевірнику Anu у `language/rattle-check.anu`. Очікувані результати й правила PASS/FAIL визначає Anu. Окремий Ubuntu CI job передає компілятор і бібліотеку; для запуску задай `RATTLE_COMPILER` і `RATTLE_LIBRARY`, а тоді виконай `cargo test --test rattle_comparison -- --ignored`.
 - `core/` — приклади підтримуваного ядра, випадки помилок і приклади заборонених конструкцій.
 - `rattle/` — програми, які використовує порівняльний тест Anu/Rattle. Тест додає обов’язкове для Rattle оголошення Rust-діалекту до того самого тексту програми.
 - `semantics/` — виконувані приклади поведінки мови, описаної в [українському описі мови](../docs/reference/language.uk.md).

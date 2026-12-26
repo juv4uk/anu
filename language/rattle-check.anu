@@ -1,0 +1,90 @@
+const RATTLE_OUTPUT_CAPACITY: usize = 256;
+
+fn rattle_expected_length(program: usize) -> usize {
+    if program == 0 {
+        return 3;
+    }
+    if program == 1 {
+        return 3;
+    }
+    if program == 2 {
+        return 3;
+    }
+    return 0;
+}
+
+fn rattle_expected_byte(program: usize, index: usize) -> u8 {
+    if program == 0 {
+        if index == 0 {
+            return b'3';
+        }
+        if index == 1 {
+            return b'8';
+        }
+        if index == 2 {
+            return b'\n';
+        }
+    }
+    if program == 1 {
+        if index == 0 {
+            return b'1';
+        }
+        if index == 1 {
+            return b'5';
+        }
+        if index == 2 {
+            return b'\n';
+        }
+    }
+    if program == 2 {
+        if index == 0 {
+            return b'1';
+        }
+        if index == 1 {
+            return b'3';
+        }
+        if index == 2 {
+            return b'\n';
+        }
+    }
+    return 0;
+}
+
+pub fn rattle_results_match(
+    program: usize,
+    anu_output: &[u8; 256],
+    anu_output_length: usize,
+    anu_status: i32,
+    anu_stderr_length: usize,
+    rattle_output: &[u8; 256],
+    rattle_output_length: usize,
+    rattle_status: i32,
+    rattle_stderr_length: usize,
+) -> bool {
+    let expected_length = rattle_expected_length(program);
+    if expected_length == 0
+        || anu_output_length > RATTLE_OUTPUT_CAPACITY
+        || rattle_output_length > RATTLE_OUTPUT_CAPACITY
+    {
+        return false;
+    }
+    if anu_status != 0 || anu_status != rattle_status {
+        return false;
+    }
+    if anu_stderr_length != 0 || rattle_stderr_length != 0 {
+        return false;
+    }
+    if anu_output_length != rattle_output_length || anu_output_length != expected_length {
+        return false;
+    }
+
+    let mut index = 0usize;
+    while index < expected_length {
+        let expected = rattle_expected_byte(program, index);
+        if anu_output[index] != expected || rattle_output[index] != expected {
+            return false;
+        }
+        index += 1;
+    }
+    return true;
+}
