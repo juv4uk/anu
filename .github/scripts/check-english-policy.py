@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Reject new violations of the repository English-first policy."""
+"""Enforce the repository's English-first rules for maintained Anu files."""
 
 from __future__ import annotations
 
 import argparse
+import ast
 import io
+import json
 import re
 import subprocess
 import tokenize
@@ -14,70 +16,58 @@ ROOT = Path(__file__).resolve().parents[2]
 CYRILLIC = re.compile(r"[А-Яа-яЁёІіЇїЄєҐґ]")
 WORD = re.compile(r"[a-z0-9]+")
 
-# Known Ukrainian transliterations only; this is not a general language detector.
 TRANSLITERATED = {
-    "chytach", "hramatyka", "kontrpryklad", "mezhi", "perebir",
-    "perevirka", "porivniannia", "pryklad", "prohrama", "rezultaty",
-    "samozbirannia", "slabkyi", "znannia", "zvit", "vypravleni", "pomylkamy",
+    "audyt", "bekend", "biblioteka", "chytach", "chytaty", "chysla", "chyslo",
+    "dilyty", "dovidnyk", "dokaz", "dodavannia", "hramatyka", "ispyt",
+    "kontrpryklad", "konveier", "korin", "mezhi", "mnozhennia", "opys",
+    "perebir", "perevirka", "perevirnyk", "pomylkamy", "porivniannia",
+    "pryklad", "pryntsyp", "proba", "prohrama", "pysaty", "rezultaty",
+    "samozbirannia", "slabkyi", "slovnyk", "suddia", "svidok", "uchytel",
+    "uchen", "vymir", "vypravleni", "zavdannia", "znannia", "zvirka", "zvit",
 }
 
-# Deliberate Unicode fixtures. Every exception has a reason and an owner.
+# Intentional Unicode fixtures. Each exception has a reason and an owner.
 ALLOWED_PATHS = {
     "cml/tests/fixtures/знання.lisp": "Ukrainian identifier fixture; owner: Anu project owner.",
-    "tools/core.py": "Legacy development utility retains Ukrainian comments and diagnostics; migrate source comments under #761.",
-    "tools/core_check.py": "Legacy development utility retains Ukrainian comments and diagnostics; migrate source comments under #761.",
-    "tools/testy.py": "Legacy development utility retains Ukrainian comments and test labels; migrate source comments under #761.",
-    "tools/compiler_fuzz.py": "Legacy development utility retains Ukrainian comments and diagnostics; migrate source comments under #761.",
-    "tools/fuzz.py": "Legacy development utility retains Ukrainian comments and diagnostics; migrate source comments under #761.",
-    "tools/prove.py": "Legacy development utility retains Ukrainian comments and diagnostics; migrate source comments under #761.",
-    "tools/counterexample.py": "Legacy development utility retains Ukrainian comments and diagnostics; migrate source comments under #761.",
-    "tools/verify.py": "Legacy development utility retains Ukrainian comments and diagnostics; migrate source comments under #761.",
-    "tools/tokens.py": "Legacy development utility retains Ukrainian comments and diagnostics; migrate source comments under #761.",
-    "tools/empty_program_size.py": "Legacy development utility retains Ukrainian comments and diagnostics; migrate source comments under #761.",
-    "scripts/checked.sh": "Legacy Rattle helper retains Ukrainian comments and messages; migrate source comments under #761.",
-    "scripts/rattle.sh": "Legacy Rattle helper retains Ukrainian comments and messages; migrate source comments under #761.",
-    "scripts/verify-rattle.sh": "Legacy Rattle validation helper retains Ukrainian comments and messages; migrate source comments under #761.",
     "cml/tests/fixtures/приклад.lisp": "Ukrainian source fixture; owner: Anu project owner.",
     "cml/tests/fixtures/програма.lisp": "Ukrainian source fixture; owner: Anu project owner.",
 }
+
+# These paths are not maintained Anu source.
 EXCLUDED_PATH_REASONS = {
-    "cml": "The preserved former CML project is isolated here; owner: Anu project owner.",
-    ".git": "Git metadata is not maintained source; owner: Git tooling.",
-    "build": "Build output is generated; owner: project build process.",
-    "dist": "Distribution output is generated; owner: release process.",
-    "target": "Compiler output is generated; owner: Cargo.",
-    "vendor": "Vendored code keeps upstream provenance; owner: upstream maintainers.",
-    "third_party": "Third-party code keeps its own rules and provenance; owner: upstream maintainers.",
-    "external": "External submodule content is governed by its upstream repository; owner: upstream maintainers.",
+    "cml": "Preserved former CML project; owner: Anu project owner.",
+    "build": "Generated build output; owner: project build process.",
+    "dist": "Generated distribution output; owner: release process.",
+    "target": "Compiler output; owner: Cargo.",
+    "vendor": "Vendored upstream source; owner: upstream maintainers.",
+    "third_party": "Third-party code; owner: upstream maintainers.",
+    "external": "External submodule content; owner: upstream maintainers.",
     "generated": "Generated files are checked through their source inputs; owner: source generator.",
-    "research": "Historical research snapshots are preserved verbatim from ecosystem; owner: Anu project owner.",
-}
-CORE_DOCS = ("README.md", "AGENTS.md", "docs/LANGUAGE-POLICY.md")
-# Frozen historical inputs intentionally retained verbatim; each exception has a reason and owner.
-ALLOWED_UKRAINIAN_DOCS = {
-    "experiments/agent-evaluation/description.md": "Frozen Ukrainian experiment input; preserve verbatim for historical reproducibility.",
-    "experiments/agent-evaluation/tasks.md": "Frozen Ukrainian task prompt; preserve verbatim for historical reproducibility.",
-    "experiments/agent-evaluation/2/description.md": "Frozen Ukrainian experiment input; preserve verbatim for historical reproducibility.",
-    "experiments/agent-evaluation/2/tasks.md": "Frozen Ukrainian task prompt; preserve verbatim for historical reproducibility.",
+    "research": "Verbatim historical research snapshots from ecosystem; owner: Anu project owner.",
 }
 
+# Frozen experiment prompts are deliberately kept byte-for-byte unchanged.
+ALLOWED_UKRAINIAN_DOCS = {
+    "experiments/agent-evaluation/description.md": "Frozen Ukrainian experiment input; preserve verbatim for reproducibility; owner: Anu project owner.",
+    "experiments/agent-evaluation/tasks.md": "Frozen Ukrainian task prompt; preserve verbatim for reproducibility; owner: Anu project owner.",
+    "experiments/agent-evaluation/2/description.md": "Frozen Ukrainian experiment input; preserve verbatim for reproducibility; owner: Anu project owner.",
+    "experiments/agent-evaluation/2/tasks.md": "Frozen Ukrainian task prompt; preserve verbatim for reproducibility; owner: Anu project owner.",
+}
+
+CORE_DOCS = ("README.md", "AGENTS.md", "docs/LANGUAGE-POLICY.md")
 PYTHON = {".py"}
 LISP = {".lisp", ".scm", ".rkt", ".cl", ".el"}
-HASH = {".sh", ".bash", ".zsh", ".yml", ".yaml", ".toml", ".ini", ".cfg", ".conf", ".mk", ".service", ".gitignore"}
-C_STYLE = {".rs", ".anu", ".rt", ".rattle", ".c", ".h", ".cc", ".cpp", ".hpp", ".js", ".jsx", ".ts", ".tsx", ".java", ".go"}
+HASH = {
+    ".sh", ".bash", ".zsh", ".yml", ".yaml", ".toml", ".ini", ".cfg",
+    ".conf", ".mk", ".service", ".gitignore", ".gitattributes",
+}
+C_STYLE = {
+    ".rs", ".anu", ".rt", ".rattle", ".c", ".h", ".cc", ".cpp", ".hpp",
+    ".js", ".jsx", ".ts", ".tsx", ".java", ".go",
+}
 XML = {".xml", ".html", ".htm", ".svg"}
 WIRTH = {".w0", ".ebnf"}
 TEST_ANNOTATION = re.compile(r"^// (?:output|input|panic|does not compile|refusal|hint):")
-
-def comment_for_policy(path: str, comment: str) -> str:
-    # These English prefixes introduce expected test data, which may be Ukrainian.
-    is_test_source = path.startswith("tests/") and path.endswith(".anu")
-    is_exhaustive_example = path.startswith("experiments/exhaustive-checking/") and path.endswith(".anu")
-    if is_test_source or is_exhaustive_example:
-        match = TEST_ANNOTATION.match(comment)
-        if match:
-            return match.group(0)
-    return comment
 
 
 def excluded(path: str) -> bool:
@@ -88,29 +78,47 @@ def path_error(path: str) -> str | None:
     if path in ALLOWED_PATHS or excluded(path):
         return None
     if CYRILLIC.search(path):
-        return "Cyrillic characters are not allowed in first-party paths."
+        return "Cyrillic characters are not allowed in maintained paths."
     bad = sorted(set(WORD.findall(path.lower())) & TRANSLITERATED)
-    return "Ukrainian transliteration in path token(s): " + ", ".join(bad) if bad else None
+    if bad:
+        return "Ukrainian transliteration in path token(s): " + ", ".join(bad)
+    return None
 
 
 def add_comment_lines(out: list[tuple[int, str]], first: int, value: str) -> None:
-    lines = value.splitlines() or [value]
-    out.extend((first + offset, line) for offset, line in enumerate(lines))
+    out.extend((first + i, line) for i, line in enumerate(value.splitlines() or [value]))
 
 
 def python_comments(source: str) -> list[tuple[int, str]]:
-    out = []
+    out: list[tuple[int, str]] = []
     try:
         for token in tokenize.generate_tokens(io.StringIO(source).readline):
             if token.type == tokenize.COMMENT:
                 out.append((token.start[0], token.string))
     except (tokenize.TokenError, IndentationError):
         pass
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        tree = None
+    if tree is not None:
+        docstring_nodes = (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+        for node in ast.walk(tree):
+            if not isinstance(node, docstring_nodes) or not node.body:
+                continue
+            first = node.body[0]
+            if (
+                isinstance(first, ast.Expr)
+                and isinstance(first.value, ast.Constant)
+                and isinstance(first.value.value, str)
+            ):
+                add_comment_lines(out, first.lineno, first.value.value)
     return out
 
 
 def semicolon_comments(source: str) -> list[tuple[int, str]]:
-    out, i, line = [], 0, 1
+    out: list[tuple[int, str]] = []
+    i, line = 0, 1
     while i < len(source):
         ch = source[i]
         if ch == "\n":
@@ -139,20 +147,21 @@ def semicolon_comments(source: str) -> list[tuple[int, str]]:
 
 
 def hash_comments(source: str) -> list[tuple[int, str]]:
-    out, i, line, quote, escaped_char = [], 0, 1, None, False
+    out: list[tuple[int, str]] = []
+    i, line, quote, escaped = 0, 1, None, False
     while i < len(source):
         ch = source[i]
         if quote:
-            if escaped_char:
-                escaped_char = False
+            if escaped:
+                escaped = False
             elif ch == "\\" and quote != "'":
-                escaped_char = True
+                escaped = True
             elif ch == quote:
                 quote = None
             if ch == "\n":
                 line += 1
                 quote = None
-                escaped_char = False
+                escaped = False
             i += 1
             continue
         if ch in ("'", '"'):
@@ -183,13 +192,14 @@ def skip_quote(source: str, start: int, quote: str) -> int:
 
 
 def c_style_comments(source: str) -> list[tuple[int, str]]:
-    out, i, line = [], 0, 1
+    out: list[tuple[int, str]] = []
+    i, line = 0, 1
     while i < len(source):
         raw = re.match(r"(?:br|r)(#+)?\"", source[i:])
         if raw and (i == 0 or not (source[i - 1].isalnum() or source[i - 1] == "_")):
-            end_mark = '"' + (raw.group(1) or "")
-            end_at = source.find(end_mark, i + raw.end())
-            end = len(source) if end_at < 0 else end_at + len(end_mark)
+            ending = '"' + (raw.group(1) or "")
+            end_at = source.find(ending, i + raw.end())
+            end = len(source) if end_at < 0 else end_at + len(ending)
             line += source[i:end].count("\n")
             i = end
             continue
@@ -204,11 +214,9 @@ def c_style_comments(source: str) -> list[tuple[int, str]]:
             line += source[i:end].count("\n")
             i = end
             continue
-        if ch == "'":
-            end = skip_quote(source, i, "'")
-            if "\n" not in source[i:end] and end - i <= 8:
-                i = end
-                continue
+        if ch == "'" and re.match(r"'(?:\\.|[^'\\])'", source[i:]):
+            i = skip_quote(source, i, "'")
+            continue
         if source.startswith("//", i):
             end = source.find("\n", i)
             if end < 0:
@@ -237,7 +245,8 @@ def c_style_comments(source: str) -> list[tuple[int, str]]:
 
 
 def xml_comments(source: str) -> list[tuple[int, str]]:
-    out, i, line = [], 0, 1
+    out: list[tuple[int, str]] = []
+    i, line = 0, 1
     while True:
         start = source.find("<!--", i)
         if start < 0:
@@ -250,7 +259,8 @@ def xml_comments(source: str) -> list[tuple[int, str]]:
 
 
 def wirth_comments(source: str) -> list[tuple[int, str]]:
-    out, i, line = [], 0, 1
+    out: list[tuple[int, str]] = []
+    i, line = 0, 1
     while i < len(source):
         if source[i] in ('"', "'"):
             end = skip_quote(source, i, source[i])
@@ -275,6 +285,7 @@ def wirth_comments(source: str) -> list[tuple[int, str]]:
             i += 1
     return out
 
+
 def comments_for(path: str, source: str) -> list[tuple[int, str]]:
     suffix, name = Path(path).suffix.lower(), Path(path).name
     if suffix in PYTHON:
@@ -292,6 +303,19 @@ def comments_for(path: str, source: str) -> list[tuple[int, str]]:
     return []
 
 
+def comment_for_policy(path: str, comment: str) -> str:
+    # Expected localized output is data, introduced by an English test marker.
+    if path.startswith("tests/") and path.endswith(".anu"):
+        match = TEST_ANNOTATION.match(comment)
+        if match:
+            return match.group(0)
+    if path.startswith("experiments/exhaustive-checking/") and path.endswith(".anu"):
+        match = TEST_ANNOTATION.match(comment)
+        if match:
+            return match.group(0)
+    return comment
+
+
 def sibling_link_exists(source: str, basename: str) -> bool:
     return re.search(r"\]\([^)]*" + re.escape(basename) + r"(?:#[^)]*)?\)", source, re.I) is not None
 
@@ -304,25 +328,23 @@ def read_text(path: str) -> str | None:
 
 
 def markdown_prose_lines(source: str):
-    """Yield Markdown prose lines, excluding fenced code blocks."""
+    """Yield prose lines, excluding fenced and inline code."""
     fence_char, fence_size = None, 0
+    tick = re.escape(chr(96))
     for number, line in enumerate(source.splitlines(), 1):
         stripped = line.lstrip()
-        marker = re.match(r"(`{3,}|~{3,})", stripped)
+        marker = re.match("(" + tick + r"{3,}|~{3,})", stripped)
         if fence_char is None:
             if marker:
                 fence_char, fence_size = marker.group(1)[0], len(marker.group(1))
                 continue
-            yield number, line
+            yield number, re.sub(tick + r"+.*?" + tick + r"+", "", line)
         elif marker and marker.group(1)[0] == fence_char and len(marker.group(1)) >= fence_size:
             fence_char, fence_size = None, 0
 
 
-def check_pair(path: str) -> list[str]:
-    if not path.endswith(".md") or path.endswith(".uk.md"):
-        return []
+def pair_errors(path: str, english: str | None, ukrainian: str | None) -> list[str]:
     uk_path = path[:-3] + ".uk.md"
-    english, ukrainian = read_text(path), read_text(uk_path)
     if english is None or ukrainian is None:
         return [f"{path}: missing required Ukrainian counterpart {uk_path}."]
     errors = []
@@ -333,23 +355,50 @@ def check_pair(path: str) -> list[str]:
     return errors
 
 
+def check_pair(path: str) -> list[str]:
+    if path in ALLOWED_UKRAINIAN_DOCS or excluded(path):
+        return []
+    if not path.endswith(".md") or path.endswith(".uk.md"):
+        return []
+    return pair_errors(path, read_text(path), read_text(path[:-3] + ".uk.md"))
+
+
 def self_test() -> None:
-    assert path_error("новий.ану")
-    assert path_error("chytach/new.py")
+    fixture_path = ROOT / ".github" / "scripts" / "english-policy-fixtures.json"
+    fixtures = json.loads(fixture_path.read_text(encoding="utf-8"))
+    assert path_error(fixtures["path_cyrillic"])
+    assert path_error(fixtures["path_transliteration"])
     assert path_error("MEZHI.md")
     assert path_error("cml/tests/fixtures/знання.lisp") is None
-    py = 'value = "# data"\n# Український коментар\n'
-    assert len(python_comments(py)) == 1
-    rust = 'let s = r#"// text"#; // real comment\n'
-    assert len(c_style_comments(rust)) == 1
-    lisp = '(print "; data") ; real comment\n'
-    assert len(semicolon_comments(lisp)) == 1
-    w0 = 'MODULE Demo; (* real comment *) END Demo;\n'
-    assert len(wirth_comments(w0)) == 1
-    assert comment_for_policy("tests/core/example.anu", "// output: український текст") == "// output:"
-    assert comment_for_policy("tools/core.py", "// output: український текст") == "// output: український текст"
-    prose = list(markdown_prose_lines("# Title\n\n```text\nУкраїнський приклад\n```\nEnglish text"))
-    assert [line for _, line in prose] == ["# Title", "", "English text"]
+    assert any(CYRILLIC.search(value) for _, value in python_comments(fixtures["python_comment"]))
+    assert python_comments(fixtures["python_string"]) == []
+    assert any(CYRILLIC.search(value) for _, value in python_comments(fixtures["python_docstring"]))
+    assert any(CYRILLIC.search(value) for _, value in c_style_comments(fixtures["c_style_comment"]))
+    assert len(semicolon_comments('(print "; data") ; real comment\n')) == 1
+    assert len(wirth_comments('MODULE Demo; (* real comment *) END Demo;\n')) == 1
+    annotation = fixtures["test_annotation"].strip()
+    assert comment_for_policy("tests/core/example.anu", annotation) == "// output:"
+    assert comment_for_policy("tools/core.py", annotation) == annotation
+    prose = list(markdown_prose_lines(fixtures["markdown"]))
+    assert any(CYRILLIC.search(line) for _, line in prose)
+    assert not any("коментар у прикладі" in line for _, line in prose)
+    assert pair_errors(
+        fixtures["missing_pair"]["path"],
+        fixtures["missing_pair"]["english"],
+        fixtures["missing_pair"]["ukrainian"],
+    )
+    assert any("reciprocal link" in error for error in pair_errors(
+        fixtures["missing_reciprocal"]["path"],
+        fixtures["missing_reciprocal"]["english"],
+        fixtures["missing_reciprocal"]["ukrainian"],
+    ))
+    assert not pair_errors(
+        "docs/example.md",
+        "# Example\n\n[Ukrainian version](example.uk.md)",
+        "# Приклад\n\n[English version](example.md)",
+    )
+    for entries in (ALLOWED_PATHS, EXCLUDED_PATH_REASONS, ALLOWED_UKRAINIAN_DOCS):
+        assert all("owner:" in reason.lower() for reason in entries.values())
     assert sibling_link_exists("[Ukrainian version](README.uk.md)", "README.uk.md")
 
 
@@ -375,8 +424,9 @@ def main() -> int:
 
     try:
         self_test()
-    except AssertionError:
+    except (AssertionError, OSError, json.JSONDecodeError) as error:
         print("ENGLISH-POLICY: internal self-test failed.")
+        print(str(error))
         return 2
 
     added_lines: dict[str, set[int]] = {}
@@ -401,32 +451,29 @@ def main() -> int:
         fields[1] for row in status.splitlines()
         if (fields := row.split("\t")) and fields[0] == "A" and len(fields) == 2
     }
+    candidate_paths = set(added_paths)
+    for row in status.splitlines():
+        fields = row.split("\t")
+        if fields[0].startswith(("R", "C")) and len(fields) >= 3:
+            candidate_paths.add(fields[-1])
+
     errors = []
 
-    for path in sorted(added_paths):
+    # Check every tracked maintained path, including destinations of renames.
+    tracked_paths = git("ls-files").splitlines()
+    for path in sorted(set(tracked_paths) | candidate_paths):
         violation = path_error(path)
         if violation:
             errors.append(f"{path}: {violation}")
 
-    for path in sorted(changed_paths):
+    # Scan all maintained source comments, not only new lines.
+    for path in sorted(tracked_paths):
         if excluded(path) or path in ALLOWED_PATHS:
             continue
         source = read_text(path)
         if source is None:
             continue
-        changed = added_lines.get(path, set())
-        if not changed:
-            continue
-        if path.endswith(".md") and not path.endswith(".uk.md") and path not in ALLOWED_UKRAINIAN_DOCS:
-            for number, content in markdown_prose_lines(source):
-                if number in changed and CYRILLIC.search(content):
-                    errors.append(
-                        f"{path}:{number}: Ukrainian text in an English canonical document; "
-                        "move it to the .uk.md counterpart."
-                    )
         for number, comment in comments_for(path, source):
-            if number not in changed:
-                continue
             checked_comment = comment_for_policy(path, comment)
             if CYRILLIC.search(checked_comment):
                 errors.append(f"{path}:{number}: non-English source comment; rewrite it in simple English.")
@@ -438,16 +485,21 @@ def main() -> int:
                         + ", ".join(tokens) + "; rewrite the comment in simple English."
                     )
 
-    docs = set(CORE_DOCS)
+    # Scan canonical Markdown prose and enforce complete reciprocal pairs.
     tracked_markdown = git("ls-files", "--", "*.md").splitlines()
-    docs.update(
-        p for p in tracked_markdown
-        if p.endswith(".md")
-        and not p.endswith(".uk.md")
-        and not excluded(p)
-        and p not in ALLOWED_UKRAINIAN_DOCS
-    )
-    for path in sorted(docs):
+    for path in sorted(tracked_markdown):
+        if not path.endswith(".md") or path.endswith(".uk.md"):
+            continue
+        if excluded(path) or path in ALLOWED_UKRAINIAN_DOCS:
+            continue
+        source = read_text(path)
+        if source is not None:
+            for number, content in markdown_prose_lines(source):
+                if CYRILLIC.search(content):
+                    errors.append(
+                        f"{path}:{number}: Ukrainian text in an English canonical document; "
+                        "move it to the .uk.md counterpart."
+                    )
         errors.extend(check_pair(path))
 
     if errors:
@@ -455,8 +507,7 @@ def main() -> int:
         for error in sorted(set(errors)):
             print("- " + error)
         return 1
-    print(f"ENGLISH-POLICY: PASS (changed files={len(changed_paths)}, new paths={len(added_paths)})")
-    print("Existing migration debt is not blocked; new violations are blocked.")
+    print(f"ENGLISH-POLICY: PASS (tracked files={len(tracked_paths)})")
     return 0
 
 

@@ -13,6 +13,7 @@ English is the canonical language of this repository's files, paths, source comm
 
 - Use clear English names for files, directories, modules, symbols, and generated artifact names. Do not use Ukrainian transliteration as a substitute for English names.
 - Write source-code comments, doc comments, test descriptions, diagnostic text, commit messages, issue titles/bodies, and pull-request text in English.
+- Write GitHub issue and pull-request titles and descriptions in English. Keep quoted code, logs, and test payloads unchanged; the policy checker does not infer the language of arbitrary snippets.
 - Keep the language syntax separate from repository communication. Do not change Anu keywords, syntax, or source alphabet unless the owner explicitly approves that language-design change.
 - Ukrainian text is allowed in Ukrainian documentation counterparts (`.uk.md`) and deliberate test fixtures whose purpose is to test Unicode, localization, or Ukrainian text. Such fixture content must not become an accidental source-comment or filename convention.
 
