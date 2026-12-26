@@ -164,8 +164,8 @@ def command():
         report("default help language is English", "" if help_ok else help_text[:300])
 
         locale_path = os.path.join(folder, "locale.anu")
-        with open(locale_path, "w", encoding="utf-8", newline="\\n") as target:
-            target.write("fn main() {\\n    for index in 0..3 { }\\n}\\n")
+        with open(locale_path, "w", encoding="utf-8", newline="\n") as target:
+            target.write("fn main() {\n    for index in 0..3 { }\n}\n")
         english_result = run_in_locale([sys.executable, anu, "check", locale_path], None)
         english_text = (english_result.stdout + english_result.stderr).decode("utf-8", "replace")
         english_ok = english_result.returncode == 1 and "outside core" in english_text and "поза ядром" not in english_text
