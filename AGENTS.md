@@ -1,5 +1,7 @@
 # Anu — Agent Guide
 
+[Ukrainian version](AGENTS.uk.md)
+
 ## What this project is
 
 Anu is a small programming language for AI agents. It is designed so that even a small language model can read the rules, understand valid programs, and produce correct code without guessing.
