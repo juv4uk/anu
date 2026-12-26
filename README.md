@@ -102,5 +102,13 @@ checked out at `cml/external/sens`; its declaration stays in the repository-root
 root `.github/workflows/`. The root Cargo package and default project are Anu.
 This repository was previously named `juv4uk/cml`.
 
+## Repository map
 
-
+- `src/` — the Rust entry point for the Anu compiler.
+- `tests/` — the language-core examples, semantic regression cases, and proof corpus; see [tests/README.md](tests/README.md).
+- `experiments/` — reproducible studies of agents, small models, exhaustive checking, and SENS workloads; see [experiments/README.md](experiments/README.md).
+- `lib/` — Anu modules used by programs.
+- `docs/` — maintained project documentation, decisions, and language policy.
+- `research/` — language research, design notes, and prototypes.
+- `generated/` — generated listings and their notices.
+- `cml/` — the preserved, separate CML archive; it is not part of the Anu Cargo package.

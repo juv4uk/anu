@@ -2,7 +2,7 @@
 """Тести малого ядра.
 
     testy.py --forma      лише перевірник (без компілятора): приклади, відмови з причиною, --opys
-    testy.py              те саме і запуск: твердження ZVIT.md (semantics/), приклади, звірка перевірників.
+    testy.py              те саме і запуск: твердження ZVIT.md (tests/semantics/), приклади, звірка перевірників.
                           Компілятор - CORE_KOMPILIATOR (rustc типово, або rattle).
 
 Очікуване записане в самих програмах рядками `// вивід:`, `// паніка:`,
@@ -115,7 +115,7 @@ def compiler_fuzz_generator():
 
 
 def forma():
-    for path in sorted(glob.glob(os.path.join(HERE, "core", "*.anu")) + glob.glob(os.path.join(HERE, "semantics", "*.anu"))
+    for path in sorted(glob.glob(os.path.join(HERE, "tests", "core", "*.anu")) + glob.glob(os.path.join(HERE, "tests", "semantics", "*.anu"))
                        + glob.glob(os.path.join(HERE, "core", "errors", "*.anu"))):
         result = check(path)
         report("форма " + rel(path), result.stderr.decode().strip() if result.returncode else "")
@@ -320,7 +320,7 @@ def advice():
         report("порада " + rel(path), "" if good else f"чекали {wanted}, а маємо {said!r}: {message.strip()[:150]!r}")
 
 
-# Малі програми для підказок, яких нема серед core/forbidden.
+# Малі програми для підказок, яких нема серед tests/core/forbidden.
 PROBY = {
     "*=": "x *= 2;", "/=": "x /= 2;", "%=": "x %= 2;", "!": "x = vec![1];", "|": "x = |y| y;",
     "'": "x = 'a';", "as": "x = x as u64;", "for": "for i in 0..3 { }", "loop": "loop { }",
@@ -1075,7 +1075,7 @@ def self_hosting(compiler, source, folder):
                                    capture_output=True, timeout=60)
     if checker_built.returncode or not checker_built.stdout.startswith(b"\x7fELF"):
         detail = checker_built.stderr.decode("utf-8", "replace") or repr(checker_built.stdout[:200])
-        report("compiler покоління 1 збирає core/09-checker.anu", detail[:300])
+        report("compiler покоління 1 збирає tests/core/09-checker.anu", detail[:300])
         return
     report("compiler покоління 1 збирає core/09-checker.anu", "")
 

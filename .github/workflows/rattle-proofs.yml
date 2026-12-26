@@ -2,7 +2,7 @@ name: Докази Rattle (дослід)
 
 on:
   push:
-    paths: ['verify/**', 'dokaz.py', 'kontrpryklad.py', 'core*.py', '.github/workflows/rattle-proofs.yml']
+    paths: ['tests/verification/**', 'dokaz.py', 'kontrpryklad.py', 'core*.py', '.github/workflows/rattle-proofs.yml']
   workflow_dispatch:
     inputs:
       no_cache:
@@ -51,7 +51,7 @@ jobs:
         run: python3 dokaz.py
       - name: Довести кожен приклад
         run: |
-          cp -r verify fork/rattle/verify
+          cp -r tests/verification fork/rattle/verify
           cd fork/rattle
           echo "| приклад | чекали | маємо | секунд | що доводиться |" > result.md
           echo "|---|---|---|---|---|" >> result.md

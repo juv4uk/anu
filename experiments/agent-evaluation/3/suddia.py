@@ -5,7 +5,7 @@ import sys
 import tempfile
 from collections import deque
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))
 import core  # noqa: E402
 from core_check import assemble  # noqa: E402
 

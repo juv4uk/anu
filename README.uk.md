@@ -17,11 +17,11 @@ python anu.py help
 ```
 
 ```powershell
-python anu.py check core/01-variables.anu
+python anu.py check tests/core/01-variables.anu
 ```
 
 ```powershell
-python anu.py core/01-variables.anu
+python anu.py tests/core/01-variables.anu
 ```
 
 Потрібні Python і `rustc`.
@@ -38,13 +38,13 @@ python anu.py core/01-variables.anu
   програму збирає `anu` чи `compiler.anu`; голому `rustc -O` додайте
   `-C overflow-checks=on`, інакше воно пройде мовчки.
 - **Доведення.** Вимоги й обіцянки процедур, записані звичайним `assert!`,
-  перевіряє [Rattle](verify/README.md) (чужа мова, Apache-2.0). Так знайдено
+  перевіряє [Rattle](tests/verification/README.md) (чужа мова, Apache-2.0). Так знайдено
   пропущену вимогу в черзі з програми агента, яка пройшла 211 лабіринтів.
   Доведено лише те, що записано в `assert!`; компілятор `compiler.anu` так не доведений.
-- **[Повний перебір](perebir/README.md):** для малих чисел Anu перевіряє кожен вхід
+- **[Повний перебір](experiments/exhaustive-checking/README.md):** для малих чисел Anu перевіряє кожен вхід
   без винятку, десятки мільйонів за секунду-дві. Це доказ без жодного доказувача.
 - **Виміряно:** [опис і повідомлення в токенах](CORE.md),
-  [агент пише з самого опису](agent-test/README.md).
+  [агент пише з самого опису](experiments/agent-evaluation/README.md).
 
 [Що гарантовано і чому доводиться вірити](MEZHI.md) ·
 [Anu і Rattle: у чому сила кожної](PORIVNIANNIA.md).
@@ -87,3 +87,14 @@ workflow тепер окремо лежать у теці `cml/`. Опис ар�
 
 
 [Основний README англійською](README.md) · [Мовна політика українською](docs/LANGUAGE-POLICY.uk.md)
+
+## Карта репозиторію
+
+- `src/` — точка входу компілятора Anu на Rust.
+- `tests/` — приклади ядра мови, перевірки семантики та набір формальних доказів; див. [tests/README.md](tests/README.md).
+- `experiments/` — відтворювані досліди з агентами, малими моделями, повним перебором і задачами SENS; див. [experiments/README.md](experiments/README.md).
+- `lib/` — модулі бібліотеки мови Anu.
+- `docs/` — основна документація, архітектурні рішення та мовна політика.
+- `research/` — дослідження мови, проєктні нотатки й прототипи.
+- `generated/` — згенеровані переліки та повідомлення про їхнє походження.
+- `cml/` — збережений окремий архів CML, який не входить до пакета Cargo Anu.

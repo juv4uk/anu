@@ -10,11 +10,11 @@
 ## Запустити
 
 ```powershell
-python anu.py perebir/korin-d24.anu
+python anu.py experiments/exhaustive-checking/korin-d24.anu
 ```
 
 ```powershell
-python perebir/proba.py
+python experiments/exhaustive-checking/proba.py
 ```
 
 Друга команда запускає всі три програми, а тоді навмисне псує кожну й
@@ -53,7 +53,7 @@ D12, D24, D48 - це числа на 12, 24 і 48 біт, як у числові
 
 1. **Цеглинку D12 перебрати всю.** Це зроблено вище.
 2. **Крок подвоєння довести один раз:** якщо з половинами все правильно, то й з
-   цілим правильно. **Цього ще не зроблено**; тут місце для [Rattle](../verify/README.md)
+   цілим правильно. **Цього ще не зроблено**; тут місце для [Rattle](../../tests/verification/README.md)
    або доведення на папері.
 
 Далі драбина тягнеться сама: D24, D48, D96, D192.

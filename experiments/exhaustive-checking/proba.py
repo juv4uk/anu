@@ -7,7 +7,7 @@ import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ANU = os.path.join(HERE, "..", "anu.py")
+ANU = os.path.join(HERE, "..", "..", "anu.py")
 # програма: (що псуємо, на що)
 PROHRAMY = {
     "korin-d24": ("krok: u32 = 2048", "krok: u32 = 1024"),

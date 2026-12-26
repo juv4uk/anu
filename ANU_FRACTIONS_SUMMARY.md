@@ -5,16 +5,16 @@ Implemented an Anu library for reduced fractions stored as an `i64` numerator an
 
 ## Files Created
 - `lib/drib.anu` - Drib library module with full fraction API
-- `core/15-drib.anu` - Example/test demonstrating all operations
-- `semantics/4-drib-zero-denominator.anu` - Zero denominator test
-- `semantics/4-drib-division-by-zero.anu` - Division by zero test
+- `tests/core/15-drib.anu` - Example/test demonstrating all operations
+- `tests/semantics/4-drib-zero-denominator.anu` - Zero denominator test
+- `tests/semantics/4-drib-division-by-zero.anu` - Division by zero test
 
 ## Files Modified
 - `ZVIT.md` - Ukrainian documentation (fractions section added)
 - `ZVIT.en.md` - English documentation (fractions section added)
 - `CORE.md` - Contents table updated with fractions example
 - `core_check.py` - Error messages updated to reference `mod drib`
-- `core/09-checker.anu` - Self-hosted checker messages updated
+- `tests/core/09-checker.anu` - Self-hosted checker messages updated
 - `testy.py` - Habit messages updated, example count 14
 
 ## Key Behavior
@@ -32,8 +32,8 @@ Implemented an Anu library for reduced fractions stored as an `i64` numerator an
 
 ## Tests
 - `python testy.py` → exit 0, 0 failures
-- `python anu.py check core/15-drib.anu` → ok with correct output
-- `python anu.py core/15-drib.anu` → runs and prints correct values
+- `python anu.py check tests/core/15-drib.anu` → ok with correct output
+- `python anu.py tests/core/15-drib.anu` → runs and prints correct values
 
 ## Design
 - Library module pattern (like `mod bits_uN;`, `mod packed_u12x8;`)

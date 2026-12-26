@@ -2,7 +2,7 @@ name: Мале ядро
 
 on:
   push:
-    paths: ['*.py', '*.anu', '*.ebnf', 'Cargo.toml', 'Cargo.lock', 'build.rs', 'src/**', 'tests/**', 'core/**', 'chytach/**', 'verify/**', 'agent-test/**', 'research/**', 'lib/**', 'semantics/**', 'sens-d3/**', 'sens-placer/**', 'perebir/**', 'system.anu', 'compiler.anu', '.github/workflows/rattle-core.yml']
+    paths: ['*.py', '*.anu', '*.ebnf', 'Cargo.toml', 'Cargo.lock', 'build.rs', 'src/**', 'tests/**', 'experiments/**', 'research/**', 'lib/**', 'system.anu', 'compiler.anu', '.github/workflows/rattle-core.yml']
   pull_request:
     paths: ['**', '.github/workflows/rattle-core.yml']
   workflow_dispatch:
@@ -45,7 +45,7 @@ jobs:
       - run: rustc --version
       - run: cargo build --release
       - run: cargo test
-      - run: python perebir/proba.py
+      - run: python experiments/exhaustive-checking/proba.py
       # перша справжня задача проти оригіналу в SENS (зафіксована ревізія)
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -56,8 +56,8 @@ jobs:
             contracts
             experiments/function-placement
             lib
-      - run: python sens-d3/zvirka.py .sens
-      - run: python sens-placer/zvirka.py .sens
+      - run: python experiments/sens-d3-placement/zvirka.py .sens
+      - run: python experiments/sens-function-placement/zvirka.py .sens
       # компілятор проти незалежного обчислення: щоразу нові випадкові програми
       - run: python fuzz.py 300 ${{ github.run_number }}
 

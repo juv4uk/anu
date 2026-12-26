@@ -80,15 +80,15 @@ python anu.py help
 
 | Тема | Приклад |
 |---|---|
-| константи, `let`, перетворення `u64::from` | [01](core/01-variables.anu) |
-| процедури, `&mut`, `return` | [02](core/02-procedures.anu) |
-| `if`, `while` | [03](core/03-control.anu) |
-| записи | [04](core/04-structs.anu) |
-| масиви фіксованої довжини | [05](core/05-arrays.anu) |
-| модулі | [06](core/06-modules.anu) |
-| процедурний параметр | [07](core/07-fn-parameter.anu) |
-| читання вводу й друк тексту через [system.anu](system.anu) | [08](core/08-reader.anu) |
-| числа з вводу, масив у записі | [10](core/10-stack-and-numbers.anu) |
+| константи, `let`, перетворення `u64::from` | [01](tests/core/01-variables.anu) |
+| процедури, `&mut`, `return` | [02](tests/core/02-procedures.anu) |
+| `if`, `while` | [03](tests/core/03-control.anu) |
+| записи | [04](tests/core/04-structs.anu) |
+| масиви фіксованої довжини | [05](tests/core/05-arrays.anu) |
+| модулі | [06](tests/core/06-modules.anu) |
+| процедурний параметр | [07](tests/core/07-fn-parameter.anu) |
+| читання вводу й друк тексту через [system.anu](system.anu) | [08](tests/core/08-reader.anu) |
+| числа з вводу, масив у записі | [10](tests/core/10-stack-and-numbers.anu) |
 
 ## Що обрізано 2026-12-23
 
@@ -107,7 +107,7 @@ python testy.py
 Запустити власну програму:
 
 ```powershell
-python anu.py core/01-variables.anu
+python anu.py tests/core/01-variables.anu
 ```
 
 Другий компілятор, Rattle (лише Linux):
@@ -134,7 +134,7 @@ env CORE_KOMPILIATOR=rattle python3 fuzz.py 300 1
 ## Компілятор
 
 ```powershell
-python anu.py build core/03-control.anu control
+python anu.py build tests/core/03-control.anu control
 ```
 
 [compiler.anu](compiler.anu) - компілятор Anu, написаний на Anu. Читає програму, пише готову
@@ -145,7 +145,7 @@ python anu.py build core/03-control.anu control
 одержане компілює `compiler.anu` ще раз і дає той самий файл байт у байт. Це звіряє
 `testy.py` (на Windows через WSL).
 
-Збирає всі приклади з `core/` і програми з `research/` (35 з 35 на 25.12.2026):
+Збирає всі приклади з `tests/core/` і програми з `research/` (35 з 35 на 25.12.2026):
 
 - числа `u8`, `u16`, `u32`, `u64`, `usize`, `i8`, `i16`, `i32`, `i64` і `bool`; переповнення та
   ділення на нуль зупиняють програму; мінус перед знаковим; `T::from` лише в ширший тип;
@@ -185,7 +185,7 @@ python anu.py build core/03-control.anu control
 [dokaz.py](dokaz.py) перекладає програму ядра для Rattle: перші `assert!`
 процедури стають вимогами до того, хто викликає, а `assert!` перед останнім
 `return імʼя;` - обіцянками, якими той користується. Приклади й межі -
-[verify](verify/README.md). Працює в CI (Linux).
+[verify](tests/verification/README.md). Працює в CI (Linux).
 
 «Довести» означає: доведено процедури програми. `fn main` у крейт не потрапляє,
 тож його виклики не перевірені; під час запуску їх стереже `assert!` у самій
@@ -194,7 +194,7 @@ python anu.py build core/03-control.anu control
 ## Два перевірники
 
 [core_check.py](core_check.py) - еталон, що читає граматику з файла.
-[09-checker.anu](core/09-checker.anu) - перевірник, написаний самим ядром;
+[09-checker.anu](tests/core/09-checker.anu) - перевірник, написаний самим ядром;
 він приймає власний текст. [zvirka.py](zvirka.py) 2026-12-23 звірила їх на 6032
 програмах, з них 3000 випадково породжені з граматики: розбіжностей у вироку й
 номері рядка - 0. Це свідчення на цих входах, не доведення.

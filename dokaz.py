@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Програма ядра -> крейт, який Rattle може довести.
 
-    dokaz.py            згенерувати крейти для всіх verify/*/core.anu
+    dokaz.py            згенерувати крейти для всіх tests/verification/*/core.anu
 
 Доказ із суперечливими вимогами порожній, тож для кожної процедури з вимогами
 шукається свідок: значення параметрів, на яких усі вимоги істинні. Нема свідка -
@@ -301,7 +301,7 @@ def write(path, text):
 
 def main():
     sys.stdout.reconfigure(encoding="utf-8")  # у контрактах є ≤, якого не знає cp1251
-    for path in sorted(glob.glob(os.path.join(HERE, "verify", "*", "core.anu"))):
+    for path in sorted(glob.glob(os.path.join(HERE, "tests", "verification", "*", "core.anu"))):
         folder = os.path.dirname(path)
         name = os.path.basename(folder)
         found, unwitnessed, proved = {}, [], []
