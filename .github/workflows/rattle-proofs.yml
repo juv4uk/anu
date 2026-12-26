@@ -69,10 +69,10 @@ jobs:
           cat result.md; cat result.md >> "$GITHUB_STEP_SUMMARY"
           # де й на яких значеннях не доведено: видно з `gh run view`, без журналу
           shopt -s nullglob
-          python3 "$GITHUB_WORKSPACE/tools/counterexample.py" *.log > kontrpryklady.txt
-          if [ -s kontrpryklady.txt ]; then
-            { echo; echo '```'; cat kontrpryklady.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-            echo "::notice title=Контрприклади::$(sed 's/%/%25/g' kontrpryklady.txt | sed -z 's/\n/%0A/g')"
+          python3 "$GITHUB_WORKSPACE/tools/counterexample.py" *.log > counterexamples.txt
+          if [ -s counterexamples.txt ]; then
+            { echo; echo '```'; cat counterexamples.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice title=Counterexamples::$(sed 's/%/%25/g' counterexamples.txt | sed -z 's/\n/%0A/g')"
           fi
           # вироки видно на сторінці запуску без входу; розбіжність із очікуваним валить роботу
           awk -F'|' 'NR>2 { gsub(/^ +| +$/,"",$2); gsub(/^ +| +$/,"",$3); gsub(/^ +| +$/,"",$4)
