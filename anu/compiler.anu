@@ -3080,60 +3080,14 @@ fn return_array(c: &mut C) {
     }
 }
 
-// return [v; N]; або return [a, b, c]; - тимчасова змінна в цьому кадрі.
+// return [v; N] або return [a, b, c]; array_value створює тимчасовий масив.
 fn return_array_literal(c: &mut C) {
-    let open = c.at;
-    advance(c);
-    let first = expression(c);
-    need(c, c.result, first);
-    if sign(c, b';') {
-        expect(c, b';');
-        let length = length_of(c);
-        expect(c, b']');
-        expect(c, b';');
-        if length != c.result_length {
-            refuse(c);
-            return;
-        }
-        let slot = declare(c, open, c.result, length, false);
-        put3(c, b'\x48', b'\x8D', b'\x85');
-        put_number(c, slot_offset(c, slot), 4);
-        push(c);
-        fill(c, c.result, length);
-        address_of(c, slot);
-        return;
-    }
-    let mut kind = first;
-    let mut length = 1u32;
-    while sign(c, b',') {
-        advance(c);
-        if !sign(c, b']') {
-            let found = expression(c);
-            if kind == ANY {
-                kind = found;
-            } else {
-                need(c, kind, found);
-            }
-            length += 1;
-        }
-    }
-    expect(c, b']');
-    expect(c, b';');
-    if kind == ANY || kind >= STRUCT || length != c.result_length {
+    let kind = array_value(c);
+    if kind < ARRAY || c.address_mode != 0 || c.address_kind != c.result || c.address_length != c.result_length {
         refuse(c);
-        return;
     }
-    let slot = declare(c, open, c.result, length, false);
-    let size = element_size(c, c.result);
-    let mut i = length;
-    while i > 0 {
-        i -= 1;
-        put3(c, b'\x48', b'\x8D', b'\x85');
-        put_number(c, negative(c.offsets[slot] - i * size), 4);
-        put(c, b'\x59');
-        move_to(c, c.result);
-    }
-    address_of(c, slot);
+    pop(c);
+    expect(c, b';');
 }
 
 // lea rax, [змінна]

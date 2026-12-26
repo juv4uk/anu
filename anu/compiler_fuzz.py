@@ -289,6 +289,9 @@ class Program:
             "fn made(n: u32) -> State {",
             "    return State { cells: [n; 4], total: n % 100u32 };",
             "}",
+            "fn nested_grid() -> [[u32; 2]; 2] {",
+            "    return [[1u32, 2u32], [3u32, 4u32]];",
+            "}",
             "mod tools {",
             "    pub fn half(x: u32) -> u32 {",
             "        return x / 2u32;",
@@ -320,6 +323,8 @@ class Program:
             "    let mut borrowed = [1u32; 4];",
             "    array_add(&mut borrowed, FUZZ_INDEX, FUZZ_OFFSET);",
             "    let indirect = apply(twice, FUZZ_OFFSET);",
+            "    let nested = nested_grid();",
+            '    println!("nested {} {}", nested[0usize][1usize], nested[1usize][0usize]);',
             "    let narrow = u12_add(u12_new(FUZZ_WIDTH), u12_new(7u16));",
             "    let mut packed = u12x8_new();",
             "    u12x8_set(&mut packed, FUZZ_INDEX, u12_get(narrow));",
@@ -360,6 +365,7 @@ def missing_features(source):
         ("щільний масив", "mod packed_u12x8;"),
         ("стала", "const FUZZ_OFFSET: u32 ="),
         ("від'ємна стала", "const FUZZ_NEGATIVE: i8 = -"),
+        ("вкладений масив у результаті", "fn nested_grid() -> [[u32; 2]; 2]"),
     )
     return [name for name, marker in required if marker not in source]
 
@@ -378,6 +384,24 @@ def compare(count, seed, compiler_command=None):
             if not compiler:
                 raise SystemExit("compiler.anu не компілюється: " + message[:500])
         found, ready, skipped = [], [], 0
+        invalid_place = os.path.join(folder, "nested-invalid")
+        os.mkdir(invalid_place)
+        invalid_nested = (
+            "fn grid() -> [[u32; 2]; 2] { return [[1u32, 2u32], [3u32, 4u32, 5u32]]; } fn main() {}",
+            "fn grid() -> [[u32; 2]; 2] { return [[1u32, 2u32], [3u8, 4u8]]; } fn main() {}",
+        )
+        for text in invalid_nested:
+            reference, _ = core.build(text, invalid_place)
+            if reference:
+                found.append((seed, "rustc прийняв некоректний вкладений масив", text))
+                continue
+            if compiler_command is None:
+                code, out, _ = core.run(compiler, text.encode(), timeout=60)
+            else:
+                done = subprocess.run(compiler_command, input=text.encode(), capture_output=True, timeout=60)
+                code, out = done.returncode, done.stdout
+            if code or not out.startswith(b"not yet supported"):
+                found.append((seed, "не відхилив хибний тип чи розмір вкладеного масиву", text))
         for number in range(seed, seed + count):
             text = Program(number).text()
             place = os.path.join(folder, f"case{number}")
