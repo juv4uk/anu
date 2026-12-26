@@ -96,6 +96,13 @@ pub fn cli_output_is_elf(
     return length >= 4 && first == 127 && second == b'E' && third == b'L' && fourth == b'F';
 }
 
+pub fn cli_run_status(status: i32) -> i32 {
+    if status < 0 {
+        return 1;
+    }
+    return status;
+}
+
 pub fn cli_usage() {
     println!("Anu self-hosted compiler\n\nUsage:\n  anu help\n  anu check <source.anu>\n  anu build <source.anu> <output>\n  anu run <source.anu>\n  anu <source.anu>\n\nThe compiler currently supports its documented integer core. Unsupported forms, including default rational values, are refused.");
 }
@@ -245,7 +252,7 @@ pub fn cli_main(
         return 1;
     }
     if action == 3 {
-        return run_output();
+        return cli_run_status(run_output());
     }
     return 2;
 }

@@ -230,13 +230,13 @@ pub mod cli_system {
             Ok(path) => path,
             Err(error) => {
                 eprintln!("cannot create temporary executable: {error}");
-                return 1;
+                return -1;
             }
         };
         if let Err(error) = write_executable(&executable, output) {
             eprintln!("cannot write temporary executable: {error}");
             let _ = fs::remove_file(&executable);
-            return 1;
+            return -1;
         }
 
         #[cfg(target_os = "linux")]
@@ -250,10 +250,10 @@ pub mod cli_system {
         ));
 
         let status = match result {
-            Ok(status) => status.code().unwrap_or(1),
+            Ok(status) => status.code().unwrap_or(-1),
             Err(error) => {
                 eprintln!("cannot run Linux executable: {error}");
-                1
+                -1
             }
         };
         let _ = fs::remove_file(executable);

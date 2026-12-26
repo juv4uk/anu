@@ -80,4 +80,11 @@ mod tests {
         assert!(!compiler::cli::cli_output_is_elf(3, 127, b'E', b'L', b'F'));
         assert!(!compiler::cli::cli_output_is_elf(4, 0, b'E', b'L', b'F'));
     }
+
+    #[test]
+    fn anu_cli_maps_missing_run_status_to_failure() {
+        assert_eq!(compiler::cli::cli_run_status(-1), 1);
+        assert_eq!(compiler::cli::cli_run_status(0), 0);
+        assert_eq!(compiler::cli::cli_run_status(23), 23);
+    }
 }
