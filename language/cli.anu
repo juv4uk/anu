@@ -117,6 +117,13 @@ pub fn cli_run_status(status: i32) -> i32 {
     return status;
 }
 
+pub fn cli_compiler_status(status: i32) -> i32 {
+    if status == 0 {
+        return 0;
+    }
+    return 1;
+}
+
 pub fn cli_usage() {
     println!("Anu self-hosted compiler\n\nUsage:\n  anu help\n  anu check <source.anu>\n  anu build <source.anu> <output>\n  anu run <source.anu>\n  anu <source.anu>\n\nThe compiler currently supports its documented integer core. Unsupported forms, including default rational values, are refused.");
 }
@@ -202,6 +209,7 @@ pub fn cli_main(
     count_arguments: fn() -> usize,
     argument_length: fn(usize) -> usize,
     compile_source: fn(usize) -> bool,
+    compiled_output_status: fn() -> i32,
     compiled_output_length: fn() -> usize,
     compiled_output_byte: fn(usize) -> u8,
     write_compiled_output: fn() -> i32,
@@ -242,6 +250,9 @@ pub fn cli_main(
         }
     }
     if !compile_source(source_index) {
+        return 1;
+    }
+    if cli_compiler_status(compiled_output_status()) != 0 {
         return 1;
     }
     let output_length = compiled_output_length();

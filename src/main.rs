@@ -9,6 +9,7 @@ fn main() {
         compiler::cli::cli_system::count_arguments,
         compiler::cli::cli_system::argument_length,
         compiler::cli::cli_system::compile_source,
+        compiler::cli::cli_system::compiled_output_status,
         compiler::cli::cli_system::compiled_output_length,
         compiler::cli::cli_system::compiled_output_byte,
         compiler::cli::cli_system::write_compiled_output,
@@ -32,6 +33,60 @@ mod tests {
             i += 1;
         }
         compiler::cli::cli_action(&bytes, name.len(), argument_count)
+    }
+
+    fn failed_compile_command_length() -> usize {
+        5
+    }
+
+    fn failed_compile_command_byte(index: usize) -> u8 {
+        b"check".get(index).copied().unwrap_or(0)
+    }
+
+    fn failed_compile_argument_count() -> usize {
+        2
+    }
+
+    fn failed_compile_argument_length(_: usize) -> usize {
+        1
+    }
+
+    fn failed_compile_source(_: usize) -> bool {
+        true
+    }
+
+    fn failed_compile_status() -> i32 {
+        1
+    }
+
+    fn valid_elf_length() -> usize {
+        4
+    }
+
+    fn valid_elf_byte(index: usize) -> u8 {
+        match index {
+            0 => 127,
+            1 => b'E',
+            2 => b'L',
+            3 => b'F',
+            _ => 0,
+        }
+    }
+
+    fn unused_cli_callback() -> i32 {
+        0
+    }
+
+    fn unused_cli_output(_: usize) -> bool {
+        true
+    }
+
+    fn unused_cli_stderr(_: u8) -> i32 {
+        0
+    }
+
+    fn unused_cli_input() -> i32 {
+        0
     }
 
     #[test]
@@ -92,5 +147,32 @@ mod tests {
         assert_eq!(compiler::cli::cli_run_status(-1), 1);
         assert_eq!(compiler::cli::cli_run_status(0), 0);
         assert_eq!(compiler::cli::cli_run_status(23), 23);
+    }
+
+    #[test]
+    fn anu_cli_maps_compiler_exit_status_to_success_or_failure() {
+        assert_eq!(compiler::cli::cli_compiler_status(0), 0);
+        assert_eq!(compiler::cli::cli_compiler_status(1), 1);
+        assert_eq!(compiler::cli::cli_compiler_status(-1), 1);
+    }
+
+    #[test]
+    fn anu_cli_rejects_nonzero_compiler_status_even_with_valid_elf_output() {
+        let status = compiler::cli::cli_main(
+            failed_compile_command_length,
+            failed_compile_command_byte,
+            failed_compile_argument_count,
+            failed_compile_argument_length,
+            failed_compile_source,
+            failed_compile_status,
+            valid_elf_length,
+            valid_elf_byte,
+            unused_cli_callback,
+            unused_cli_output,
+            unused_cli_callback,
+            unused_cli_stderr,
+            unused_cli_input,
+        );
+        assert_eq!(status, 1);
     }
 }

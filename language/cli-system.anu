@@ -8,7 +8,12 @@ pub mod cli_system {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     const MAX_SOURCE_BYTES: usize = 262144;
-    static COMPILED_OUTPUT: Mutex<Option<Vec<u8>>> = Mutex::new(None);
+    struct CompiledOutput {
+        bytes: Vec<u8>,
+        status: i32,
+    }
+
+    static COMPILED_OUTPUT: Mutex<Option<CompiledOutput>> = Mutex::new(None);
 
     pub fn source_is_supported(length: usize) -> bool {
         length <= MAX_SOURCE_BYTES
@@ -78,12 +83,20 @@ pub mod cli_system {
         true
     }
 
+    pub fn compiled_output_status() -> i32 {
+        COMPILED_OUTPUT
+            .lock()
+            .expect("compiled output lock")
+            .as_ref()
+            .map_or(-1, |output| output.status)
+    }
+
     pub fn compiled_output_length() -> usize {
         COMPILED_OUTPUT
             .lock()
             .expect("compiled output lock")
             .as_ref()
-            .map_or(0, Vec::len)
+            .map_or(0, |output| output.bytes.len())
     }
 
     pub fn compiled_output_byte(index: usize) -> u8 {
@@ -91,7 +104,7 @@ pub mod cli_system {
             .lock()
             .expect("compiled output lock")
             .as_ref()
-            .and_then(|output| output.get(index).copied())
+            .and_then(|output| output.bytes.get(index).copied())
             .unwrap_or(0)
     }
 
@@ -101,7 +114,7 @@ pub mod cli_system {
             .expect("compiled output lock")
             .as_ref()
         {
-            let _ = io::stderr().write_all(output);
+            let _ = io::stderr().write_all(&output.bytes);
         }
         0
     }
@@ -112,7 +125,8 @@ pub mod cli_system {
         let Some(output) = COMPILED_OUTPUT
             .lock()
             .expect("compiled output lock")
-            .clone()
+            .as_ref()
+            .map(|output| output.bytes.clone())
         else {
             return false;
         };
@@ -123,14 +137,15 @@ pub mod cli_system {
         let Some(output) = COMPILED_OUTPUT
             .lock()
             .expect("compiled output lock")
-            .clone()
+            .as_ref()
+            .map(|output| output.bytes.clone())
         else {
             return 1;
         };
         run_compiled_output(&output)
     }
 
-    fn compile_path(source_path: &[u8; 4096], source_length: usize) -> Option<Vec<u8>> {
+    fn compile_path(source_path: &[u8; 4096], source_length: usize) -> Option<CompiledOutput> {
         let Ok(path) = std::str::from_utf8(&source_path[..source_length]) else {
             eprintln!("source path is not valid UTF-8");
             return None;
@@ -190,7 +205,10 @@ pub mod cli_system {
                 return None;
             }
         }
-        Some(result.stdout)
+        Some(CompiledOutput {
+            bytes: result.stdout,
+            status: result.status.code().unwrap_or(-1),
+        })
     }
 
     pub fn write_output(
