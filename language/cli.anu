@@ -110,6 +110,44 @@ pub fn cli_output_is_elf(
     return length >= 4 && first == 127 && second == b'E' && third == b'L' && fourth == b'F';
 }
 
+pub fn cli_wsl_path(windows_path: &[u8; 4096], windows_path_length: usize, wsl_path: &mut [u8; 4104]) -> usize {
+    if windows_path_length < 2 || windows_path_length > 4096 || windows_path[1] != b':' {
+        return 0;
+    }
+
+    wsl_path[0] = b'/';
+    wsl_path[1] = b'm';
+    wsl_path[2] = b'n';
+    wsl_path[3] = b't';
+    wsl_path[4] = b'/';
+    let mut drive = windows_path[0];
+    if drive >= b'A' && drive <= b'Z' {
+        drive += 32;
+    }
+    wsl_path[5] = drive;
+    wsl_path[6] = b'/';
+
+    let mut input_index = 2usize;
+    while input_index < windows_path_length
+        && (windows_path[input_index] == b'/' || windows_path[input_index] == b'\\')
+    {
+        input_index += 1;
+    }
+
+    let mut output_index = 7usize;
+    while input_index < windows_path_length {
+        let byte = windows_path[input_index];
+        if byte == b'\\' {
+            wsl_path[output_index] = b'/';
+        } else {
+            wsl_path[output_index] = byte;
+        }
+        input_index += 1;
+        output_index += 1;
+    }
+    return output_index;
+}
+
 pub fn cli_run_status(status: i32) -> i32 {
     if status < 0 {
         return 1;

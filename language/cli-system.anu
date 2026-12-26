@@ -276,25 +276,28 @@ pub mod cli_system {
 
     #[cfg(target_os = "windows")]
     fn run_with_wsl(executable: &Path) -> io::Result<process::ExitStatus> {
-        let path = executable.to_string_lossy();
-        let mut chars = path.chars();
-        let drive = chars
-            .next()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "empty executable path"))?;
-        if chars.next() != Some(':') {
+        let path = executable
+            .to_str()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "path is not valid UTF-8"))?;
+        let bytes = path.as_bytes();
+        let mut windows_path = [0u8; 4096];
+        if bytes.len() > windows_path.len() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "temporary executable path is too long",
+            ));
+        }
+        windows_path[..bytes.len()].copy_from_slice(bytes);
+        let mut wsl_path = [0u8; 4104];
+        let wsl_path_length = super::cli_wsl_path(&windows_path, bytes.len(), &mut wsl_path);
+        if wsl_path_length == 0 {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "temporary executable path has no drive letter",
             ));
         }
-        let wsl_path = format!(
-            "/mnt/{}/{}",
-            drive.to_ascii_lowercase(),
-            chars
-                .as_str()
-                .trim_start_matches(['\\', '/'])
-                .replace('\\', "/")
-        );
+        let wsl_path = std::str::from_utf8(&wsl_path[..wsl_path_length])
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
         Command::new("wsl.exe").arg("--exec").arg(wsl_path).status()
     }
 

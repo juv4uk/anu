@@ -150,6 +150,58 @@ mod tests {
     }
 
     #[test]
+    fn anu_cli_converts_windows_paths_for_wsl() {
+        let mut windows_path = [0u8; 4096];
+        let input = br"C:\Users\runner\AppData\Local\Temp\anu.exe";
+        windows_path[..input.len()].copy_from_slice(input);
+        let mut wsl_path = [0u8; 4104];
+        let length = compiler::cli::cli_wsl_path(&windows_path, input.len(), &mut wsl_path);
+        assert_eq!(
+            &wsl_path[..length],
+            b"/mnt/c/Users/runner/AppData/Local/Temp/anu.exe"
+        );
+
+        let input = b"D:////Temp\\anu.exe";
+        windows_path[..input.len()].copy_from_slice(input);
+        let length = compiler::cli::cli_wsl_path(&windows_path, input.len(), &mut wsl_path);
+        assert_eq!(&wsl_path[..length], b"/mnt/d/Temp/anu.exe");
+
+        let mut full_path = [b'a'; 4096];
+        full_path[0] = b'Z';
+        full_path[1] = b':';
+        let length = compiler::cli::cli_wsl_path(&full_path, full_path.len(), &mut wsl_path);
+        assert_eq!(length, 4101);
+        assert_eq!(&wsl_path[..7], b"/mnt/z/");
+        assert_eq!(wsl_path[length - 1], b'a');
+    }
+
+    #[test]
+    fn anu_cli_rejects_invalid_wsl_path_lengths() {
+        let windows_path = [0u8; 4096];
+        let mut wsl_path = [0u8; 4104];
+        assert_eq!(
+            compiler::cli::cli_wsl_path(&windows_path, 0, &mut wsl_path),
+            0
+        );
+        assert_eq!(
+            compiler::cli::cli_wsl_path(&windows_path, 1, &mut wsl_path),
+            0
+        );
+        assert_eq!(
+            compiler::cli::cli_wsl_path(&windows_path, 4097, &mut wsl_path),
+            0
+        );
+
+        let mut windows_path = [0u8; 4096];
+        windows_path[0] = b'C';
+        windows_path[1] = b'x';
+        assert_eq!(
+            compiler::cli::cli_wsl_path(&windows_path, 2, &mut wsl_path),
+            0
+        );
+    }
+
+    #[test]
     fn anu_cli_maps_compiler_exit_status_to_success_or_failure() {
         assert_eq!(compiler::cli::cli_compiler_status(0), 0);
         assert_eq!(compiler::cli::cli_compiler_status(1), 1);
