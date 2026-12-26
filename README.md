@@ -88,7 +88,7 @@ Overflow stops it when `anu` or `language/compiler.anu` builds the program; with
 add `-C overflow-checks=on`, or it wraps silently.
 Requirements and promises written as plain `assert!` can be proved with Rattle (a
 separate language, Apache-2.0). A proof covers only what the `assert!`s say;
-`language/compiler.anu` itself is not proved. [How Anu and Rattle compare](docs/COMPARISON.uk.md)
+`language/compiler.anu` itself is not proved. [Anu and Rattle comparison](docs/COMPARISON.md) and its [Ukrainian translation](docs/COMPARISON.uk.md)
 (Ukrainian). Status: research draft.
 
 **CML is separated from Anu.** Its preserved source tree, build manifest, tests,
