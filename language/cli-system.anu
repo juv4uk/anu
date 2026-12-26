@@ -1,0 +1,263 @@
+pub mod cli_system {
+    #![dialect(Rust)]
+    use std::fs;
+    use std::io::{self, Write};
+    use std::path::Path;
+    use std::process::{self, Command, Stdio};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    const MAX_SOURCE_BYTES: usize = 262144;
+
+    pub fn argument(index: usize, output: &mut [u8; 4096]) -> usize {
+        let Some(value) = std::env::args().skip(index + 1).next() else {
+            return 0;
+        };
+        let bytes = value.as_bytes();
+        let copied = bytes.len().min(output.len());
+        output[..copied].copy_from_slice(&bytes[..copied]);
+        bytes.len()
+    }
+
+    pub fn write_cli_error(action: u32) -> i32 {
+        if action == 4 {
+            eprintln!("invalid arguments; run `anu help` for usage");
+        } else {
+            eprintln!("unknown command; run `anu help` for usage");
+        }
+        2
+    }
+
+    pub fn compile_stdin() -> i32 {
+        super::super::compile_stdin();
+        0
+    }
+
+    fn compile_argument(
+        source_index: usize,
+        output: &mut [u8; 262144],
+        output_length: &mut usize,
+    ) -> bool {
+        let mut source_path = [0u8; 4096];
+        let source_length = argument(source_index, &mut source_path);
+        if source_length > 4096 {
+            write_path_error();
+            return false;
+        }
+        if !compile_source(&source_path, source_length, output, output_length) {
+            return false;
+        }
+        if *output_length < 4
+            || output[0] != 0x7f
+            || output[1] != b'E'
+            || output[2] != b'L'
+            || output[3] != b'F'
+        {
+            write_stderr(output, *output_length);
+            return false;
+        }
+        true
+    }
+
+    pub fn check_source(source_index: usize) -> i32 {
+        let mut output = [0u8; 262144];
+        let mut output_length = 0usize;
+        if compile_argument(source_index, &mut output, &mut output_length) {
+            return 0;
+        }
+        1
+    }
+
+    pub fn build_source(source_index: usize, output_index: usize) -> i32 {
+        let mut output = [0u8; 262144];
+        let mut output_length = 0usize;
+        if !compile_argument(source_index, &mut output, &mut output_length) {
+            return 1;
+        }
+
+        let mut output_path = [0u8; 4096];
+        let output_path_length = argument(output_index, &mut output_path);
+        if output_path_length > 4096 {
+            write_path_error();
+            return 1;
+        }
+        if write_output(&output_path, output_path_length, &output, output_length) {
+            return 0;
+        }
+        1
+    }
+
+    pub fn run_source(source_index: usize) -> i32 {
+        let mut output = [0u8; 262144];
+        let mut output_length = 0usize;
+        if !compile_argument(source_index, &mut output, &mut output_length) {
+            return 1;
+        }
+        run_output(&output, output_length)
+    }
+
+    pub fn write_path_error() {
+        eprintln!("argument path exceeds 4096 bytes");
+    }
+
+    pub fn compile_source(
+        source_path: &[u8; 4096],
+        source_length: usize,
+        output: &mut [u8; 262144],
+        output_length: &mut usize,
+    ) -> bool {
+        let Ok(path) = std::str::from_utf8(&source_path[..source_length]) else {
+            eprintln!("source path is not valid UTF-8");
+            return false;
+        };
+        let source = match fs::read(path) {
+            Ok(source) => source,
+            Err(error) => {
+                eprintln!("cannot read {path}: {error}");
+                return false;
+            }
+        };
+        if source.len() > MAX_SOURCE_BYTES {
+            eprintln!("source exceeds {MAX_SOURCE_BYTES} bytes");
+            return false;
+        }
+        let executable = match std::env::current_exe() {
+            Ok(executable) => executable,
+            Err(error) => {
+                eprintln!("cannot locate anu: {error}");
+                return false;
+            }
+        };
+        let mut child = match Command::new(executable)
+            .arg("--compile-stdin")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+        {
+            Ok(child) => child,
+            Err(error) => {
+                eprintln!("cannot start compiler: {error}");
+                return false;
+            }
+        };
+        if let Err(error) = child
+            .stdin
+            .take()
+            .expect("compiler stdin is piped")
+            .write_all(&source)
+        {
+            eprintln!("cannot send source to compiler: {error}");
+            return false;
+        }
+        let result = match child.wait_with_output() {
+            Ok(result) => result,
+            Err(error) => {
+                eprintln!("cannot wait for compiler: {error}");
+                return false;
+            }
+        };
+        if !result.stderr.is_empty() {
+            if let Err(error) = io::stderr().write_all(&result.stderr) {
+                eprintln!("cannot write compiler diagnostics: {error}");
+                return false;
+            }
+        }
+        if result.stdout.len() > output.len() {
+            eprintln!("compiler output exceeds 262144 bytes");
+            return false;
+        }
+        *output_length = result.stdout.len();
+        output[..*output_length].copy_from_slice(&result.stdout);
+        true
+    }
+
+    pub fn write_stderr(output: &[u8; 262144], output_length: usize) {
+        let _ = io::stderr().write_all(&output[..output_length.min(output.len())]);
+    }
+
+    pub fn write_output(
+        output_path: &[u8; 4096],
+        output_path_length: usize,
+        output: &[u8; 262144],
+        output_length: usize,
+    ) -> bool {
+        let Ok(path) = std::str::from_utf8(&output_path[..output_path_length]) else {
+            eprintln!("output path is not valid UTF-8");
+            return false;
+        };
+        match fs::write(path, &output[..output_length]) {
+            Ok(()) => true,
+            Err(error) => {
+                eprintln!("cannot write {path}: {error}");
+                false
+            }
+        }
+    }
+
+    pub fn run_output(output: &[u8; 262144], output_length: usize) -> i32 {
+        let executable = match temporary_executable() {
+            Ok(path) => path,
+            Err(error) => {
+                eprintln!("cannot create temporary executable: {error}");
+                return 1;
+            }
+        };
+        if let Err(error) = fs::write(&executable, &output[..output_length]) {
+            eprintln!("cannot write temporary executable: {error}");
+            let _ = fs::remove_file(&executable);
+            return 1;
+        }
+
+        #[cfg(target_os = "linux")]
+        let result = Command::new(&executable).status();
+        #[cfg(target_os = "windows")]
+        let result = run_with_wsl(&executable);
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+        let result: io::Result<process::ExitStatus> = Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "the self-hosted compiler emits Linux x86-64 executables; run requires Linux or WSL",
+        ));
+
+        let status = match result {
+            Ok(status) => status.code().unwrap_or(1),
+            Err(error) => {
+                eprintln!("cannot run Linux executable: {error}");
+                1
+            }
+        };
+        let _ = fs::remove_file(executable);
+        status
+    }
+
+    #[cfg(target_os = "windows")]
+    fn run_with_wsl(executable: &Path) -> io::Result<process::ExitStatus> {
+        let path = executable.to_string_lossy();
+        let mut chars = path.chars();
+        let drive = chars
+            .next()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "empty executable path"))?;
+        if chars.next() != Some(':') {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "temporary executable path has no drive letter",
+            ));
+        }
+        let wsl_path = format!(
+            "/mnt/{}/{}",
+            drive.to_ascii_lowercase(),
+            chars
+                .as_str()
+                .trim_start_matches(['\\', '/'])
+                .replace('\\', "/")
+        );
+        Command::new("wsl.exe").arg("--exec").arg(wsl_path).status()
+    }
+
+    fn temporary_executable() -> io::Result<std::path::PathBuf> {
+        let ticks = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(io::Error::other)?
+            .as_nanos();
+        Ok(std::env::temp_dir().join(format!("anu-{}-{ticks}", process::id())))
+    }
+}

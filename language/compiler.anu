@@ -3780,45 +3780,6 @@ pub fn compile_stdin() {
     }
 }
 
-// Select a CLI operation. File access and process creation remain host services.
-pub fn cli_action(name: &[u8; 8], length: usize, argument_count: usize) -> u32 {
-    if argument_count == 0 {
-        return 0;
-    }
-    if (length == 4 && name[0] == b'h' && name[1] == b'e' && name[2] == b'l' && name[3] == b'p')
-        || (length == 6 && name[0] == b'-' && name[1] == b'-' && name[2] == b'h' && name[3] == b'e' && name[4] == b'l' && name[5] == b'p')
-        || (length == 2 && name[0] == b'-' && name[1] == b'h')
-    {
-        return 0;
-    }
-    if length == 5 && name[0] == b'c' && name[1] == b'h' && name[2] == b'e' && name[3] == b'c' && name[4] == b'k' {
-        if argument_count == 2 {
-            return 1;
-        }
-        return 4;
-    }
-    if length == 5 && name[0] == b'b' && name[1] == b'u' && name[2] == b'i' && name[3] == b'l' && name[4] == b'd' {
-        if argument_count == 3 {
-            return 2;
-        }
-        return 4;
-    }
-    if length == 3 && name[0] == b'r' && name[1] == b'u' && name[2] == b'n' {
-        if argument_count == 2 {
-            return 3;
-        }
-        return 4;
-    }
-    if argument_count == 1 {
-        return 3;
-    }
-    return 5;
-}
-
-pub fn cli_usage() {
-    println!("Anu self-hosted compiler\n\nUsage:\n  anu help\n  anu check <source.anu>\n  anu build <source.anu> <output>\n  anu run <source.anu>\n  anu <source.anu>\n\nThe compiler currently supports its documented integer core. Unsupported forms, including default rational values, are refused.");
-}
-
 fn main() {
     compile_stdin();
 }

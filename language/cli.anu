@@ -1,0 +1,99 @@
+fn cli_name_is(name: &[u8; 16], length: usize, expected: &[u8; 16], expected_length: usize) -> bool {
+    if length != expected_length {
+        return false;
+    }
+    let mut i = 0usize;
+    while i < length {
+        if name[i] != expected[i] {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+pub fn cli_action(name: &[u8; 16], length: usize, argument_count: usize) -> u32 {
+    if argument_count == 0
+        || cli_name_is(name, length, b"help            ", 4)
+        || cli_name_is(name, length, b"--help          ", 6)
+        || cli_name_is(name, length, b"-h              ", 2)
+    {
+        return 0;
+    }
+    if cli_name_is(name, length, b"--compile-stdin ", 15) {
+        return 6;
+    }
+    if cli_name_is(name, length, b"check           ", 5) {
+        if argument_count == 2 {
+            return 1;
+        }
+        return 4;
+    }
+    if cli_name_is(name, length, b"build           ", 5) {
+        if argument_count == 3 {
+            return 2;
+        }
+        return 4;
+    }
+    if cli_name_is(name, length, b"run             ", 3) {
+        if argument_count == 2 {
+            return 3;
+        }
+        return 4;
+    }
+    if argument_count == 1 {
+        return 3;
+    }
+    return 5;
+}
+
+fn cli_source_argument(name: &[u8; 16], length: usize, action: u32) -> usize {
+    if action == 3 && !cli_name_is(name, length, b"run             ", 3) {
+        return 0;
+    }
+    return 1;
+}
+
+pub fn cli_usage() {
+    println!("Anu self-hosted compiler\n\nUsage:\n  anu help\n  anu check <source.anu>\n  anu build <source.anu> <output>\n  anu run <source.anu>\n  anu <source.anu>\n\nThe compiler currently supports its documented integer core. Unsupported forms, including default rational values, are refused.");
+}
+
+pub fn cli_main(
+    name: &[u8; 16],
+    length: usize,
+    argument_count: usize,
+    check_source: fn(usize) -> i32,
+    build_source: fn(usize, usize) -> i32,
+    run_source: fn(usize) -> i32,
+    write_cli_error: fn(u32) -> i32,
+    compile_stdin: fn() -> i32,
+) -> i32 {
+    let action = cli_action(name, length, argument_count);
+    if action == 6 {
+        return compile_stdin();
+    }
+    if action == 0 {
+        cli_usage();
+        return 0;
+    }
+    if action == 4 || action == 5 {
+        return write_cli_error(action);
+    }
+
+    let source_index = cli_source_argument(name, length, action);
+    if action == 1 {
+        let status = check_source(source_index);
+        if status == 0 {
+            println!("ok");
+        }
+        return status;
+    }
+    if action == 2 {
+        return build_source(source_index, 2);
+    }
+    if action == 3 {
+        return run_source(source_index);
+    }
+    return 2;
+}
+

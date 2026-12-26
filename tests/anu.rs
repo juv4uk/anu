@@ -49,6 +49,26 @@ fn check_accepts_a_supported_integer_program() {
 }
 
 #[test]
+fn cli_module_is_accepted_by_the_self_hosted_compiler() {
+    let directory = test_directory("cli-source");
+    let module =
+        fs::read_to_string(root().join("language").join("cli.anu")).expect("read Anu CLI module");
+    let source_path = directory.join("cli.anu");
+    let source =
+        format!("{module}\nfn main() {{ let name = [0u8; 16]; cli_action(&name, 0, 0); }}\n");
+    fs::write(&source_path, source).expect("write CLI compiler fixture");
+    let output = anu(&["check", source_path.to_str().expect("UTF-8 test path")]);
+    assert!(
+        output.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "ok");
+    fs::remove_dir_all(directory).expect("remove CLI compiler fixture");
+}
+
+#[test]
 fn build_emits_a_linux_executable() {
     let directory = test_directory("build");
     let executable = directory.join("program");
