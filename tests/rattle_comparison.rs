@@ -214,6 +214,42 @@ fn result_checker_source(results: &[ProgramResult]) -> String {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
+fn anu_result_checker_contract_runs_without_rattle() {
+    let directory = temporary_directory();
+    let source_path = directory.join("arithmetic.anu");
+    fs::write(&source_path, PROGRAMS[0].1).expect("write Anu checker input");
+
+    let mut anu = Command::new(env!("CARGO_BIN_EXE_anu"));
+    anu.arg("run").arg(&source_path);
+    let output = run(&mut anu, "Anu checker input");
+    let result = ProgramResult {
+        name: "arithmetic",
+        anu: output.clone(),
+        rattle: output,
+    };
+
+    let checker_path = directory.join("rattle-checker.anu");
+    fs::write(&checker_path, result_checker_source(&[result])).expect("write Anu result checker");
+    let mut checker = Command::new(env!("CARGO_BIN_EXE_anu"));
+    checker.arg("run").arg(&checker_path);
+    let output = run(&mut checker, "Anu result checker contract");
+    assert_eq!(
+        output.stdout,
+        b"Anu Rattle result checks passed\n",
+        "unexpected Anu checker output: {}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    assert!(
+        output.stderr.is_empty(),
+        "Anu result checker wrote stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    fs::remove_dir_all(directory).expect("remove Anu checker contract directory");
+}
+
+#[test]
 fn shared_core_programs_are_accepted_by_anu() {
     let directory = temporary_directory();
 
