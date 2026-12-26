@@ -30,7 +30,7 @@ for nazva, (dobre, zle) in PROHRAMY.items():
     kod, vyvid, use = zapusk(path)
     if kod != 0 or vyvid != chekaly:
         vady += 1
-        print(f"ВАДА {nazva}: чекали {chekaly}, маємо код {kod}\n{use}")
+        print(f"FAIL {nazva}: expected output {chekaly!r}, got exit code {kod}\n{use}")
     assert tekst.count(dobre) == 1, nazva
     with tempfile.TemporaryDirectory() as tmp:
         zipsovana = os.path.join(tmp, "zipsovana.anu")
@@ -39,6 +39,6 @@ for nazva, (dobre, zle) in PROHRAMY.items():
         kod, _, use = zapusk(zipsovana)
     if kod == 0 or "assertion failed" not in use:
         vady += 1
-        print(f"ВАДА {nazva}: зіпсована програма не спинилася на обіцянці\n{use}")
-    print(f"{nazva}: перевірено {chekaly}")
+        print(f"FAIL {nazva}: mutated program did not stop at the asserted condition\n{use}")
+    print(f"PASS {nazva}: verified expected output {chekaly!r}")
 sys.exit(1 if vady else 0)
