@@ -42,9 +42,9 @@ CORE_DOCS = ("README.md", "AGENTS.md", "docs/LANGUAGE-POLICY.md")
 PYTHON = {".py"}
 LISP = {".lisp", ".scm", ".rkt", ".cl", ".el"}
 HASH = {".sh", ".bash", ".zsh", ".yml", ".yaml", ".toml", ".ini", ".cfg", ".conf", ".mk", ".service", ".gitignore"}
-C_STYLE = {".rs", ".anu", ".rt", ".w0", ".rattle", ".c", ".h", ".cc", ".cpp", ".hpp", ".js", ".jsx", ".ts", ".tsx", ".java", ".go"}
+C_STYLE = {".rs", ".anu", ".rt", ".rattle", ".c", ".h", ".cc", ".cpp", ".hpp", ".js", ".jsx", ".ts", ".tsx", ".java", ".go"}
 XML = {".xml", ".html", ".htm", ".svg"}
-EBNF = {".ebnf"}
+WIRTH = {".w0", ".ebnf"}
 
 
 def excluded(path: str) -> bool:
@@ -216,20 +216,31 @@ def xml_comments(source: str) -> list[tuple[int, str]]:
         i = end
 
 
-def ebnf_comments(source: str) -> list[tuple[int, str]]:
+def wirth_comments(source: str) -> list[tuple[int, str]]:
     out, i, line = [], 0, 1
     while i < len(source):
-        if source.startswith("(*", i):
-            end_at = source.find("*)", i + 2)
-            end = len(source) if end_at < 0 else end_at + 2
-            add_comment_lines(out, line, source[i:end])
+        if source[i] in ('"', "'"):
+            end = skip_quote(source, i, source[i])
             line += source[i:end].count("\n")
             i = end
+        elif source.startswith("(*", i):
+            first, start, depth = line, i, 1
+            i += 2
+            while i < len(source) and depth:
+                if source.startswith("(*", i):
+                    depth += 1
+                    i += 2
+                elif source.startswith("*)", i):
+                    depth -= 1
+                    i += 2
+                else:
+                    line += source[i] == "\n"
+                    i += 1
+            add_comment_lines(out, first, source[start:i])
         else:
             line += source[i] == "\n"
             i += 1
     return out
-
 
 def comments_for(path: str, source: str) -> list[tuple[int, str]]:
     suffix, name = Path(path).suffix.lower(), Path(path).name
@@ -243,8 +254,8 @@ def comments_for(path: str, source: str) -> list[tuple[int, str]]:
         return c_style_comments(source)
     if suffix in XML:
         return xml_comments(source)
-    if suffix in EBNF:
-        return ebnf_comments(source)
+    if suffix in WIRTH:
+        return wirth_comments(source)
     return []
 
 
@@ -285,6 +296,8 @@ def self_test() -> None:
     assert len(c_style_comments(rust)) == 1
     lisp = '(print "; data") ; real comment\n'
     assert len(semicolon_comments(lisp)) == 1
+    w0 = 'MODULE Demo; (* real comment *) END Demo;\n'
+    assert len(wirth_comments(w0)) == 1
     assert sibling_link_exists("[Ukrainian version](README.uk.md)", "README.uk.md")
 
 
