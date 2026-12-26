@@ -22,8 +22,9 @@ cargo test
 ```
 
 On Linux, the integration suite checks byte-for-byte parity between two native
-compiler generations. Other platforms check that the compiler source builds
-into a Linux ELF executable, which they cannot run locally. This regression
-checks reproducibility for the current source, not compiler correctness. The
-former Python differential tests and proof tools have been removed. See [Anu
-guarantees](GUARANTEES.md).
+compiler generations, then checks that the second generation compiles and runs
+a small Anu program. Other platforms check that the compiler source builds into
+a Linux ELF executable, which they cannot run locally. These regressions check
+reproducibility and a basic execution path for the current source, not full
+compiler correctness. The former Python differential tests and proof tools have
+been removed. See [Anu guarantees](GUARANTEES.md).

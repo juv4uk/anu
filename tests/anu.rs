@@ -232,6 +232,61 @@ fn self_hosted_compiler_generations_are_byte_identical() {
         generation_two.stdout.len()
     );
 
+    let generation_two_path = directory.join("compiler-generation-two");
+    fs::write(&generation_two_path, &generation_two.stdout)
+        .expect("write second compiler generation");
+    use std::os::unix::fs::PermissionsExt;
+    let mut permissions = fs::metadata(&generation_two_path)
+        .expect("read second compiler generation metadata")
+        .permissions();
+    permissions.set_mode(0o755);
+    fs::set_permissions(&generation_two_path, permissions)
+        .expect("make second compiler generation executable");
+
+    let program = b"fn main() { println!(\"self-hosted\"); }\n";
+    let mut compiler = Command::new(&generation_two_path)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("start second compiler generation");
+    compiler
+        .stdin
+        .take()
+        .expect("compiler stdin is piped")
+        .write_all(program)
+        .expect("send program to second compiler generation");
+    let compiled_program = compiler
+        .wait_with_output()
+        .expect("wait for compiled program");
+    assert!(
+        compiled_program.status.success(),
+        "generation two failed to compile a program\nstdout length: {}\nstderr: {}",
+        compiled_program.stdout.len(),
+        String::from_utf8_lossy(&compiled_program.stderr)
+    );
+    assert!(compiled_program.stdout.starts_with(b"\x7fELF"));
+
+    let executable = directory.join("self-hosted-program");
+    fs::write(&executable, compiled_program.stdout).expect("write self-hosted program");
+    let mut permissions = fs::metadata(&executable)
+        .expect("read self-hosted program metadata")
+        .permissions();
+    permissions.set_mode(0o755);
+    fs::set_permissions(&executable, permissions).expect("make self-hosted program executable");
+
+    let output = Command::new(&executable)
+        .output()
+        .expect("run self-hosted program");
+    assert!(
+        output.status.success(),
+        "self-hosted program failed\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.stdout, b"self-hosted\n");
+    assert!(output.stderr.is_empty());
+
     fs::remove_dir_all(directory).expect("remove self-host parity directory");
 }
 
