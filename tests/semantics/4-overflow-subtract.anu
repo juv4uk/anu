@@ -1,4 +1,4 @@
-// паніка: attempt to subtract with overflow
+// panic: attempt to subtract with overflow
 fn main() {
     let x = 0u32;
     let y = x - 1;

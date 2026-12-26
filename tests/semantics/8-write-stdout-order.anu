@@ -1,6 +1,6 @@
-// вивід: раз
-// вивід: AB2
-// вивід: три
+// output: раз
+// output: AB2
+// output: три
 use system::write_stdout;
 fn main() {
     println!("раз");

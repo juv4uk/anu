@@ -1,5 +1,5 @@
-// ввід: 12 30
-// вивід: 42
+// input: 12 30
+// output: 42
 use system::read_stdin;
 mod numbers;
 use numbers::number;

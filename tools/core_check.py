@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Еталонний перевірник малого ядра Rattle.
+"""Reference checker for the small Rattle core.
 
-Граматики в коді нема: її читано з hramatyka.ebnf. Понад граматику тут лише
-три правила: кожне вжите ім'я оголошене у файлі; імена модуля system зайняті;
-на верхньому рівні є fn main().
+The grammar is read from language/grammar.ebnf rather than embedded in this
+file. The checker adds only three rules: every used name must be declared in
+the file, names in the system module are reserved, and the top level must
+contain fn main().
 """
 import glob
 import os
@@ -12,7 +13,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-SYSTEM = {"system", "read_stdin", "write_stdout", "u32_from_usize", "usize_from_u32"}  # єдині двері назовні: system.anu
+SYSTEM = {"system", "read_stdin", "write_stdout", "u32_from_usize", "usize_from_u32"}  # The system module is the only interface to the outside world.
 KEYWORDS = {
     "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum", "extern",
     "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub",
@@ -29,7 +30,7 @@ TOKEN = re.compile(
     r"|(?P<sign><<=|>>=|\.\.|::|->|==|!=|<=|>=|&&|\|\||<<|>>|\+=|-=|\*=|/=|%=|&=|\|=|\^=|[-+*/%&|^!<>=.,;:(){}\[\]#])",
     re.S,
 )
-# Чого нема в ядрі і як написати інакше. Ці самі рядки йдуть і у відмови, і в опис.
+# Features outside the core and their replacements. These strings are used in diagnostics and the language description.
 HINTS = {
     "*=": (
         "пиши x = x * y;",
@@ -104,7 +105,7 @@ HINTS = {
 
 
 def t(uk, en):
-    """Мова повідомлень: англійська типово, українська за CORE_LANG=uk."""
+    """Diagnostic language: English by default, Ukrainian when CORE_LANG=uk."""
     return uk if os.environ.get("CORE_LANG") == "uk" else en
 
 
@@ -113,8 +114,8 @@ METHODS = ("методів нема: напиши процедуру і викл
 STRINGS = ("рядків-значень нема; байти бери з *b-літерала, а текст друкуй system::write_stdout з буфера [u8; 262144]",
            "there are no string values; take bytes from a *b literal and print text with system::write_stdout from a [u8; 262144] buffer")
 
-# Помилки компіляторів: (про що це, що каже rustc або Rattle, як написати правильно).
-# Перший збіг перемагає. Ті самі поради йдуть і в опис мови.
+# Compiler errors: what they mean, how rustc or Rattle reports them, and how to fix them.
+# The first matching rule wins. The same hints appear in the language description.
 ADVICE = [
     ("зміна незмінної змінної", r"twice to immutable|isn't `mut` is assigned twice",
      "щоб змінювати, оголоси: let mut x = ...;",
@@ -195,7 +196,7 @@ ARROW = re.compile(r"-->\s*[^\s:]+:(\d+):(\d+)")
 
 
 def _span(message, source):
-    """Рядок джерела, стовпець і номер рядка, на які вказує компілятор; ("", 0, 0), коли не знайдено."""
+    """Return the source line, column, and line number reported by the compiler, or ("", 0, 0) when none is found."""
     found = ARROW.search(message or "")
     if not found or not source:
         return "", 0, 0
@@ -209,7 +210,7 @@ def _span(message, source):
 
 
 def _word(line, column):
-    """Слово під стрілкою."""
+    """Return the token under the caret."""
     if not line or column < 1:
         return ""
     start = column - 1
@@ -222,7 +223,7 @@ def _word(line, column):
 
 
 def _sign_before(line, column):
-    """Найближчий знак перед словом під стрілкою (пробіли пропускаємо)."""
+    """Return the nearest non-space character before the token under the caret."""
     if not line or column < 1:
         return ""
     start = min(column - 1, len(line))
@@ -238,7 +239,7 @@ def _advice_named(title):
 
 
 def _parameter(name, source, number):
-    """Чи є ім'я параметром тієї fn, усередині якої стався рядок number."""
+    """Check whether a name is a parameter of the function containing line number."""
     if not name or number < 1:
         return False
     head = ""
@@ -253,7 +254,7 @@ def _parameter(name, source, number):
 
 def advise(message, source=""):
     line, column, number = _span(message, source)
-    # Той самий текст буває в різних випадках: розрізняємо за місцем у джерелі.
+    # The same text can occur in different cases; use the source location to tell them apart.
     if re.search(r"expected `usize`, found `u32`|expected `u32`, found `usize`", message) and _sign_before(line, column) == "[":
         return _advice_named("масив проіндексовано не usize")
     if re.search(r"isn't `mut` is assigned twice", message) and _parameter(_word(line, column), source, number):
@@ -266,7 +267,7 @@ class Outside(Exception):
 
 
 def placeholders(text, line, column):
-    """У рядку println! лише {} та {ім'я}: вирази й форматування rustc ядро не бере."""
+    """In println!, only {} and {name} are supported. The core does not support rustc expressions or formatting."""
     seen = re.sub(r"\{\{|\}\}|\\u\{[0-9a-fA-F]*\}|\\.", lambda m: "  ".ljust(len(m[0])), text)
     for found in re.finditer(r"\{[^{}]*\}?", seen):
         if not re.fullmatch(r"\{([^\W\d]\w*)?\}", found[0]):
@@ -276,13 +277,13 @@ def placeholders(text, line, column):
                 f"column {at}: only a variable name goes inside braces: write {{}} and pass the expression after the string: println!(\"{{}}\", f(x));"))
 
 
-# Слова, які Rust залишив за собою: rustc відхилив би їх пізніше й порадив r#, чого в ядрі нема.
-# gen rustc 2021 приймає, а Rattle - ні: прийнята програма мусить збиратися обома.
+# Rust reserves these words. rustc would reject them later and suggest r#, which the core does not support.
+# rustc 2021 accepts gen, but Rattle does not. A program accepted here must compile with both compilers.
 KEPT = {"try", "gen", "final", "yield"}
 
 
 def habit(tokens, at, expected=()):
-    """Звичка з Rust на місці відмови: що писати замість, або "" коли це не вона."""
+    """Return a Rust-specific replacement hint, or an empty string when the rejection is unrelated."""
     def word(i):
         return tokens[i][1] if 0 <= i < len(tokens) else ""
 
@@ -293,7 +294,7 @@ def habit(tokens, at, expected=()):
         said = t("бітових дій нема", "there are no bit operations")
         step = word(at + 1).replace("_", "")
         if text in ("<<", ">>") and re.fullmatch(r"([0-9]|[12][0-9]|3[01])(u8|u32|usize)?", step):
-            # точна заміна є лише для зсуву на відоме число
+            # An exact replacement is available only for a shift by a known amount.
             power = 2 ** int(re.match(r"[0-9]+", step)[0])
             sign = "*" if text == "<<" else "/"
             said += t(f"; замість {text} {step} пиши {sign} {power}", f"; instead of {text} {step} write {sign} {power}")
@@ -340,12 +341,12 @@ def habit(tokens, at, expected=()):
 
 def lex(text):
     tokens, position, line, start = [], 0, 1, 0
-    doc = 0  # рядок /// без того, що він описує
+    doc = 0  # A /// line that does not document a declaration.
     misplaced = lambda at: Outside(f"{at}: " + t("коментар /// пишуть перед оголошенням, а //! лише на початку файла: тут пиши //",
                                                  "a /// comment goes before an item and //! only at the top of a file: write // here"))
     while position < len(text):
         match = TOKEN.match(text, position)
-        # rustc вкладає коментарі: інакше перевірник і компілятор читали б різне
+        # rustc nests comments, so the checker and compiler would read different source.
         if text.startswith("/*", position) and (not match or match.lastgroup != "skip"):
             raise Outside(f"{line}: " + t("коментар не закрито або в ньому є ще один /*: коментарі не вкладаються",
                                           "a comment is not closed or has another /* inside: comments do not nest"))
@@ -377,16 +378,17 @@ def lex(text):
 
 
 def narrow(name):
-    """Модуль вузького числа: `mod bits_u12;`, `mod bits_i1;` - будь-яка ширина від 1 до 63 бітів.
+    """Generate a narrow-integer module such as `mod bits_u12;` or `mod bits_i1;` for widths from 1 to 63 bits.
 
-    Файла на диску нема: текст складається тут. Значення живе в найменшому вбудованому типі,
-    поле приховане, тож поза межами його не створити; кожна дія перевіряє межі.
+    No file is stored on disk; the module text is generated here. Values use the
+    smallest built-in integer type. The field is private, so invalid values
+    cannot be constructed outside the module. Every operation checks its range.
     """
     found = re.fullmatch(r"bits_([ui])([1-9]\d?)", name)
     if not found:
         return ""
     sign, bits = found[1], int(found[2])
-    if bits > 63 or bits in (8, 16, 32):  # ці ширини вбудовані
+    if bits > 63 or bits in (8, 16, 32):  # These widths are built in.
         return ""
     kind, base = f"{sign}{bits}", sign + str(next(w for w in (8, 16, 32, 64) if bits < w))
     top = 2 ** (bits - (sign == "i")) - 1
@@ -406,10 +408,11 @@ def narrow(name):
 
 
 def packed(name):
-    """Щільний масив: `mod packed_u12x8;` - 8 чисел по 12 бітів у 12 байтах.
+    """Generate a packed array module such as `mod packed_u12x8;` for eight 12-bit values in twelve bytes.
 
-    Ширина 1..57, довжина до 65536, разом не більше 64 КіБ. Звуження в ядрі нема, тож
-    байт і значення складаються з бітів порівняннями; дій у system це не потребує.
+    Widths range from 1 to 57 bits, length is at most 65536, and total storage
+    is at most 64 KiB. The core has no narrowing casts, so bytes and values are
+    assembled from bits using comparisons. No system operation is required.
     """
     found = re.fullmatch(r"packed_u([1-9]\d?)x([1-9]\d{0,4})", name)
     if not found:
@@ -419,9 +422,9 @@ def packed(name):
     if bits > 57 or count > 65536 or size > 65536:
         return ""
     kind, base = f"u{bits}x{count}", "u" + str(next(w for w in (8, 16, 32, 64) if bits <= w))
-    span = (bits + 14) // 8  # байтів, які зачіпає одне число при зсуві до 7 бітів
+    span = (bits + 14) // 8  # Number of bytes touched by one value when its bit offset is up to seven.
 
-    def split(into, width):  # u64 -> вужчий тип, біт за бітом
+    def split(into, width):  # Convert u64 to a narrower type, one bit at a time.
         return (f"fn {kind}_{into}(x: u64) -> {into} {{\n    let mut rest = x;\n    let mut out = 0{into};\n"
                 f"    let mut weight = {2 ** (width - 1)}u64;\n    let mut digit = {2 ** (width - 1)}{into};\n"
                 f"    let mut k = 0u32;\n    while k < {width}u32 {{\n        if rest >= weight {{\n"
@@ -429,7 +432,7 @@ def packed(name):
                 f"        weight = weight / 2u64;\n        digit = digit / 2{into};\n        k += 1u32;\n    }}\n"
                 f"    return out;\n}}\n")
 
-    # спільний початок get і set: перевірка, байти числа як одне u64 і вага його першого біта
+    # Shared setup for get and set: bounds check, value bytes packed into u64, and the weight of the first bit.
     load = (f"    assert!(i < {count}usize);\n    let at = i * {bits}usize / 8usize;\n"
             f"    let mut end = at + {span}usize;\n    if end > {size}usize {{\n        end = {size}usize;\n    }}\n"
             f"    let mut word = 0u64;\n    let mut k = end;\n    while k > at {{\n        k -= 1usize;\n"
@@ -455,14 +458,15 @@ def packed(name):
 
 
 def assemble(path):
-    """Текст програми разом із модулями з файлів і функція, що називає рядок його файлом.
+    """Return the program text with file-based modules and a function that maps each line to its file.
 
-    `mod numbers;` на початку рядка бере numbers.anu з теки програми, а коли там
-    нема - з lib/. Модуль дописується в кінець, тож рядки програми на місці.
+    A top-level `mod numbers;` loads numbers.anu from the program directory,
+    or from lib/ when it is not there. Modules are appended, so original line
+    numbers remain unchanged.
     """
-    with open(path, encoding="utf-8-sig") as source:  # позначку BOM пише PowerShell 5.1
+    with open(path, encoding="utf-8-sig") as source:  # PowerShell 5.1 writes the BOM marker.
         text = source.read().rstrip("\n") + "\n"
-    places = []  # (рядок тексту, з якого починається файл модуля, назва файла)
+    places = []  # (first source line, module file name)
 
     def take(match):
         name = match[1]
@@ -497,7 +501,7 @@ def assemble(path):
 
 
 def refusal(error, place):
-    """Повідомлення перевірника з назвою файла, якщо рядок із модуля."""
+    """Return a checker diagnostic with the file name when the line belongs to a module."""
     line, _, rest = str(error).partition(":")
     return t("поза ядром", "outside core") + f", {place(int(line)) if line.isdigit() else line}:{rest}"
 
@@ -543,7 +547,7 @@ def load_grammar(path=os.path.join(ROOT, "language", "grammar.ebnf")):
 
     while at < len(words):
         name = words[at]
-        at += 2  # ім'я та "="
+        at += 2  # Name and "=".
         rules[name] = choice()
         at += 1  # "."
     return rules
@@ -563,7 +567,7 @@ class Parser:
             self.expected.add(what)
 
     def match(self, node, at, records):
-        """Повертає (наступна лексема, події) або None."""
+        """Return (next token, events), or None."""
         what = node[0]
         if what == "sign":
             if self.tokens[at][1] == node[1] and self.tokens[at][0] in ("sign", "NAME"):
@@ -653,7 +657,7 @@ class Parser:
         elif not advice and "'let'" in self.expected:
             advice = t(" (тут інструкція; значення повертай через return)",
                        " (a statement is expected here (return a value with return))")
-        # вираз без return перед "}": назвати, перед чим саме його писати
+        # An expression without return before "}": say what it must precede.
         start = self.far
         while start and self.tokens[start - 1][1] not in (";", "{", "}"):
             start -= 1
@@ -677,7 +681,7 @@ class Parser:
         for at, (kind, text, line, column) in enumerate(self.tokens):
             if kind == "STRING":
                 placeholders(text, line, column)
-            # !5 rustc прийняв би й перевернув біти, а бітових дій у ядрі нема
+            # rustc would accept !5 and invert its bits, but the core has no bitwise operations.
             if text == "!" and self.tokens[at + 1][0] in ("NUMBER", "BYTE"):
                 raise Outside(f"{line}: " + t(f"стовпець {column}: ! на числі перевертає біти, а бітових дій нема; ! пиши лише перед умовою",
                                               f"column {column}: ! on a number flips bits and there are no bit operations; use ! only on a condition"))
@@ -761,9 +765,6 @@ def describe():
     out += ["", t("## Приклади (кожен працює)", "## Examples (every one works)")]
     for path in sorted(glob.glob(os.path.join(ROOT, "tests", "core", "0[1-8]-*.anu")) + glob.glob(os.path.join(ROOT, "tests", "core", "1*.anu"))):
         code = read(path)
-        if english:
-            code = (code.replace("// вивід:", "// output:").replace("// ввід:", "// input:")
-                    .replace("// перетворення лише в ширший тип", "// convert only into a wider type"))
         out += ["", "### " + os.path.basename(path), "", code]
     return "\n".join(out)
 

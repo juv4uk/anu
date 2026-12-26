@@ -38,7 +38,7 @@ fn main() {
         println!("{}", take(&mut s));
     }
 }
-// ввід: 3 10 7
-// вивід: 7
-// вивід: 10
-// вивід: 3
+// input: 3 10 7
+// output: 7
+// output: 10
+// output: 3

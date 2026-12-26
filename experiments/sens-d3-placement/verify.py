@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Звіряє placement.anu з оригіналом: sens/experiments/function-placement/place.py.
+"""Compare placement.anu with the original SENS implementation at sens/experiments/function-placement/place.py.
 
-    verify.py [шлях-до-sens]     типово - поруч із cml
+    verify.py [PATH_TO_SENS]     default: next to the Anu repository
 
-Вхід для програми береться з ратифікованого запису SENS тим самим читачем, що й в
-оригіналі. Очікуване рахує сам оригінал.
+The program input is read from the ratified SENS record with the same reader as
+the original implementation. Expected results are computed by the original.
 """
 import itertools
 import os
@@ -25,11 +25,11 @@ import place  # noqa: E402
 table, fibres, duals = place.read_d3()
 names = sorted(table)
 number = names.index
-spine = ["EMPTY", "ATOM", "CAR", "COND"]  # L5, як у place.solve_d3
+spine = ["EMPTY", "ATOM", "CAR", "COND"]  # L5, matching place.solve_d3.
 given = ([int(table[n], 2) for n in names] + [number(n) for pair in fibres.values() for n in pair]
          + [number(n) for pair in duals for n in pair] + [number(n) for n in spine] + [number("EMPTY")])
 
-# очікуване - тими самими перевірками, що в оригіналі
+# Compute expected results with the same checks as the original.
 laws = [
     lambda p: p["EMPTY"] == "000",
     lambda p: all(p[a][:2] == p[b][:2] for a, b in fibres.values()),

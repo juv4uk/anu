@@ -1,5 +1,5 @@
 // A module that owns its data: private fields, pub constant, constructor, &mut
-// вивід: cab
+// output: cab
 use system::write_stdout;
 
 mod stack {

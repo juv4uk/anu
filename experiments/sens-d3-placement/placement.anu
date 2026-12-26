@@ -1,6 +1,6 @@
-// Перебір усіх розстановок восьми функцій D3 по восьми місцях за законами,
-// перекладеними в sens/experiments/function-placement/place.py. Нічого не
-// ратифікує. Самих функцій і пар тут нема: вони приходять на вхід з запису SENS.
+// Enumerate all placements of eight D3 functions into eight slots under the rules
+// translated from sens/experiments/function-placement/place.py. This program does not
+// ratify anything. Functions and pairs are read at runtime from a SENS record.
 use system::read_stdin;
 mod numbers;
 use numbers::number;
@@ -22,18 +22,18 @@ struct Totals {
     matches_record: bool,
 }
 
-// Чи тримаються ввімкнені закони L1, L2, L4, L5.
+// Check whether the enabled laws L1, L2, L4, and L5 hold.
 fn holds(from_at: &Laws, p: &[usize; 8], enabled: [bool; 4]) -> bool {
     if enabled[0] && p[from_at.empty] != 0 {
         return false;
     }
     let mut i = 0usize;
     while i < 8 {
-        // пара має спільний двобітний префікс
+        // The pair has the same two-bit prefix.
         if enabled[1] && p[from_at.couples[i]] / 2 != p[from_at.couples[i + 1]] / 2 {
             return false;
         }
-        // двоїсті: x XOR 111, для трьох бітів це сума 7
+        // Complement the three bits: x XOR 111 is 7 - x.
         if enabled[2] && p[from_at.dual[i]] + p[from_at.dual[i + 1]] != 7 {
             return false;
         }
@@ -101,7 +101,7 @@ fn possible(s: &Totals, f: usize) -> u32 {
     return n;
 }
 
-// Друкує: кількість розстановок, функцій з єдиним місцем, чи є серед них записана.
+// Print the number of placements, the count of uniquely placed functions, and whether the recorded function appears.
 fn attempt(from_at: &Laws, enabled: [bool; 4], slots: bool) {
     let mut s = Totals {
         place: [0usize; 8],
@@ -166,12 +166,12 @@ fn main() {
     let mut input_data = [0u8; 262144];
     let n = read_stdin(&mut input_data);
     let from_at = read_laws(&input_data, n);
-    // додаємо закони по одному
+    // Add the laws one at a time.
     attempt(&from_at, [true, false, false, false], false);
     attempt(&from_at, [true, true, false, false], false);
     attempt(&from_at, [true, true, true, false], false);
     attempt(&from_at, [true, true, true, true], false);
-    // без одного закону
+    // Run without one law.
     attempt(&from_at, [false, true, true, true], false);
     attempt(&from_at, [true, false, true, true], false);
     attempt(&from_at, [true, true, false, true], false);

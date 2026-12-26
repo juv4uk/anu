@@ -1,2 +1,2 @@
 fn main() { let x = 300u32; let y = x as u8; println!("{y}"); }
-// відмова: пиши u64::from
+// refusal: пиши u64::from

@@ -13,4 +13,4 @@ fn main() {
     a[0] = 2;
     println!("{}", sum(&a));
 }
-// вивід: 42
+// output: 42

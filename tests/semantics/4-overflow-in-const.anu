@@ -1,4 +1,4 @@
-// не компілюється: computing this constant faulted | would overflow | evaluation of constant value failed
+// does not compile: computing this constant faulted | would overflow | evaluation of constant value failed
 const A: u8 = 200 + 100;
 fn main() {
     println!("{A}");

@@ -34,17 +34,17 @@ fn main() {
     drib_print(drib_new(min, min));
     drib_print(drib_new(min, 2i64));
 }
-// вивід: 1/2
-// вивід: 1/6
-// вивід: 1/18
-// вивід: 2
-// вивід: 1 2
-// вивід: -1 2
-// вивід: true
-// вивід: 1
-// вивід: true
-// вивід: false
-// вивід: 4611686018427387904
-// вивід: 0
-// вивід: 1
-// вивід: -4611686018427387904
+// output: 1/2
+// output: 1/6
+// output: 1/18
+// output: 2
+// output: 1 2
+// output: -1 2
+// output: true
+// output: 1
+// output: true
+// output: false
+// output: 4611686018427387904
+// output: 0
+// output: 1
+// output: -4611686018427387904

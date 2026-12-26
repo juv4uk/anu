@@ -11,4 +11,4 @@ fn main() {
     shift(&mut t, 5);
     println!("{} {}", t.x, t.y);
 }
-// вивід: 6 2
+// output: 6 2

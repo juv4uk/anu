@@ -1,6 +1,6 @@
-"""Скільки токенів коштують ті самі повідомлення й код українською та англійською.
+"""Compare token counts for the same diagnostics and code in Ukrainian and English.
 
-    tokens.py ТЕКА_ТОКЕНІЗАТОРА     (запускати з anu; нічого не качає)
+    tokens.py TOKENIZER_DIRECTORY     (run from the anu repository; downloads nothing)
 """
 import glob
 import os

@@ -1,4 +1,4 @@
-// паніка: attempt to add with overflow
+// panic: attempt to add with overflow
 fn main() {
     let x = 2147483647;
     let y = x + 1;

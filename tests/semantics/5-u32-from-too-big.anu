@@ -1,4 +1,4 @@
-// паніка: assertion failed
+// panic: assertion failed
 use system::u32_from_usize;
 
 fn main() {

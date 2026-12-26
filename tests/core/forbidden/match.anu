@@ -1,2 +1,2 @@
 fn main() { match 1u32 { _ => {} } }
-// відмова: if / else if
+// refusal: if / else if

@@ -15,4 +15,4 @@ fn main() {
     }
     println!("{sum} {n}");
 }
-// вивід: 120 5
+// output: 120 5

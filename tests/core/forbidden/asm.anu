@@ -1,2 +1,2 @@
 fn main() { core::arch::asm!("nop"); }
-// відмова: println!
+// refusal: println!

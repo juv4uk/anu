@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Anu: перевірити, зібрати й запустити програму.
+"""Check, build, or run an Anu program.
 
-    anu.py help | anu.py check програма.anu | anu.py програма.anu [аргументи...]
-    anu.py build програма.anu [файл]   - власним компілятором, для Linux x86-64
+    anu.py help | anu.py check program.anu | anu.py program.anu [args...]
+    anu.py build program.anu [output]   - use the self-hosted compiler on Linux x86-64
 
-Коди виходу: 0 - гаразд, 1 - поза ядром, 2 - відмова компілятора,
-інше - програму зупинено під час роботи.
+Exit codes: 0 means success, 1 means outside the language core, and 2 means
+a compiler rejection. Any other code means the program stopped at runtime.
 
-Мова не залежить від компілятора. Типовий - rustc; CORE_KOMPILIATOR=rattle
-збирає компілятором Rattle (лише Linux x86-64).
+The language does not depend on a compiler. The default is rustc.
+Set CORE_KOMPILIATOR=rattle to use Rattle (Linux x86-64 only).
 """
 import json
 import os
@@ -32,7 +32,7 @@ def read(path):
 
 
 def for_rattle(source):
-    """Rattle вимагає derive(Drop) у кожного запису; у мові цього нема, тож дописуємо тут."""
+    """Rattle requires derive(Drop) on every struct. The language does not support it, so add it here."""
     starts = [0] + [m.end() for m in re.finditer("\n", source)]
     tokens = [(text, starts[line - 1] + column - 1) for _, text, line, column in lex(source)[:-1]]
     edits = []
@@ -42,7 +42,7 @@ def for_rattle(source):
         if i and tokens[i - 1][0] == "pub":
             i, at = i - 1, tokens[i - 1][1]
         if i and tokens[i - 1][0] == "]":
-            edits.append((tokens[i - 2][1], ", Drop"))  # перед ")" у derive(...)
+            edits.append((tokens[i - 2][1], ", Drop"))  # Insert before ")" in derive(...).
         else:
             edits.append((at, "#[derive(Drop)] "))
     for at, text in reversed(edits):
@@ -51,19 +51,19 @@ def for_rattle(source):
 
 
 def adapt(source, compiler=COMPILER):
-    """Текст для компілятора. Дописане стоїть у першому рядку й у кінці: номери рядків не зсуваються."""
+    """Prepare compiler input. Added text stays on the first line and at the end, so source line numbers do not move."""
     door = read(os.path.join(ROOT, "language", "system.anu"))
     if compiler == "rattle":
         return "#![dialect(Checked)] " + for_rattle(source) + "\n" + door
     door = door.replace("    #![dialect(Rust)]\n", "")
-    # переповнення, яке rustc бачить заздалегідь, теж має зупиняти програму під час роботи
+    # A compile-time overflow must also stop the program at runtime.
     return "#![allow(warnings, arithmetic_overflow, unconditional_panic)] " + source + "\n" + door
 
 
 def build(source, folder, found=None):
-    """Повертає (шлях до програми, "") або (None, повідомлення компілятора).
+    """Return (program path, "") or (None, compiler error message).
 
-    Розібрані помилки rustc дописуються в found, коли його дано."""
+    Parsed rustc errors are appended to found when that list is supplied."""
     path = os.path.join(folder, "main.rs" if COMPILER == "rustc" else "main.rt")
     binary = os.path.join(folder, "main.exe" if os.name == "nt" else "main")
     with open(path, "w", encoding="utf-8", newline="\n") as target:
@@ -71,7 +71,7 @@ def build(source, folder, found=None):
     if COMPILER == "rustc":
         command = ["rustc", "--edition", "2021", "--crate-name", "prohrama", "-C", "overflow-checks=on", "-C", "opt-level=2", "--error-format=json", "-o", binary, path]
         if os.name == "nt":
-            command[1:1] = ["-C", "link-arg=/STACK:8388608"]  # як типовий стек Linux
+            command[1:1] = ["-C", "link-arg=/STACK:8388608"]  # Use the default Linux stack size.
         env = None
     else:
         command = ["bash", os.path.join(ROOT, "scripts", "checked.sh"), path]
@@ -89,7 +89,7 @@ def build(source, folder, found=None):
 
 
 def short(message):
-    """Без розділів help/note про бібліотеки самого компілятора: агентові вони лише шум."""
+    """Remove help and note sections about compiler internals because they add noise for agents."""
     kept, part = [], []
 
     def close():
@@ -106,8 +106,8 @@ def short(message):
     return "\n".join(kept).rstrip()
 
 
-# Помилки, на які rustc радить те, чого в ядрі нема (Box, from_fn, <'a>, PartialEq):
-# його help агент послухав би й дістав другу відмову, тож замість них - своя порада.
+# rustc may suggest features that are outside the core (Box, from_fn, <'a>, PartialEq).
+# An agent may follow that help and get a second rejection, so provide a core-specific hint instead.
 AWAY = [
     (r"has infinite size", "рекурсивних записів нема: тримай елементи в масиві й посилайся номером usize",
      "there are no recursive records: keep the items in an array and refer to them by a usize index"),
@@ -121,9 +121,9 @@ AWAY = [
 
 
 def compact(records, name, source, place):
-    """Помилки компілятора тим самим виглядом, що й відмова перевірника: місце, причина, рядок, стрілка."""
+    """Format compiler errors like checker diagnostics: location, reason, source line, and caret."""
     lines = source.split("\n")
-    prefix = len(adapt("", "rustc").split("\n")[0])  # дописане в перший рядок перед програмою
+    prefix = len(adapt("", "rustc").split("\n")[0])  # Added text on the first line before the program.
 
     def spot(line):
         if line > len(lines):
@@ -140,7 +140,7 @@ def compact(records, name, source, place):
         line, column = first["line_start"], first["column_start"] - (prefix if first["line_start"] == 1 else 0)
         said = record["message"]
         words = set(said.replace("`", "").split())
-        if first["label"] and not set(first["label"].replace("`", "").split()) <= words:  # не повторюй те саме
+        if first["label"] and not set(first["label"].replace("`", "").split()) <= words:  # Do not repeat the same information.
             said += f": {first['label']}"
         out.append(t("компілятор", "compiler") + f", {spot(line)}: " + t("стовпець", "column") + f" {column}: {said}")
         if line <= len(lines):
@@ -158,7 +158,7 @@ def compact(records, name, source, place):
 
 
 def located(err, name, source, place):
-    """Зупинку називаємо файлом і рядком програми, а не тимчасовим main.rs, і показуємо рядок."""
+    """Report a runtime stop with the program file and line, not the temporary main.rs path."""
     last = source.count("\n") + 1
     shown = []
 
@@ -170,41 +170,41 @@ def located(err, name, source, place):
         return f"panicked at {name}, {spot}:" if spot.startswith(t("рядок", "line")) else f"panicked at {spot}:"
 
     err = re.sub(r"panicked at .*?main\.r[st]:(\d+):\d+:", where, err)
-    err = re.sub(r"(?m)^thread '.*?' (?:\(\d+\) )?(?=panicked at )", "", err)  # ім'я й номер нитки - шум
+    err = re.sub(r"(?m)^thread '.*?' (?:\(\d+\) )?(?=panicked at )", "", err)  # The thread name and number are noise.
     err = re.sub(r"(?m)^note: run with `RUST_BACKTRACE.*\n?", "", err).lstrip("\n")
     return err.rstrip("\n") + f"\n    {shown[0]}\n" if shown else err
 
 
 def explain(code, err):
-    """Вичерпаний стек і хибне твердження компілятори називають по-різному чи мовчать - тут однаково."""
+    """Normalize stack exhaustion and failed assertions because compilers report them differently or stay silent."""
     if "has overflowed its stack" in err or code in (-5, -11, 0xC00000FD):
         err += "panicked: " + t("стек вичерпано (надто глибока рекурсія або завеликий масив)",
                               "stack exhausted (recursion too deep or array too big)") + "\n"
     elif COMPILER == "rattle" and code == -4 and "panicked" not in err:
-        err += "panicked: assertion failed\n"  # SIGILL без слів: так Rattle зупиняє на assert!
+        err += "panicked: assertion failed\n"  # Rattle uses SIGILL without a message when assert! fails.
     return err
 
 
 def run(binary, stdin=None, arguments=(), timeout=None):
-    """(код, stdout, stderr)."""
+    """Return (exit code, stdout, stderr)."""
     done = subprocess.run([binary, *arguments], input=stdin, capture_output=True, timeout=timeout)
     return done.returncode, done.stdout, explain(done.returncode, done.stderr.decode("utf-8", "replace"))
 
 
 def pointed(error, source):
-    """Рядок програми й стрілка під стовпцем: агентові не треба перечитувати файл."""
+    """Show the source line and a caret at the column so the agent does not need to reopen the file."""
     found = re.match(r"(\d+): \D*?(\d+):", str(error))
     if not found:
         return ""
     line = source.split("\n")[int(found[1]) - 1]
-    if not line.strip():  # порожній файл: показувати нічого
+    if not line.strip():  # An empty file has no source line to show.
         return ""
     before = "".join(c if c == "\t" else " " for c in line[: int(found[2]) - 1])
     return f"\n    {line}\n    {before}^"
 
 
 def build_own(source, folder, target):
-    """Зібрати compiler.anu (компілятором Rust) і ним - програму в файл target."""
+    """Build compiler.anu with Rust, then use it to build the program at target."""
     compiler, message = build(read(os.path.join(ROOT, "language", "compiler.anu")), folder)
     if not compiler:
         return message
@@ -250,7 +250,7 @@ def main():
         found = []
         binary, message = build(source, folder, found)
         if not binary:
-            # рядки модулів називаємо їхнім файлом
+            # Use the module file name in diagnostics.
             print(compact(found, os.path.basename(program), source, place) or re.sub(r"main\.r[st]:(\d+)", lambda m: place(int(m[1])).replace(t(", рядок ", ", line "), ":").replace(t("рядок ", "line "), t("рядок:", "line:")), short(message)), file=sys.stderr)
             if advise(message, source):
                 print(t("порада: ", "advice: ") + advise(message, source), file=sys.stderr)
@@ -259,7 +259,7 @@ def main():
             print("ok")
             return
         if own:
-            # типи щойно перевірив rustc чи Rattle: compiler.anu їх не перевіряє
+            # rustc or Rattle has just checked types; compiler.anu does not check them.
             target = arguments[1] if len(arguments) > 1 else os.path.splitext(program)[0]
             own_folder = os.path.join(folder, "own")
             os.mkdir(own_folder)

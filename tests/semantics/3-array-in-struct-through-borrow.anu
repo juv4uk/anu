@@ -1,4 +1,4 @@
-// вивід: 2 2
+// output: 2 2
 struct S {
     d: [u32; 4],
     v: usize,

@@ -1,5 +1,5 @@
-// вивід: 7
-// вивід: 4294967295
+// output: 7
+// output: 4294967295
 use system::u32_from_usize;
 use system::usize_from_u32;
 

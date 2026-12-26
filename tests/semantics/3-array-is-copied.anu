@@ -1,4 +1,4 @@
-// вивід: 1 9
+// output: 1 9
 fn main() {
     let a = [1u32, 2, 3];
     let mut b = a;

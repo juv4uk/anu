@@ -1,4 +1,4 @@
-// вивід: false true
+// output: false true
 fn g() -> bool {
     println!("викликано");
     return true;

@@ -7,4 +7,4 @@ use geometry::area;
 fn main() {
     println!("{}", area(6, 7));
 }
-// вивід: 42
+// output: 42

@@ -3,4 +3,4 @@ fn main() {
     x *= 3;
     println!("{x}");
 }
-// відмова: пиши x = x * y
+// refusal: пиши x = x * y

@@ -1,2 +1,2 @@
 fn main() { let v = vec![1u32]; }
-// відмова: println!
+// refusal: println!

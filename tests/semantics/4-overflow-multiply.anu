@@ -1,4 +1,4 @@
-// паніка: attempt to multiply with overflow
+// panic: attempt to multiply with overflow
 fn main() {
     let x = 100000u32;
     let y = x * x;

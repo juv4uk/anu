@@ -1,4 +1,4 @@
-// вивід: 2
+// output: 2
 fn greater(x: &mut u32) {
     *x += 1;
 }

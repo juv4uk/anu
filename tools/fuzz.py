@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 # This utility lives under tools/ with the other Anu development helpers.
-"""Випадкові програми ядра проти незалежного обчислення в Python.
+"""Generate random core programs and compare them with an independent Python evaluator.
 
-    fuzz.py [кількість] [зерно]
+    fuzz.py [count] [seed]
 
-Генератор будує програму й водночас знає, що вона мусить надрукувати і на якій
-дії зупинитися. Розбіжність означає помилку компілятора (або цього файла).
-Ручні тести перевіряють те, про що ми здогадалися; цей - решту.
+The generator builds a program and records its expected output and expected
+runtime stop. A mismatch indicates a compiler bug or a bug in this test tool.
+Manual tests cover known cases; fuzzing explores the remaining cases.
 """
 import os
 import random
@@ -19,7 +19,7 @@ sys.path.insert(0, HERE)
 import core  # noqa: E402
 from core_check import Outside, Parser  # noqa: E402
 TYPES = {f"{s}{w}": (s == "i", w) for s in "ui" for w in (8, 16, 32, 64)}
-# T::from(S): S вужчий і вміщується цілком
+# T::from(S): S is narrower and fits completely.
 WIDER = {t: [s for s, (ss, sw) in TYPES.items()
              if sw < w and (ss == signed or (signed and not ss))] for t, (signed, w) in TYPES.items()}
 
@@ -51,7 +51,7 @@ def arith(op, a, b, t):
     if b == 0:
         raise Panic("attempt to divide by zero" if op == "/" else
                     "attempt to calculate the remainder with a divisor of zero")
-    quotient = abs(a) // abs(b) * (1 if (a < 0) == (b < 0) else -1)  # до нуля, не вниз
+    quotient = abs(a) // abs(b) * (1 if (a < 0) == (b < 0) else -1)  # Truncate toward zero, not toward negative infinity.
     fit(quotient, t, name)
     return quotient if op == "/" else a - b * quotient
 
@@ -63,7 +63,7 @@ class Gen:
         self.array_type = self.rng.choice(list(TYPES))
         self.length = self.rng.randint(2, 5)
         self.fields = {f"f{i}": self.rng.choice(list(TYPES)) for i in range(self.rng.randint(2, 3))}
-        self.pure, self.mutators = {}, {}  # процедури: f(x, y) -> T і m(&mut S, x)
+        self.pure, self.mutators = {}, {}  # Functions: f(x, y) -> T and m(&mut S, x).
         self.items = []
         for i in range(self.rng.randint(1, 3)):
             t = self.rng.choice(list(TYPES))
@@ -80,7 +80,7 @@ class Gen:
         self.vars.update({f"s.{f}": t for f, t in self.fields.items()})
 
     def body(self, inner, t):
-        """Вираз усередині процедури: видно лише її параметри."""
+        """Return an expression inside a function, where only its parameters are visible."""
         outer, self.vars, self.inside = self.vars, inner, True
         result = self.expr(t, 0)
         self.vars, self.inside = outer, False
@@ -95,7 +95,7 @@ class Gen:
             value = self.rng.choice([low, high, high - 1, high // 2, low + 1])
         else:
             value = self.rng.randint(low, high)
-        if value < 0:  # саме число без знаку мусить уміщатися в тип
+        if value < 0:  # The unsigned magnitude itself must fit the type.
             value = max(value, -high)
         return (f"{value}{t}" if value >= 0 else f"(0{t} - {-value}{t})"), ("lit", value)
 
@@ -127,7 +127,7 @@ class Gen:
         if choice < 0.57 and TYPES[t][0] and same:
             name = self.rng.choice(same)
             return f"(-{name})", ("neg", ("var", name), t)
-        # віднімання в типах без знаку й множення найчастіше переповнюють
+        # Subtraction on unsigned types and multiplication are common overflow cases.
         op = self.rng.choice("+++++---*//%%" if TYPES[t][0] else "++++++-*//%%")
         left, l = self.expr(t, depth + 1)
         right, r = self.expr(t, depth + 1)
@@ -159,12 +159,12 @@ class Gen:
                 call = self.rng.choice(list(self.mutators))
                 field, ft, body = self.mutators[call]
                 source, node = self.expr(ft, 1)
-                # аргумент обчислюється заздалегідь: поки s позичений, читати його не можна
+                # Arguments are evaluated first; s cannot be read while it is borrowed.
                 temp = f"t{self.rng.randrange(10**6)}"
                 text += [f"let {temp} = {source};", f"{call}(&mut s, {temp});"]
                 nodes.append(("mutate", field, list(self.fields), body, node))
             elif kind < 0.52:
-                # копія запису: її зміна не чіпає оригінал
+                # A copied struct can change without affecting the original.
                 field = self.rng.choice(list(self.fields))
                 source, node = self.expr(self.fields[field], 1)
                 copy = f"c{self.rng.randrange(10**6)}"
@@ -281,7 +281,7 @@ def execute(nodes, env, array, out):
 
 
 def one(seed):
-    """None, якщо все збіглося; інакше опис розбіжності."""
+    """Return None when the result matches, or a description of the mismatch."""
     source, out, panic = Gen(seed).program()
     with tempfile.TemporaryDirectory() as folder:
         try:

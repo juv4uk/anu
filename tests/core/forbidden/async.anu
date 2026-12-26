@@ -1,2 +1,2 @@
 async fn f() {} fn main() {}
-// відмова: async у ядрі нема
+// refusal: async у ядрі нема

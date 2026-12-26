@@ -1,10 +1,10 @@
-// Перевірник малого ядра, написаний самим ядром. Та сама граматика, що й у core_check.py.
-// Відповідь англійською: "accepted" або "outside core, line N: column M: причина".
-// Підказки - ті самі, що в еталоні; testy.py звіряє їх.
+// Checker for the small core, written in the core itself. It uses the same grammar as core_check.py.
+// Output is English: "accepted" or "outside core, line N: column M: reason".
+// Hints must match the reference checker; testy.py compares them.
 use system::read_stdin;
 use system::write_stdout;
 
-// Ключові слова й службові імена через пробіл; номер слова - його порядковий номер.
+// Keywords and reserved names are space-separated; each word's index is its token number.
 const WORDS: [u8; 406] = *b"as async await break const continue crate dyn else enum extern false fn for if impl in let loop match mod move mut pub ref return self Self static struct super trait true type union unsafe use where while dialect Checked derive Clone Copy Drop println system read_stdin i8 i16 i32 i64 isize u8 u16 u32 u64 usize bool from main write_stdout assert macro_rules ensures requires u32_from_usize usize_from_u32 ";
 const KEYWORD_COUNT: u32 = 39;
 
@@ -101,14 +101,14 @@ struct R {
     used_count: usize,
     depth: u32,
     has_main: bool,
-    // Де й чому спинилися: лексема відмови, байт незрозумілого знака, чого чекали.
+    // Where and why parsing stopped: rejected token, byte of the unknown character, and expected token.
     de: usize,
     place: usize,
     unknown_byte: bool,
     expected: u32,
     at_start: bool,
     not_statement: bool,
-    // Рядок ///, який ще не дістав свого оголошення (0 - нема).
+    // A /// comment that has not yet been attached to a declaration (0 means none).
     doc: u32,
 }
 
@@ -128,12 +128,12 @@ fn is_blank(c: u8) -> bool {
     return c == b' ' || (c >= b'\t' && c <= b'\r');
 }
 
-// Код лексеми з двох знаків: так їх пакує sign_code.
+// Code for a two-character token, packed in the same way as sign_code.
 fn pair(a: u8, b: u8) -> u32 {
     return u32::from(a) + u32::from(b) * 256;
 }
 
-// Довжина літерала байта b'x' з місця i, або 0, якщо там не він.
+// Length of a byte literal b'x' at position i, or 0 when no literal starts there.
 fn byte_literal(r: &R, i: usize) -> usize {
     if i + 3 >= r.n || r.t[i] != b'b' || r.t[i + 1] != b'\'' {
         return 0;
@@ -182,7 +182,7 @@ fn word_number(r: &R, from_at: usize, length: usize) -> u32 {
 }
 
 fn add_token(r: &mut R, kind: u8, code: u32, from_at: usize, end: usize, line: u32) {
-    // Коментар /// мусить стояти перед оголошенням: якщо за ним "}", він не на місці.
+    // A /// comment must precede a declaration; a following "}" means it is misplaced.
     if r.error_line == 0 && r.doc != 0 {
         if kind == SIGN && code == RBRACE {
             r.error_line = r.doc;
@@ -250,7 +250,7 @@ fn tokenize(r: &mut R) {
             }
             i += 1;
         } else if c == b'/' && next_byte == b'/' {
-            // //! лише на початку файла, /// лише перед оголошенням
+            // //! is allowed only at the start of a file; /// must precede a declaration.
             if i + 2 < r.n && r.t[i + 2] == b'!' && r.k > 0 {
                 if r.error_line == 0 {
                     r.error_line = line;
@@ -265,7 +265,7 @@ fn tokenize(r: &mut R) {
         } else if c == b'/' && next_byte == b'*' {
             i += 2;
             while i + 1 < r.n && !(r.t[i] == b'*' && r.t[i + 1] == b'/') {
-                // коментарі не вкладаються
+                // Comments cannot be nested.
                 if r.t[i] == b'/' && r.t[i + 1] == b'*' {
                     r.error_line = line;
                     r.reason = 1;
@@ -293,7 +293,7 @@ fn tokenize(r: &mut R) {
             while i < r.n && r.t[i] != b'"' {
                 if r.t[i] == b'\\' {
                     i += 1;
-                    // рядок не переносять знаком \
+                    // A string literal cannot continue after a backslash.
                     if i < r.n && (r.t[i] == b'\n' || r.t[i] == b'\r') {
                         r.error_line = first;
                         r.reason = 1;
@@ -521,7 +521,7 @@ fn program(r: &mut R) {
     while r.error_line == 0 && r.kind[r.at] != END {
         item(r);
     }
-    // ! перед числом rustc прийняв би й перевернув біти, а бітових дій у ядрі нема.
+    // rustc would accept ! before a number and invert its bits, but the core has no bitwise operations.
     let mut b = 0usize;
     while r.error_line == 0 && b < r.k {
         if r.kind[b] == SIGN && r.code[b] == BANG && r.kind[b + 1] == NUMBER {
@@ -660,7 +660,7 @@ fn suffixes(r: &mut R) {
     }
 }
 
-// Інструкція з імені: або виклик, або присвоєння в змінну, поле чи елемент.
+// After a name, expect a call or an assignment to a variable, field, or array element.
 fn statement(r: &mut R) {
     let star = eat(r, STAR);
     path(r);
@@ -853,7 +853,7 @@ fn primary(r: &mut R, records: bool) {
     }
 }
 
-// Стовпець рахується в знаках, а не в байтах: продовження знака UTF-8 не лічиться.
+// Columns count Unicode characters, not bytes; UTF-8 continuation bytes do not count.
 fn column(r: &R, i: usize) -> u32 {
     let mut j = i;
     let mut s = 1u32;
@@ -866,7 +866,7 @@ fn column(r: &R, i: usize) -> u32 {
     return s;
 }
 
-// Окремим рядком те, на чому спинилися: println! не друкує байтів тексту.
+// Print the stopping token on its own line; println! does not print text bytes.
 fn print_slice(r: &R, from_at: usize, length: usize) {
     if length == 0 {
         println!("end of file");
@@ -882,7 +882,7 @@ fn print_slice(r: &R, from_at: usize, length: usize) {
     write_stdout(&v, i + 1);
 }
 
-// Лексема з кодом c (знак) на місці i.
+// Token with code c (character) at position i.
 fn sign_at(r: &R, i: usize, c: u32) -> bool {
     if i >= r.k {
         return false;
@@ -890,7 +890,7 @@ fn sign_at(r: &R, i: usize, c: u32) -> bool {
     return r.kind[i] == SIGN && r.code[i] == c;
 }
 
-// Зсув на відоме число: 2 ** n, або 0, якщо число не підходить під ([0-9]|[12][0-9]|3[01])(u8|u32|usize)?.
+// Shift by a known amount: 2 ** n, or 0 when the number does not match ([0-9]|[12][0-9]|3[01])(u8|u32|usize)?.
 fn shift_step(r: &R, at: usize) -> u32 {
     if r.kind[at] != NUMBER {
         return 0;
@@ -947,7 +947,7 @@ fn shift_step(r: &R, at: usize) -> u32 {
     return value + 1u32;
 }
 
-// Суфікс числа зсуву: 0 - нема, 1 - u8, 2 - u32, 3 - usize.
+// Shift amount suffix: 0 means none, 1 means u8, 2 means u32, and 3 means usize.
 fn step_suffix(r: &R, at: usize) -> u32 {
     let mut v = [0u8; 32];
     let mut m = 0usize;
@@ -971,7 +971,7 @@ fn step_suffix(r: &R, at: usize) -> u32 {
     return 0u32;
 }
 
-// Звички з Rust на місці відмови: ті самі слова, що habit() еталона.
+// Rust-specific rejection patterns use the same wording as the reference habit() function.
 fn habit_hint(r: &R, n: u32, s: u32) -> bool {
     let at = r.de;
     let k = r.code[at];
@@ -1071,7 +1071,7 @@ fn habit_hint(r: &R, n: u32, s: u32) -> bool {
             return true;
         }
     }
-    // 0x10, 0o7, 0b1: числа лише десяткові
+    // 0x10, 0o7, 0b1: only decimal integers are supported.
     if at > 0 && before_kind == NUMBER && kind == NAME {
         let ps = r.start[at - 1];
         if r.span[at - 1] == 1 && r.t[ps] == b'0' {
@@ -1082,7 +1082,7 @@ fn habit_hint(r: &R, n: u32, s: u32) -> bool {
             }
         }
     }
-    // дроби: 1.5
+    // Fractions: 1.5.
     if kind == SIGN && k == DOT && before_kind == NUMBER {
         println!("outside core, line {n}: column {s}: there are no fractions: count in integers");
         return true;
@@ -1091,7 +1091,7 @@ fn habit_hint(r: &R, n: u32, s: u32) -> bool {
         println!("outside core, line {n}: column {s}: there are no fractions: count in integers");
         return true;
     }
-    // зрізи: .. або &a[..]
+    // Slices: .. or &a[..].
     if kind == SIGN && k == DOT_DOT {
         println!("outside core, line {n}: column {s}: there are no slices: pass &[T; N] and the length n");
         return true;
@@ -1100,12 +1100,12 @@ fn habit_hint(r: &R, n: u32, s: u32) -> bool {
         println!("outside core, line {n}: column {s}: there are no slices: pass &[T; N] and the length n");
         return true;
     }
-    // if після =
+    // An if expression after =.
     if kind == NAME && k == W_IF && before_kind == SIGN && before == EQUALS {
         println!("outside core, line {n}: column {s}: if gives no value: write let mut x = ...; and assign inside if");
         return true;
     }
-    // let без значення
+    // A let binding without a value.
     if kind == SIGN && k == SEMI {
         let mut start = 0usize;
         if at > 5 {
@@ -1128,22 +1128,22 @@ fn habit_hint(r: &R, n: u32, s: u32) -> bool {
             return true;
         }
     }
-    // узагальнення: fn f<T>
+    // Generics: fn f<T>.
     if kind == SIGN && k == 60 && at >= 2 && r.kind[at - 2] == NAME && r.code[at - 2] == W_FN {
         println!("outside core, line {n}: column {s}: there are no generics: write the function for one type");
         return true;
     }
-    // println!() без рядка
+    // println!() without a string literal.
     if kind == SIGN && k == RPAREN && at >= 3 && sign_at(r, at - 1, LPAREN) && r.kind[at - 3] == NAME && r.code[at - 3] == W_PRINTLN {
         println!("outside core, line {n}: column {s}: println! always takes a string: println!(\"\")");
         return true;
     }
-    // поле запису без значення: S { a, b: 1 } або S { a }
+    // A struct field without a value: S { a, b: 1 } or S { a }.
     if at > 1 && before_kind == NAME && kind == SIGN && ((k == COMMA && (sign_at(r, at - 2, LBRACE) || sign_at(r, at - 2, COMMA))) || (k == RBRACE && (sign_at(r, at - 2, COMMA) || (r.expected == COLON && sign_at(r, at - 2, LBRACE))))) {
         println!("outside core, line {n}: column {s}: write a struct field with its value: S {{ a: a }}");
         return true;
     }
-    // кортеж: кома в дужках, перед якими не ім'я
+    // Tuple syntax: a comma in parentheses that are not preceded by a name.
     if kind == SIGN && k == COMMA {
         let mut depth = 0i64;
         let mut i = at;
@@ -1167,7 +1167,7 @@ fn habit_hint(r: &R, n: u32, s: u32) -> bool {
     return false;
 }
 
-// Чого нема в ядрі і як написати інакше: тими самими словами, що HINTS еталона.
+// Features outside the core and their replacements, using the same wording as the reference HINTS.
 fn print_hint(r: &R, n: u32, s: u32) -> bool {
     if habit_hint(r, n, s) {
         return true;
@@ -1245,7 +1245,7 @@ fn print_hint(r: &R, n: u32, s: u32) -> bool {
     return true;
 }
 
-// Відмова без особливої підказки: що тут очікувалося і що стоїть натомість.
+// A rejection without a specific hint: what was expected and what appeared instead.
 fn report_general(r: &R, n: u32, s: u32) {
     let c = r.expected;
     if r.reason == 3 {
@@ -1273,7 +1273,7 @@ fn report_general(r: &R, n: u32, s: u32) {
     print_slice(r, r.start[r.de], r.span[r.de]);
 }
 
-// Відмова на лексемі r.de; порядок підказок той самий, що в еталона.
+// Reject at token r.de; keep the same hint order as the reference checker.
 fn at_token(r: &R, n: u32) {
     let at = r.de;
     let s = column(r, r.start[at]);

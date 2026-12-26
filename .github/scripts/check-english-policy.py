@@ -71,6 +71,17 @@ HASH = {".sh", ".bash", ".zsh", ".yml", ".yaml", ".toml", ".ini", ".cfg", ".conf
 C_STYLE = {".rs", ".anu", ".rt", ".rattle", ".c", ".h", ".cc", ".cpp", ".hpp", ".js", ".jsx", ".ts", ".tsx", ".java", ".go"}
 XML = {".xml", ".html", ".htm", ".svg"}
 WIRTH = {".w0", ".ebnf"}
+TEST_ANNOTATION = re.compile(r"^// (?:output|input|panic|does not compile|refusal|hint):")
+
+def comment_for_policy(path: str, comment: str) -> str:
+    # These English prefixes introduce expected test data, which may be Ukrainian.
+    is_test_source = path.startswith("tests/") and path.endswith(".anu")
+    is_exhaustive_example = path.startswith("experiments/exhaustive-checking/") and path.endswith(".anu")
+    if is_test_source or is_exhaustive_example:
+        match = TEST_ANNOTATION.match(comment)
+        if match:
+            return match.group(0)
+    return comment
 
 
 def excluded(path: str) -> bool:
@@ -324,6 +335,8 @@ def self_test() -> None:
     assert len(semicolon_comments(lisp)) == 1
     w0 = 'MODULE Demo; (* real comment *) END Demo;\n'
     assert len(wirth_comments(w0)) == 1
+    assert comment_for_policy("tests/core/example.anu", "// output: Ukrainian text") == "// output:"
+    assert comment_for_policy("tools/core.py", "// output: Ukrainian text") == "// output: Ukrainian text"
     assert sibling_link_exists("[Ukrainian version](README.uk.md)", "README.uk.md")
 
 
@@ -401,10 +414,11 @@ def main() -> int:
         for number, comment in comments_for(path, source):
             if number not in changed:
                 continue
-            if CYRILLIC.search(comment):
+            checked_comment = comment_for_policy(path, comment)
+            if CYRILLIC.search(checked_comment):
                 errors.append(f"{path}:{number}: non-English source comment; rewrite it in simple English.")
             else:
-                tokens = sorted(set(WORD.findall(comment.lower())) & TRANSLITERATED)
+                tokens = sorted(set(WORD.findall(checked_comment.lower())) & TRANSLITERATED)
                 if tokens:
                     errors.append(
                         f"{path}:{number}: transliterated Ukrainian comment token(s) "

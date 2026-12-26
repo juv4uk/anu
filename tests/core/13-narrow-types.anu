@@ -1,6 +1,6 @@
 // Numbers of any width, 1..63 bits: mod bits_uN; or mod bits_iN; (8, 16, 32 are built in)
-// вивід: 4095
-// вивід: -1
+// output: 4095
+// output: -1
 mod bits_u12;
 mod bits_i1;
 

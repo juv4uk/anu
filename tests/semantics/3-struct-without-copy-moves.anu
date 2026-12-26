@@ -1,4 +1,4 @@
-// не компілюється: may have been moved | borrow of moved value | use of moved value
+// does not compile: may have been moved | borrow of moved value | use of moved value
 struct S {
     a: u32,
 }

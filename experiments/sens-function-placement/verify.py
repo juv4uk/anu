@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Звіряє placer.anu з оригіналом: sens/experiments/function-placement/placer_top.py.
+"""Compare placer.anu with the original SENS implementation at sens/experiments/function-placement/placer_top.py.
 
-    verify.py [шлях-до-sens]     типово - поруч із cml
+    verify.py [PATH_TO_SENS]     default: next to the Anu repository
 
-Читання lib/*.lisp лишається оригіналу; програма ядра дістає числа й розставляє.
+The original implementation reads lib/*.lisp. The core program receives the
+numeric input and computes the placements.
 """
 import collections
 import contextlib

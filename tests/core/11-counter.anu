@@ -1,6 +1,6 @@
 // Counts lines, words and bytes of the input
-// ввід: one two  three
-// вивід: lines: 1, words: 3, bytes: 14
+// input: one two  three
+// output: lines: 1, words: 3, bytes: 14
 use system::read_stdin;
 
 fn is_space(c: u8) -> bool {

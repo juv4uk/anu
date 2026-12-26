@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Тести малого ядра.
+"""Tests for the small language core.
 
-    testy.py --forma      лише перевірник (без компілятора): приклади, відмови з причиною, --opys
-    testy.py              те саме і запуск: твердження ZVIT.md (tests/semantics/), приклади, звірка перевірників.
-                          Компілятор - CORE_KOMPILIATOR (rustc типово, або rattle).
+    testy.py --forma      run the checker only (no compiler): examples, expected refusals, and --opys
+    testy.py              do the same and run programs: semantic assertions, examples, and checker comparison
+                          CORE_KOMPILIATOR selects the compiler (rustc by default, or Rattle).
 
-Очікуване записане в самих програмах рядками `// вивід:`, `// паніка:`,
-`// не компілюється:`, `// ввід:`, `// відмова:`.
+Expected results are stored in source comments:
+`// output:`, `// panic:`, `// does not compile:`, `// input:`, and `// refusal:`.
 """
 import glob
 import os
@@ -26,7 +26,7 @@ import prove  # noqa: E402
 import counterexample as counterexample_module  # noqa: E402
 from core_check import HINTS, Outside, Parser, advise, assemble, t  # noqa: E402
 
-# Очікуване в програмах записане українською; англійські повідомлення перевіряються окремо.
+# Some expected program output is Ukrainian test data; English diagnostics are tested separately.
 os.environ["CORE_LANG"] = "uk"
 
 
@@ -62,7 +62,7 @@ def check(path):
 
 
 def witnesses():
-    """Свідок вимог: порожні вимоги не мусять ставати доказом (ADR-008)."""
+    """Find a witness for requirements so contradictory requirements cannot count as a proof (ADR-008)."""
     u = {"x": "u32", "y": "u32", "a": "[u32;4]"}
     cases = [(["x < 1", "1 < x"], None), (["x < 1"], {"x": 0}), (["x > 98 && x < 100"], {"x": 99}),
              (["x < y", "y < 2"], {"x": 0, "y": 1}), (["x + 10 < 5"], None), (["x > 4294967295"], None),
@@ -80,7 +80,7 @@ def witnesses():
 
 
 def counterexample():
-    """Контрприклад із журналу Rattle мусить читатися одним рядком (ADR-008)."""
+    """A counterexample from the Rattle log must be parsed as one line (ADR-008)."""
     log = "\n".join([
         "error: `dilyty` has goals that its tactic doesn't prove",
         " --> nema/lib.rt:4:1",
@@ -96,7 +96,7 @@ def counterexample():
 
 
 def compiler_fuzz_generator():
-    """Старий fuzz seed не повинен повертати неоголошене виведення bool чи ім'я i1."""
+    """A fixed fuzz seed must not generate an inferred bool initializer or the obsolete i1 name."""
     generated = "\n".join(compiler_fuzz.Program(seed).text() for seed in range(2026, 2086))
     untyped_bool = re.findall(r"(?m)^\s*let mut v\d+ = ", generated)
     typed_bool = re.findall(r"(?m)^\s*let mut v\d+: bool = ", generated)
@@ -121,14 +121,14 @@ def forma():
         result = check(path)
         report("форма " + rel(path), result.stderr.decode().strip() if result.returncode else "")
     for path in sorted(glob.glob(os.path.join(ROOT, "tests", "core", "forbidden", "*.anu"))):
-        result, why = check(path), marks(read(path), "відмова")
+        result, why = check(path), marks(read(path), "refusal")
         said = result.stderr.decode().strip()
         problem = "" if result.returncode == 1 and why and why[0] in said else f"чекали відмову «{why}», а маємо: {said!r}"
         report("відмова " + rel(path), problem)
     described = run([sys.executable, os.path.join(HERE, "core_check.py"), "--opys"]).stdout.decode().replace("\r\n", "\n")
     grammar = read(os.path.join(ROOT, "language", "grammar.ebnf")).rstrip()
     grammar = re.sub(r"\A\(\*.*?\*\)\s*", "", grammar, flags=re.S).strip()
-    # Ті самі приклади, що їх перелічує --opys: 01-08 і всі 1x, разом із новими.
+    # Use the same examples as --opys: 01-08 and all 1x files, plus newer examples.
     examples = glob.glob(os.path.join(ROOT, "tests", "core", "0[1-8]-*.anu")) + glob.glob(os.path.join(ROOT, "tests", "core", "1*.anu"))
     report_titles = [
         read(os.path.join(ROOT, "docs", "reference", name)).splitlines()[0]
@@ -144,7 +144,7 @@ def forma():
 
 
 def command():
-    """Команда anu: check не запускає, відмова показує рядок і стрілку."""
+    """The anu check command must not run the program; a rejection must show the source line and caret."""
     anu = os.path.join(ROOT, "anu.py")
     with tempfile.TemporaryDirectory() as folder:
         for name, program, code, part in (
@@ -160,7 +160,7 @@ def command():
             done = run([sys.executable, anu, "check", path])
             said = (done.stdout + done.stderr).decode("utf-8", "replace").replace("\r\n", "\n")
             if code == 2 and core.COMPILER != "rustc":
-                part = "u32"  # Rattle пише свої помилки по-своєму; короткий вигляд є лише з rustc
+                part = "u32"  # Rattle formats errors differently; the compact format is available only with rustc.
             good = done.returncode == code and part in said and "run\n" not in said
             report("anu " + name, "" if good else f"код {done.returncode}: {said[:300]!r}")
         with open(path, "w", encoding="utf-8", newline="\n") as target:
@@ -169,10 +169,10 @@ def command():
         said = done.stderr.decode("utf-8", "replace").replace("\r\n", "\n")
         good = (done.returncode != 0 and said.startswith("panicked at p.anu, ") and said.endswith("\n    assert!(x > 1);\n")
                 and "thread" not in said)
-        if core.COMPILER != "rustc":  # Rattle зупиняє на assert! без слів і без місця
+        if core.COMPILER != "rustc":  # Rattle stops on assert! without a message or source location.
             good = done.returncode != 0 and said == "panicked: assertion failed\n"
         report("anu зупинка показує причину й рядок", "" if good else repr(said[:300]))
-        # біда ще до коду: пояснення одним рядком, без сліду Python
+        # Errors before compilation must be one line, with no Python traceback.
         for name, content, code, part in (
                 ("нема файла", None, 1, "нема такого файла"),
                 ("не UTF-8", b"fn main() { } // \xef\xf0\n", 1, "не в UTF-8"),
@@ -191,12 +191,12 @@ def command():
 
 
 def stopped(done):
-    """Програму зупинено під час роботи: компілятори кажуть це різними кодами."""
+    """The program stopped at runtime. Compilers use different exit codes for this case."""
     return done.returncode > 2 and b"panicked" in done.stderr
 
 
 def widths():
-    """Кожна вузька ширина збирається, а крайні значення й вихід за них поводяться як слід."""
+    """Every narrow width must compile, and boundary values and out-of-range values must behave correctly."""
     from core_check import narrow
     names = [f"bits_{s}{n}" for s in "ui" for n in range(1, 64) if narrow(f"bits_{s}{n}")]
     body, uses = [], []
@@ -226,7 +226,7 @@ def widths():
 
 
 def arithmetic():
-    """Дії вузьких чисел усередині меж дають те саме, що й цілі числа Python."""
+    """Operations on narrow integers within range must match Python integer results."""
     import random
     pick = random.Random(1)
     for name in ("u1", "u7", "u12", "u31", "u63", "i1", "i7", "i12", "i33", "i63"):
@@ -240,7 +240,7 @@ def arithmetic():
         for a in values:
             for b in values:
                 results = {"add": a + b, "sub": a - b, "mul": a * b}
-                if b != 0:  # частка відкидає дріб до нуля, остача має знак діленого
+                if b != 0:  # Division truncates toward zero, and the remainder has the sign of the dividend.
                     quotient = abs(a) // abs(b) * (1 if (a < 0) == (b < 0) else -1)
                     results["div"] = quotient
                     if low <= quotient <= top:
@@ -258,7 +258,7 @@ def arithmetic():
 
 
 def dense():
-    """Щільний масив поводиться як звичайний: пишемо впереміш і звіряємо кожну клітинку."""
+    """A packed array must behave like a normal array: write values in mixed order and check every slot."""
     for bits, count in ((1, 9), (7, 13), (8, 5), (12, 8), (31, 6), (33, 7), (57, 11)):
         kind, base = f"u{bits}x{count}", "u" + str(next(w for w in (8, 16, 32, 64) if bits <= w))
         top = 2 ** bits - 1
@@ -291,10 +291,10 @@ def behaviour():
         if name.endswith("09-checker.anu"):
             continue
         text = read(path)
-        stdin = "".join(marks(text, "ввід"))
-        output, panic, refusal = marks(text, "вивід"), marks(text, "паніка"), marks(text, "не компілюється")
+        stdin = "".join(marks(text, "input"))
+        output, panic, refusal = marks(text, "output"), marks(text, "panic"), marks(text, "does not compile")
         if name.endswith("08-reader.anu"):
-            stdin = text  # читає сам себе
+            stdin = text  # The program reads its own output.
         with tempfile.TemporaryDirectory() as folder:
             binary, message = core.build(assemble(path)[0], folder)
             if refusal:
@@ -319,9 +319,9 @@ def behaviour():
 
 
 def advice():
-    """Кожна типова помилка компілятора дає пораду, однакову для обох."""
+    """Each common compiler error must produce the same hint for both compilers."""
     for path in sorted(glob.glob(os.path.join(ROOT, "tests", "core", "errors", "*.anu"))):
-        wanted = marks(read(path), "порада")
+        wanted = marks(read(path), "hint")
         source = assemble(path)[0]
         with tempfile.TemporaryDirectory() as folder:
             binary, message = core.build(source, folder)
@@ -339,13 +339,13 @@ PROBY = {
     "static": "static N: u32 = 1;", "type": "type T = u32;", "Drop": "#[derive(Drop)] struct S { }",
     "macro_rules": "macro_rules! m { }", "ensures": "} fn f() ensures x {", "requires": "} fn f() requires x {",
 }
-# Перевірник ядром говорить англійською, тож і еталон тут питаємо англійською.
+# The self-hosted checker speaks English, so ask the reference checker in English too.
 FRAZY = ["there are no methods: write a function and call f(x); the length of [T; N] is known from its type - it is N",
          "there are no string values; take bytes from a *b literal and print text with system::write_stdout from a [u8; 262144] buffer",
          "return a value with return", "';' is missing before this",
          "';' is missing at the end of the block",
          "a statement is an assignment or a call",
-         # звички з Rust: ті самі слова мусить сказати й перевірник ядром
+         # Rust-specific patterns: the self-hosted checker must use the same wording.
          "there are no tuples: declare a struct", "numbers are decimal only",
          "there are no fractions: count in integers",
          "there are no bit operations", "instead of << 3 write * 8", "instead of >> 2 write / 4",
@@ -367,7 +367,7 @@ FRAZY = ["there are no methods: write a function and call f(x); the length of [T
          "a /// comment goes before an item and //! only at the top of a file: write // here",
          "! on a number flips bits and there are no bit operations; use ! only on a condition",
          "use is allowed only at the top level of the file, outside functions"]
-# Пропущена ';' і значення без return: порада мусить бути саме про це.
+# A missing ';' and a value without return must each produce the relevant hint.
 BRAKUIE = [
     ("рядок-значення", "fn main() {\n    let s = \"abc\";\n}\n", "there are no string values"),
     ("';' перед '}'", "fn main() {\n    let x = 1u32\n}\n", "';' is missing at the end of the block"),
@@ -386,7 +386,7 @@ def said_by_reference(text):
 
 
 def english():
-    """Без CORE_LANG=uk в повідомленнях нема жодної української літери."""
+    """Without CORE_LANG=uk, diagnostics must contain no Ukrainian characters."""
     os.environ.pop("CORE_LANG", None)
     paths = sorted(glob.glob(os.path.join(ROOT, "tests", "core", "forbidden", "*.anu")))
     for path in paths:
@@ -395,7 +395,7 @@ def english():
     opys = run([sys.executable, os.path.join(HERE, "core_check.py"), "--opys"]).stdout.decode("utf-8")
     cyrillic = [line for line in opys.splitlines() if re.search("[а-яіїєґА-ЯІЇЄҐ]", line)]
     report("english --opys", "" if "## 8. Input and output" in opys and not cyrillic else repr(cyrillic[:5]))
-    # обидва звіти мусять говорити про той самий код: розділи й приклади коду в тексті
+    # Both reports must describe the same code, sections, and code examples.
     both = [read(os.path.join(ROOT, "docs", "reference", name)) for name in ("language.uk.md", "language.md")]
     spans = [{s for s in re.findall(r"`([^`\n]+)`", text) if not re.search("[а-яіїєґ]|text|name|cond", s)} for text in both]
     heads = [re.findall(r"(?m)^## (\d+)", text) for text in both]
@@ -408,7 +408,7 @@ def english():
 
 
 def hints(binary):
-    """Перевірник ядром називає той самий рядок і дає ту саму підказку, що й еталон."""
+    """The self-hosted checker must identify the same line and provide the same hint as the reference checker."""
     os.environ.pop("CORE_LANG", None)
     cases = [(key, "fn main() {\n    let mut x = 1u32;\n    " + body + "\n}\n") for key, body in PROBY.items()]
     cases += [("метод", "fn main() {\n    let x = a.len();\n}\n"),
@@ -418,7 +418,7 @@ def hints(binary):
               ("рядок з переносом", "fn main() {\n    println!(\"a\\\n b\");\n}\n"),
               ("system", "use system::u32_from_usize;\nfn main() {\n    let a = u32_from_usize(3usize);\n}\n"),
               ("use у блоці", "fn main() {\n    use system::read_stdin;\n}\n"),
-              # звички з Rust і дві нові відмови перевірника: те саме, що каже еталон
+              # Rust-specific patterns and two new checker refusals must match the reference output.
               ("звичка: кортеж", "fn main() {\n    let x = (1u32, 2u32);\n}\n"),
               ("звичка: шістнадцяткове", "fn main() {\n    let x = 0x10u32;\n}\n"),
               ("звичка: дріб", "fn main() {\n    let x = 1.5;\n}\n"),
@@ -445,7 +445,7 @@ def hints(binary):
               ("/// не на місці", "fn main() {\n    let x = 1u32;\n    /// хвіст\n}\n")]
     for path in sorted(glob.glob(os.path.join(ROOT, "tests", "core", "forbidden", "*.anu"))):
         text = read(path)
-        if not re.search(r"(?m)^mod \w+;", text):  # модулі з файлів дописує core.py
+        if not re.search(r"(?m)^mod \w+;", text):  # core.py appends modules loaded from files.
             cases.append((rel(path), text))
     missing = [key for key in HINTS if key not in PROBY]
     report("проба на кожну підказку", "" if not missing else f"нема проб: {missing}")
@@ -469,7 +469,7 @@ def hints(binary):
     os.environ["CORE_LANG"] = "uk"
 
 
-# Звичка з Rust і слово, яке відмова мусить сказати (англійський текст).
+# Rust-specific patterns and the word that the English rejection must contain.
 HABITS = [
     ("let x = (1u32, 2u32);", "no tuples"), ("let x = 0x10u32;", "decimal only"), ("let x = 1.5;", "no fractions"),
     ("let x = 1u32 << 3;", "write * 8"), ("let x = 64u32 >> 2;", "write / 4"), ("let x = 1u32 & 2u32;", "no bit operations"),
@@ -507,7 +507,7 @@ def habits():
 
 
 def messages():
-    """Те, що бачить агент: без бібліотек компілятора, а паніка - з іменем його файла."""
+    """Show the agent-facing compiler output without compiler-library details, and report panics with the source file name."""
     for name, text, phrase in (
             ("значення без return: названо, перед чим писати",
              "fn f() -> u32 {\n    let r = 1u32;\n    r\n}\nfn main() { }\n", "'r': "),
@@ -531,7 +531,7 @@ def messages():
             report("повідомлення " + name, "" if good else repr(said[:600]))
 
 
-# Проба для компілятора ядром: усе, що він уміє, і наприкінці переповнення.
+# Self-hosted compiler probe: every supported feature, followed by an overflow case.
 FOR_COMPILER = """const TOP: u32 = 30;
 fn is_prime(n: u32) -> bool {
     if n < 2 {
@@ -584,7 +584,7 @@ fn main() {
 const LATER: u32 = 1000;
 """
 
-# u8, usize, байтові літерали й масиви з перевіркою меж.
+# u8, usize, byte literals, and arrays with bounds checks.
 FOR_ARRAYS = """const SIZE: usize = 100;
 fn count(limit: usize) -> u32 {
     let mut composite = [false; SIZE];
@@ -637,7 +637,7 @@ fn main() {
 }
 """
 
-# Записи, посилання, сталий текст, ввід і друк тексту.
+# Structs, references, static text, input, and text output.
 FOR_STRUCTS = """use system::read_stdin;
 use system::write_stdout;
 const HELLO: [u8; 6] = *b"hello\\n";
@@ -697,7 +697,7 @@ fn main() {
 }
 """
 
-# Запис у записі: поле-запис, читання ланцюжком b.a.x і вкладений літерал.
+# Nested structs: struct fields, chained access b.a.x, and nested literals.
 NESTED_STRUCT = """struct Inner {
     x: u32,
     tag: u8,
@@ -715,7 +715,7 @@ fn main() {
 }
 """
 
-# Список записів: літерали, змінна й виклик, a[i].поле й цикл.
+# Array of structs: literals, variables, calls, a[i].field, and a loop.
 LIST_STRUCTS = """struct S {
     x: u32,
     y: u8,
@@ -741,7 +741,7 @@ fn main() {
 }
 """
 
-# Масив масивів: повтор, список, оголошений тип, три рівні, параметр і межі.
+# Nested arrays: repeat syntax, array literals, declared types, three levels, parameters, and bounds.
 NESTED_ARRAYS = """fn total(m: &[[u32; 2]; 3]) -> u32 {
     let mut s = 0u32;
     let mut i = 0usize;
@@ -812,7 +812,7 @@ SIGNED_I64 = """fn main() {
 }
 """
 
-# Число без суфікса: тип дає перше вживання, де його названо.
+# Unsuffixed integer: the first use determines its type.
 INFERRED = """fn total(a: &[u32; 3]) -> u32 {
     let mut s = 0;
     let mut i = 0usize;
@@ -834,7 +834,7 @@ fn main() {
 }
 """
 
-# Число без суфікса, а тип дає виклик процедури: s = f();
+# Unsuffixed integer: a procedure call determines the type, as in s = f().
 INFERRED_CALL = """fn two() -> u32 {
     return 2u32;
 }
@@ -852,7 +852,7 @@ fn main() {
 }
 """
 
-# Вузькі числа: знак, межі, мінус, From, запис значенням із виклику в аргументах.
+# Narrow integers: signedness, bounds, negation, From, and struct values returned in arguments.
 NARROW = """#[derive(Clone, Copy)]
 struct P {
     a: i8,
@@ -882,7 +882,7 @@ fn main() {
 }
 """
 
-# Ділення й остача відʼємних: знак як у rustc.
+# Division and remainder for negative values: use the same sign rules as rustc.
 SIGNED_DIVISION = """fn main() {
     let a = 0i64 - 7i64;
     let b = 2i64;
@@ -892,7 +892,7 @@ SIGNED_DIVISION = """fn main() {
 }
 """
 
-# Програми, які rustc приймає, а compiler.anu мовчки зібрав би інакше: мусить відмовити.
+# Programs accepted by rustc but miscompiled silently by compiler.anu must be rejected.
 MUST_REFUSE = [
     ("пропущене поле запису", "struct S { x: u32, y: u32 } fn main() { let s = S { x: 1u32 }; }"),
     ("повторене поле запису", "struct S { x: u32 } fn main() { let s = S { x: 1u32, x: 2u32 }; }"),
@@ -971,7 +971,7 @@ MUST_REFUSE = [
     ("виклик числа як функції", "fn main() { let f = 5u32; f(); }"),
 ]
 
-# Порядок обчислення: права частина раніше за індекс (знайдено пробою).
+# Evaluation order: the right-hand side runs before the index (found by testing).
 ORDER = """struct State {
     n: u32,
 }
@@ -1002,13 +1002,13 @@ fn main() {
 }
 """
 
-# Кожна з цих програм мусить зупинитися.
+# Every program in this group must stop.
 STOPS = [("sub", "1u32 - 2"), ("mul", "65536u32 * 65536"), ("divide", "1u32 / 0"), ("divide", "1u32 % 0"),
          ("add", "200u8 + 100"), ("mul", "20u8 * 20"), ("sub", "1usize - 2")]
 
 
 def linux_runner(folder):
-    """Чим запустити програму Linux: [] на Linux, wsl на Windows, або None."""
+    """Return the command prefix for running a program: [] on Linux, wsl on Windows, or None when unavailable."""
     if sys.platform.startswith("linux"):
         return []
     if shutil.which("wsl") and not subprocess.run(["wsl", "--exec", "true"], capture_output=True).returncode:
@@ -1017,7 +1017,7 @@ def linux_runner(folder):
 
 
 def self_hosting(compiler, source, folder):
-    """Зібраний compiler.anu має зібрати власний вихідний файл ще раз."""
+    """The built compiler.anu must compile its own source file again."""
     runner = linux_runner(folder)
     if runner is None:
         print("пропущено самозбірку: нема Linux (на Windows - WSL)")
@@ -1040,8 +1040,8 @@ def self_hosting(compiler, source, folder):
         detail = done.stderr.decode("utf-8", "replace") or repr(done.stdout[:200])
         report("compiler.anu збирає себе", "згенерований compiler.anu не зібрав власний файл: " + detail[:300])
         return
-    # друге покоління мусить бути тим самим, байт у байт
-    # Покоління 1 мусить також зібрати й запустити незалежну програму.
+    # The second generation must be byte-for-byte identical.
+    # Generation 1 must also compile and run an independent program.
     if done.stdout != first:
         report("compiler.anu збирає себе", "друге покоління відрізняється від першого")
         return
@@ -1108,7 +1108,7 @@ def self_hosting(compiler, source, folder):
     report("перевірник, зібраний поколінням 1, збігається з еталоном", detail)
 
 
-# Масиви списком: типи за першим значенням чи оголошенням, кома в кінці, старе імʼя у значенні.
+# Array lists: types from the first value or declaration, trailing commas, and old names used as values.
 LIST = """fn main() {
     let a = [5u32, 1, 4, 2, 8];
     let b: [u8; 3] = [7, 8, 9,];
@@ -1121,7 +1121,7 @@ LIST = """fn main() {
 """
 
 
-# &mut на числа: читання, запис, передавання далі, поле й елемент, u8 поруч із сусідами.
+# &mut references to integers: read, write, pass through, access fields and elements, and neighbor u8 values.
 REFERENCES = """struct S {
     a: u32,
     b: [u8; 3],
@@ -1153,7 +1153,7 @@ fn main() {
 """
 
 
-# & на числа: читати, передавати далі, &mut туди ж; писати крізь & не можна.
+# & references to integers: read and pass through; combine with &mut but do not write through &.
 READ_REFERENCES = """fn value(x: &u32) -> u32 {
     return *x;
 }
@@ -1177,7 +1177,7 @@ fn main() {
 """
 
 
-# Модулі: use і повний шлях, стала й запис із відкритими полями, виклик усередині модуля.
+# Modules: use declarations, full paths, constants, public struct fields, and calls inside a module.
 MODULES = """mod shapes {
     pub const SIDE: usize = 3;
     pub struct Box {
@@ -1217,7 +1217,7 @@ fn main() {
 """
 
 
-# Запис у результаті: літерал, локальна змінна, виклик із виклику.
+# Struct return values: literal, local variable, and nested calls.
 RESULTS = """struct S {
     a: [u8; 20],
     b: u64,
@@ -1244,7 +1244,7 @@ fn main() {
 """
 
 
-# Масив у результаті: літерал, локальна змінна, виклик із виклику.
+# Array return values: literal, local variable, and nested calls.
 ARRAY_RESULT = """fn pair(x: u32) -> [u32; 2] {
     return [x, x + 1u32];
 }
@@ -1269,7 +1269,7 @@ fn main() {
 
 
 def own_compiler():
-    """compiler.anu пише програму x86-64; вона мусить поводитися, як зібрана компілятором Rust."""
+    """compiler.anu emits x86-64 code. It must behave like the program built by the Rust compiler."""
     with tempfile.TemporaryDirectory() as folder:
         source = read(os.path.join(ROOT, "language", "compiler.anu"))
         try:
@@ -1336,8 +1336,8 @@ def own_compiler():
                    else f"код {executed.returncode}, вивід {executed.stdout!r}, помилка {executed.stderr[:200]!r}")
 
         def both(name, source):
-            """(код, рядки, stderr) від свого компілятора й від еталонного, або None."""
-            place = os.path.join(folder, "case-" + name)  # "main" тут уже є: це сам компілятор
+            """Return (exit code, output lines, stderr) for the self-hosted and reference compilers, or None."""
+            place = os.path.join(folder, "case-" + name)  # "main" is already present here: it is the compiler itself.
             os.mkdir(place)
             reference, message = core.build(source, place)
             code, out, err = core.run(compiler, source.encode(), timeout=60)
@@ -1410,14 +1410,14 @@ def own_compiler():
             said = both(name, source)
             if said:
                 (code, lines, err), (want_code, want_lines, _) = said
-                # rustc зупиняється з кодом 101, Rattle - сигналом; наш завжди 101, коли еталон не 0
+                # rustc exits with code 101 and Rattle uses a signal; our compiler always uses 101 when the reference exits nonzero.
                 if (code, lines) != (101 if want_code else 0, want_lines) or word not in err:
                     wrong.append(f"{name}: коди {code} і {want_code}, вивід {lines[-3:]} і {want_lines[-3:]}, {err[:80]!r}")
         if runner is None:
             print("пропущено запуск зібраного компілятором ядром: нема Linux (на Windows - WSL)")
         else:
             report("машинний код поводиться як зібране rustc чи Rattle", "; ".join(wrong))
-            # rustc такого не приймає, а наш компілятор мусить зупинити, не вигадати число
+            # rustc rejects this input; our compiler must stop rather than invent a value.
             _, out, _ = core.run(compiler, b"fn f() -> u32 { } fn main() { println!(\"{}\", f()); }", timeout=60)
             program = os.path.join(folder, "no-return")
             with open(program, "wb") as target:
@@ -1432,7 +1432,7 @@ def own_compiler():
 
 
 def random_compiled():
-    """Випадкові програми: машинний код compiler.anu проти зібраного еталоном."""
+    """Random programs: compare machine code emitted by compiler.anu with the reference compiler."""
     seed = int(os.environ.get("SEED", "2026"))
     missing = compiler_fuzz.missing_features(compiler_fuzz.Program(seed).text())
     report("генератор охоплює нові конструкції", ", ".join(missing))

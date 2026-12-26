@@ -1,23 +1,26 @@
 #!/usr/bin/env python3
-"""Програма ядра -> крейт, який Rattle може довести.
+"""Translate a core program into a crate that Rattle can verify.
 
-    prove.py            згенерувати крейти для всіх tests/verification/*/core.anu
+    prove.py            generate crates for all tests/verification/*/core.anu
 
-Доказ із суперечливими вимогами порожній, тож для кожної процедури з вимогами
-шукається свідок: значення параметрів, на яких усі вимоги істинні. Нема свідка -
-пишеться файл no_witness, і CI не каже "довести".
+Contradictory requirements describe an empty input domain. For each function
+with requirements, the tool searches for a witness: parameter values that
+satisfy every requirement. If no witness exists, it writes no_witness, and CI
+does not claim that the function was proved.
 
-Правила перекладу, і більше нічого:
-  * кожна процедура стає #[total] (не панікує й завершується);
-  * assert! на самому початку процедури стають вимогами requires;
-  * assert! прямо перед єдиним `return імʼя;` в кінці стають обіцянками ensures:
-    їх доводять тут, а той, хто кличе, ними користується;
-  * fn main не доводиться (він друкує): вирок стосується лише процедур, а виклики
-    з main не перевірені (під час запуску їх стереже assert! у самій процедурі);
-  * для лічильного циклу `while i < МЕЖА { ...; i += 1; }` пишеться міра
-    МЕЖА - i та інваріант: перший assert! тіла циклу, а без нього i ≤ МЕЖА.
-    Інваріант один, бо "і" тут з Prelude не взяти. Вигадане
-    перекладачем Rattle теж перевіряє, тож хибного так не довести.
+Translation rules:
+  * Every function becomes #[total] (it cannot panic and must terminate).
+  * Leading assert! statements become requires clauses.
+  * Consecutive assert! statements before the only final `return name;` become
+    ensures clauses. They are proved here and used by callers.
+  * fn main is not proved because it performs output. The result applies only
+    to functions; calls from main are not checked, but runtime assert! calls
+    still guard the functions.
+  * For a counting loop `while i < LIMIT { ...; i += 1; }`, generate the
+    measure LIMIT - i and an invariant: the first assert! in the loop body,
+    or i <= LIMIT when there is no such assertion.
+    There is one invariant because the Prelude does not provide a usable
+    `i` symbol here. Rattle verifies the generated invariant too.
 """
 import ast
 import glob
@@ -38,7 +41,7 @@ CLOSE = {"(": ")", "[": "]", "{": "}"}
 
 
 def matching(tokens, i):
-    """Номер дужки, що закриває tokens[i]."""
+    """Return the index of the closing bracket for tokens[i]."""
     depth, opening = 0, tokens[i][0]
     while True:
         depth += {opening: 1, CLOSE[opening]: -1}.get(tokens[i][0], 0)
@@ -48,11 +51,11 @@ def matching(tokens, i):
 
 
 def clauses(condition, unsigned):
-    """Умова Rust -> умови контракту. У мові контрактів нема != <= >= > ==, а && - це дві умови."""
+    """Translate a Rust condition into contract conditions. The contract language has no !=, <=, >=, >, or ==; && becomes two conditions."""
     for part in (p.strip() for p in condition.split("&&")):
         compare = re.fullmatch(r"([^<>=!|]+?)\s*(==|<=|>=|!=|<|>)\s*([^<>=!|]+)", part)
         if not compare:
-            yield part  # чого не вмію перекласти, те відхилить сам Rattle з поясненням
+            yield part  # Rattle rejects unsupported expressions and explains why.
             continue
         left, sign, right = compare.groups()
         if sign == "!=" and right == "0" and left in unsigned:
@@ -72,7 +75,7 @@ def clauses(condition, unsigned):
 
 
 def contract(clause, borrowed, constants):
-    """Умова тіла -> умова контракту."""
+    """Translate a loop-body condition into a contract condition."""
     for name in borrowed:
         clause = re.sub(rf"(?<![\w.]){name}\.", f"{name}.old.", clause)
     for name in constants:
@@ -81,20 +84,20 @@ def contract(clause, borrowed, constants):
 
 
 def condition_of(source, tokens, i):
-    """Умова assert!, що починається в tokens[i], і номер першого знака після неї."""
+    """Return the condition of the assert! starting at tokens[i] and the first token after it."""
     close = matching(tokens, i + 2)
-    return source[tokens[i + 2][1] + 1:tokens[close][1]].strip(), close + 2  # ")" та ";"
+    return source[tokens[i + 2][1] + 1:tokens[close][1]].strip(), close + 2  # Closing parenthesis and semicolon.
 
 
 def promises(source, tokens, start, end, unsigned):
-    """Обіцянки: assert! поспіль перед єдиним `return імʼя;` в кінці тіла tokens[start:end]."""
+    """Return the ensures clauses: consecutive assert! statements before the only final `return name;` in tokens[start:end]."""
     words = [t[0] for t in tokens[start:end]]
     if words.count("return") != 1 or words[-3:-2] != ["return"] or "result" in words:
         return []
     name, at = words[-2], end - 3
     if not re.fullmatch(r"[A-Za-z_]\w*", name):
         return []
-    ends = {}  # де кінчається assert! -> його умова й де він починається
+    ends = {}  # Map each assert! end to its condition and start position.
     for i in range(start, end - 3):
         if [t[0] for t in tokens[i:i + 3]] == ["assert", "!", "("]:
             condition, after = condition_of(source, tokens, i)
@@ -107,7 +110,7 @@ def promises(source, tokens, start, end, unsigned):
 
 
 def invariant_of(source, tokens, start, end):
-    """(лічильник, інваріант, міра) єдиного лічильного циклу в тілі, або None."""
+    """Return (counter, invariant, measure) for the only counting loop in the body, or None."""
     loops = [i for i in range(start, end) if tokens[i][0] == "while"]
     if len(loops) != 1:
         return None
@@ -137,7 +140,7 @@ def invariant_of(source, tokens, start, end):
 
 
 def invariants(name, found):
-    """Файл proofs/Invariants.antt крейта name: {функція: (лічильник, інваріант, міра)}."""
+    """Return the proofs/Invariants.antt file for crate name: {function: (counter, invariant, measure)}."""
     text = ("from RattleGenerated.Prelude use ThisTarget\n"
             "mod invariants ⦃this_target : ThisTarget⦄ where\n\n"
             f"from Rattle.{name}.crate.given use " + ", ".join(f"{f}-given" for f in found) + "\n"
@@ -155,10 +158,11 @@ OPERATORS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mu
 
 
 def witness(conditions, types, constants=None):
-    """Значення параметрів, на яких усі умови істинні, або None, якщо таких не знайдено.
+    """Find parameter values that satisfy all conditions, or return None when no witness is found.
 
-    types: {параметр: тип}. Відповідь None безпечна: тоді доказ не зараховується.
-    Уміє числа, параметри, константи, порівняння, + - *, && ||; решту - ні.
+    types maps parameter names to types. Returning None is safe: the proof is
+    not accepted. Supported expressions are numbers, parameters, constants,
+    comparisons, +, -, *, &&, and ||. Other expressions are not supported.
     """
     constants = constants or {}
     trees, names, numbers = [], set(), {0, 1, 2, 3}
@@ -187,7 +191,7 @@ def witness(conditions, types, constants=None):
             continue
         width = 64 if kind[2] == "size" else int(kind[2])
         ranges[name] = (0, 2 ** width - 1) if kind[1] == "u" else (-2 ** (width - 1), 2 ** (width - 1) - 1)
-    # проміжні результати мусять вміщатися в найвужчий тип: інакше це переповнення, а не свідок
+    # Intermediate results must fit the narrowest type; otherwise this is overflow, not a valid witness.
     low = max((r[0] for r in ranges.values() if r[1] is not True), default=-2 ** 63)
     high = min((r[1] for r in ranges.values() if r[1] is not True), default=2 ** 64 - 1)
 
@@ -232,7 +236,7 @@ def witness(conditions, types, constants=None):
 
 
 def parameters(source, signature, conditions):
-    """Типи параметрів і умови, де поле запису v.a стало окремою змінною v__a."""
+    """Return parameter types and conditions with struct field v.a mapped to variable v__a."""
     structs = {name: dict(re.findall(r"(\w+)\s*:\s*(\w+)", body))
                for name, body in re.findall(r"\bstruct\s+(\w+)\s*\{([^}]*)\}", source)}
     types = {}
@@ -245,17 +249,17 @@ def parameters(source, signature, conditions):
 
 
 def translate(source, found=None, unwitnessed=None, proved=None):
-    Parser(source).program()  # перекладаємо лише те, що є в ядрі
-    source = for_rattle(source)  # спершу це: далі з'являться знаки, яких ядро не знає
+    Parser(source).program()  # Translate only syntax supported by the core.
+    source = for_rattle(source)  # Apply this first; later stages may introduce symbols unknown to the core.
     starts = [0] + [m.end() for m in re.finditer("\n", source)]
     tokens = [(text, starts[line - 1] + column - 1) for _, text, line, column in lex(source)[:-1]]
-    edits = []  # (звідки, докуди, чим)
+    edits = []  # (start, end, replacement)
     constants = {n: int(v) for n, v in re.findall(r"\bconst (\w+)\s*:\s*\w+\s*=\s*(\d+)", source)}
     for i, (text, at) in enumerate(tokens):
         if text != "fn" or tokens[i + 1][0] == "(":
             continue
         first = i - 1 if i and tokens[i - 1][0] == "pub" else i
-        body = matching(tokens, i + 2)  # дужки параметрів
+        body = matching(tokens, i + 2)  # Parameter list parentheses.
         while tokens[body][0] != "{":
             body = matching(tokens, body) + 1 if tokens[body][0] == "[" else body + 1
         end = matching(tokens, body)
@@ -265,7 +269,7 @@ def translate(source, found=None, unwitnessed=None, proved=None):
         unsigned = {tokens[k][0] for k in range(i + 3, body - 2)
                     if tokens[k + 1][0] == ":" and re.fullmatch(r"u(8|16|32|64|size)", tokens[k + 2][0])}
         requires, j, conditions = "", body + 1, []
-        # У контракті параметр &mut має значення до виклику (q.old), а константи - у types.
+        # In a contract, an &mut parameter has its pre-call value (q.old); constants are in types.
         signature = source[tokens[i + 2][1]:tokens[body][1]]
         borrowed = re.findall(r"(\w+)\s*:\s*&\s*mut\b", signature)
         while [t[0] for t in tokens[j:j + 3]] == ["assert", "!", "("]:
@@ -276,7 +280,7 @@ def translate(source, found=None, unwitnessed=None, proved=None):
         if tokens[body - 2][0] == "->" and re.fullmatch(r"u(8|16|32|64|size)", tokens[body - 1][0]):
             unsigned |= {"result"}
         requires += "".join(f"    ensures {{ {clause} }}\n" for clause in promises(source, tokens, j, end, unsigned))
-        if proved is not None:  # те, що справді піде доказувачу: перекладач ми беремо на віру
+        if proved is not None:  # This is what the prover receives; the translator itself is trusted.
             said = "; ".join(f"{kind} {what}" for kind, what in re.findall(r"(requires|ensures) \{ (.*) \}", requires))
             proved.append(f"{tokens[i + 1][0]}: {said or 'лише без паніки й завершується'}")
         if conditions and unwitnessed is not None:
@@ -301,13 +305,13 @@ def write(path, text):
 
 
 def main():
-    sys.stdout.reconfigure(encoding="utf-8")  # у контрактах є ≤, якого не знає cp1251
+    sys.stdout.reconfigure(encoding="utf-8")  # Contracts contain ≤, which cp1251 cannot encode.
     for path in sorted(glob.glob(os.path.join(ROOT, "tests", "verification", "*", "core.anu"))):
         folder = os.path.dirname(path)
         name = os.path.basename(folder)
         found, unwitnessed, proved = {}, [], []
         write(os.path.join(folder, "src", "lib.rt"), translate(assemble(path)[0], found, unwitnessed, proved))
-        # вирок стосується лише цих процедур: fn main у крейт не потрапляє
+        # The result applies only to these functions; fn main is not included in the crate.
         write(os.path.join(folder, "procedures"), "<br>".join(p.replace("|", "\\|") for p in proved) + "\n")
         mark = os.path.join(folder, "no_witness")
         if unwitnessed:

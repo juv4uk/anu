@@ -1,2 +1,2 @@
 fn main() { let x = std::hint::black_box(1u32); }
-// відмова: 'std' не оголошене
+// refusal: 'std' не оголошене

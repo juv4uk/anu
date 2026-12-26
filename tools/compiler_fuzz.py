@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: LicenseRef-VOLNOSTI
-"""Випадкові програми: те, що зібрав compiler.anu, мусить поводитися, як зібране rustc.
+"""Random programs: compiler.anu output must behave like output built by rustc.
 
-python compiler_fuzz.py [скільки] [зерно]; потрібні rustc і Linux або WSL.
-Програми складаються лише з того, що compiler.anu обіцяє вміти, тож будь-яка відмова
-чи розбіжність - знахідка.
+python compiler_fuzz.py [count] [seed]; requires rustc and Linux or WSL.
+Programs use only features that compiler.anu promises to support, so every
+rejection or behavioral difference is a bug to investigate.
 """
 import os
 import random
@@ -18,7 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 SIGNED = ("i8", "i16", "i32", "i64")
 NUMBERS = ("u8", "u16", "u32", "usize", "u64") + SIGNED
-# T::from з яких типів має rustc
+# Types accepted by rustc for T::from.
 WIDER = {"u16": ("u8",), "u32": ("u8", "u16"), "usize": ("u8", "u16"), "u64": ("u8", "u16", "u32"),
          "i16": ("u8", "i8"), "i32": ("u8", "u16", "i8", "i16"), "i64": ("u8", "u16", "u32", "i8", "i16", "i32")}
 EDGES = {"u8": (0, 1, 2, 7, 127, 128, 254, 255),
@@ -39,7 +39,7 @@ class Program:
 
     def literal(self, kind):
         value = self.r.choice(EDGES[kind]) if self.r.random() < 0.3 else self.r.randrange(10)
-        # за процедурою: rustc не рахує наперед і не відкидає програму
+        # Inside a function: rustc does not evaluate this at compile time or reject the program.
         if kind in SIGNED and self.r.random() < 0.4:
             return f"(-same_{kind}({value}{kind}))"
         return f"same_{kind}({value}{kind})"
@@ -61,7 +61,7 @@ class Program:
         return self.literal(kind)
 
     def index(self, scope, length):
-        # зрідка - за межу: обидві програми мусять зупинитися однаково
+        # Occasionally test an out-of-range value; both programs must stop in the same way.
         if self.r.random() < 0.02:
             return f"same_usize({length}usize)"
         names = [name for name, found, _ in scope["vars"] if found == "usize"]
@@ -155,13 +155,13 @@ class Program:
             return self.newer(scope, pad, kind)
         pairs = [a for a in scope["arrays"] if a[1] == "u32" and a[2] >= 2]
         if pairs and scope["state"] and choice < 0.56:
-            # побічна дія і в індексі, і в правій частині: видно порядок обчислення
+            # Side effects in both the index and right-hand side expose evaluation order.
             name = self.r.choice(pairs)[0]
             op = self.r.choice(("=", "+=", "-="))
             return [f"{pad}{name}[step(&mut s)] {op} tock(&mut s);"]
         if choice < 0.6 and scope["state"]:
             if self.r.random() < 0.4:
-                # поки s позичено, аргументи його читати не можуть
+                # Arguments cannot read s while it is mutably borrowed.
                 free = dict(scope, state=False)
                 return [f"{pad}bump(&mut s, {self.index(free, 4)}, {self.number(free, 'u32')});"]
             target = self.r.choice(("s.total", f"s.cells[{self.index(scope, 4)}]"))
@@ -192,7 +192,7 @@ class Program:
         return [f'{pad}println!("{self.fresh("p")}{" {}" * len(values)}", {", ".join(values)});']
 
     def newer(self, scope, pad, kind):
-        """Молодші частини мови: список, &mut на число, копія й повернення запису, модуль, тип із вживання."""
+        """Additional language features: arrays, &mut integer references, struct copies and returns, modules, and inferred types."""
         which = self.r.randrange(6)
         mutable = [v for v in scope["vars"] if v[2] and v[1] != "bool"]
         if which == 0:
@@ -215,7 +215,7 @@ class Program:
                     f'{pad}println!("{name} {{}} {{}}", {name}.total, {name}.cells[3]);']
         if which == 4:
             return [f'{pad}println!("{self.fresh("k")} {{}}", tools::half({self.number(scope, "u32", 1)}));']
-        # тип compiler.anu бачить лише зі сталої чи змінної, не з виклику
+        # compiler.anu infers a type only from a constant or variable, not from a call.
         name = self.fresh("t")
         scope["vars"].append((name, kind, True))
         return [f"{pad}let mut {name} = 0;", f"{pad}{name} = {self.r.randrange(100)}{kind};",
@@ -356,7 +356,7 @@ def linux_path(path):
 
 
 def missing_features(source):
-    """Покриття конструкцій, заради яких розширено генератор."""
+    """Feature coverage added when the generator was extended."""
     required = (
         ("масив у параметрі &mut", "a: &mut [u32; 4]"),
         ("процедурний параметр", "f: fn(u32) -> u32"),
@@ -371,9 +371,9 @@ def missing_features(source):
     return [name for name, marker in required if marker not in source]
 
 def compare(count, seed, compiler_command=None):
-    """Звірити компілятор або задану команду; повернути перевірені й пропущені програми та знахідки."""
+    """Compare the compiler with a command; return checked cases, skipped cases, and findings."""
     shell = ["wsl", "--exec", "sh"] if os.name == "nt" else ["sh"]
-    # на Windows програма wsl буває й без самого Linux: пробуємо
+    # On Windows, wsl may exist even when Linux is unavailable; try it.
     if os.name == "nt" and (not shutil.which("wsl")
                             or subprocess.run(shell + ["-c", "exit 0"], capture_output=True, timeout=120).returncode):
         return None
@@ -417,7 +417,7 @@ def compare(count, seed, compiler_command=None):
                 continue
             reference, message = core.build(assembled, place)
             if not reference:
-                skipped += 1  # rustc сам бачить переповнення чи вихід за межу
+                skipped += 1  # rustc detects overflow and out-of-range values itself.
                 continue
             if compiler_command is None:
                 code, out, err = core.run(compiler, assembled.encode(), timeout=60)

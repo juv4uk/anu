@@ -1,2 +1,2 @@
 fn main() { unsafe { } }
-// відмова: unsafe у ядрі нема
+// refusal: unsafe у ядрі нема

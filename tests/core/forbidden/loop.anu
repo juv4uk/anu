@@ -1,2 +1,2 @@
 fn main() { loop { } }
-// відмова: while з умовою
+// refusal: while з умовою

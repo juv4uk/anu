@@ -1,9 +1,9 @@
-// Розставляч згори вниз, переписаний з sens/experiments/function-placement/placer_top.py:
-// домен визначає вживаність, батько - спільна появa в тілах. Нічого не ратифікує.
+// Top-down placement algorithm ported from sens/experiments/function-placement/placer_top.py:
+// The domain determines usage; a parent is determined by co-occurrence in function bodies. It does not ratify anything.
 //
-// Вхід - числа: F (8 функцій D3 і решта, номери за абеткою); для номерів 8..F
-// вживаність; далі для кожного з них скільки сусідів у тілі та їхні номери.
-// Вихід - рядок "ширина код" для номерів 8..F.
+// Input is numeric: F (eight D3 functions and the rest, numbered alphabetically); for indices 8..F,
+// usage counts follow; then each function's body-neighbor count and neighbor indices.
+// Output is one "width code" line for each index from 8 through F.
 use system::read_stdin;
 use system::u32_from_usize;
 use system::usize_from_u32;
@@ -13,12 +13,12 @@ struct Data {
     usages: [usize; 4096],
     start: [usize; 4097],
     members: [u32; 20000],
-    // обернений список: у яких тілах з'являється функція
+    // Reverse index: the function bodies in which each function appears.
     from_at: [usize; 4097],
     bodies: [u32; 20000],
 }
 
-// Зв'язки одного рівня: дитина (номер у рівні), батько (місце за кодом), спільних тіл.
+// Links at one level: child (index in the level), parent (position by code), and shared-body count.
 struct Links {
     n: usize,
     child: [u32; 80000],
@@ -27,7 +27,7 @@ struct Links {
     product: [usize; 80000],
 }
 
-// Усі числа вводу підряд; повертає, скільки їх.
+// Read all input numbers in sequence and return their count.
 fn read_numbers(a: &mut [usize; 30000]) -> usize {
     let mut input_data = [0u8; 262144];
     let span = read_stdin(&mut input_data);
@@ -83,7 +83,7 @@ fn parse(d: &mut Data) {
     }
     d.start[d.f] = count;
     assert!(de == n);
-    // обернений список
+    // Build the reverse index.
     i = 0;
     while i < d.f {
         d.from_at[i + 1] += d.from_at[i];
@@ -113,14 +113,14 @@ fn in_bodies(d: &Data, f: usize) -> usize {
     return n;
 }
 
-// Чи зв'язок a сильніший за b: s*s/p порівнюється без дробів.
+// Compare links a and b without fractions: compare s*s/p using integer arithmetic.
 fn stronger(l: &Links, a: usize, b: usize) -> bool {
     let sa = usize_from_u32(l.shared[a]);
     let sb = usize_from_u32(l.shared[b]);
     return sa * sa * l.product[b] > sb * sb * l.product[a];
 }
 
-// Стійке злиття: за рівної сили лишається порядок (ранг дитини, код батька).
+// Stable merge: equal strengths keep the order (child rank, parent code).
 fn sort_all(l: &Links, order: &mut [u32; 80000]) {
     let mut temp = [0u32; 80000];
     let n = l.n;
@@ -181,7 +181,7 @@ fn main() {
     parse(&mut d);
     let f = d.f;
 
-    // порядок: вживаність спадно, далі абетка
+    // Order by descending usage, then alphabetically.
     let mut queue = [0usize; 4096];
     let mut largest = 0usize;
     let mut i = 8usize;
@@ -238,7 +238,7 @@ fn main() {
             place[parents[i]] = i;
             i += 1;
         }
-        // зв'язки кожної дитини з батьками попереднього рівня
+        // Links from each child to the parents in the previous level.
         l.n = 0;
         let mut r = start;
         while r < end_of {
@@ -272,7 +272,7 @@ fn main() {
         }
         sort_all(&l, &mut order);
 
-        // двоє дітей у кожного, спершу найсильніші
+        // Give each parent two children, starting with the strongest links.
         let mut children = [0usize; 8192];
         let mut how_many = [0usize; 4096];
         i = 0;
@@ -287,7 +287,7 @@ fn main() {
             }
             i += 1;
         }
-        // решта - за порядком
+        // Place the remaining children in order.
         let mut following = start;
         let mut p = 0usize;
         while p < parent_count {
@@ -300,7 +300,7 @@ fn main() {
             }
             p += 1;
         }
-        // біт 0 - вищому в черзі; наступні батьки - ці діти в порядку кодів
+        // Bit 0 marks the higher-ranked child; later parents are these children in code order.
         let mut fresh = [0usize; 4096];
         let mut new_count = 0usize;
         p = 0;

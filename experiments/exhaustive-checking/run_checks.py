@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: LicenseRef-VOLNOSTI
-"""Повний перебір: добрі програми доходять до кінця, зіпсовані мусять спинитися."""
+"""Exhaustive checks: correct programs finish, and mutated programs must stop."""
 import os
 import subprocess
 import sys
@@ -8,7 +8,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ANU = os.path.join(HERE, "..", "..", "anu.py")
-# програма: (що псуємо, на що)
+# Program: (text to replace, replacement text).
 PROHRAMY = {
     "integer-square-root-d24": ("krok: u32 = 2048", "krok: u32 = 1024"),
     "multiplication-d12": ("while y > 0", "while y > 1"),

@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: LicenseRef-VOLNOSTI
-"""Вчитель: мала відкрита модель відповідає на тисячі питань про назви функцій.
+"""Teacher: a small open model answers thousands of questions about function names.
 
-    teacher.py МОДЕЛЬ РЕВІЗІЯ ФАЙЛ.jsonl
+    teacher.py MODEL REVISION OUTPUT.jsonl
 
-Питання складаються з документації стандартної бібліотеки Rust: назва і чотири
-перші речення описів, з яких одне - її власне (стоїть у списку першим). Модель
-бачить лише назву. У файл пишеться, яку ймовірність вона дала кожному варіанту,
-усередині чотирьох порядків, щоб місце не впливало. Туди ж - наш іспит.
+Questions are built from Rust standard-library documentation: a function name
+and four first-sentence descriptions, one of which belongs to that function
+and appears first. The model sees only the name. The file stores the model's
+probability for each option averaged over four option orders. Our exam is
+included in the same output.
 """
 import json
 import os
@@ -20,7 +21,7 @@ from evaluate import CONTROL, EXAM  # noqa: E402
 from vocabulary import functions, library_path  # noqa: E402
 
 SEED, TRAIN, TEST = 1, 1500, 300
-SKIP = "stdarch"  # машинні інструкції (_mm256_...): це не назви, якими пишуть люди
+SKIP = "stdarch"  # Machine intrinsics (_mm256_...) are not names people use in ordinary code.
 
 
 def first_sentence(doc):
@@ -29,7 +30,7 @@ def first_sentence(doc):
 
 
 def questions(pairs):
-    """Питання з відомою відповіддю: {частина, назва, варіанти}; перший варіант правильний."""
+    """Build a question with a known answer: {split, name, options}; the first option is correct."""
     described = {}
     for name, doc in sorted(pairs):
         sentence = first_sentence(doc)

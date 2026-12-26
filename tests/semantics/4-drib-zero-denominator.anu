@@ -1,4 +1,4 @@
-// паніка: assertion failed
+// panic: assertion failed
 mod drib;
 use drib::drib_new;
 use drib::drib_num;

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Порівняти розміри порожніх виконуваних програм на Linux x86-64."""
+"""Compare the sizes of empty executables on Linux x86-64."""
 import os
 from pathlib import Path
 import subprocess

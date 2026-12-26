@@ -1,4 +1,4 @@
-// вивід: 2
+// output: 2
 fn f(x: u32) -> u32 {
     if x > 9 {
         return 3;

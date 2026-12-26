@@ -6,4 +6,4 @@ fn f(x: u32) -> u32 {
 fn main() {
     println!("{}", f(1));
 }
-// порада: кожен шлях мусить кінчатися return: допиши return після if чи while
+// hint: кожен шлях мусить кінчатися return: допиши return після if чи while

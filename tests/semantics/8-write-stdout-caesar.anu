@@ -1,5 +1,5 @@
-// ввід: abc xyz
-// вивід: def abc
+// input: abc xyz
+// output: def abc
 use system::read_stdin;
 use system::write_stdout;
 fn main() {

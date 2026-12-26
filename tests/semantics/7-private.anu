@@ -1,4 +1,4 @@
-// не компілюється: is private
+// does not compile: is private
 mod m {
     pub fn f() {
         g();

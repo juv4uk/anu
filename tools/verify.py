@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Звірка двох перевірників ядра: еталона (core_check.py) і написаного ядром.
+"""Compare the reference core checker (core_check.py) with the checker written in the core.
 
-    verify.py шлях-до-зібраного-перевірника [кількість зіпсованих варіантів]
+    verify.py PATH_TO_BUILT_CHECKER [NUMBER_OF_MUTATIONS]
 
-Обидва мають однаково приймати чи відхиляти й називати той самий рядок.
+Both checkers must accept and reject the same inputs and report the same line.
 """
 import glob
 import os
@@ -47,7 +47,7 @@ def spoil(text, rng):
 
 
 def generate(node, rules, rng, depth, records=True):
-    """Випадковий рядок лексем, який граматика дозволяє."""
+    """Generate a random token sequence allowed by the grammar."""
     what = node[0]
     if what == "sign":
         return [node[1]]
@@ -75,7 +75,7 @@ def generate(node, rules, rng, depth, records=True):
 
 
 def cost(node, rules, seen):
-    """Найменша кількість правил, щоб закінчити цю гілку."""
+    """Return the minimum number of rules needed to finish this branch."""
     what = node[0]
     if what in ("sign", "kind"):
         return 1

@@ -1,20 +1,21 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: LicenseRef-VOLNOSTI
-"""Слабкий читач: чи розуміє мала модель, що робить функція, лише з назви й типів.
+"""Weak-reader exam: can a small model infer a function's behavior from its name and types alone?
 
-    evaluate.py --check          перевірити сам іспит (без моделі)
-    evaluate.py МОДЕЛЬ РЕВІЗІЯ   скласти іспит
+    evaluate.py --check          validate the exam without running a model
+    evaluate.py MODEL REVISION   run the exam
 
-Суддя тут ніхто: відповіді відомі наперед (перша в списку). Оцінка назви -
-середня ймовірність правильної літери за всіх чотирьох порядків варіантів, тож
-місце відповіді не впливає. Назва `f` - контроль: що дають самі типи.
+There is no external judge: answers are known in advance (the first option).
+A name score is the mean probability assigned to the correct letter across
+all four option orders, so answer position does not affect the result. The
+name `f` is the control case and measures what types alone communicate.
 """
 import sys
 
 LETTERS = "ABCD"
 CONTROL = "f"
 
-# (функція, підпис, назви-кандидати, [(питання, [правильна, хибна, хибна, хибна])])
+# (function, signature, candidate names, [(question, [correct, wrong, wrong, wrong])])
 EXAM = [
     ("read", "fn {name}(buf: &mut [u8; 262144]) -> usize",
      ["chytaty", "read_input", "read_stdin", "read_all_input", "fill"],
@@ -87,7 +88,7 @@ def run(model_name, revision):
         return tokenizer.apply_chat_template(chat, add_generation_prompt=True, return_tensors="pt")
 
     def ask(code, question, options):
-        """Середня ймовірність правильної відповіді й у скількох порядках із 4 вона перемогла."""
+        """Return the mean probability of the correct answer and the number of option orders it won out of four."""
         total, won = 0.0, 0
         for shift in range(4):
             order = [(i + shift) % 4 for i in range(4)]

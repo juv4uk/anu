@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: LicenseRef-VOLNOSTI
-"""Журнал Rattle -> по рядку на кожну недоведену ціль: де, що і на яких значеннях.
+"""Convert a Rattle log into one line per unproved goal, showing its location, goal, and counterexample values.
 
-    counterexample.py ЖУРНАЛ...
+    counterexample.py LOG...
 
-Приклад рядка:
-    dilyty, lib.rt:5 `a / b` (nonzero_div-result): хибно, коли b = 0, a = 0
+Example:
+    divide, lib.rt:5 `a / b` (nonzero_div-result): false when b = 0, a = 0
 
-Шляхи до коду в журналі відносні, тож запускати з теки, де їх збирали.
+Source paths in the log are relative to the build directory, so run this tool
+from that directory.
 """
 import os
 import re
@@ -19,12 +20,12 @@ from core_check import t  # noqa: E402
 ERROR = re.compile(r"error: `([^`]+)` has goals")
 PLACE = re.compile(r"^\s*--> (.+?):\d+:\d+")
 GOAL = re.compile(r"^\s*goal (.+?), line (\d+) :")
-# лише `known.імʼя` = `значення`: вирази на кшталт `Prim... known.args.x 2` не підходять
+# Accept only `known.name = value` pairs; expressions such as `Prim... known.args.x 2` are not values.
 VALUE = re.compile(r"`known\.([\w.-]+)` = `([^`]*)`")
 
 
 def source_line(path, number):
-    """Рядок програми number із path, або "", якщо файла нема."""
+    """Return line number from path, or an empty string when the file is missing."""
     if not path or not os.path.isfile(path):
         return ""
     with open(path, encoding="utf-8") as source:
@@ -38,7 +39,7 @@ def name_of(known):
 
 
 def goals(log):
-    """[(процедура, файл, рядок, ціль, {імʼя: значення})] з тексту журналу."""
+    """Parse a Rattle log into (function, file, line, goal, {name: value}) records."""
     found, function, path, values = [], None, None, None
     for line in log.split("\n"):
         if match := ERROR.search(line):

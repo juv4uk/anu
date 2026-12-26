@@ -1,4 +1,4 @@
-// не компілюється: already borrowed | as mutable more than once
+// does not compile: already borrowed | as mutable more than once
 fn main() {
     let mut x = 1u32;
     let a = &mut x;

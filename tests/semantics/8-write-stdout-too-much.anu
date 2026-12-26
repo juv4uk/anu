@@ -1,4 +1,4 @@
-// паніка: out of
+// panic: out of
 use system::write_stdout;
 fn main() {
     let buf = [0u8; 262144];

@@ -1,4 +1,4 @@
-// не компілюється: doesn't implement | is not implemented
+// does not compile: doesn't implement | is not implemented
 fn main() {
     let d = 7u32;
     println!("{}", usize::from(d));

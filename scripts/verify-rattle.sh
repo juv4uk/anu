@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Перевірка заявлених можливостей Rattle запуском. Тільки Linux x86-64 (на Windows - WSL).
+# Verify claimed Rattle features by running programs. Linux x86-64 only (use WSL on Windows).
 # Usage: verify-rattle.sh [path-to-juv4uk/rattle]
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)

@@ -1,4 +1,4 @@
-// вивід: 5 9
+// output: 5 9
 #[derive(Clone, Copy)]
 struct S {
     a: u32,

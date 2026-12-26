@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Зібрати й запустити один файл Rattle без доказів: rattle.sh програма.rt [аргументи...]
-# Тільки Linux x86-64 (на Windows - WSL). Компілятор бере з sens, бібліотеку з форка juv4uk/rattle.
+# Build and run one Rattle file without proofs: rattle.sh program.rt [args...]
+# Linux x86-64 only (use WSL on Windows). The compiler comes from sens and the library comes from the juv4uk/rattle fork.
 set -eu
 [ $# -ge 1 ] && [ -f "$1" ] || { echo "виклик: rattle.sh програма.rt [аргументи...]" >&2; exit 2; }
 HERE=$(cd "$(dirname "$0")" && pwd)

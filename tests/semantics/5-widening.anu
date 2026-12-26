@@ -1,4 +1,4 @@
-// вивід: 300
+// output: 300
 fn main() {
     let a: u8 = 200;
     println!("{}", u64::from(a) + 100);

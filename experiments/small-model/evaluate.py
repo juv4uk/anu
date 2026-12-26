@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Іспит малої моделі: чи пише вона робочі програми нашою мовою.
+"""Evaluate whether a small model can write working programs in Anu.
 
-    evaluate.py --suddia                 перевірити самого суддю на готових розв'язках
-    evaluate.py ТЕКА_МОДЕЛІ ЗВІТ.json    іспит (потрібні torch з CUDA і transformers)
+    evaluate.py --judge                 test the judge against known solutions
+    evaluate.py MODEL_DIRECTORY REPORT.json    run the exam (requires CUDA PyTorch and transformers)
 
-Три умови на тих самих задачах:
-  rust   - звичайний Rust, без опису (межа здібностей самої моделі);
-  opys   - наша мова, повний опис, як його дає core_check.py --opys;
-  korotko - наша мова, коротка англійська шпаргалка.
-Модель пише один раз, без підказок і повторів; суддя - перевірник форми,
-компілятор і порівняння виводу.
+Run the same tasks under three conditions:
+  rust      - ordinary Rust, without a language description (model capability baseline);
+  full      - Anu with the full description from core_check.py --opys;
+  concise   - Anu with a short English reference.
+The model gets one attempt per task, without hints or retries. The judge uses
+the form checker, compiler, and output comparison.
 """
 import json
 import os
@@ -26,7 +26,7 @@ NUMS = "3 41 7 12 8 100 5"
 V = [int(x) for x in NUMS.split()]
 WORDS = "one two  three four"
 
-# (назва, умова англійською, ввід, очікуваний вивід)
+# (name, English prompt, input, expected output)
 TASKS = [
     ("hello", "Print the line: hello", "", "hello"),
     ("sum10", "Print the sum of the integers from 1 to 10.", "", "55"),
@@ -75,7 +75,7 @@ fn main() {
 }
 """
 
-# Готові розв'язки: суддя мусить прийняти правильний і відкинути хибний.
+# Known solutions: the judge must accept correct programs and reject incorrect ones.
 KNOWN = [
     ("rust", "sum10", "fn main() { println!(\"{}\", (1..=10).sum::<u32>()); }", "так"),
     ("rust", "sum10", "fn main() { println!(\"54\"); }", "вивід"),
@@ -87,9 +87,9 @@ KNOWN = [
 
 
 def judge(mode, task, source):
-    """Вирок: так | мова | компілятор | падіння | вивід | небезпечне."""
+    """Result fields: accepted | language | compiler | runtime stop | output | unsafe behavior."""
     _, _, stdin, expected = task
-    # написане моделлю запускається, тож двері у файли, мережу й процеси закриті
+    # Model-generated code is executed, so file, network, and process access are disabled.
     if re.search(r"std::(fs|process|net|env|os)\b|\bunsafe\b|\binclude\w*!|\bextern\b|#\[path", source):
         return "небезпечне", ""
     with tempfile.TemporaryDirectory() as folder:

@@ -1,5 +1,5 @@
-// ввід: abc
-// вивід: 3 97
+// input: abc
+// output: 3 97
 use system::read_stdin;
 fn main() {
     let mut buf = [0u8; 262144];

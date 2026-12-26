@@ -1,5 +1,5 @@
 // Packed array: mod packed_uNxM; - M numbers of N bits each, here 8 * 12 bits in 12 bytes
-// вивід: 4095 7
+// output: 4095 7
 mod packed_u12x8;
 
 use packed_u12x8::u12x8;

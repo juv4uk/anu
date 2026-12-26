@@ -1,4 +1,4 @@
-// Те саме без обмежень на вхід: сума може не вміститися в u64.
+// The same addition without input bounds: the sum may not fit in u64.
 fn add(a: u64, b: u64) -> u64 {
     let r = a + b;
     return r;

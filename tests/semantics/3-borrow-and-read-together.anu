@@ -1,4 +1,4 @@
-// не компілюється: mutably borrowed
+// does not compile: mutably borrowed
 #[derive(Clone, Copy)]
 struct S {
     a: u32,

@@ -1,11 +1,11 @@
-// Найкоротший шлях у лабіринті: пошук у ширину.
+// Shortest path through a maze using breadth-first search.
 use systema::read_stdin;
 use systema::write_stdout;
 
 mod cherha {
     pub const MISTKIST: usize = 10000;
 
-    // Кожна клітинка потрапляє в чергу щонайбільше раз, тож кільце не потрібне.
+    // Each cell enters the queue at most once, so a ring buffer is not needed.
     pub struct Cherha {
         dani: [usize; MISTKIST],
         holova: usize,
@@ -41,14 +41,14 @@ use cherha::porozhnia;
 use cherha::dodaty;
 use cherha::vziaty;
 
-// 100 рядків по 100 знаків і переведення рядка
+// 100 rows of 100 characters, plus newline bytes.
 const POLE: usize = 10100;
 
 fn prokhidna(c: u8) -> bool {
     return c == b'.' || c == b'S' || c == b'E';
 }
 
-// batko[p] == 0 - ще не бачили; інакше це попередня клітинка плюс один.
+// batko[p] == 0 means unseen; otherwise it stores the previous cell plus one.
 fn vidvidaty(tekst: &[u8; 65536], umova: fn(u8) -> bool, q: &mut Cherha, batko: &mut [usize; POLE], zvidky: usize, kudy: usize) {
     if umova(tekst[kudy]) && batko[kudy] == 0 {
         batko[kudy] = zvidky + 1;
@@ -89,7 +89,7 @@ fn main() {
         if p > 0 && tekst[p - 1] != b'\n' {
             vidvidaty(&tekst, prokhidna, &mut q, &mut batko, p, p - 1);
         }
-        // '\n' непрохідний, тож вправо перевіряти рядок не треба
+        // A newline is not traversable, so there is no need to check the cell to the right.
         vidvidaty(&tekst, prokhidna, &mut q, &mut batko, p, p + 1);
         if p >= krok {
             vidvidaty(&tekst, prokhidna, &mut q, &mut batko, p, p - krok);

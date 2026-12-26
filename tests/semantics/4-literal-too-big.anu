@@ -1,4 +1,4 @@
-// не компілюється: doesn't fit in `u8` | literal out of range
+// does not compile: doesn't fit in `u8` | literal out of range
 fn main() {
     let x: u8 = 300;
     println!("{x}");

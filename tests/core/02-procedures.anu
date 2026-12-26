@@ -9,4 +9,4 @@ fn main() {
     increment(&mut n);
     println!("{n}");
 }
-// вивід: 50
+// output: 50

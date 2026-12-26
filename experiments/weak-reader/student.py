@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: LicenseRef-VOLNOSTI
-"""Учень: проста лінійна модель, яка вчиться вгадувати відповіді вчителя.
+"""Student: a simple linear model trained to predict the teacher's answers.
 
-    student.py ВІДПОВІДІ.jsonl [ТЕКА_library]
+    student.py ANSWERS.jsonl [LIBRARY_DIRECTORY]
 
-Ознаки пари (назва, варіант): спільні слова, спільні початки слів, лічильна
-оцінка з vocabulary.py і пари "слово назви - слово варіанта". Вчиться лише на
-частині train; усі числа нижче - на назвах, яких вона не бачила. Навмання 25 %.
+Features for each (name, option) pair include shared words, shared prefixes,
+the vocabulary.py score, and name-word/option-word pairs. Training uses only
+the train subset. All reported metrics use unseen names. Random baseline: 25%.
 """
 import collections
 import json
@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from vocabulary import Reader, functions, library_path, words  # noqa: E402
 from teacher import SKIP  # noqa: E402
 
-EPOCHS, RATE, DECAY = 15, 0.2, 1e-4  # обрано наперед, під перевірку не підганялися
+EPOCHS, RATE, DECAY = 15, 0.2, 1e-4  # Chosen in advance; not tuned against the test set.
 
 
 def features(reader, name, option):
@@ -56,13 +56,13 @@ def train(data):
 
 
 def best(values):
-    """Номер найбільшого або None, коли перше місце ділять."""
+    """Return the index of the unique maximum, or None when the top score is tied."""
     top = max(values)
     return values.index(top) if sum(v > top - 1e-9 for v in values) == 1 else None
 
 
 def agreement(rows):
-    """Частка питань, де обидва обрали те саме (нічия - чверть, як навмання)."""
+    """Return the fraction of questions with matching choices; a tie counts as one quarter, the random baseline."""
     return sum(0.25 if a is None or b is None else float(a == b) for a, b in rows) / len(rows)
 
 
@@ -78,7 +78,7 @@ def main():
         items = [json.loads(line) for line in source]
     library = sys.argv[2] if sys.argv[2:] else library_path()
     unseen = {i["name"] for i in items if i["set"] != "train"}
-    # описи перевірних назв лічильник теж не бачить
+    # The baseline reader also excludes descriptions of the test names.
     reader = Reader({(n, d) for n, d in functions(library, SKIP) if n not in unseen})
     rows = lambda item: [features(reader, item["name"], o) for o in item["options"]]
     weights = train([(rows(i), i["teacher"]) for i in items if i["set"] == "train"])

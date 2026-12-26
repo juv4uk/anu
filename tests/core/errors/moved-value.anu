@@ -7,4 +7,4 @@ fn main() {
     f(s);
     println!("{}", s.a);
 }
-// порада: значення вже передане; передавай &x або додай перед struct #[derive(Clone, Copy)]
+// hint: значення вже передане; передавай &x або додай перед struct #[derive(Clone, Copy)]

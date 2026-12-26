@@ -1,4 +1,4 @@
-// вивід: 98 122 97
+// output: 98 122 97
 fn main() {
     let r = b"xyz";
     let c = *b"ab";

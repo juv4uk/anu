@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: LicenseRef-VOLNOSTI
-"""Власний читач назв: рахує, які слова назви з якими словами опису трапляються разом.
+"""Vocabulary reader: estimate which words in a function name co-occur with words in its documentation.
 
-    vocabulary.py [ТЕКА_library]     скласти той самий іспит, що й великі моделі
+    vocabulary.py [LIBRARY_DIRECTORY]     run the same exam as the larger models
 
-Вчиться лише з документації стандартної бібліотеки Rust (компонент rust-src), не
-з нашої мови й не з пояснень того, хто придумав назви. Підписів не бачить, тільки
-назву: незнана назва (чи `f`) дає рівно 0,25. Оцінка питання: 1, якщо правильний
-варіант єдиний найкращий; 1/k, якщо ділить перше місце з k; інакше 0.
+The reader learns only from Rust standard-library documentation (rust-src),
+not from our language or from explanations written by the naming author. It
+sees only names, not signatures. An unknown name (or `f`) scores exactly
+0.25. A question scores 1 when the correct option is the unique top choice,
+1/k when it ties with k options, and 0 otherwise.
 """
 import collections
 import glob
@@ -20,13 +21,13 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from evaluate import CONTROL, EXAM, check  # noqa: E402
 
-SMOOTHING = 10  # скільки "уявних" функцій із середніми словами: рідке слово майже нічого не каже
+SMOOTHING = 10  # Number of "imaginary" functions with average words; a rare word carries little information.
 STOP = set("a an and are as at be but by can do does for from has have if in into is it its not of on "
            "or other so such than that the then there this to was what when which will with x buf".split())
 
 
 def words(text):
-    """Слова тексту, грубо зведені до основи: panics, panicked -> panic."""
+    """Return text words with simple stemming: panics and panicked become panic."""
     found = []
     for word in re.findall(r"[a-z][a-z0-9]*", text.lower()):
         for ending in ("ing", "ed", "s"):
@@ -34,11 +35,11 @@ def words(text):
                 word = word[:-len(ending)]
                 break
         found.append(word)
-    return [w for w in found if len(w) > 1 and w not in STOP]  # одна літера (`f`, `n`) не слово
+    return [w for w in found if len(w) > 1 and w not in STOP]  # A single letter (`f`, `n`) is not a word.
 
 
 def functions(library, skip=None):
-    """{(назва, опис)} усіх задокументованих функцій; приклади коду в описі пропущено."""
+    """Return all documented (function name, description) pairs, skipping code examples."""
     found = set()
     for path in glob.glob(os.path.join(library, "**", "*.rs"), recursive=True):
         if skip and skip in path:
@@ -58,14 +59,14 @@ def functions(library, skip=None):
                 if name and doc:
                     found.add((name[1], " ".join(doc)))
                 if name or not (text.startswith("#") or text.startswith("//") or not text):
-                    # атрибути між описом і fn лишають опис чинним
+                    # Attributes between documentation and fn do not end the documentation block.
                     if not re.match(r"[\w\"=,()\[\] ]*[\]),]$", text):
                         doc, fenced = [], False
     return found
 
 
 def library_path():
-    """Тека з вихідним кодом стандартної бібліотеки (компонент rust-src)."""
+    """Return the source directory for the standard library (from the rust-src component)."""
     root = subprocess.check_output(["rustc", "--print", "sysroot"], text=True).strip()
     return os.path.join(root, "lib", "rustlib", "src", "rust", "library")
 
@@ -73,8 +74,8 @@ def library_path():
 class Reader:
     def __init__(self, pairs):
         self.total = len(pairs)
-        self.seen = collections.Counter()      # у скількох описах є слово
-        self.named = collections.Counter()     # у скількох назвах є слово
+        self.seen = collections.Counter()      # Number of descriptions containing the word.
+        self.named = collections.Counter()     # Number of names containing the word.
         self.together = collections.defaultdict(collections.Counter)
         for name, doc in pairs:
             described = set(words(doc))
@@ -84,7 +85,7 @@ class Reader:
                 self.together[part].update(described)
 
     def link(self, part, word):
-        """Наскільки частіше слово word стоїть в описі, коли в назві є part."""
+        """Measure how much more often word appears in a description when part appears in the name."""
         if not self.named[part] or not self.seen[word]:
             return 0.0
         usual = self.seen[word] / self.total
@@ -98,7 +99,7 @@ class Reader:
         return sum(self.link(p, w) for p in words(name.replace("_", " ")) for w in known) / len(known)
 
     def why(self, name):
-        """Три слова опису, найтісніше пов'язані з назвою."""
+        """Return the three description words most strongly associated with the name."""
         parts = [p for p in words(name.replace("_", " ")) if self.named[p]]
         near = {w for p in parts for w, n in self.together[p].items() if n >= 3}
         best = sorted(near, key=lambda w: (-sum(self.link(p, w) for p in parts), w))[:3]

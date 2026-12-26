@@ -4,8 +4,8 @@ fn main() {
     let mut b = a;
     b += BOUND;
     let yes: bool = b > a;
-    // перетворення лише в ширший тип
+    // Convert only into a wider type.
     let wide = u64::from(a) + 5000000000;
     println!("{b} {yes} {wide}");
 }
-// вивід: 13 true 5000000003
+// output: 13 true 5000000003
