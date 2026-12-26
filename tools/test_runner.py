@@ -524,6 +524,7 @@ def english():
         "experiments/weak-reader/vocabulary.py": ("print(", "sys.exit("),
         "experiments/small-model/evaluate.py": ("print(", "return ", "rows.append("),
         "experiments/agent-evaluation/3/judge.py": ("print(", "sys.exit("),
+        "language/system.anu": ("expect(", "assert!("),
         "scripts/checked.sh": ("echo ", "printf "),
         "scripts/rattle.sh": ("echo ", "printf "),
         "scripts/verify-rattle.sh": ("echo ", "printf "),
