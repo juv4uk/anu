@@ -26,7 +26,7 @@ import prove  # noqa: E402
 import counterexample as counterexample_module  # noqa: E402
 from core_check import HINTS, Outside, Parser, advise, assemble, t  # noqa: E402
 
-# Some expected program output is Ukrainian test data; English diagnostics are tested separately.
+# Some expected program output is Ukrainian test data; dedicated subprocess checks verify the English default.
 os.environ["CORE_LANG"] = "uk"
 
 
@@ -46,6 +46,17 @@ def marks(text, key):
 def run(args, stdin=""):
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
     env["PYTHONIOENCODING"] = "utf-8"
+    return subprocess.run(args, input=stdin.encode(), capture_output=True, timeout=1800, env=env)
+
+
+def run_in_locale(args, locale, stdin=""):
+    """Run a subprocess with the requested diagnostic locale, or with the English default."""
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+    env["PYTHONIOENCODING"] = "utf-8"
+    if locale is None:
+        env.pop("CORE_LANG", None)
+    else:
+        env["CORE_LANG"] = locale
     return subprocess.run(args, input=stdin.encode(), capture_output=True, timeout=1800, env=env)
 
 
@@ -147,6 +158,24 @@ def command():
     """The anu check command must not run the program; a rejection must show the source line and caret."""
     anu = os.path.join(ROOT, "anu.py")
     with tempfile.TemporaryDirectory() as folder:
+        help_result = run_in_locale([sys.executable, anu, "help"], None)
+        help_text = (help_result.stdout + help_result.stderr).decode("utf-8", "replace")
+        help_ok = help_result.returncode == 0 and "## Grammar" in help_text and "## Граматика" not in help_text
+        report("default help language is English", "" if help_ok else help_text[:300])
+
+        locale_path = os.path.join(folder, "locale.anu")
+        with open(locale_path, "w", encoding="utf-8", newline="\\n") as target:
+            target.write("fn main() {\\n    for index in 0..3 { }\\n}\\n")
+        english_result = run_in_locale([sys.executable, anu, "check", locale_path], None)
+        english_text = (english_result.stdout + english_result.stderr).decode("utf-8", "replace")
+        english_ok = english_result.returncode == 1 and "outside core" in english_text and "поза ядром" not in english_text
+        report("default diagnostic language is English", "" if english_ok else english_text[:300])
+
+        ukrainian_result = run_in_locale([sys.executable, anu, "check", locale_path], "uk")
+        ukrainian_text = (ukrainian_result.stdout + ukrainian_result.stderr).decode("utf-8", "replace")
+        ukrainian_ok = ukrainian_result.returncode == 1 and "поза ядром" in ukrainian_text
+        report("Ukrainian diagnostics require an explicit locale", "" if ukrainian_ok else ukrainian_text[:300])
+
         for name, program, code, part in (
                 ("check приймає й не запускає", 'fn main() {\n    println!("run");\n}\n', 0, "ok"),
                 ("check: поза ядром", "fn main() {\n    for i in 0..3 { }\n}\n", 1, "\n        for i in 0..3 { }\n        ^"),

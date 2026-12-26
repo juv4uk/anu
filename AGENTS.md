@@ -54,7 +54,7 @@ cargo build --release
 cargo test
 ```
 
-The public test entry point is `run_tests.py` at the repository root; its implementation is `tools/run_tests.py`. The standard Rust integration test in `tests/anu.rs` invokes the suite. The package uses Cargo's default target paths: `src/main.rs`, root `build.rs`, and `tests/anu.rs`. Some tests require Python and `rustc`.
+The public test entry point is `run_tests.py` at the repository root; its implementation is `tools/test_runner.py`. The standard Rust integration test in `tests/anu.rs` invokes the suite. The package uses Cargo's default target paths: `src/main.rs`, root `build.rs`, and `tests/anu.rs`. Some tests require Python and `rustc`.
 
 Never report a test as passed unless it was actually run and its result was observed. State clearly when a required tool or environment is unavailable.
 
