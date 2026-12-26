@@ -83,7 +83,7 @@ fn build_emits_a_linux_executable() {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    let bytes = fs::read(executable).expect("read compiled executable");
+    let bytes = fs::read(&executable).expect("read compiled executable");
     assert!(bytes.starts_with(b"\x7fELF"));
     #[cfg(unix)]
     {
