@@ -1051,9 +1051,9 @@ def self_hosting(compiler, source, folder):
                                    capture_output=True, timeout=60)
     if checker_built.returncode or not checker_built.stdout.startswith(b"\x7fELF"):
         detail = checker_built.stderr.decode("utf-8", "replace") or repr(checker_built.stdout[:200])
-        report("compiler покоління 1 збирає core/09-checker.ану", detail[:300])
+        report("compiler покоління 1 збирає core/09-checker.anu", detail[:300])
         return
-    report("compiler покоління 1 збирає core/09-checker.ану", "")
+    report("compiler покоління 1 збирає core/09-checker.anu", "")
 
     checker = os.path.join(folder, "stage1-checker")
     with open(checker, "wb") as output:

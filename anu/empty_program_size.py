@@ -97,7 +97,7 @@ def main():
         "",
         "| Компілятор і режим | ELF на диску | Перевірка запуску |",
         "|---|---:|---|",
-        f"| Anu (`anu.py build`, `compiler.ану`) | {sizes['Anu']} байт | exit 0, stdout/stderr порожні |",
+        f"| Anu (`anu.py build`, `compiler.anu`) | {sizes['Anu']} байт | exit 0, stdout/stderr порожні |",
         f"| Rust (`rustc`, без оптимізації та debug info) | {sizes['Rust']} байт | exit 0, stdout/stderr порожні |",
         f"| Rattle (`--unproved`, `std`) | {sizes['Rattle']} байт | exit 0, stdout/stderr порожні |",
         "",
