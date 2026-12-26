@@ -7,7 +7,6 @@ pub mod cli_system {
     use std::sync::Mutex;
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    const MAX_SOURCE_BYTES: usize = 262144;
     struct CompiledOutput {
         bytes: Vec<u8>,
         status: i32,
@@ -16,12 +15,12 @@ pub mod cli_system {
     static COMPILED_OUTPUT: Mutex<Option<CompiledOutput>> = Mutex::new(None);
 
     pub fn source_is_supported(length: usize) -> bool {
-        length <= MAX_SOURCE_BYTES
+        length <= super::CLI_MAX_SOURCE_BYTES
     }
 
     pub fn read_limited_source<R: Read>(reader: R) -> io::Result<Vec<u8>> {
         let mut source = Vec::new();
-        let mut limited = reader.take((MAX_SOURCE_BYTES + 1) as u64);
+        let mut limited = reader.take((super::CLI_MAX_SOURCE_BYTES + 1) as u64);
         limited.read_to_end(&mut source)?;
         Ok(source)
     }
