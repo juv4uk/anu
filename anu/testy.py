@@ -387,6 +387,7 @@ def hints(binary):
               ("звичка: if як значення", "fn main() {\n    let x = if true { 1u32 };\n}\n"),
               ("звичка: println! без рядка", "fn main() {\n    println!();\n}\n"),
               ("звичка: поле без значення", "fn main() {\n    let s = S { a, b: 1u32 };\n}\n"),
+              ("звичка: поле без значення, одне", "fn main() {\n    let s = S { a };\n}\n"),
               ("звичка: узагальнення", "fn f<T>(a: u32) { }\nfn main() { }\n"),
               ("! перед числом", "fn main() {\n    let x = !5u32;\n}\n"),
               ("/// не на місці", "fn main() {\n    let x = 1u32;\n    /// хвіст\n}\n")]

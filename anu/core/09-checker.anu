@@ -1113,8 +1113,8 @@ fn habit_hint(r: &R, n: u32, s: u32) -> bool {
         println!("outside core, line {n}: column {s}: println! always takes a string: println!(\"\");");
         return true;
     }
-    // поле запису без значення: S { a, b: 1 }
-    if at > 1 && before_kind == NAME && kind == SIGN && ((k == COMMA && (sign_at(r, at - 2, LBRACE) || sign_at(r, at - 2, COMMA))) || (k == RBRACE && sign_at(r, at - 2, COMMA))) {
+    // поле запису без значення: S { a, b: 1 } або S { a }
+    if at > 1 && before_kind == NAME && kind == SIGN && ((k == COMMA && (sign_at(r, at - 2, LBRACE) || sign_at(r, at - 2, COMMA))) || (k == RBRACE && (sign_at(r, at - 2, COMMA) || (r.expected == COLON && sign_at(r, at - 2, LBRACE))))) {
         println!("outside core, line {n}: column {s}: write a struct field with its value: S {{ a: a }}");
         return true;
     }

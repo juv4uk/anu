@@ -206,7 +206,7 @@ def placeholders(text, line, column):
 KEPT = {"try", "gen", "final", "yield"}
 
 
-def habit(tokens, at):
+def habit(tokens, at, expected=()):
     """Звичка з Rust на місці відмови: що писати замість, або "" коли це не вона."""
     def word(i):
         return tokens[i][1] if 0 <= i < len(tokens) else ""
@@ -238,7 +238,7 @@ def habit(tokens, at):
         return t("узагальнень нема: напиши процедуру для одного типу", "there are no generics: write the function for one type")
     if text == ")" and before == "(" and word(at - 3) == "println":
         return t('println! завжди має рядок: println!("");', 'println! always takes a string: println!("");')
-    if tokens[at - 1][0] == "NAME" and ((text == "," and word(at - 2) in ("{", ",")) or (text == "}" and word(at - 2) == ",")):
+    if tokens[at - 1][0] == "NAME" and ((text == "," and word(at - 2) in ("{", ",")) or (text == "}" and (word(at - 2) == "," or (word(at - 2) == "{" and expected == {"':'"})))):
         return t("поле запису пиши з значенням: S { a: a }", "write a struct field with its value: S { a: a }")
     if text == ",":
         depth = 0
@@ -561,7 +561,7 @@ class Parser:
             advice += t(f" [напиши return перед {first!r}: рядок {line}, стовпець {column_}]",
                         f" [write return before {first!r}: line {line}, column {column_}]")
             line = refused_line
-        known = habit(self.tokens, self.far)
+        known = habit(self.tokens, self.far, self.expected)
         if known:
             advice = f" ({known})"
         wanted = " ".join(sorted(self.expected)[:8])
