@@ -1,16 +1,16 @@
 // Exact fractions after SENS D12+: reduced, positive denominator, exact actions.
-mod drib;
-use drib::drib_new;
-use drib::drib_add;
-use drib::drib_sub;
-use drib::drib_mul;
-use drib::drib_div;
-use drib::drib_cmp;
-use drib::drib_eq;
-use drib::drib_is_int;
-use drib::drib_num;
-use drib::drib_den;
-use drib::drib_print;
+mod fraction;
+use fraction::drib_new;
+use fraction::drib_add;
+use fraction::drib_sub;
+use fraction::drib_mul;
+use fraction::drib_div;
+use fraction::drib_cmp;
+use fraction::drib_eq;
+use fraction::drib_is_int;
+use fraction::drib_num;
+use fraction::drib_den;
+use fraction::drib_print;
 
 fn main() {
     let a = drib_new(1i64, 3i64);

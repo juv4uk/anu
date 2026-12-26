@@ -1,7 +1,7 @@
 // panic: assertion failed
-mod drib;
-use drib::drib_new;
-use drib::drib_div;
+mod fraction;
+use fraction::drib_new;
+use fraction::drib_div;
 
 fn main() {
     let a = drib_new(1i64, 2i64);
