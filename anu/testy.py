@@ -729,6 +729,17 @@ fn main() {
 }
 """
 
+ARRAY_MOVE = """struct Cell {
+    value: u32,
+}
+fn main() {
+    let source = [Cell { value: 7u32 }, Cell { value: 9u32 }];
+    let mut moved = source;
+    moved[0usize].value = 11u32;
+    println!("{} {}", moved[0usize].value, moved[1usize].value);
+}
+"""
+
 SIGNED_I64 = """fn main() {
     let value = 0i64 - 1i64;
     if value < 0i64 {
@@ -853,6 +864,7 @@ MUST_REFUSE = [
     ("список не тієї довжини", "fn main() { let a: [u32; 3] = [1u32, 2u32]; }"),
     ("список різних типів", "fn main() { let a = [1u32, 2u8]; }"),
     ("повтор не тієї довжини", "fn main() { let a: [u32; 3] = [0u32; 2]; }"),
+    ("масив іншої довжини під час переміщення", "struct S { x: u32 } fn main() { let a = [S { x: 1u32 }]; let b: [S; 2] = a; }"),
     ("присвоєння без mut", "fn main() { let x = 1u32; x = 2u32; }"),
     ("+= без mut", "fn main() { let x = 1u32; x += 2u32; }"),
     ("елемент масиву без mut", "fn main() { let a = [1u32; 3]; a[0usize] = 2u32; }"),
@@ -866,7 +878,6 @@ MUST_REFUSE = [
     ("друк посилання", 'fn main() { let x = 5u32; println!("{}", &x); }'),
     ("порівняння масивів", "fn main() { let a = [1u32; 3]; let b = [1u32; 3]; let s = a == b; }"),
     ("порівняння текстів", 'fn main() { let s = b"ab" == b"ab"; }'),
-    ("переміщення масиву непереносимого запису", "struct S { x: u32 } fn main() { let a = [S { x: 1u32 }]; let b = a; }"),
     ("запис крізь &", "fn f(x: &u32) { *x = 5u32; } fn main() {}"),
     ("& у &mut", "fn f(x: &mut u32) {} fn g(y: &u32) { f(y); } fn main() {}"),
     ("u32 у u8", "fn main() { let x: u8 = 300u32; }"),
@@ -1207,9 +1218,9 @@ def own_compiler():
         if not compiler:
             report("компілятор ядром", "не компілюється: " + message.strip()[:300])
             return
-        code, out, err = core.run(compiler, b"struct S { x: u32 } fn main() { let a = [S { x: 1u32 }]; let b = a; }", timeout=60)
-        report("компілятор ядром відмовляє у переміщенні масиву без Copy",
-               "" if out.startswith(b"not yet supported, line 1") else repr(out[:100]))
+        code, out, err = core.run(compiler, ARRAY_MOVE.encode(), timeout=60)
+        report("компілятор ядром підтримує переміщення масиву без Copy",
+               "" if code == 0 and out.startswith(b"\x7fELF") else repr((code, out[:100], err[:100])))
         wrong = []
         for name, program in MUST_REFUSE:
             code, out, err = core.run(compiler, program.encode(), timeout=60)
@@ -1312,6 +1323,7 @@ def own_compiler():
         programs.append(("list-structs", "", LIST_STRUCTS))
         programs.append(("nested-arrays", "", NESTED_ARRAYS))
         programs.append(("array-copy", "", ARRAY_COPY))
+        programs.append(("array-move", "", ARRAY_MOVE))
         programs.append(("signed-i64", "", SIGNED_I64))
         programs.append(("signed-division", "", SIGNED_DIVISION))
         programs.append(("narrow", "", NARROW))

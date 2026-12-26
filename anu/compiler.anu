@@ -9,8 +9,8 @@
 // (переповнення зупиняє програму), порівняння, && || !, u32::from і usize::from,
 // assert!, println! з одним {} та {імʼя}, модуль system.
 // Тип літерала має бути видно: let x = 0u32 або let x: u32 = 0.
-// Чого не вміє (переміщення масиву без Copy, & на число, присвоєння в елемент),
-// про те каже "not yet supported" і програми не пише.
+// Copy-масив копіює, а масив з іншими елементами переміщає побайтово.
+// Чого не вміє (& на число, присвоєння в елемент), про те каже "not yet supported".
 //
 // Значення виразу лежить на стеку процесора, змінні - у кадрі процедури. Усе,
 // що має місце в памʼяті, дає адресу; звідти читають і туди пишуть.
@@ -2837,7 +2837,7 @@ fn define(c: &mut C) {
         let source_kind = c.local_types[from];
         let source_length = c.local_lengths[from];
         need(c, kind, source_kind);
-        if annotated && want != source_length || !copyable(c, source_kind) {
+        if annotated && want != source_length {
             refuse(c);
         }
         if c.failed {
