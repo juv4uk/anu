@@ -87,7 +87,7 @@ KNOWN = [
 
 
 def judge(mode, task, source):
-    """Result fields: accepted | language | compiler | runtime stop | output | unsafe behavior."""
+    """Result fields: accepted | unsafe | language | compiler | runtime_stop | output."""
     _, _, stdin, expected = task
     # Model-generated code is executed, so file, network, and process access are disabled.
     if re.search(r"std::(fs|process|net|env|os)\b|\bunsafe\b|\binclude\w*!|\bextern\b|#\[path", source):
