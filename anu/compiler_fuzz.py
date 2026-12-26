@@ -354,21 +354,6 @@ def linux_path(path):
     return "/mnt/" + path[0].lower() + path[2:].replace("\\", "/") if os.name == "nt" else path
 
 
-def untyped_comparison_lets(source):
-    """Виявити let без явного типу, ініціалізований порівнянням."""
-    found = []
-    for number, line in enumerate(source.splitlines(), 1):
-        line = line.strip()
-        if not line.startswith("let "):
-            continue
-        declaration, separator, expression = line.partition("=")
-        if not separator or ":" in declaration:
-            continue
-        if any(operator in expression for operator in ("==", "!=", "<=", ">=", "<", ">")):
-            found.append(f"{number}: {line}")
-    return found
-
-
 def missing_features(source):
     """Покриття конструкцій, заради яких розширено генератор."""
     required = (
