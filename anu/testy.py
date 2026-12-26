@@ -322,7 +322,8 @@ FRAZY = ["there are no methods: write a function and call f(x); the length of [T
          'println! always takes a string: println!("");',
          "write a struct field with its value: S { a: a }",
          "a /// comment goes before an item and //! only at the top of a file: write // here",
-         "! on a number flips bits and there are no bit operations; use ! only on a condition"]
+         "! on a number flips bits and there are no bit operations; use ! only on a condition",
+         "use is allowed only at the top level of the file, outside functions"]
 # Пропущена ';' і значення без return: порада мусить бути саме про це.
 BRAKUIE = [
     ("рядок-значення", "fn main() {\n    let s = \"abc\";\n}\n", "there are no string values"),
@@ -373,6 +374,7 @@ def hints(binary):
               ("вкладений коментар", "fn main() {\n    /* /* */ b\" */\n}\n"),
               ("рядок з переносом", "fn main() {\n    println!(\"a\\\n b\");\n}\n"),
               ("system", "use system::u32_from_usize;\nfn main() {\n    let a = u32_from_usize(3usize);\n}\n"),
+              ("use у блоці", "fn main() {\n    use system::read_stdin;\n}\n"),
               # звички з Rust і дві нові відмови перевірника: те саме, що каже еталон
               ("звичка: кортеж", "fn main() {\n    let x = (1u32, 2u32);\n}\n"),
               ("звичка: шістнадцяткове", "fn main() {\n    let x = 0x10u32;\n}\n"),

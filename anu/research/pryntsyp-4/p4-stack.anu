@@ -1,0 +1,22 @@
+struct Stack {
+    items: [u8; 8],
+    len: usize,
+}
+
+fn push(s: &mut Stack, v: u8) {
+    s.items[s.len] = v;
+    s.len += 1;
+}
+
+fn pop(s: &mut Stack) -> u8 {
+    s.len -= 1;
+    return s.items[s.len];
+}
+
+fn main() {
+    let mut s = Stack { items: [0u8; 8], len: 0 };
+    push(&mut s, 5);
+    push(&mut s, 7);
+    println!("{}", pop(&mut s));
+    println!("{}", s.items[0]);
+}

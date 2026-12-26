@@ -1,0 +1,38 @@
+mod numbers;
+use numbers::number;
+use system::read_stdin;
+
+fn main() {
+    let mut buf = [0u8; 262144];
+    let n = read_stdin(&mut buf);
+    let mut at = 0usize;
+    let count = number(&buf, n, &mut at);
+    let mut a = [0usize; 1024];
+    let mut i = 0usize;
+    while i < count {
+        a[i] = number(&buf, n, &mut at);
+        i += 1;
+    }
+    let key = number(&buf, n, &mut at);
+    let mut lo = 0usize;
+    let mut hi = count;
+    let mut found = false;
+    let mut pos = 0usize;
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if a[mid] == key {
+            found = true;
+            pos = mid;
+            lo = hi;
+        } else if a[mid] < key {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    if found {
+        println!("found at {pos}");
+    } else {
+        println!("not found");
+    }
+}

@@ -1,0 +1,45 @@
+use system::read_stdin;
+use system::write_stdout;
+
+fn is_space(c: u8) -> bool {
+    return c == b' ' || c == b'\n' || c == b'\t' || c == b'\r';
+}
+
+fn main() {
+    let mut buf = [0u8; 262144];
+    let n = read_stdin(&mut buf);
+    let mut i = 0usize;
+    let mut best_start = 0usize;
+    let mut best_len = 0usize;
+    let mut cur_start = 0usize;
+    let mut cur_len = 0usize;
+    while i < n {
+        if is_space(buf[i]) {
+            if cur_len > best_len {
+                best_len = cur_len;
+                best_start = cur_start;
+            }
+            cur_len = 0;
+            i += 1;
+            cur_start = i;
+        } else {
+            if cur_len == 0 {
+                cur_start = i;
+            }
+            cur_len += 1;
+            i += 1;
+        }
+    }
+    if cur_len > best_len {
+        best_len = cur_len;
+        best_start = cur_start;
+    }
+    let mut out = [0u8; 262144];
+    let mut j = 0usize;
+    while j < best_len {
+        out[j] = buf[best_start + j];
+        j += 1;
+    }
+    out[j] = b'\n';
+    write_stdout(&out, j + 1);
+}

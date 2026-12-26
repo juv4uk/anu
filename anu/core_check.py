@@ -545,6 +545,9 @@ class Parser:
         elif not advice and "'+='" in self.expected:
             advice = t(" (інструкція - це присвоєння або виклик; значення повертай через return)",
                        " (a statement is an assignment or a call; return a value with return)")
+        elif not advice and text == "use":
+            advice = t(" (use лише на верхньому рівні файлу, поза процедурами)",
+                       " (use is allowed only at the top level of the file, outside functions)")
         elif not advice and "'let'" in self.expected:
             advice = t(" (тут інструкція; значення повертай через return)",
                        " (a statement is expected here (return a value with return))")

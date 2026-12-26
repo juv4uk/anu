@@ -108,7 +108,8 @@ rejected. There is no `as` in the core, because it silently truncates:
 - `x = e;`, `x += e;`, `x -= e;` - into a variable, field, array element or `*x`.
 - `f(a, b);` - a call.
 - `if cond { } else if cond { } else { }`
-- `while cond { }` - the only loop.
+- `while cond { }` - the only loop. The only way out is through its condition
+  (use a flag); there is no `break` or `continue`.
 - `return e;` - the only way to return a value; `return;` leaves a function
   without `->`. A function with `->` that can end without `return` does not compile.
 - `assert!(cond);` - the condition must be true here. If not, the program stops
@@ -139,10 +140,14 @@ pub fn pop(s: &mut Stack) -> u8 {
 }
 ```
 
+Such `assert!` statements are needed for a proof: the form checker does not require them
+in every function, and an out-of-range index still stops the program at run time (section 4).
+
 ## 7. Modules
 
 `mod m { pub fn f() {} }` hides everything not marked `pub`. `use m::f;` makes a
 name available. Every name used must be declared in the same file.
+`use` is written only at the top level of the file, not inside functions.
 
 A module may hold `const` and `pub const`, and a `const` may be an array length.
 `pub struct S { a: u32 }` shows the type but hides the field `a`: give a `pub fn`
