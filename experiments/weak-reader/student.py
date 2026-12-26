@@ -2,10 +2,10 @@
 # SPDX-License-Identifier: LicenseRef-VOLNOSTI
 """Учень: проста лінійна модель, яка вчиться вгадувати відповіді вчителя.
 
-    uchen.py ВІДПОВІДІ.jsonl [ТЕКА_library]
+    student.py ВІДПОВІДІ.jsonl [ТЕКА_library]
 
 Ознаки пари (назва, варіант): спільні слова, спільні початки слів, лічильна
-оцінка з slovnyk.py і пари "слово назви - слово варіанта". Вчиться лише на
+оцінка з vocabulary.py і пари "слово назви - слово варіанта". Вчиться лише на
 частині train; усі числа нижче - на назвах, яких вона не бачила. Навмання 25 %.
 """
 import collections
@@ -16,8 +16,8 @@ import random
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from slovnyk import Reader, functions, library_path, words  # noqa: E402
-from uchytel import SKIP  # noqa: E402
+from vocabulary import Reader, functions, library_path, words  # noqa: E402
+from teacher import SKIP  # noqa: E402
 
 EPOCHS, RATE, DECAY = 15, 0.2, 1e-4  # обрано наперед, під перевірку не підганялися
 

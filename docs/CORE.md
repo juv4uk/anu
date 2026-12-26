@@ -182,7 +182,7 @@ python anu.py build tests/core/03-control.anu control
 
 ## Доведення
 
-[../tools/dokaz.py](../tools/dokaz.py) перекладає програму ядра для Rattle: перші `assert!`
+[../tools/prove.py](../tools/prove.py) перекладає програму ядра для Rattle: перші `assert!`
 процедури стають вимогами до того, хто викликає, а `assert!` перед останнім
 `return імʼя;` - обіцянками, якими той користується. Приклади й межі -
 [verification](../tests/verification/README.md). Працює в CI (Linux).

@@ -22,8 +22,8 @@ failed = []
 sys.path.insert(0, HERE)
 import compiler_fuzz  # noqa: E402
 import core  # noqa: E402
-import dokaz  # noqa: E402
-import kontrpryklad  # noqa: E402
+import prove  # noqa: E402
+import counterexample  # noqa: E402
 from core_check import HINTS, Outside, Parser, advise, assemble, t  # noqa: E402
 
 # Очікуване в програмах записане українською; англійські повідомлення перевіряються окремо.
@@ -68,12 +68,12 @@ def witnesses():
              (["x < y", "y < 2"], {"x": 0, "y": 1}), (["x + 10 < 5"], None), (["x > 4294967295"], None),
              (["x != 0"], {"x": 1}), (["a[0] < 1"], None), (["x == 12345"], {"x": 12345})]
     for conditions, expected in cases:
-        got = dokaz.witness(conditions, u)
+        got = prove.witness(conditions, u)
         report("свідок " + " ; ".join(conditions), "" if got == expected else f"чекали {expected}, маємо {got}")
-    types, plain = dokaz.parameters("struct V { a: u32, b: u32 }", "(v: &mut V)", ["v.a <= v.b"])
-    report("свідок для полів запису", "" if dokaz.witness(plain, types) else "нема свідка для v.a <= v.b")
+    types, plain = prove.parameters("struct V { a: u32, b: u32 }", "(v: &mut V)", ["v.a <= v.b"])
+    report("свідок для полів запису", "" if prove.witness(plain, types) else "нема свідка для v.a <= v.b")
     said = []
-    dokaz.translate("fn f(b: u32) -> u32 {\n    assert!(b != 0);\n    return 10u32 / b;\n}\n"
+    prove.translate("fn f(b: u32) -> u32 {\n    assert!(b != 0);\n    return 10u32 / b;\n}\n"
                     "fn g() {\n}\nfn main() {\n}\n", proved=said)
     report("вирок показує доведений контракт",
            "" if said == ["f: requires 0 < b", "g: лише без паніки й завершується"] else repr(said))
@@ -91,7 +91,7 @@ def counterexample():
         "      -- `known.args.z` = `9`",
     ])
     expected = ["dilyty, lib.rt:5 (nonzero_div-result): хибно, коли b = 0, a = 3"]
-    got = list(kontrpryklad.lines(log))
+    got = list(counterexample.lines(log))
     report("контрприклад одним рядком", "" if got == expected else f"маємо {got}")
 
 

@@ -12,11 +12,11 @@
 ## Запустити
 
 ```powershell
-python anu.py experiments/exhaustive-checking/korin-d24.anu
+python anu.py experiments/exhaustive-checking/integer-square-root-d24.anu
 ```
 
 ```powershell
-python experiments/exhaustive-checking/proba.py
+python experiments/exhaustive-checking/run_checks.py
 ```
 
 Друга команда запускає всі три програми, а тоді навмисне псує кожну й
@@ -29,9 +29,9 @@ D12, D24, D48 - це числа на 12, 24 і 48 біт, як у числові
 
 | Програма | Що перевірено | Варіантів | Час зі збіркою |
 |---|---|---|---|
-| [korin-d24](korin-d24.anu) | цілий корінь кожного числа D24 | 16 777 216 | 1,0 с |
-| [mnozhennia-d12](mnozhennia-d12.anu) | множення зсувом проти процесора, кожна пара D12; добуток завжди вміщується в D24 | 16 777 216 | 1,7 с |
-| [dodavannia-d12](dodavannia-d12.anu) | додавання по бітах проти процесора, кожна пара D12 з переносом 0 і 1 | 33 554 432 | 1,5 с |
+| [integer-square-root-d24](integer-square-root-d24.anu) | цілий корінь кожного числа D24 | 16 777 216 | 1,0 с |
+| [multiplication-d12](multiplication-d12.anu) | множення зсувом проти процесора, кожна пара D12; добуток завжди вміщується в D24 | 16 777 216 | 1,7 с |
+| [addition-d12](addition-d12.anu) | додавання по бітах проти процесора, кожна пара D12 з переносом 0 і 1 | 33 554 432 | 1,5 с |
 
 Час виміряно один раз, 26.12.2026, на звичайному домашньому комп'ютері.
 

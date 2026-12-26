@@ -7,7 +7,7 @@ This experiment ports the SENS function-placement algorithm to the Anu core lang
 Run from the repository root:
 
 ```powershell
-python experiments/sens-function-placement/zvirka.py .sens
+python experiments/sens-function-placement/verify.py .sens
 ```
 
 **Observed result:** all 3,961 placement codes matched the reference when run with `rustc`. The placement step took 0.5–0.8 s, compared with 3.2–3.6 s for the Python implementation on the measured machine, excluding input loading. The reference compares weighted relationships using floating-point values; the Anu version compares them exactly as integers, and both agreed on this data.

@@ -1,7 +1,7 @@
 # Чи напише агент програму лише за описом мови
 
 [English version](README.md)
-2026-12-23. Свіжий агент дістав [opys.md](opys.md) і [zadachi.md](zadachi.md),
+2026-12-23. Свіжий агент дістав [description.md](description.md) і [tasks.md](tasks.md),
 без прикладів і без компілятора. Його програми - `t1.rt`...`t6.rt` (`t2.rt` у
 виправленому вигляді).
 

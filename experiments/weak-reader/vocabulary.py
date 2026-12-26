@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: LicenseRef-VOLNOSTI
 """Власний читач назв: рахує, які слова назви з якими словами опису трапляються разом.
 
-    slovnyk.py [ТЕКА_library]     скласти той самий іспит, що й великі моделі
+    vocabulary.py [ТЕКА_library]     скласти той самий іспит, що й великі моделі
 
 Вчиться лише з документації стандартної бібліотеки Rust (компонент rust-src), не
 з нашої мови й не з пояснень того, хто придумав назви. Підписів не бачить, тільки
@@ -18,7 +18,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from ispyt import CONTROL, EXAM, check  # noqa: E402
+from evaluate import CONTROL, EXAM, check  # noqa: E402
 
 SMOOTHING = 10  # скільки "уявних" функцій із середніми словами: рідке слово майже нічого не каже
 STOP = set("a an and are as at be but by can do does for from has have if in into is it its not of on "

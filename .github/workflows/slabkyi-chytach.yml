@@ -1,8 +1,8 @@
-name: Слабкий читач (дослід)
+name: Weak reader experiment
 
 on:
   push:
-    paths: ['experiments/weak-reader/ispyt.py', 'experiments/weak-reader/slovnyk.py', '.github/workflows/slabkyi-chytach.yml']
+    paths: ['experiments/weak-reader/evaluate.py', 'experiments/weak-reader/vocabulary.py', '.github/workflows/weak-reader.yml']
   workflow_dispatch:
 
 permissions:
@@ -14,12 +14,12 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Документація стандартної бібліотеки
+      - name: Install standard library sources
         run: rustup component add rust-src
-      - name: Іспит власного читача
+      - name: Run vocabulary reader
         run: |
-          python3 experiments/weak-reader/slovnyk.py | tee slovnyk.md
-          cat slovnyk.md >> "$GITHUB_STEP_SUMMARY"
+          python3 experiments/weak-reader/vocabulary.py | tee vocabulary-report.md
+          cat vocabulary-report.md >> "$GITHUB_STEP_SUMMARY"
         shell: bash -eo pipefail {0}
 
   exam:
@@ -38,7 +38,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - name: Бібліотеки
+      - name: Install model libraries
         run: |
           pip install --quiet torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
           pip install --quiet transformers==4.46.3
@@ -46,8 +46,8 @@ jobs:
         with:
           path: ~/.cache/huggingface
           key: hf-${{ matrix.revision }}
-      - name: Іспит
+      - name: Run model evaluation
         run: |
-          python3 experiments/weak-reader/ispyt.py "${{ matrix.model }}" "${{ matrix.revision }}" | tee ispyt.md
-          cat ispyt.md >> "$GITHUB_STEP_SUMMARY"
+          python3 experiments/weak-reader/evaluate.py "${{ matrix.model }}" "${{ matrix.revision }}" | tee evaluation-report.md
+          cat evaluation-report.md >> "$GITHUB_STEP_SUMMARY"
         shell: bash -eo pipefail {0}

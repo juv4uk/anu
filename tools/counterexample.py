@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: LicenseRef-VOLNOSTI
 """Журнал Rattle -> по рядку на кожну недоведену ціль: де, що і на яких значеннях.
 
-    kontrpryklad.py ЖУРНАЛ...
+    counterexample.py ЖУРНАЛ...
 
 Приклад рядка:
     dilyty, lib.rt:5 `a / b` (nonzero_div-result): хибно, коли b = 0, a = 0

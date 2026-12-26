@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: LicenseRef-VOLNOSTI
 """Вчитель: мала відкрита модель відповідає на тисячі питань про назви функцій.
 
-    uchytel.py МОДЕЛЬ РЕВІЗІЯ ФАЙЛ.jsonl
+    teacher.py МОДЕЛЬ РЕВІЗІЯ ФАЙЛ.jsonl
 
 Питання складаються з документації стандартної бібліотеки Rust: назва і чотири
 перші речення описів, з яких одне - її власне (стоїть у списку першим). Модель
@@ -16,8 +16,8 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from ispyt import CONTROL, EXAM  # noqa: E402
-from slovnyk import functions, library_path  # noqa: E402
+from evaluate import CONTROL, EXAM  # noqa: E402
+from vocabulary import functions, library_path  # noqa: E402
 
 SEED, TRAIN, TEST = 1, 1500, 300
 SKIP = "stdarch"  # машинні інструкції (_mm256_...): це не назви, якими пишуть люди

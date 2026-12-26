@@ -1,4 +1,4 @@
-"""Незалежний суддя лабіринту: suddia.py labirynt.rt."""
+"""Незалежний суддя лабіринту: judge.py labirynt.rt."""
 import os
 import random
 import sys

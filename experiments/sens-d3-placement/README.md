@@ -7,7 +7,7 @@ This experiment implements the SENS D3 placement task in the Anu core language. 
 Run from the repository root:
 
 ```powershell
-python experiments/sens-d3-placement/zvirka.py .sens
+python experiments/sens-d3-placement/verify.py .sens
 ```
 
 **Observed result:** all 28 output rows matched the reference on the first run, both with `rustc` and Rattle. On the measured machine, the reported times were 0.54 s for `rustc`, 0.08 s for Rattle, and 0.35 s for the Python enumeration. The algorithms differ, so the timings are only indicative.

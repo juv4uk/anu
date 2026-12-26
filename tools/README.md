@@ -9,8 +9,8 @@ These Python utilities support the Anu compiler and its verification workflow. R
 - `testy.py` — full language test suite; the root `testy.py` wrapper and Cargo integration test call it.
 - `compiler_fuzz.py` — differential tests for the self-hosted compiler against `rustc`.
 - `fuzz.py` — generated Anu programs checked against an independent Python evaluator.
-- `zvirka.py` — compares the self-hosted checker with the reference checker.
-- `dokaz.py` and `kontrpryklad.py` — translate selected contracts for Rattle and summarize counterexamples.
+- `verify.py` — compares the self-hosted checker with the reference checker.
+- `prove.py` and `counterexample.py` — translate selected contracts for Rattle and summarize counterexamples.
 - `tokens.py` and `empty_program_size.py` — tokenizer-cost and executable-size measurements.
 
 The tools use source files from `language/`, examples from `tests/`, and modules from `lib/`.

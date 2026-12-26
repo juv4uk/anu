@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Звіряє placement.anu з оригіналом: sens/experiments/function-placement/place.py.
 
-    zvirka.py [шлях-до-sens]     типово - поруч із cml
+    verify.py [шлях-до-sens]     типово - поруч із cml
 
 Вхід для програми береться з ратифікованого запису SENS тим самим читачем, що й в
 оригіналі. Очікуване рахує сам оригінал.

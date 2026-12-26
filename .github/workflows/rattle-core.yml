@@ -45,7 +45,7 @@ jobs:
       - run: rustc --version
       - run: cargo build --release
       - run: cargo test
-      - run: python experiments/exhaustive-checking/proba.py
+      - run: python experiments/exhaustive-checking/run_checks.py
       # перша справжня задача проти оригіналу в SENS (зафіксована ревізія)
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

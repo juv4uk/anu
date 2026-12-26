@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Звіряє placer.anu з оригіналом: sens/experiments/function-placement/placer_top.py.
 
-    zvirka.py [шлях-до-sens]     типово - поруч із cml
+    verify.py [шлях-до-sens]     типово - поруч із cml
 
 Читання lib/*.lisp лишається оригіналу; програма ядра дістає числа й розставляє.
 """
