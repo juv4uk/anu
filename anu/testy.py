@@ -94,6 +94,26 @@ def counterexample():
     report("контрприклад одним рядком", "" if got == expected else f"маємо {got}")
 
 
+def compiler_fuzz_generator():
+    """Старий fuzz seed не повинен повертати неоголошене виведення bool чи ім'я i1."""
+    generated = "\n".join(compiler_fuzz.Program(seed).text() for seed in range(2026, 2086))
+    untyped_bool = re.findall(r"(?m)^\s*let mut v\d+ = ", generated)
+    typed_bool = re.findall(r"(?m)^\s*let mut v\d+: bool = ", generated)
+    old_indices = re.findall(r"(?m)^\s*let mut i\d+ = 0usize;$", generated)
+    new_indices = re.findall(r"(?m)^\s*let mut idx\d+ = 0usize;$", generated)
+
+    problems = []
+    if untyped_bool:
+        problems.append(f"неявні bool-ініціалізатори: {untyped_bool[:3]}")
+    if old_indices:
+        problems.append(f"старі імена індексів iN: {old_indices[:3]}")
+    if not typed_bool:
+        problems.append("у фіксованому діапазоні немає bool-свідка")
+    if not new_indices:
+        problems.append("у фіксованому діапазоні немає індексу idxN")
+    report("compiler_fuzz: межа bool та імена індексів (зерна 2026–2085)", "; ".join(problems))
+
+
 def forma():
     for path in sorted(glob.glob(os.path.join(HERE, "core", "*.anu")) + glob.glob(os.path.join(HERE, "semantics", "*.anu"))
                        + glob.glob(os.path.join(HERE, "core", "errors", "*.anu"))):
@@ -107,9 +127,10 @@ def forma():
     described = run([sys.executable, os.path.join(HERE, "core_check.py"), "--opys"]).stdout.decode().replace("\r\n", "\n")
     grammar = read(os.path.join(HERE, "hramatyka.ebnf")).rstrip()
     # Ті самі приклади, що їх перелічує --opys: 01-08 і всі 1x, разом із новими.
-    examples = glob.glob(os.path.join(HERE, "core", "0[1-8]-*.anu")) + glob.glob(os.path.join(HERE, "core", "1*.anu"))
+    examples = glob.glob(os.path.join(HERE, "core", "0[1-8]-*.anu")) + glob.glob(os.path.join(HERE, "core", "1*.ану"))
     ok = grammar in described and described.count("\n### ") == len(examples) and "# Звіт малого ядра" in described
     report(f"--opys містить звіт, граматику й {len(examples)} прикладів", "" if ok else "чогось бракує")
+    compiler_fuzz_generator()
 
 
 def command():
