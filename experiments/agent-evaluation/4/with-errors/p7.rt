@@ -1,4 +1,4 @@
-// Має надрукувати abc навпаки: cba
+// Should print abc in reverse: cba
 fn main() {
     let s = String::from("abc");
     let r: String = s.chars().rev().collect();

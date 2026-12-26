@@ -1,4 +1,4 @@
-// Має надрукувати суму кодів знаків abc: 294
+// Should print the sum of the character codes in abc: 294
 const SLOVO: [u8; 3] = *b"abc";
 
 fn main() {

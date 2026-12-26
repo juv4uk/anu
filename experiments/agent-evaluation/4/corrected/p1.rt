@@ -1,4 +1,4 @@
-// Має надрукувати факторіал 10: 3628800
+// Should print the factorial of 10: 3628800
 fn main() {
     let mut f = 1u64;
     let mut i = 1u64;

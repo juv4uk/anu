@@ -1,4 +1,4 @@
-// Має надрукувати два рядки: 30 і 3
+// Should print two lines: 30 and 3
 struct Sklad {
     mistsia: [u32; 4],
     k: u32,

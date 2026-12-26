@@ -1,4 +1,4 @@
-// Світлофор: червоний, зелений, жовтий по колу. Має надрукувати стан після 7 кроків: 1
+// Traffic light cycles red, green, and yellow. After 7 steps, it should print state 1.
 const CHERVONYI: u8 = 0;
 const ZELENYI: u8 = 1;
 const ZHOVTYI: u8 = 2;

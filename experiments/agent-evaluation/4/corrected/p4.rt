@@ -1,4 +1,4 @@
-// Має надрукувати суму 1..100: 5050
+// Should print the sum from 1 through 100: 5050
 fn main() {
     let mut suma = 0u64;
     let mut i = 1u32;

@@ -1,4 +1,4 @@
-// Світлофор: червоний, зелений, жовтий по колу. Має надрукувати стан після 7 кроків: 1
+// Traffic light cycles red, green, and yellow. After 7 steps, it should print state 1.
 enum Kolir { Chervonyi, Zelenyi, Zhovtyi }
 
 fn dali(k: Kolir) -> Kolir {

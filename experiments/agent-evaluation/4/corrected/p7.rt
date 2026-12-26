@@ -1,4 +1,4 @@
-// Має надрукувати abc навпаки: cba
+// Should print abc in reverse: cba
 fn rev3(a: [u8; 3]) -> [u8; 3] {
     return [a[2], a[1], a[0]];
 }

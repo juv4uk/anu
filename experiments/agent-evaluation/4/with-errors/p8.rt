@@ -1,4 +1,4 @@
-// Числа Фібоначчі: має надрукувати 12-те число (перші два - 1 і 1): 144
+// Fibonacci numbers: should print the 12th number (the first two are 1 and 1): 144
 fn main() {
     let mut f = [1u8; 12];
     let mut i = 2usize;

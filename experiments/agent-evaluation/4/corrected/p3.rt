@@ -1,4 +1,4 @@
-// Має надрукувати найбільше з чисел: 9
+// Should print the maximum value: 9
 fn naibilshe(a: &[u32; 3]) -> u32 {
     let mut m = 0u32;
     let mut i = 0usize;
