@@ -1110,7 +1110,7 @@ fn habit_hint(r: &R, n: u32, s: u32) -> bool {
     }
     // println!() без рядка
     if kind == SIGN && k == RPAREN && at >= 3 && sign_at(r, at - 1, LPAREN) && r.kind[at - 3] == NAME && r.code[at - 3] == W_PRINTLN {
-        println!("outside core, line {n}: column {s}: println! always takes a string: println!(\"\");");
+        println!("outside core, line {n}: column {s}: println! always takes a string: println!(\"\")");
         return true;
     }
     // поле запису без значення: S { a, b: 1 } або S { a }
@@ -1160,6 +1160,8 @@ fn print_hint(r: &R, n: u32, s: u32) -> bool {
             println!("outside core, line {n}: column {s}: '!' is not allowed here (the only macros are println! and assert!(condition);)");
         } else if k == u32::from(b'|') {
             println!("outside core, line {n}: column {s}: '|' is not allowed here (there are no closures or bit operations; declare a separate fn)");
+        } else if k == LBRACE && r.at_start {
+            println!("outside core, line {n}: column {s}: '{{' is not allowed here (there are no nested blocks: declare variables in the procedure body)");
         } else {
             return false;
         }
@@ -1204,6 +1206,8 @@ fn print_hint(r: &R, n: u32, s: u32) -> bool {
         println!("outside core, line {n}: column {s}: 'requires' is not allowed here (write assert!(condition); at the start of the function or before return)");
     } else if k == W_USE {
         println!("outside core, line {n}: column {s}: 'use' is not allowed here (use is allowed only at the top level of the file, outside functions)");
+    } else if k == W_CONST {
+        println!("outside core, line {n}: column {s}: 'const' is not allowed here (const is allowed only at the top level of the file or in mod, not inside functions)");
     } else {
         return false;
     }

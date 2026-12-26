@@ -122,7 +122,8 @@ rejected. There is no `as` in the core, because it silently truncates:
   bytes is printed by `write_stdout` (section 8).
 
 `if` is a statement, not an expression. A struct literal cannot be written in a
-condition. Recursion is allowed.
+condition. There is no nested `{ }` block inside a procedure; `const` is declared
+only at the top level of the file or in `mod`. Recursion is allowed.
 
 The place of `assert!` matters: at the start of a function it is a requirement on
 the caller, before the last `return name;` it is a promise to the caller

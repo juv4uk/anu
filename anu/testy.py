@@ -319,8 +319,10 @@ FRAZY = ["there are no methods: write a function and call f(x); the length of [T
          "if gives no value: write let mut x = ...; and assign inside if",
          "let always has a value: let mut x = 0u32;",
          "there are no generics: write the function for one type",
-         'println! always takes a string: println!("");',
+         'println! always takes a string: println!("")',
          "write a struct field with its value: S { a: a }",
+         "const is allowed only at the top level of the file or in mod",
+         "there are no nested blocks: declare variables in the procedure body",
          "a /// comment goes before an item and //! only at the top of a file: write // here",
          "! on a number flips bits and there are no bit operations; use ! only on a condition",
          "use is allowed only at the top level of the file, outside functions"]
@@ -388,6 +390,8 @@ def hints(binary):
               ("звичка: println! без рядка", "fn main() {\n    println!();\n}\n"),
               ("звичка: поле без значення", "fn main() {\n    let s = S { a, b: 1u32 };\n}\n"),
               ("звичка: поле без значення, одне", "fn main() {\n    let s = S { a };\n}\n"),
+              ("звичка: const у процедурі", "fn main() {\n    const K: u32 = 1;\n}\n"),
+              ("звичка: вкладений блок", "fn main() {\n    { let y = 1u32; }\n}\n"),
               ("звичка: узагальнення", "fn f<T>(a: u32) { }\nfn main() { }\n"),
               ("! перед числом", "fn main() {\n    let x = !5u32;\n}\n"),
               ("/// не на місці", "fn main() {\n    let x = 1u32;\n    /// хвіст\n}\n")]
@@ -424,6 +428,8 @@ HABITS = [
     ("let x: f64 = 1;", "no fractions"), ("let x = u32::MAX;", "no u32::MAX"), ("let x: u32;", "always has a value"),
     ("let a = [1u8; 4]; let s = &a[0..2];", "no slices"), ("let x = if true { 1u32 };", "if gives no value"),
     ("println!();", "always takes a string"), ("let x = !5u32;", "no bit operations"),
+    ("const K: u32 = 1;", "const is allowed only at the top level"),
+    ("{ let y = 1u32; }", "no nested blocks"),
     ("let x = 1u32;\n    /// хвіст", "a /// comment goes before an item"), ("let yield = 1u32;", "reserved Rust word"),
     ("let gen = 1u32;", "reserved Rust word"),
 ]

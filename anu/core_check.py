@@ -237,7 +237,7 @@ def habit(tokens, at, expected=()):
     if text == "<" and word(at - 2) == "fn":
         return t("узагальнень нема: напиши процедуру для одного типу", "there are no generics: write the function for one type")
     if text == ")" and before == "(" and word(at - 3) == "println":
-        return t('println! завжди має рядок: println!("");', 'println! always takes a string: println!("");')
+        return t('println! завжди має рядок: println!("")', 'println! always takes a string: println!("")')
     if tokens[at - 1][0] == "NAME" and ((text == "," and word(at - 2) in ("{", ",")) or (text == "}" and (word(at - 2) == "," or (word(at - 2) == "{" and expected == {"':'"})))):
         return t("поле запису пиши з значенням: S { a: a }", "write a struct field with its value: S { a: a }")
     if text == ",":
@@ -548,6 +548,12 @@ class Parser:
         elif not advice and text == "use":
             advice = t(" (use лише на верхньому рівні файлу, поза процедурами)",
                        " (use is allowed only at the top level of the file, outside functions)")
+        elif not advice and text == "const":
+            advice = t(" (const лише на верхньому рівні файлу чи в mod, не в процедурі)",
+                       " (const is allowed only at the top level of the file or in mod, not inside functions)")
+        elif not advice and "'let'" in self.expected and text == "{":
+            advice = t(" (вкладеного блоку нема: оголошуй змінні в тілі процедури)",
+                       " (there are no nested blocks: declare variables in the procedure body)")
         elif not advice and "'let'" in self.expected:
             advice = t(" (тут інструкція; значення повертай через return)",
                        " (a statement is expected here (return a value with return))")
