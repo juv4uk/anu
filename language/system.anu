@@ -10,15 +10,15 @@ mod system {
         let mut input = std::io::stdin();
         let mut n = 0;
         while n < 262144 {
-            let got = input.read(&mut buf[n..]).expect("не вдалося прочитати ввід");
+            let got = input.read(&mut buf[n..]).expect("failed to read standard input");
             if got == 0 {
                 return n;
             }
             n += got;
         }
         let mut more = [0u8; 1];
-        let got = input.read(&mut more).expect("не вдалося прочитати ввід");
-        assert!(got == 0, "ввід більший за 262144 байтів");
+        let got = input.read(&mut more).expect("failed to read standard input");
+        assert!(got == 0, "standard input exceeds 262144 bytes");
         n
     }
 
@@ -36,7 +36,7 @@ mod system {
     /// Write the first `n` bytes of `buf` as-is, without a newline.
     pub fn write_stdout(buf: &[u8; 262144], n: usize) {
         let mut output = std::io::stdout();
-        output.write_all(&buf[..n]).expect("не вдалося записати вивід");
-        output.flush().expect("не вдалося записати вивід");
+        output.write_all(&buf[..n]).expect("failed to write standard output");
+        output.flush().expect("failed to write standard output");
     }
 }
