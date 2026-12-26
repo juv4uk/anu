@@ -503,18 +503,34 @@ def english():
         source for source, _ in _LABEL_REPLACEMENTS
         if _has_non_english(_english_text(source))
     ]
-    direct_output_lines = [
-        f"{number}: {line.strip()}"
-        for number, line in enumerate(read(__file__).splitlines(), 1)
-        if "print(" in line and _has_non_english(line)
-    ]
+    output_files = (
+        "tools/test_runner.py",
+        "tools/verify.py",
+        "tools/counterexample.py",
+        "tools/empty_program_size.py",
+        "tools/tokens.py",
+        "tools/fuzz.py",
+        "experiments/exhaustive-checking/run_checks.py",
+        "experiments/weak-reader/student.py",
+        "experiments/weak-reader/evaluate.py",
+        "experiments/weak-reader/vocabulary.py",
+        "experiments/small-model/evaluate.py",
+        "experiments/agent-evaluation/3/judge.py",
+    )
+    direct_output_lines = []
+    for relative_path in output_files:
+        source = read(os.path.join(ROOT, relative_path))
+        for number, line in enumerate(source.splitlines(), 1):
+            if any(marker in line for marker in ("print(", "sys.exit(", "RuntimeError(")):
+                if _has_non_english(line):
+                    direct_output_lines.append(f"{relative_path}:{number}: {line.strip()}")
     source_output_ok = not untranslated_labels and not direct_output_lines
     source_output_detail = (
         f"untranslated labels={untranslated_labels[:5]}; "
         f"non-English print lines={direct_output_lines[:5]}"
     )
     report(
-        "test runner labels and direct output stay English",
+        "maintained tool output stays English",
         "" if source_output_ok else source_output_detail,
     )
     os.environ["CORE_LANG"] = "uk"
