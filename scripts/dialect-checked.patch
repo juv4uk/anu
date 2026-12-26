@@ -4,7 +4,7 @@
  pub(crate) enum Dialect {
      Rattle,
      Rust,
-+    /// Modified: native Rattle, but operators are checked at run time.
++    /// The Checked dialect enables run-time checks for Rattle operators.
 +    Checked,
  }
  

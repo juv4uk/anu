@@ -58,9 +58,11 @@ CORE_DOCS = ("README.md", "AGENTS.md", "docs/LANGUAGE-POLICY.md")
 PYTHON = {".py"}
 LISP = {".lisp", ".scm", ".rkt", ".cl", ".el"}
 HASH = {
-    ".sh", ".bash", ".zsh", ".yml", ".yaml", ".toml", ".ini", ".cfg",
+    ".sh", ".bash", ".zsh", ".yml", ".yaml", ".toml", ".ini", ".cfg", ".bazel",
     ".conf", ".mk", ".service", ".gitignore", ".gitattributes",
 }
+ANTT = {".antt"}
+PATCH = {".patch"}
 C_STYLE = {
     ".rs", ".anu", ".rt", ".rattle", ".c", ".h", ".cc", ".cpp", ".hpp",
     ".js", ".jsx", ".ts", ".tsx", ".java", ".go",
@@ -191,6 +193,26 @@ def skip_quote(source: str, start: int, quote: str) -> int:
     return len(source)
 
 
+def antt_comments(source: str) -> list[tuple[int, str]]:
+    out: list[tuple[int, str]] = []
+    i, line = 0, 1
+    while i < len(source):
+        if source[i] == '"':
+            end = skip_quote(source, i, '"')
+            line += source[i:end].count("\n")
+            i = end
+        elif source.startswith("--", i):
+            end = source.find("\n", i)
+            if end < 0:
+                end = len(source)
+            add_comment_lines(out, line, source[i:end])
+            i = end
+        else:
+            line += source[i] == "\n"
+            i += 1
+    return out
+
+
 def c_style_comments(source: str) -> list[tuple[int, str]]:
     out: list[tuple[int, str]] = []
     i, line = 0, 1
@@ -244,6 +266,16 @@ def c_style_comments(source: str) -> list[tuple[int, str]]:
     return out
 
 
+def patch_comments(source: str) -> list[tuple[int, str]]:
+    added_lines = []
+    for line in source.splitlines(keepends=True):
+        if line.startswith("+") and not line.startswith("+++"):
+            added_lines.append(line[1:])
+        else:
+            added_lines.append("\n" if line.endswith("\n") else "")
+    return c_style_comments("".join(added_lines))
+
+
 def xml_comments(source: str) -> list[tuple[int, str]]:
     out: list[tuple[int, str]] = []
     i, line = 0, 1
@@ -288,8 +320,12 @@ def wirth_comments(source: str) -> list[tuple[int, str]]:
 
 def comments_for(path: str, source: str) -> list[tuple[int, str]]:
     suffix, name = Path(path).suffix.lower(), Path(path).name
+    if suffix in PATCH:
+        return patch_comments(source)
     if suffix in PYTHON:
         return python_comments(source)
+    if suffix in ANTT:
+        return antt_comments(source)
     if suffix in LISP:
         return semicolon_comments(source)
     if suffix in HASH or name in {"Makefile", "Dockerfile", ".gitignore", ".gitattributes"}:
@@ -374,6 +410,13 @@ def self_test() -> None:
     assert python_comments(fixtures["python_string"]) == []
     assert any(CYRILLIC.search(value) for _, value in python_comments(fixtures["python_docstring"]))
     assert any(CYRILLIC.search(value) for _, value in c_style_comments(fixtures["c_style_comment"]))
+    assert any(CYRILLIC.search(value) for _, value in comments_for("BUILD.bazel", fixtures["bazel_comment"]))
+    assert comments_for("BUILD.bazel", fixtures["bazel_string"]) == []
+    assert any(CYRILLIC.search(value) for _, value in comments_for("Lib.antt", fixtures["antt_comment"]))
+    assert comments_for("Lib.antt", fixtures["antt_string"]) == []
+    assert comments_for("dialect.patch", fixtures["patch_comments"]) == [
+        (4, "/// Український коментар")
+    ]
     assert len(semicolon_comments('(print "; data") ; real comment\n')) == 1
     assert len(wirth_comments('MODULE Demo; (* real comment *) END Demo;\n')) == 1
     annotation = fixtures["test_annotation"].strip()

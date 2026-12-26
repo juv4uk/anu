@@ -1,6 +1,6 @@
 -- Based on rattle tests/programs/separate/a. Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
--- Modified
+-- Modified from the upstream Rattle example.
 
 from Prim.Native.Nat use ℕ
 from native.Bool use ltb
