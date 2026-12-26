@@ -4,7 +4,7 @@
 # RATTLE_ARTIFACT is the compiler directory (default: sens/compiler/external/rattle),
 # RATTLE_FORK is the juv4uk/rattle checkout (default: next to the Anu repository).
 set -eu
-[ $# -ge 1 ] && [ -f "$1" ] || { echo "виклик: checked.sh програма.rt [аргументи...]" >&2; exit 2; }
+[ $# -ge 1 ] && [ -f "$1" ] || { echo "Usage: checked.sh <program.rt> [args...]" >&2; exit 2; }
 HERE=$(cd "$(dirname "$0")" && pwd); ROOT=$(cd "$HERE/.." && pwd); REPOS=$ROOT/../..
 ART=${RATTLE_ARTIFACT:-$REPOS/sens/compiler/external/rattle}
 FORK=${RATTLE_FORK:-$REPOS/rattle}
@@ -19,7 +19,7 @@ step_all() { # name root dependency-flags...
   done
 }
 if [ ! -f "$C/ready" ]; then
-  echo "будую компілятор із діалектом Checked..." >&2
+  echo "Building the compiler with the Checked dialect..." >&2
   (cd "$ART" && sha256sum -c SHA256SUMS >&2)
   rm -rf "$C"; mkdir -p "$C/src" "$C/lib"
   cp "$ART/rattle" "$C/given" && chmod +x "$C/given"
