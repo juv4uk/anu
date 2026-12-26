@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: LicenseRef-VOLNOSTI
-# Спільна версія для сховищ власника: ecosystem/scripts/spilne/authorship-integrity.yml
+# Shared template for the owner's repositories; the source of truth is maintained in ecosystem.
 name: Authorship integrity
 
 on:
@@ -16,8 +16,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      # pull_request_target працює з ключем самого сховища, тож сюди береться лише
-      # власний код. Запропоновані коміти приходять далі як дані й не виконуються.
+      # pull_request_target uses the repository's own token, so this job checks only
+      # trusted repository code. Proposed commits are passed later as data and are never executed.
       - name: Check out trusted code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -33,8 +33,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # Приватне сховище без ключа не віддає навіть комітів. Ключ (лише
-          # читання) живе тільки в цій команді й у конфігурацію не пишеться.
+          # A private repository without a key does not expose even commit metadata. The read-only key
+          # is scoped to this command and is not written to configuration.
           auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
           git -c http.extraheader="AUTHORIZATION: basic $auth" \
             fetch --no-tags --quiet origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/pull/head"
@@ -50,7 +50,7 @@ jobs:
           PUSH_AFTER: ${{ github.event.after || '' }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           GH_TOKEN: ${{ github.token }}
-          # 'true': приймати лише коміти власника (злиття через сайт GitHub не рахуються).
+          # 'true': accept only commits authored by the owner; merges performed through the GitHub website do not count.
           OWNER_ONLY: 'false'
         shell: bash
         run: |
@@ -72,7 +72,7 @@ jobs:
             range="$PUSH_BEFORE..$PUSH_AFTER"
           fi
 
-          # Поза основною гілкою не судимо коміти, які в ній уже є.
+          # Do not judge commits outside the base branch when they are already present in it.
           known=()
           if [[ "$EVENT_NAME" == "pull_request_target" || "${GITHUB_REF:-}" != "refs/heads/$DEFAULT_BRANCH" ]]; then
             known=("^origin/$DEFAULT_BRANCH")
@@ -130,7 +130,7 @@ jobs:
             fi
 
             message="$(git show -s --format=%B "$sha")"
-            # Мітки машини: співавтор, посилання на сесію, рекламний рядок.
+            # Machine-generated trailers: co-author, session link, and promotional text.
             if grep -Eiq '^[[:space:]]*(co-authored-by:.*((claude|anthropic|manus|junie|copilot|codex|chatgpt|openai|gemini|cursor|devin|aider|windsurf|codeium|opencode|open code|deepseek|qwen|mistral|grok)([^[:alpha:]]|$)|[ -]agent[[:space:]]*<)|(claude|codex|chatgpt|gemini|manus|junie)-session:|[^[:alnum:]]*generated[ -](with|by):?[^[:alnum:]]*(claude|anthropic|manus|junie|copilot|codex|chatgpt|openai|gemini|cursor|devin|aider|windsurf|codeium|opencode|open code|deepseek|qwen|mistral|grok)([^[:alnum:]]|$))' <<< "$message"; then
               echo "::error::Коміт $sha має мітку машини в повідомленні."
               failed=1

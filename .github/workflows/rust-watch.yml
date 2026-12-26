@@ -1,7 +1,7 @@
 name: Нові версії Rust
 
-# Раз на тиждень мову Anu перевіряємо на свіжому Rust: stable, beta, nightly.
-# Якщо наступна версія щось ламає (правила чи текст помилок), видно заздалегідь.
+# Check Anu against current Rust stable, beta, and nightly once a week.
+# Detect regressions in language rules or diagnostic text before a new Rust release.
 
 on:
   schedule:
@@ -21,7 +21,7 @@ jobs:
       matrix:
         toolchain: [stable, beta, nightly]
     env:
-      # переважає будь-який rust-toolchain у репо
+      # This setting overrides any rust-toolchain file in the repository.
       RUSTUP_TOOLCHAIN: ${{ matrix.toolchain }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

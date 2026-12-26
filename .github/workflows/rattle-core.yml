@@ -6,7 +6,7 @@ on:
   pull_request:
     paths: ['**', '.github/workflows/rattle-core.yml']
   workflow_dispatch:
-  # щотижня: тримає компілятор у кеші й ловить гниття
+  # Run weekly to keep the compiler cached and catch regressions.
   schedule:
     - cron: '23 4 * * 1'
 
@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 env:
-  # Чужий компілятор (Anthropic PBC, Apache 2.0), зібраний власником у його форку
+  # Third-party compiler (Anthropic PBC, Apache 2.0), built by the owner in the owner's fork.
   RATTLE_REV: c735baaf8030a3118e87fad207e5935c9be24013
   RATTLE_RELEASE: rattle-c735baaf8
   RATTLE_SHA256: f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0
@@ -46,7 +46,7 @@ jobs:
       - run: cargo build --release
       - run: cargo test
       - run: python experiments/exhaustive-checking/run_checks.py
-      # перша справжня задача проти оригіналу в SENS (зафіксована ревізія)
+      # First real task compared with the original SENS implementation at a pinned revision.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: juv4uk/sens
@@ -58,7 +58,7 @@ jobs:
             lib
       - run: python experiments/sens-d3-placement/verify.py .sens
       - run: python experiments/sens-function-placement/verify.py .sens
-      # компілятор проти незалежного обчислення: щоразу нові випадкові програми
+      # Compare compiler output with an independent evaluator using fresh random programs each run.
       - run: python tools/fuzz.py 300 ${{ github.run_number }}
 
   rattle:
@@ -81,7 +81,7 @@ jobs:
           path: .rattle-artifact
           key: rattle-release-${{ env.RATTLE_SHA256 }}
 
-      # Реліз форка: бінарник разом з ліцензіями всього, що в ньому є
+      # Fork release: binary together with licenses for all included components.
       - name: Компілятор з релізу форка
         if: steps.cache.outputs.cache-hit != 'true'
         env:

@@ -37,7 +37,7 @@ jobs:
           gh release download rattle-c735baaf8 -R juv4uk/rattle -p rattle -D fork/rattle/build
           echo "$RATTLE_SHA256  fork/rattle/build/rattle" | sha256sum --check --strict
           chmod +x fork/rattle/build/rattle
-      # застарілий кеш може повторити старе «так», тому є прогін з порожнім
+      # A stale cache can replay an old success, so a separate run uses an empty cache.
       - name: Кеш перевірених доказів
         if: ${{ !inputs.no_cache }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -59,22 +59,22 @@ jobs:
             name=$(basename "$d"); expected=$(cat "$d/expected"); start=$SECONDS
             if bazel build --disk_cache=$HOME/.cache/rattle-disk --repository_cache=$HOME/.cache/rattle-repos //verify/$name:$name > $name.log 2>&1; then got=довести; else got=відхилити; fi
             if grep -qE 'missing input file|no such (target|package)|Error in ' $name.log; then got=помилка-збірки; fi
-            # вимоги, яким нічого не відповідає, роблять доказ порожнім
+            # Requirements with no satisfying values make a proof vacuous.
             if [ "$got" = довести ] && [ -f "$d/no_witness" ]; then got="не перевірено"; fi
-            # приклад з core.anu доводиться без main; написаний руками крейт - увесь
+            # A core.anu example proves its functions without main; a handwritten crate is proved in full.
             if [ -f "$d/procedures" ]; then what="$(cat "$d/procedures") (без main)"; else what="рідний крейт"; fi
             echo "| $name | $expected | $got | $((SECONDS-start)) | $what |" >> result.md
             echo "::group::$name"; grep -vE '^\s*$' $name.log | tail -n 40; echo "::endgroup::"
           done
           cat result.md; cat result.md >> "$GITHUB_STEP_SUMMARY"
-          # де й на яких значеннях не доведено: видно з `gh run view`, без журналу
+          # Unproved goals and counterexample values are shown by `gh run view`, without opening logs.
           shopt -s nullglob
           python3 "$GITHUB_WORKSPACE/tools/counterexample.py" *.log > counterexamples.txt
           if [ -s counterexamples.txt ]; then
             { echo; echo '```'; cat counterexamples.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
             echo "::notice title=Counterexamples::$(sed 's/%/%25/g' counterexamples.txt | sed -z 's/\n/%0A/g')"
           fi
-          # вироки видно на сторінці запуску без входу; розбіжність із очікуваним валить роботу
+          # Verdicts are visible on the run page without signing in; any mismatch with the expected result fails the job.
           awk -F'|' 'NR>2 { gsub(/^ +| +$/,"",$2); gsub(/^ +| +$/,"",$3); gsub(/^ +| +$/,"",$4)
                             printf "%s=%s%s\n", $2, $4, ($3==$4 || $3=="невідомо" ? "" : " (чекали " $3 ")") }' result.md > vyroky.txt
           echo "::notice title=Вироки${{ inputs.no_cache && ' без кешу' || '' }} (лише процедури, main не доводиться)::$(sed -z 's/\n/; /g' vyroky.txt)"
