@@ -2,7 +2,7 @@
 # Build and run one Rattle file without proofs: rattle.sh program.rt [args...]
 # Linux x86-64 only (use WSL on Windows). The compiler comes from sens and the library comes from the juv4uk/rattle fork.
 set -eu
-[ $# -ge 1 ] && [ -f "$1" ] || { echo "виклик: rattle.sh програма.rt [аргументи...]" >&2; exit 2; }
+[ $# -ge 1 ] && [ -f "$1" ] || { echo "Usage: rattle.sh <program.rt> [args...]" >&2; exit 2; }
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/.." && pwd)
 REPOS=$ROOT/../..
