@@ -1,50 +1,16 @@
 <!-- SPDX-License-Identifier: LicenseRef-VOLNOSTI -->
 
-# Мала модель, що пише нашою мовою
+# Small-model evaluation
 
-Чи можна мати на відеокарті GTX 1050 Ti (4 ГБ) модель, яка добре пише мовою
-[малого ядра](../../README.md). Крок перший - іспит без навчання
-([ispyt.py](ispyt.py)): 20 маленьких задач із вводом і очікуваним виводом,
-одна спроба, суддя - перевірник форми, компілятор і порівняння виводу.
+[Ukrainian version](README.uk.md)
 
-Модель - `Qwen/Qwen2.5-Coder-0.5B-Instruct`, ревізія
-`ea3f2471cf1b1f0db85067f1ef93848e38e88c25`, Apache 2.0. Вона лежить поза
-репозиторієм.
+This experiment measures whether small local code models can write Anu programs. The benchmark contains 20 input/output tasks, one attempt per task, and checks the generated code with the Anu checker, compiler, and output comparison.
 
-## Без навчання (2026-12-24)
+| Model | Plain Rust | Anu with short guide | Anu with full description |
+|---|---:|---:|---:|
+| Qwen2.5-Coder-0.5B-Instruct | 2/20 | 0/20 | 1/20 |
+| Qwen2.5-Coder-1.5B-Instruct | 3/20 | 1/20 | 1/20 |
 
-| умова | розв'язано з 20 |
-|---|---|
-| звичайний Rust, без опису | 2 |
-| наша мова, коротка англійська шпаргалка | 0 |
-| наша мова, повний опис (7352 токени) | 1 |
+The models often ignored unsupported-syntax rules. The larger model also struggled with ordinary Rust: 11 of 20 programs did not compile, and six more printed answers in prose rather than the required format. The full Anu description exceeded the 4 GB GPU memory and used system memory.
 
-- Заборонами модель не керується: пише `for`, `..`, `std::io`, `.parse()`, хоч
-  опис і шпаргалка кажуть інакше. Майже всі відмови в нашій мові - від
-  перевірника форми.
-- Сама модель слабка: навіть у звичайному Rust 13 програм із 20 не компілюються.
-  Ще в `gcd` і `words` число правильне, але надруковане реченням, і суддя
-  такого не приймає.
-- Повний опис на цій карті не вміщається: пік пам'яті 7,9 ГБ, тобто частина
-  пішла в оперативну пам'ять.
-
-## Більша модель (2026-12-24)
-
-`Qwen/Qwen2.5-Coder-1.5B-Instruct`, ревізія
-`2e1fd397ee46e1388853d2af2c993145b0f1098a`, Apache 2.0, той самий іспит.
-
-| умова | 0.5B | 1.5B |
-|---|---|---|
-| звичайний Rust, без опису | 2 | 3 |
-| наша мова, коротка шпаргалка | 0 | 1 |
-| наша мова, повний опис | 1 | 1 |
-
-- У звичайному Rust 1.5B не компілює 11 програм із 20; ще 6 друкують
-  відповідь реченням. Навіть якби всі вони зарахувалися, було б не більше 9:
-  задачі не просили друкувати саме число, це вада іспиту.
-- Пік пам'яті 9,2 ГБ при 4 ГБ на карті; повний опис рахувався близько
-  8 хвилин на задачу.
-
-Поріг для довчання (половина задач на звичайному Rust) не досягнуто.
-
-Межі: дві моделі, одна спроба на задачу, двадцять задач.
+**Conclusion:** the tested models did not reach the project's threshold for fine-tuning. The evidence is limited to two models, one attempt per task, and twenty tasks; it is not a general measure of model capability.

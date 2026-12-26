@@ -1,25 +1,15 @@
-# Друга справжня задача: розставляч 3961 функції (2026-12-24)
+# SENS function-placement experiment
 
-[placer.anu](placer.anu) - програма ядра, переписана з SENS
-`experiments/function-placement/placer_top.py`: домен визначає вживаність, батька -
-спільна поява в тілах. Читання `lib/*.lisp` лишається оригіналу; програма дістає
-числа. Нічого не ратифікує.
+[Ukrainian version](README.uk.md)
+
+This experiment ports the SENS function-placement algorithm to the Anu core language. The original SENS implementation reads its own `lib/*.lisp` data; the Anu program reads the numeric inputs and does not ratify any SENS data.
+
+Run from the repository root:
 
 ```powershell
 python experiments/sens-function-placement/zvirka.py .sens
 ```
 
-**Результат:** 3961 код із 3961 збігся з оригіналом на `rustc`. Сама розстановка:
-0,5-0,8 с проти 3,2-3,6 с у Python на цьому ПК (без читання `lib`). Оригінал порівнює
-силу зв'язку дробовими числами, ядро - точно, цілими; на цих даних вони згодні.
+**Observed result:** all 3,961 placement codes matched the reference when run with `rustc`. The placement step took 0.5–0.8 s, compared with 3.2–3.6 s for the Python implementation on the measured machine, excluding input loading. The reference compares weighted relationships using floating-point values; the Anu version compares them exactly as integers, and both agreed on this data.
 
-## Чого забракло мові
-
-| Що | Наслідок |
-|---|---|
-| ~~нема перетворення між `u32` та `usize`~~ | додано того ж дня в `system`; великі таблиці тепер `u32` |
-| ввід не більший за 65536 байтів | вхід зайняв 61907; задача трохи більша вже не влізе |
-| нема `*=` | `x += x`; тепер мова підказує, як писати |
-| нема готового сортування | 45 рядків злиття; без узагальнень бібліотечним воно не стане |
-
-Мову не розширено: задача вмістилася.
+The experiment records practical language limits found during the port, including a 65,536-byte input ceiling and the lack of a built-in sort operation. The task fit without expanding the language.

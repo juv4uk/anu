@@ -320,7 +320,7 @@ def advice():
         report("порада " + rel(path), "" if good else f"чекали {wanted}, а маємо {said!r}: {message.strip()[:150]!r}")
 
 
-# Малі програми для підказок, яких нема серед tests/core/forbidden.
+# Small programs for suggestions not covered by tests/core/forbidden.
 PROBY = {
     "*=": "x *= 2;", "/=": "x /= 2;", "%=": "x %= 2;", "!": "x = vec![1];", "|": "x = |y| y;",
     "'": "x = 'a';", "as": "x = x as u64;", "for": "for i in 0..3 { }", "loop": "loop { }",

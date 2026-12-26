@@ -1,33 +1,11 @@
-# Чи напише агент програму лише за описом мови
+# Agent evaluation
 
-2026-12-23. Свіжий агент дістав [opys.md](opys.md) і [zadachi.md](zadachi.md),
-без прикладів і без компілятора. Його програми - `t1.rt`...`t6.rt` (`t2.rt` у
-виправленому вигляді).
+[Ukrainian version](README.uk.md)
 
-| Задача | Результат |
-|---|---|
-| прості числа, підрахунок слів, сума й найбільше, сортування, НСД | правильно з першої спроби |
-| найбільша площа (записи) | з другої: не було `#[derive(Drop)]`; вистачило самого повідомлення компілятора |
+This folder preserves a 2026-12-23 study in which an AI agent wrote six small programs using the Anu language description, without examples or access to the compiler.
 
-**Межі досліду.** Агент знав Rust і заповнював прогалини з нього, а в його
-початковому контексті були назви недавніх комітів і рядок пам'яті про досліди
-Rattle (синтаксису там не було). Тож це не доводить, що самого опису досить.
-Задачі малі, спроба одна.
+The agent solved five tasks on the first attempt. A record-shaped maximum-area task required a second attempt after the compiler reported a missing `#[derive(Drop)]` declaration.
 
-**Чого, за словами агента, бракувало в описі:** переліку цілих типів і дій,
-операцій присвоєння, літерала запису, `main`, поведінки при переповненні,
-перетворення типів, прикладу з читанням вводу. Усе, крім прикладу, дописано в
-граматику [core_check.py](../../core_check.py). Без `as` перетворити байт у число
-можна лише циклом - це прогалина самої мови.
+**Limitations:** the agent already knew Rust and could fill gaps from that knowledge. The task set was small and each task had one attempt. This does not show that the Anu description alone is sufficient.
 
-Ці програми написано для ядра до обрізання 2026-12-23 (там був `for` і останній
-вираз як результат), тому нинішній перевірник частину з них відхиляє. Вони
-лишені як запис досліду.
-
-## Старі імена (2026-12-24)
-
-Програми замірів лишені такими, якими їх писали агенти. Після того дня імена в
-мові стали англійськими (`systema` - `system`, `u32_z_usize` -
-`u32_from_usize`), тож сьогоднішнім `core.py` вони не збираються; щоб повторити
-замір, візьми стан сховища того дня (`498fe025`).
-
+The original prompts and generated programs are kept here. Some programs target the language core as it existed before the 2026-12-23 reduction and are intentionally retained as historical evidence; the current checker rejects some of them.

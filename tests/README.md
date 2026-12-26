@@ -1,5 +1,7 @@
 # Tests
 
+[Ukrainian version](README.uk.md)
+
 This directory holds Anu's language test material.
 
 - `anu.rs` is Cargo's standard integration-test entry point. It runs the full suite through the root-level `testy.py`.

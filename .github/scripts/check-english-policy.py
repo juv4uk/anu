@@ -42,6 +42,9 @@ CORE_DOCS = ("README.md", "AGENTS.md", "docs/LANGUAGE-POLICY.md")
 # Existing mixed-language technical records awaiting the separate #762 migration.
 ALLOWED_UKRAINIAN_DOCS = {
     "CORE.md": "Legacy mixed-language Anu core guide; owner: Anu project owner; migrate under #762.",
+    "MEZHI.md": "Existing Ukrainian guarantees document; owner: Anu project owner; migrate under #762.",
+    "PORIVNIANNIA.md": "Existing Ukrainian comparison document; owner: Anu project owner; migrate under #762.",
+    "SAMOZBIRANNIA.md": "Existing Ukrainian self-build record; owner: Anu project owner; migrate under #762.",
     "docs/decisions/2026-12-23-rattle-core-subset.md": "Existing Ukrainian decision record; owner: Anu project owner; migrate under #762.",
     "docs/decisions/2026-12-24-agent-language-properties.md": "Existing Ukrainian decision record; owner: Anu project owner; migrate under #762.",
     "research/pryntsyp-5/anu_tech-characteristics.md": "Historical Ukrainian agent research notes; owner: Anu project owner; migrate under #762.",

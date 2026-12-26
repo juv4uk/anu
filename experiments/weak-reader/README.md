@@ -1,99 +1,17 @@
 <!-- SPDX-License-Identifier: LicenseRef-VOLNOSTI -->
 
-# Слабкий читач: дослід про назви
+# Weak-reader experiment
 
-Пункт 5 [ADR-007](../../docs/decisions/2026-12-23-rattle-core-subset.md): мова
-сама розповідає про себе агентові. Перша перевірка - назви. Мала модель бачить
-лише назву й типи функції та складає іспит із відомими відповідями
-([ispyt.py](ispyt.py)). Якщо назву зрозуміла слабка модель, сильна майже напевно
-теж зрозуміє; зворотне не випливає.
+[Ukrainian version](README.uk.md)
 
-Запуск - [slabkyi-chytach.yml](../../.github/workflows/slabkyi-chytach.yml) на
-раннері GitHub. Моделі завантажуються там і в репозиторій не копіюються, їхні
-ліцензії - у [THIRD-PARTY-NOTICES](../../docs/THIRD-PARTY-NOTICES.md).
+This study asks whether small language models can infer a function's behavior from its name and type alone. It is linked to point 5 of [ADR-007](../../docs/decisions/2026-12-23-rattle-core-subset.md). The GitHub Actions workflows run the tests without copying model weights into the repository.
 
-## Перший іспит (2026-12-24, `38004a8e`)
+## Main findings
 
-Оцінка - ймовірність правильної відповіді; навмання 0,25. Середнє двох моделей
-(Qwen2.5-0.5B-Instruct і SmolLM2-1.7B-Instruct).
+In the first test, two small models rated descriptive English names such as `read_stdin` and `write_stdout` substantially higher than transliterated names. The names alone did not reliably communicate that a conversion stops the program when a value does not fit.
 
-| функція | найкраща назва | оцінка | нинішня назва | оцінка | `f` |
-|---|---|---|---|---|---|
-| прочитати ввід | `read_stdin` | 0,85 | `chytaty` | 0,18 | 0,19 |
-| записати вивід | `write_stdout` | 0,82 | `pysaty` | 0,37 | 0,42 |
-| `usize` у `u32` | `checked_u32` | 0,18 | `u32_z_usize` | 0,13 | 0,15 |
-| `u32` в `usize` | `u32_to_usize`, `to_usize` | 0,63 | `usize_z_u32` | 0,49 | 0,45 |
-| наступне число | `next_number` | 0,44 | `chyslo` | 0,38 | 0,39 |
+In a follow-up test, adding the word `panic` raised the score for `u32_or_panic` from 0.30 to 0.69 for the tested larger models. The project's small vocabulary-based reader performed inconsistently and did not reliably understand unseen transliterations.
 
-Що видно:
+A later imitation experiment trained a small model to approximate a larger model's judgments. It reached 90% accuracy on its generated test set, but a simple word-count baseline reached 91%, and the student agreed with the teacher on only 80% of cases.
 
-- транслітеровані назви дають моделі не більше, ніж `f`;
-- жодна назва не сказала, що завелике число **зупиняє** програму: правильна
-  відповідь майже ніколи не перемагала, моделі чекають іншого. Це треба казати
-  назвою на кшталт `u32_or_stop` (ще не перевірено) або порадою компілятора;
-- для «наступного числа» всі назви майже рівні `f`: назва цю поведінку не несе,
-  або питання слабкі.
-
-Межі: дві малі моделі, одне формулювання, п'ять функцій. Вільні пояснення моделей
-часто хибні навіть при добрій оцінці.
-
-## Другий іспит: назви, що кажуть про зупинку (2026-12-24, `fb5d99f5`)
-
-`usize` у `u32`, середнє двох моделей (навмання 0,25):
-
-| назва | оцінка |
-|---|---|
-| `u32_or_panic` | 0,30 |
-| `u32_or_die` | 0,27 |
-| `u32_or_stop` | 0,26 |
-| `expect_u32` | 0,19 |
-| `checked_u32` | 0,18 |
-| `must_fit_u32` | 0,16 |
-| `f` | 0,15 |
-| `u32_z_usize` | 0,13 |
-
-Назва з `or_panic` приблизно вдвічі краща за нинішню, але лише трохи вища за
-навмання. Однієї назви замало: про зупинку має сказати ще порада компілятора чи
-довідка. Слово `or` мала модель часом читає як побітове «або».
-
-## Третій іспит: «panics» замість «stops the program», і власний читач (2026-12-24, `d4a787ce`)
-
-Великі - середнє тих самих двох моделей; власний ([slovnyk.py](slovnyk.py)) вчиться
-з документації стандартної бібліотеки Rust і бачить лише назву.
-
-| назва | великі | власний |
-|---|---|---|
-| `u32_or_panic` | 0,69 | 1,00 |
-| `u32_or_die` | 0,53 | 0,00 |
-| `checked_u32` | 0,42 | 0,00 |
-| `strict_u32` | 0,35 | 1,00 |
-| `f` (тільки тип) | 0,31 | 0,25 |
-| `u32_z_usize` | 0,25 | 0,00 |
-| `read_stdin` / `chytaty` | 0,85 / 0,18 | 1,00 / 0,25 |
-| `write_stdout` / `pysaty` | 0,82 / 0,37 | 1,00 / 0,25 |
-
-Від одного слова в питанні оцінка `u32_or_panic` зросла з 0,30 до 0,69: читачі
-знають назву поведінки, а не її переказ. Отже й повідомлення мови мають казати
-`panics`. Власний читач незнаних слів (`chytaty`, `pysaty`, `chyslo`) не бачить
-зовсім, а на знаних його вибір буває шумом: він лише лічить слова.
-
-## Імітатор: мала вчиться вгадувати велику (2026-12-24, `a182d774`)
-
-Учитель - Qwen2.5-0.5B-Instruct, бачить лише назву; 1500 питань для навчання,
-300 назв для перевірки, яких учень не бачив ([uchytel.py](uchytel.py),
-[uchen.py](uchen.py)). Відповіді вчителя - артефакт запуску.
-
-| хто | правильно | згоден з учителем |
-|---|---|---|
-| учитель | 83 % | - |
-| учень | 90 % | 80 % |
-| лише лічильник, без учителя | 91 % | 76 % |
-
-- Навчання на вчителі дало мало: згода зросла з 76 % до 80 %.
-- Автоматичні питання легкі для лічби слів: назва й опис мають спільні слова.
-- На нашому іспиті кореляція 0,73, але частково через різну складність груп.
-  Усередині групи учень часто не розрізняє назв: `u32_or_die` учитель 0,67,
-  учень 0,25; `checked_u32` - 0,52 і 0,23.
-
-Отже замінити велику модель цей учень поки не може. Незнані назви (`chytaty`,
-`pysaty`) він відсіює так само, як вона.
+**Conclusion:** API names can help, but names alone do not explain behavior reliably. Clear compiler diagnostics and language documentation remain necessary. Results are limited to the tested models, small question sets, and scoring method.

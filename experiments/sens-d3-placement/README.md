@@ -1,25 +1,15 @@
-# Перша справжня задача: розстановки D3 (2026-12-24)
+# SENS D3 placement experiment
 
-[placement.anu](placement.anu) - програма ядра, що перебирає всі розстановки
-восьми функцій D3 за законами, перекладеними в SENS
-`experiments/function-placement/place.py`. Нічого не ратифікує й не містить
-таблиць SENS: вхід береться з ратифікованого запису під час запуску.
+[Ukrainian version](README.uk.md)
+
+This experiment implements the SENS D3 placement task in the Anu core language. The program enumerates all placements of eight D3 functions using the rules represented in the SENS project. It reads the ratified input record at run time and does not ratify or modify SENS tables.
+
+Run from the repository root:
 
 ```powershell
 python experiments/sens-d3-placement/zvirka.py .sens
 ```
 
-**Результат:** 28 рядків із 28 збіглися з оригіналом з першого запуску, на
-`rustc` і на Rattle. На цьому ПК: rustc 0,54 с, Rattle 0,08 с, перебір у Python
-0,35 с (алгоритми не однакові, тож це лише порядок величини).
+**Observed result:** all 28 output rows matched the reference on the first run, both with `rustc` and Rattle. On the measured machine, the reported times were 0.54 s for `rustc`, 0.08 s for Rattle, and 0.35 s for the Python enumeration. The algorithms differ, so the timings are only indicative.
 
-## Чого забракло мові
-
-| Що | Наслідок |
-|---|---|
-| ~~нема спільного коду між файлами~~ | додано того ж дня: `mod numbers;` |
-| нема `for` | кожен обхід масиву - три рядки замість одного; поки терпимо |
-| нема бітових дій | `x XOR 111` записано як `a + b == 7`, префікс як `x / 2`; тут навіть зрозуміліше |
-
-Найбільшу прогалину, першу, закрито. Рекурсія, записи, позики й масиви впоралися без
-обхідних шляхів.
+The experiment also records language limitations encountered during the port: the absence of `for` and bitwise operations at that time. The missing shared-module capability was addressed in the same development period.
