@@ -94,6 +94,12 @@ jobs:
           echo "$RATTLE_SHA256  rattle" | sha256sum --check --strict
           echo "$RATTLE_SHA256  rattle" > SHA256SUMS
 
+      - name: Порівняти розміри порожніх програм
+        env:
+          RATTLE_COMPILER: ${{ github.workspace }}/.rattle-artifact/rattle
+          RATTLE_FORK: ${{ github.workspace }}/.rattle-fork
+        run: python3 anu/empty_program_size.py
+
       - name: Тести значення, приклади, два перевірники
         env:
           CORE_KOMPILIATOR: rattle
