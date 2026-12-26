@@ -44,9 +44,9 @@ For source and project files:
 - Keep the language syntax itself separate from the repository's communication language. Do not change Anu keywords, syntax, or source alphabet unless the owner explicitly approves that language-design change.
 - Ukrainian text is allowed in Ukrainian documentation counterparts (`.uk.md`) and in deliberate test fixtures whose purpose is to test Unicode, localization, or Ukrainian text. Such fixture content must not become an accidental source-comment or filename convention.
 
-This policy applies repository-wide to first-party maintained files, including files under `anu/`, `docs/`, `tests/`, `.github/`, scripts, examples, and build configuration. Third-party vendored material, upstream submodules, generated snapshots, binary fixtures, and historical records are not to be rewritten blindly; preserve provenance and handle any necessary migration explicitly.
+This policy applies repository-wide to first-party maintained files, including files under ``, `docs/`, `tests/`, `.github/`, scripts, examples, and build configuration. Third-party vendored material, upstream submodules, generated snapshots, binary fixtures, and historical records are not to be rewritten blindly; preserve provenance and handle any necessary migration explicitly.
 
-See [the Ukrainian version](LANGUAGE-POLICY.uk.md). Repository-wide cleanup is tracked in [ANU-7](https://github.com/juv4uk/anu/issues/759).
+See [the Ukrainian version](docs/LANGUAGE-POLICY.uk.md). Repository-wide cleanup is tracked in [ANU-7](https://github.com/juv4uk/issues/759).
 
 ## English
 
@@ -54,16 +54,16 @@ See [the Ukrainian version](LANGUAGE-POLICY.uk.md). Repository-wide cleanup is t
 
 > **25 December 2026: the Anu compiler compiled itself.** It is written in Anu and
 > emits x86-64 machine code with no C, assembler or linker; the second generation
-> matched the first byte for byte. [Record and how to check it](anu/SAMOZBIRANNIA.md) (Ukrainian).
+> matched the first byte for byte. [Record and how to check it](SAMOZBIRANNIA.md) (Ukrainian).
 
 It now builds every example in the repository (`anu.py build`); what it cannot
 build yet it refuses with `not yet supported`.
 
-**Language reference:** [English description](anu/ZVIT.en.md) · [Український опис](anu/ZVIT.md).
+**Language reference:** [English description](ZVIT.en.md) · [Український опис](ZVIT.md).
 
 Anu is a subset of Rust designed on Wirth's principles: every Anu program is a
 Rust program. One thing has one way to be written, nothing happens silently, and
-the language describes itself (`python anu/anu.py help`).
+the language describes itself (`python anu.py help`).
 
 From the repository root `cargo build --release` builds the Anu compiler and
 `cargo test` runs all its tests (Python and `rustc` are needed).
@@ -74,16 +74,19 @@ Overflow stops it when `anu` or `compiler.anu` builds the program; with plain `r
 add `-C overflow-checks=on`, or it wraps silently.
 Requirements and promises written as plain `assert!` can be proved with Rattle (a
 separate language, Apache-2.0). A proof covers only what the `assert!`s say;
-`compiler.anu` itself is not proved. [How Anu and Rattle compare](anu/PORIVNIANNIA.md)
+`compiler.anu` itself is not proved. [How Anu and Rattle compare](PORIVNIANNIA.md)
 (Ukrainian). Status: research draft.
 
-**The old `cml` compiler has moved to SENS.** The multi-target compiler for SENS
-moved, with its whole history, to
-[SENS, folder `compiler/`](https://github.com/juv4uk/sens/tree/main/compiler) on
-22 December 2026, and lives on there. Its code and [old page](docs/CML.md) remain
-here because other repositories still refer to them; it is no longer built or
-checked automatically here. This repository was
-previously named `juv4uk/cml`; it is now about Anu.
+**CML is separated from Anu.** Its preserved source tree, build manifest, tests,
+research, and historical workflows are under `cml/`. The active project moved,
+with its history, to [SENS, folder `compiler/`](https://github.com/juv4uk/sens/tree/main/compiler)
+on 22 December 2026. The preserved description is [cml/docs/CML.md](cml/docs/CML.md),
+and its independent build manifest is `cml/Cargo.toml`. The SENS submodule is
+checked out at `cml/external/sens`; its declaration stays in the repository-root
+`.gitmodules` because Git requires that file at the root. Archived workflows in
+`cml/.github/workflows/` are not active; GitHub discovers workflows only under
+root `.github/workflows/`. The root Cargo package and default project are Anu.
+This repository was previously named `juv4uk/cml`.
 
 
 

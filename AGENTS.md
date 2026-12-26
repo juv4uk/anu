@@ -22,10 +22,10 @@ The language is defined by its specification and grammar, not by accidental beha
 Read these files in this order:
 
 1. [README.md](README.md) — project purpose and current overview.
-2. [anu/CORE.md](anu/CORE.md) — current language core and implementation limits.
-3. [anu/ZVIT.en.md](anu/ZVIT.en.md) — English language report.
-4. [anu/hramatyka.ebnf](anu/hramatyka.ebnf) — current grammar.
-5. [anu/compiler.anu](anu/compiler.anu) — compiler written in Anu.
+2. [CORE.md](CORE.md) — current language core and implementation limits.
+3. [ZVIT.en.md](ZVIT.en.md) — English language report.
+4. [hramatyka.ebnf](hramatyka.ebnf) — current grammar.
+5. [compiler.anu](compiler.anu) — compiler written in Anu.
 6. [docs/LANGUAGE-POLICY.md](docs/LANGUAGE-POLICY.md) — repository-wide language rules.
 
 The Ukrainian versions are separate files. Open the corresponding `.uk.md` file when a human-language explanation is needed.
@@ -44,14 +44,14 @@ The Ukrainian versions are separate files. Open the corresponding `.uk.md` file 
 Run checks relevant to the changed code. Common commands from the repository root:
 
 ```sh
-python anu/anu.py help
-python anu/anu.py check path/to/program.anu
-python anu/anu.py path/to/program.anu
+python anu.py help
+python anu.py check path/to/program.anu
+python anu.py path/to/program.anu
 cargo build --release
 cargo test
 ```
 
-The Anu test runner is `anu/testy.py`. The Cargo test target invokes the Anu test suite. Some tests require Python and `rustc`.
+The Anu test runner is `testy.py` at the repository root. The Cargo test target invokes the Anu test suite. Some tests require Python and `rustc`.
 
 Never report a test as passed unless it was actually run and its result was observed. State clearly when a required tool or environment is unavailable.
 
@@ -59,7 +59,7 @@ Never report a test as passed unless it was actually run and its result was obse
 
 - Work only on current Anu tasks, normally marked with the `anu` label. Older CML/SENS issues and legacy workflows are not Anu tasks; do not revive or modify them unless the owner explicitly asks.
 - Take one task at a time. Before editing, read its complete description and comment that you are taking it.
-- Only one agent may edit `anu/compiler.anu` at a time.
+- Only one agent may edit `compiler.anu` at a time.
 - Keep changes small and focused. Add a regression test for every behavior change.
 - Work on the existing `master` branch. Do not create branches, force-push, or rewrite Git history.
 - Do not add AI agents or tools as authors or co-authors. Do not add `Co-authored-by` trailers for tools.

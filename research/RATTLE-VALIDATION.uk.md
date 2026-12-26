@@ -5,14 +5,14 @@
 Компілятор - чужий твір (Copyright 2026 Anthropic PBC, Apache 2.0). Досліджується
 артефакт, який AHAPXICT зібрав власним конвеєром у форку
 https://github.com/juv4uk/rattle; він лежить у `sens/compiler/external/rattle`.
-Теки `cml`, `sens` і `rattle` мають бути поруч.
+У цій структурі `cml/`, `sens/` і `rattle/` мають бути сусідніми теками.
 
 ## Запустити свою програму
 
 Тільки Linux x86-64. З PowerShell на Windows:
 
 ```powershell
-wsl -d kali-linux -- bash /mnt/c/Users/juv4u/Documents/GitHub/cml/anu/rattle.sh /mnt/c/Users/juv4u/Documents/GitHub/cml/anu/hello.rt
+bash ./rattle.sh ./hello.rt
 ```
 
 Збірка йде без доказів, тому **починайте файл з `#![dialect(Rust)]`**.
@@ -47,7 +47,7 @@ wsl -d kali-linux -- bash /mnt/c/Users/juv4u/Documents/GitHub/cml/anu/rattle.sh 
 Anthropic PBC, Apache 2.0; змінений рядок позначено `Modified`).
 
 ```powershell
-wsl -d kali-linux -- bash /mnt/c/Users/juv4u/Documents/GitHub/cml/anu/checked.sh /mnt/c/Users/juv4u/Documents/GitHub/cml/anu/trap.rt
+bash ./checked.sh ./trap.rt
 ```
 
 Перший запуск сам будує компілятор (на цій машині близько 4 хвилин), далі

@@ -1,9 +1,3 @@
-琯牡敧ੴtemp_analysis/
-琊浥彰湡污獹獩യ⸊楧⵴牣摥湥楴污ੳ
-# Build artifacts
-conformance_test.bin
-conformance_test.asm
-tb_cml_e2e.vvp
-*.vvp
-*.bin
-target/
+__pycache__/
+*.py[cod]
+/target/

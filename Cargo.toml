@@ -1,13 +1,13 @@
-# Типова збірка репозиторію: компілятор Anu, написаний на Anu.
-#   cargo build --release     - зібрати anu/compiler.anu
-#   cargo test                - усі проби Anu (anu/testy.py)
-# Старий cml живе в SENS (тека compiler/); його колишній опис збірки - Cargo.cml.toml.
+# Default build: the Anu compiler, written in Anu.
+#   cargo build --release     - build compiler.anu
+#   cargo test                - run the Anu test suite (testy.py)
+# The preserved CML project has its own manifest at cml/Cargo.toml.
 [package]
 name = "anu"
 version = "0.1.0"
 edition = "2021"
 license-file = "LICENSE"
-build = "anu/cargo_build.rs"
+build = "cargo_build.rs"
 autolib = false
 autobins = false
 autoexamples = false
@@ -16,12 +16,12 @@ autobenches = false
 
 [[bin]]
 name = "anu"
-path = "anu/cargo_main.rs"
+path = "cargo_main.rs"
 test = false
 
 [[test]]
 name = "anu"
-path = "anu/cargo_test.rs"
+path = "cargo_test.rs"
 harness = false
 
 [profile.dev]

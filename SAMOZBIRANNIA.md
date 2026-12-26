@@ -42,7 +42,7 @@ Anu - мала мова за принципами Вірта. Її компіл�
 `compiler.anu збирає себе`). Потрібні Python, `rustc` і Linux або WSL:
 
 ```powershell
-python anu/testy.py
+python testy.py
 ```
 
 Суми стосуються тексту з коміту вище. Після змін в `compiler.anu` вони будуть іншими,

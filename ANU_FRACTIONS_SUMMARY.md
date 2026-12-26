@@ -4,18 +4,18 @@
 Implemented an Anu library for reduced fractions stored as an `i64` numerator and denominator. It is inspired by exact-rational ideas in SENS D12+, but does not implement the SENS numeric-domain ladder or its domain-preserving widening.
 
 ## Files Created
-- `anu/lib/drib.anu` - Drib library module with full fraction API
-- `anu/core/15-drib.anu` - Example/test demonstrating all operations
-- `anu/semantics/4-drib-zero-denominator.anu` - Zero denominator test
-- `anu/semantics/4-drib-division-by-zero.anu` - Division by zero test
+- `lib/drib.anu` - Drib library module with full fraction API
+- `core/15-drib.anu` - Example/test demonstrating all operations
+- `semantics/4-drib-zero-denominator.anu` - Zero denominator test
+- `semantics/4-drib-division-by-zero.anu` - Division by zero test
 
 ## Files Modified
-- `anu/ZVIT.md` - Ukrainian documentation (fractions section added)
-- `anu/ZVIT.en.md` - English documentation (fractions section added)
-- `anu/CORE.md` - Contents table updated with fractions example
-- `anu/core_check.py` - Error messages updated to reference `mod drib`
-- `anu/core/09-checker.anu` - Self-hosted checker messages updated
-- `anu/testy.py` - Habit messages updated, example count 14
+- `ZVIT.md` - Ukrainian documentation (fractions section added)
+- `ZVIT.en.md` - English documentation (fractions section added)
+- `CORE.md` - Contents table updated with fractions example
+- `core_check.py` - Error messages updated to reference `mod drib`
+- `core/09-checker.anu` - Self-hosted checker messages updated
+- `testy.py` - Habit messages updated, example count 14
 
 ## Key Behavior
 - `mod drib;` imports the fraction library
@@ -31,9 +31,9 @@ Implemented an Anu library for reduced fractions stored as an `i64` numerator an
 - `println!` works via `drib_print`
 
 ## Tests
-- `python anu/testy.py` → exit 0, 0 failures
-- `python anu/anu.py check anu/core/15-drib.anu` → ok with correct output
-- `python anu/anu.py anu/core/15-drib.anu` → runs and prints correct values
+- `python testy.py` → exit 0, 0 failures
+- `python anu.py check core/15-drib.anu` → ok with correct output
+- `python anu.py core/15-drib.anu` → runs and prints correct values
 
 ## Design
 - Library module pattern (like `mod bits_uN;`, `mod packed_u12x8;`)

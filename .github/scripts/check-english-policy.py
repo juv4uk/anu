@@ -23,11 +23,12 @@ TRANSLITERATED = {
 
 # Deliberate Unicode fixtures. Every exception has a reason and an owner.
 ALLOWED_PATHS = {
-    "tests/fixtures/знання.lisp": "Ukrainian identifier fixture; owner: Anu project owner.",
-    "tests/fixtures/приклад.lisp": "Ukrainian source fixture; owner: Anu project owner.",
-    "tests/fixtures/програма.lisp": "Ukrainian source fixture; owner: Anu project owner.",
+    "cml/tests/fixtures/знання.lisp": "Ukrainian identifier fixture; owner: Anu project owner.",
+    "cml/tests/fixtures/приклад.lisp": "Ukrainian source fixture; owner: Anu project owner.",
+    "cml/tests/fixtures/програма.lisp": "Ukrainian source fixture; owner: Anu project owner.",
 }
 EXCLUDED_PATH_REASONS = {
+    "cml": "The preserved former CML project is isolated here; owner: Anu project owner.",
     ".git": "Git metadata is not maintained source; owner: Git tooling.",
     "build": "Build output is generated; owner: project build process.",
     "dist": "Distribution output is generated; owner: release process.",
@@ -38,6 +39,12 @@ EXCLUDED_PATH_REASONS = {
     "generated": "Generated files are checked through their source inputs; owner: source generator.",
 }
 CORE_DOCS = ("README.md", "AGENTS.md", "docs/LANGUAGE-POLICY.md")
+# Existing mixed-language technical records awaiting the separate #762 migration.
+ALLOWED_UKRAINIAN_DOCS = {
+    "CORE.md": "Legacy mixed-language Anu core guide; owner: Anu project owner; migrate under #762.",
+    "docs/decisions/2026-12-23-rattle-core-subset.md": "Existing Ukrainian decision record; owner: Anu project owner; migrate under #762.",
+    "docs/decisions/2026-12-24-agent-language-properties.md": "Existing Ukrainian decision record; owner: Anu project owner; migrate under #762.",
+}
 
 PYTHON = {".py"}
 LISP = {".lisp", ".scm", ".rkt", ".cl", ".el"}
@@ -286,9 +293,9 @@ def check_pair(path: str) -> list[str]:
 
 
 def self_test() -> None:
-    assert path_error("anu/новий.ану")
-    assert path_error("anu/chytach/new.py")
-    assert path_error("anu/MEZHI.md")
+    assert path_error("новий.ану")
+    assert path_error("chytach/new.py")
+    assert path_error("MEZHI.md")
     assert path_error("tests/fixtures/знання.lisp") is None
     py = 'value = "# data"\n# Український коментар\n'
     assert len(python_comments(py)) == 1
@@ -365,7 +372,7 @@ def main() -> int:
         changed = added_lines.get(path, set())
         if not changed:
             continue
-        if path.endswith(".md") and not path.endswith(".uk.md"):
+        if path.endswith(".md") and not path.endswith(".uk.md") and path not in ALLOWED_UKRAINIAN_DOCS:
             for number, content in enumerate(source.splitlines(), 1):
                 if number in changed and CYRILLIC.search(content):
                     errors.append(

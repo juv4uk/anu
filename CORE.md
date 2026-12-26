@@ -4,19 +4,19 @@
 
 English is the primary language for Anu's project documentation and AI-agent work. The English description of the language is [ZVIT.en.md](ZVIT.en.md); its Ukrainian counterpart is [ZVIT.md](ZVIT.md). New or substantially revised technical documentation and tasks must put English first and provide Ukrainian second.
 
-This communication policy does not define or change Anu's programming-language syntax or alphabet. In particular, it is not permission to transliterate Ukrainian or to introduce Latinized Anu syntax. Such changes require the owner's explicit decision. See [the repository language policy](../docs/LANGUAGE-POLICY.md).
+This communication policy does not define or change Anu's programming-language syntax or alphabet. In particular, it is not permission to transliterate Ukrainian or to introduce Latinized Anu syntax. Such changes require the owner's explicit decision. See [the repository language policy](docs/LANGUAGE-POLICY.md).
 
 ## Мова документації
 
 Англійська — основна мова документації Anu та роботи ШІ-агентів. Англійський опис мови: [ZVIT.en.md](ZVIT.en.md); український відповідник: [ZVIT.md](ZVIT.md). Нові й суттєво оновлені технічні документи та задачі мають спочатку містити англійський текст, а потім український.
 
-Це правило спілкування не визначає й не змінює синтаксис або абетку мови програмування Anu. Воно не дозволяє транслітерувати українську чи вводити латинізований синтаксис Anu. Такі зміни можливі лише за прямим рішенням власника. Докладніше: [мовне правило репозиторію](../docs/LANGUAGE-POLICY.md).
+Це правило спілкування не визначає й не змінює синтаксис або абетку мови програмування Anu. Воно не дозволяє транслітерувати українську чи вводити латинізований синтаксис Anu. Такі зміни можливі лише за прямим рішенням власника. Докладніше: [мовне правило репозиторію](docs/LANGUAGE-POLICY.md).
 
 
 Назва - санскритське अणु, найменше, атом (і «А ну!»). Команда - `anu.py`.
 
 Підмножина мови Rust, яку визначають звіт і граматика, а не компілятор
-([ADR-007](../docs/decisions/2026-12-23-rattle-core-subset.md)). Почалося з
+([ADR-007](docs/decisions/2026-12-23-rattle-core-subset.md)). Почалося з
 напряму «Rattle Core» з досліджень AHAPXICT в ecosystem.
 
 Статус: чорновик.
@@ -31,7 +31,7 @@ This communication policy does not define or change Anu's programming-language s
 читання вводу та робочі приклади. Репозиторій агентові читати не треба.
 
 ```powershell
-python C:/Users/juv4u/Documents/GitHub/cml/anu/anu.py help
+python anu.py help
 ```
 
 Перевірити без запуску - `anu.py check програма.anu`. Відмова показує сам рядок і
@@ -101,19 +101,19 @@ python C:/Users/juv4u/Documents/GitHub/cml/anu/anu.py help
 Все на `rustc` (Windows чи Linux):
 
 ```powershell
-python C:/Users/juv4u/Documents/GitHub/cml/anu/testy.py
+python testy.py
 ```
 
 Запустити власну програму:
 
 ```powershell
-python C:/Users/juv4u/Documents/GitHub/cml/anu/anu.py C:/Users/juv4u/Documents/GitHub/cml/anu/core/01-variables.anu
+python anu.py core/01-variables.anu
 ```
 
 Другий компілятор, Rattle (лише Linux):
 
 ```powershell
-wsl -d kali-linux -- env CORE_KOMPILIATOR=rattle python3 /mnt/c/Users/juv4u/Documents/GitHub/cml/anu/testy.py
+env CORE_KOMPILIATOR=rattle python3 testy.py
 ```
 
 ## Чи вірити компілятору
@@ -124,7 +124,7 @@ wsl -d kali-linux -- env CORE_KOMPILIATOR=rattle python3 /mnt/c/Users/juv4u/Docu
 позики `&mut`, `assert!`. Модулі, рекурсія й текст тут не перевіряються.
 
 ```powershell
-wsl -d kali-linux -- bash -c "cd /mnt/c/Users/juv4u/Documents/GitHub/cml/anu && env CORE_KOMPILIATOR=rattle python3 fuzz.py 300 1"
+env CORE_KOMPILIATOR=rattle python3 fuzz.py 300 1
 ```
 
 Скільки це триває (міряно 24.12.2026): у CI крок `testy.py` з Rattle - 302 с, з
@@ -134,7 +134,7 @@ wsl -d kali-linux -- bash -c "cd /mnt/c/Users/juv4u/Documents/GitHub/cml/anu && 
 ## Компілятор
 
 ```powershell
-python anu/anu.py build anu/core/03-control.anu control
+python anu.py build core/03-control.anu control
 ```
 
 [compiler.anu](compiler.anu) - компілятор Anu, написаний на Anu. Читає програму, пише готову

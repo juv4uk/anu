@@ -18,7 +18,7 @@ English is the canonical language of this repository's files, paths, source comm
 
 ## Scope and migration
 
-This policy applies repository-wide to first-party maintained files, including files under `anu/`, `docs/`, `tests/`, `.github/`, scripts, examples, and build configuration. Third-party vendored material, upstream submodules, generated snapshots, binary fixtures, and historical records must not be rewritten blindly; preserve provenance and handle necessary migration explicitly.
+This policy applies to maintained Anu files at the repository root and to Anu's `docs/`, `.github/`, scripts, examples, tests, and build configuration. The former CML project is isolated under `cml/`; its preserved source tree and archived workflows are separate from Anu's active source and build surface. Keep the two projects separate. Third-party vendored material, upstream submodules, generated snapshots, binary fixtures, and historical records must not be rewritten blindly; preserve provenance and handle necessary migration explicitly.
 
 The existing tree contains older transliterated names and mixed-language documents. Track their cleanup as explicit migration work; do not rename or rewrite files mechanically without updating references and validating the result.
 
