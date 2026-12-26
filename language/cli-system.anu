@@ -1,7 +1,7 @@
 pub mod cli_system {
     #![dialect(Rust)]
     use std::fs;
-    use std::io::{self, Write};
+    use std::io::{self, Read, Write};
     use std::path::Path;
     use std::process::{self, Command, Stdio};
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -10,6 +10,13 @@ pub mod cli_system {
 
     pub fn source_is_supported(length: usize) -> bool {
         length <= MAX_SOURCE_BYTES
+    }
+
+    pub fn read_limited_source<R: Read>(reader: R) -> io::Result<Vec<u8>> {
+        let mut source = Vec::new();
+        let mut limited = reader.take((MAX_SOURCE_BYTES + 1) as u64);
+        limited.read_to_end(&mut source)?;
+        Ok(source)
     }
 
     pub fn argument(index: usize, output: &mut [u8; 4096]) -> usize {
@@ -122,7 +129,7 @@ pub mod cli_system {
             eprintln!("source path is not valid UTF-8");
             return false;
         };
-        let source = match fs::read(path) {
+        let source = match fs::File::open(path).and_then(read_limited_source) {
             Ok(source) => source,
             Err(error) => {
                 eprintln!("cannot read {path}: {error}");

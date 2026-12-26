@@ -57,6 +57,21 @@ mod tests {
     }
 
     #[test]
+    fn rust_host_reads_only_one_byte_past_source_limit() {
+        let mut supported = std::io::Cursor::new(vec![b'x'; 262144]);
+        let source = compiler::cli::cli_system::read_limited_source(&mut supported)
+            .expect("read supported source");
+        assert_eq!(source.len(), 262144);
+        assert_eq!(supported.position(), 262144);
+
+        let mut oversized = std::io::Cursor::new(vec![b'x'; 262144 * 4]);
+        let source = compiler::cli::cli_system::read_limited_source(&mut oversized)
+            .expect("read oversized source prefix");
+        assert_eq!(source.len(), 262145);
+        assert_eq!(oversized.position(), 262145);
+    }
+
+    #[test]
     fn anu_cli_validates_linux_elf_headers() {
         assert!(compiler::cli::cli_output_is_elf(4, 127, b'E', b'L', b'F'));
         assert!(!compiler::cli::cli_output_is_elf(3, 127, b'E', b'L', b'F'));
