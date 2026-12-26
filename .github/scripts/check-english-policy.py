@@ -228,7 +228,7 @@ def comments_for(path: str, source: str) -> list[tuple[int, str]]:
         return python_comments(source)
     if suffix in LISP:
         return semicolon_comments(source)
-    if suffix in HASH or name in {"Makefile", "Dockerfile"}:
+    if suffix in HASH or name in {"Makefile", "Dockerfile", ".gitignore", ".gitattributes"}:
         return hash_comments(source)
     if suffix in C_STYLE:
         return c_style_comments(source)
