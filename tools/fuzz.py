@@ -287,18 +287,18 @@ def one(seed):
         try:
             Parser(source).program()
         except Outside as error:
-            return seed, f"генератор вийшов за ядро: {error}", source, panic
+            return seed, f"generated program is outside the core: {error}", source, panic
         binary, message = core.build(source, folder)
         if not binary:
-            return seed, "не компілюється: " + message[:300], source, panic
+            return seed, "does not compile: " + message[:300], source, panic
         code, stdout, err = core.run(binary, timeout=60)
     got = stdout.decode().split()
     if got != out:
-        return seed, f"вивід {got} замість {out}", source, panic
+        return seed, f"output {got} instead of {out}", source, panic
     if panic is None and code != 0:
-        return seed, f"зупинка, якої не мало бути: {err.strip()}", source, panic
+        return seed, f"unexpected stop: {err.strip()}", source, panic
     if panic is not None and (code == 0 or panic not in err):
-        return seed, f"чекали «{panic}», а маємо код {code}: {err.strip()}", source, panic
+        return seed, f"expected panic {panic!r}, got exit code {code}: {err.strip()}", source, panic
     return None, None, None, panic
 
 
