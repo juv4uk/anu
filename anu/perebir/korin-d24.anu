@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: LicenseRef-VOLNOSTI
+// Цілий корінь: кожне число D24, від 0 до 16 777 215.
+fn korin(n: u32) -> u32 {
+    let mut r: u32 = 0;
+    let mut krok: u32 = 2048;
+    while krok > 0 {
+        let proba: u32 = r + krok;
+        if proba * proba <= n {
+            r = proba;
+        }
+        krok = krok / 2;
+    }
+    return r;
+}
+
+fn main() {
+    let mut n: u32 = 0;
+    while n < 16777216 {
+        let r: u32 = korin(n);
+        assert!(r * r <= n);
+        assert!((r + 1) * (r + 1) > n);
+        n += 1;
+    }
+    println!("{n}");
+}
+// вивід: 16777216

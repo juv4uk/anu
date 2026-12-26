@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: LicenseRef-VOLNOSTI
+// Додавання по бітах із перенесенням проти додавання процесора: кожна пара D12, перенос 0 і 1.
+fn dodavannia(a: u32, b: u32, perenos: u32) -> u32 {
+    let mut suma: u32 = 0;
+    let mut x: u32 = a;
+    let mut y: u32 = b;
+    let mut p: u32 = perenos;
+    let mut misce: u32 = 1;
+    while misce < 4096 {
+        let odynyts: u32 = x % 2 + y % 2 + p;
+        suma += odynyts % 2 * misce;
+        p = odynyts / 2;
+        x = x / 2;
+        y = y / 2;
+        misce = misce * 2;
+    }
+    return suma + p * misce;
+}
+
+fn main() {
+    let mut raziv: u32 = 0;
+    let mut a: u32 = 0;
+    while a < 4096 {
+        let mut b: u32 = 0;
+        while b < 4096 {
+            assert!(dodavannia(a, b, 0) == a + b);
+            assert!(dodavannia(a, b, 1) == a + b + 1);
+            raziv += 2;
+            b += 1;
+        }
+        a += 1;
+    }
+    println!("{raziv}");
+}
+// вивід: 33554432

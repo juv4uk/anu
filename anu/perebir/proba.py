@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: LicenseRef-VOLNOSTI
+"""Повний перебір: добрі програми доходять до кінця, зіпсовані мусять спинитися."""
+import os
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ANU = os.path.join(HERE, "..", "anu.py")
+# програма: (що псуємо, на що)
+PROHRAMY = {
+    "korin-d24": ("krok: u32 = 2048", "krok: u32 = 1024"),
+    "mnozhennia-d12": ("while y > 0", "while y > 1"),
+    "dodavannia-d12": ("return suma + p * misce;", "return suma;"),
+}
+
+
+def zapusk(path):
+    r = subprocess.run([sys.executable, ANU, path], capture_output=True, text=True, encoding="utf-8")
+    return r.returncode, r.stdout.strip(), r.stdout + r.stderr
+
+
+vady = 0
+for nazva, (dobre, zle) in PROHRAMY.items():
+    path = os.path.join(HERE, nazva + ".anu")
+    with open(path, encoding="utf-8") as f:
+        tekst = f.read()
+    chekaly = tekst.split("// вивід:")[1].strip()
+    kod, vyvid, use = zapusk(path)
+    if kod != 0 or vyvid != chekaly:
+        vady += 1
+        print(f"ВАДА {nazva}: чекали {chekaly}, маємо код {kod}\n{use}")
+    assert tekst.count(dobre) == 1, nazva
+    with tempfile.TemporaryDirectory() as tmp:
+        zipsovana = os.path.join(tmp, "zipsovana.anu")
+        with open(zipsovana, "w", encoding="utf-8", newline="\n") as f:
+            f.write(tekst.replace(dobre, zle))
+        kod, _, use = zapusk(zipsovana)
+    if kod == 0 or "assertion failed" not in use:
+        vady += 1
+        print(f"ВАДА {nazva}: зіпсована програма не спинилася на обіцянці\n{use}")
+    print(f"{nazva}: перевірено {chekaly}")
+sys.exit(1 if vady else 0)
