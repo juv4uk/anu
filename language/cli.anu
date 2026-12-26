@@ -21,7 +21,10 @@ pub fn cli_action(name: &[u8; 16], length: usize, argument_count: usize) -> u32 
         return 0;
     }
     if cli_name_is(name, length, b"--compile-stdin ", 15) {
-        return 6;
+        if argument_count == 1 {
+            return 6;
+        }
+        return 4;
     }
     if cli_name_is(name, length, b"check           ", 5) {
         if argument_count == 2 {

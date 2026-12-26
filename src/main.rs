@@ -36,6 +36,7 @@ mod tests {
         assert_eq!(action(b"help", 1), 0);
         assert_eq!(action(b"--help", 1), 0);
         assert_eq!(action(b"--compile-stdin", 1), 6);
+        assert_eq!(action(b"--compile-stdin", 2), 4);
         assert_eq!(action(b"check", 2), 1);
         assert_eq!(action(b"build", 3), 2);
         assert_eq!(action(b"run", 2), 3);
