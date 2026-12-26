@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tests for the small language core.
 
-    testy.py --forma      run the checker only (no compiler): examples, expected refusals, and --opys
+    testy.py --forma      run the checker only (no compiler): examples, expected refusals, and language help
     testy.py              do the same and run programs: semantic assertions, examples, and checker comparison
                           CORE_KOMPILIATOR selects the compiler (rustc by default, or Rattle).
 
@@ -128,7 +128,7 @@ def forma():
     described = run([sys.executable, os.path.join(HERE, "core_check.py"), "--opys"]).stdout.decode().replace("\r\n", "\n")
     grammar = read(os.path.join(ROOT, "language", "grammar.ebnf")).rstrip()
     grammar = re.sub(r"\A\(\*.*?\*\)\s*", "", grammar, flags=re.S).strip()
-    # Use the same examples as --opys: 01-08 and all 1x files, plus newer examples.
+    # Use the same examples as the language description: 01-08 and all 1x files, plus newer examples.
     examples = glob.glob(os.path.join(ROOT, "tests", "core", "0[1-8]-*.anu")) + glob.glob(os.path.join(ROOT, "tests", "core", "1*.anu"))
     report_titles = [
         read(os.path.join(ROOT, "docs", "reference", name)).splitlines()[0]
