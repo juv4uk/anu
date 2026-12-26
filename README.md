@@ -25,7 +25,53 @@
 
 **Мала мова для агентів · A small language for agents** — अणु, найменше, атом.
 
-[Українська](#українська) · [English](#english) · [Куди подівся cml](#старий-компілятор-cml-переїхав-у-sens)
+## Repository language / Мова репозиторію
+
+**English is primary; Ukrainian is second.** Anu is designed primarily for AI agents, so the README, technical documentation, agent instructions, and task/PR text use English first. Add a complete Ukrainian explanation second so the owner can understand the work. See [the language policy](docs/LANGUAGE-POLICY.md).
+
+**Англійська — основна, українська — друга.** Anu створюється передусім для ШІ-агентів, тому README, технічні документи, інструкції та задачі спочатку оформлюються англійською. Після них додається повне українське пояснення для власника.
+
+This is a documentation rule, **not** permission to change Anu's syntax or alphabet. Do not transliterate Ukrainian into Latin or introduce Latinized Anu syntax without the owner's explicit decision.
+
+Це правило документації, **а не** дозвіл змінювати синтаксис чи абетку Anu. Не транслітеруй українську латинкою й не вводь латинізований синтаксис Anu без прямого рішення власника.
+
+[English](#english) · [Українська](#українська) · [Куди подівся cml](#старий-компілятор-cml-переїхав-у-sens)
+
+## English
+
+**Anu is a language you can read in full. That is why it can be checked.**
+
+> **25 December 2026: the Anu compiler compiled itself.** It is written in Anu and
+> emits x86-64 machine code with no C, assembler or linker; the second generation
+> matched the first byte for byte. [Record and how to check it](anu/SAMOZBIRANNIA.md) (Ukrainian).
+
+It now builds every example in the repository (`anu.py build`); what it cannot
+build yet it refuses with `not yet supported`.
+
+Anu is a subset of Rust designed on Wirth's principles: every Anu program is a
+Rust program. One thing has one way to be written, nothing happens silently, and
+the language describes itself (`python anu/anu.py help`).
+
+From the repository root `cargo build --release` builds the Anu compiler and
+`cargo test` runs all its tests (Python and `rustc` are needed).
+
+A refusal names the line and column, shows the line and says what to write
+instead. Overflow, division by zero and out-of-bounds access stop the program.
+Overflow stops it when `anu` or `compiler.anu` builds the program; with plain `rustc -O`
+add `-C overflow-checks=on`, or it wraps silently.
+Requirements and promises written as plain `assert!` can be proved with Rattle (a
+separate language, Apache-2.0). A proof covers only what the `assert!`s say;
+`compiler.anu` itself is not proved. [How Anu and Rattle compare](anu/PORIVNIANNIA.md)
+(Ukrainian). Status: research draft.
+
+**The old `cml` compiler has moved to SENS.** The multi-target compiler for SENS
+moved, with its whole history, to
+[SENS, folder `compiler/`](https://github.com/juv4uk/sens/tree/main/compiler) on
+22 December 2026, and lives on there. Its code and [old page](docs/CML.md) remain
+here because other repositories still refer to them; it is no longer built or
+checked automatically here. This repository was
+previously named `juv4uk/cml`; it is now about Anu.
+
 
 ## Українська
 
@@ -93,41 +139,6 @@ python anu/anu.py anu/core/01-variables.anu
 них ще посилаються інші репозиторії; тут він уже не збирається й сам не
 перевіряється (опис старої збірки - `Cargo.cml.toml`). Цей репозиторій раніше звався `juv4uk/cml`;
 тепер його справа - Anu.
-
-## English
-
-**Anu is a language you can read in full. That is why it can be checked.**
-
-> **25 December 2026: the Anu compiler compiled itself.** It is written in Anu and
-> emits x86-64 machine code with no C, assembler or linker; the second generation
-> matched the first byte for byte. [Record and how to check it](anu/SAMOZBIRANNIA.md) (Ukrainian).
-
-It now builds every example in the repository (`anu.py build`); what it cannot
-build yet it refuses with `not yet supported`.
-
-Anu is a subset of Rust designed on Wirth's principles: every Anu program is a
-Rust program. One thing has one way to be written, nothing happens silently, and
-the language describes itself (`python anu/anu.py help`).
-
-From the repository root `cargo build --release` builds the Anu compiler and
-`cargo test` runs all its tests (Python and `rustc` are needed).
-
-A refusal names the line and column, shows the line and says what to write
-instead. Overflow, division by zero and out-of-bounds access stop the program.
-Overflow stops it when `anu` or `compiler.anu` builds the program; with plain `rustc -O`
-add `-C overflow-checks=on`, or it wraps silently.
-Requirements and promises written as plain `assert!` can be proved with Rattle (a
-separate language, Apache-2.0). A proof covers only what the `assert!`s say;
-`compiler.anu` itself is not proved. [How Anu and Rattle compare](anu/PORIVNIANNIA.md)
-(Ukrainian). Status: research draft.
-
-**The old `cml` compiler has moved to SENS.** The multi-target compiler for SENS
-moved, with its whole history, to
-[SENS, folder `compiler/`](https://github.com/juv4uk/sens/tree/main/compiler) on
-22 December 2026, and lives on there. Its code and [old page](docs/CML.md) remain
-here because other repositories still refer to them; it is no longer built or
-checked automatically here. This repository was
-previously named `juv4uk/cml`; it is now about Anu.
 
 ## Ліцензія та походження
 
