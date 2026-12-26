@@ -321,8 +321,8 @@ def main() -> int:
     args = parser.parse_args()
     try:
         git("cat-file", "-e", args.base + "^{commit}")
-        diff = git("diff", "--no-ext-diff", "--no-renames", "--unified=0", args.base + "...HEAD", "--")
-        status = git("diff", "--name-status", "--no-renames", args.base + "...HEAD", "--")
+        diff = git("diff", "--no-ext-diff", "--find-renames", "--unified=0", args.base + "...HEAD", "--")
+        status = git("diff", "--name-status", "--find-renames", args.base + "...HEAD", "--")
     except subprocess.CalledProcessError as error:
         print("ENGLISH-POLICY: cannot compute the change set.")
         print(error.stderr.strip())
