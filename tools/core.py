@@ -69,7 +69,7 @@ def build(source, folder, found=None):
     with open(path, "w", encoding="utf-8", newline="\n") as target:
         target.write(adapt(source))
     if COMPILER == "rustc":
-        command = ["rustc", "--edition", "2021", "--crate-name", "prohrama", "-C", "overflow-checks=on", "-C", "opt-level=2", "--error-format=json", "-o", binary, path]
+        command = ["rustc", "--edition", "2021", "--crate-name", "anu_program", "-C", "overflow-checks=on", "-C", "opt-level=2", "--error-format=json", "-o", binary, path]
         if os.name == "nt":
             command[1:1] = ["-C", "link-arg=/STACK:8388608"]  # Use the default Linux stack size.
         env = None

@@ -392,9 +392,9 @@ def english():
     for path in paths:
         said = check(path).stderr.decode()
         report("english " + rel(path), "" if said and not re.search("[а-яіїєґА-ЯІЇЄҐ]", said) else repr(said))
-    opys = run([sys.executable, os.path.join(HERE, "core_check.py"), "--describe"]).stdout.decode("utf-8")
-    cyrillic = [line for line in opys.splitlines() if re.search("[а-яіїєґА-ЯІЇЄҐ]", line)]
-    report("english --describe", "" if "## 8. Input and output" in opys and not cyrillic else repr(cyrillic[:5]))
+    description = run([sys.executable, os.path.join(HERE, "core_check.py"), "--describe"]).stdout.decode("utf-8")
+    cyrillic = [line for line in description.splitlines() if re.search("[а-яіїєґА-ЯІЇЄҐ]", line)]
+    report("english --describe", "" if "## 8. Input and output" in description and not cyrillic else repr(cyrillic[:5]))
     # Both reports must describe the same code, sections, and code examples.
     both = [read(os.path.join(ROOT, "docs", "reference", name)) for name in ("language.uk.md", "language.md")]
     spans = [{s for s in re.findall(r"`([^`\n]+)`", text) if not re.search("[а-яіїєґ]|text|name|cond", s)} for text in both]
