@@ -1,0 +1,16 @@
+#!/bin/sh
+# SPDX-License-Identifier: LicenseRef-VOLNOSTI
+set -eu
+
+message_file=${1:?commit message file is required}
+[ -f "$message_file" ] || {
+    printf '%s\n' "Anu commit hook: message file does not exist" >&2
+    exit 1
+}
+
+repo_root=$(git rev-parse --show-toplevel) || {
+    printf '%s\n' "Anu commit hook: cannot locate repository root" >&2
+    exit 1
+}
+
+sh "$repo_root/scripts/clean-commit-message.sh" "$message_file"
