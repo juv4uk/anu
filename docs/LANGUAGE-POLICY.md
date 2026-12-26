@@ -1,52 +1,25 @@
 # Repository language policy
 
-**This repository is an explicit exception to the language conventions used in the owner's other repositories.**
+English is the canonical language of this repository's files, paths, source comments, tooling identifiers, technical communication, and primary documentation. Anu is designed first for AI agents: consistent, direct English helps even small and less capable models understand the project and produce correct Anu code.
 
-## Primary language: English
+## Documentation files
 
-English is the primary language for this repository's project communication because Anu is designed primarily for AI agents, and English is the most broadly usable shared working language for the agents involved.
+- Keep the canonical document in an English-named file, normally `NAME.md`.
+- Put the complete Ukrainian version in a separate sibling file, normally `NAME.uk.md`.
+- Do not mix English and Ukrainian sections in the same canonical document.
+- Keep the pair semantically aligned. English is authoritative if a mismatch is found; correct the Ukrainian counterpart.
 
-Use English first in:
-- the README and primary project documentation;
-- agent instructions and contributor guidance;
-- GitHub issue titles and descriptions;
-- pull request titles and descriptions;
-- technical plans, decisions, reports, test names, and status summaries.
+## Source and project files
 
-English text must carry the complete technical meaning. Do not make the English part a shortened or vague summary of the Ukrainian part.
+- Use clear English names for files, directories, modules, symbols, and generated artifact names. Do not use Ukrainian transliteration as a substitute for English names.
+- Write source-code comments, doc comments, test descriptions, diagnostic text, commit messages, issue titles/bodies, and pull-request text in English.
+- Keep the language syntax separate from repository communication. Do not change Anu keywords, syntax, or source alphabet unless the owner explicitly approves that language-design change.
+- Ukrainian text is allowed in Ukrainian documentation counterparts (`.uk.md`) and deliberate test fixtures whose purpose is to test Unicode, localization, or Ukrainian text. Such fixture content must not become an accidental source-comment or filename convention.
 
-## Secondary language: Ukrainian
+## Scope and migration
 
-Ukrainian is the required secondary language so the owner can understand the work. For substantive project documents and task descriptions, put the Ukrainian explanation after the English text. Keep it accurate and complete enough to explain the same decision, requirement, risk, and acceptance criteria.
+This policy applies repository-wide to first-party maintained files, including files under `anu/`, `docs/`, `tests/`, `.github/`, scripts, examples, and build configuration. Third-party vendored material, upstream submodules, generated snapshots, binary fixtures, and historical records must not be rewritten blindly; preserve provenance and handle necessary migration explicitly.
 
-Write Ukrainian in standard Ukrainian Cyrillic. Do not transliterate Ukrainian words into Latin characters.
+The existing tree contains older transliterated names and mixed-language documents. Track their cleanup as explicit migration work; do not rename or rewrite files mechanically without updating references and validating the result.
 
-## Important boundary: documentation language is not language syntax
-
-This policy governs project communication and documentation only. It does **not** authorize changing Anu's language syntax, keywords, identifiers, source alphabet, or notation to Latin, nor does it ratify any such change. Do not introduce or expand Latin transliteration or alter the language's alphabet by inference from the English-first documentation rule. Any change to Anu's syntax, alphabet, keywords, or identifier conventions requires the owner's explicit decision.
-
-Do not retroactively rewrite unrelated historical CML/SENS issues. Apply this policy to Anu work and to existing Anu tasks when they are actively edited.
-
----
-
-# Правило мов репозиторію
-
-**Цей репозиторій є окремим винятком із мовних правил інших репозиторіїв власника.**
-
-## Основна мова: англійська
-
-Англійська — основна мова робочого спілкування в цьому репозиторії, оскільки Anu створюється передусім для ШІ-агентів, а англійська є найширше придатною спільною робочою мовою для залучених агентів.
-
-Англійською спочатку оформлюються README й основна документація, інструкції агентам, назви та описи задач GitHub, pull request, технічні плани, рішення, звіти, назви тестів і підсумки стану. Англійська частина має містити повний технічний зміст, а не бути скороченим переказом української.
-
-## Друга мова: українська
-
-Українська — обов'язкова друга мова, щоб власник розумів, що саме робиться. У змістовних документах і задачах українське пояснення йде після англійського та передає той самий задум, вимоги, ризики й умови приймання.
-
-Українську пишемо звичайною українською кирилицею. Не транслітеруємо українські слова латинкою.
-
-## Важлива межа: мова документації не визначає абетку мови програмування
-
-Це правило стосується документації та робочого спілкування. Воно **не дозволяє** самостійно змінювати синтаксис Anu, ключові слова, ідентифікатори, абетку вихідної мови чи її запис на латинку. Не вводь і не розширюй транслітерацію та не змінюй абетку за власним припущенням. Будь-яка така зміна потребує окремого прямого рішення власника.
-
-Не переписуй заднім числом не пов'язані з Anu історичні задачі CML/SENS. Правило застосовуй до роботи над Anu та до чинних задач Anu під час їх редагування.
+See [the Ukrainian version](LANGUAGE-POLICY.uk.md).
