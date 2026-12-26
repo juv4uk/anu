@@ -1,6 +1,10 @@
+#[cfg_attr(anu_native_selfhosted, allow(dead_code))]
 mod compiler {
     include!(concat!(env!("OUT_DIR"), "/compiler.rs"));
 }
+
+#[cfg(anu_native_selfhosted)]
+const SELF_HOSTED_COMPILER: &[u8] = include_bytes!(env!("ANU_SELF_HOSTED_COMPILER"));
 
 fn main() {
     let status = compiler::cli::cli_main(

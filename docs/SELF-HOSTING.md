@@ -15,17 +15,33 @@ The recorded source commit was `4b852cad47e8f424e364a31af853868117e1f0b8`. The s
 
 The run was reproduced on Windows 11 with WSL (Kali Linux), using `rustc 1.101.0`. The same commit also passed the self-build step on GitHub Actions, with both the Rust and Rattle bootstrap routes.
 
+## Current native Linux build
+
+For a native Linux x86-64 Cargo build, `build.rs` now performs and verifies the bootstrap:
+
+1. `rustc` builds a stage-0 compiler from `language/compiler.anu` and `language/system.anu`.
+2. Stage 0 compiles `language/compiler.anu` into stage 1.
+3. Stage 1 compiles the same source into stage 2.
+4. The build fails unless stages 1 and 2 are byte-for-byte identical Linux ELF files.
+
+The Cargo-built Linux CLI embeds stage 2 and uses it to compile user programs. The Rust
+stage-0 compiler is still needed to start a clean bootstrap, and Rust still provides
+the CLI/system adapter. On Windows and cross-compilation targets, the CLI keeps the
+Rust-compiled compiler fallback because the Anu compiler currently emits Linux x86-64
+ELF executables. This is a verified self-hosted compiler build, not a fully Rust-free
+toolchain or a proof of compiler correctness.
+
 Run the current Rust checks from the repository root with:
 
 ```powershell
 cargo test
 ```
 
-On Linux, the integration suite checks byte-for-byte parity across three native
-compiler generations, then checks that the third generation compiles and runs
-the control-flow and array examples. Other platforms check that the compiler
-source builds into a Linux ELF executable, which they cannot run locally.
-These regressions check reproducibility and representative execution paths for
-the current source, not full compiler correctness. The former Python
-differential tests and proof tools have been removed.
+On native Linux x86-64, `cargo test` also exercises the embedded self-hosted compiler
+through the CLI. The integration suite checks byte-for-byte parity across three
+additional native compiler generations, then checks that the last generation compiles
+and runs control-flow and array examples. Other platforms check that the compiler
+source builds into a Linux ELF executable, which they cannot run locally. These checks
+cover reproducibility and representative execution paths, not full compiler
+correctness. The former Python differential tests and proof tools have been removed.
 See [Anu guarantees](GUARANTEES.md).

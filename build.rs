@@ -1,5 +1,10 @@
 //! Prepare the Anu compiler and system module for Cargo.
-use std::{env, fs, path::PathBuf};
+use std::{
+    env, fs,
+    io::Write,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+};
 
 fn main() {
     let source = fs::read_to_string("language/compiler.anu").expect("language/compiler.anu");
@@ -9,9 +14,20 @@ fn main() {
     let system = fs::read_to_string("language/system.anu").expect("language/system.anu");
     let cli_system = cli_system.replace("    #![dialect(Rust)]", "");
     let system = system.replace("    #![dialect(Rust)]", "");
-    let out = PathBuf::from(env::var("OUT_DIR").unwrap()).join("compiler.rs");
+    let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
+    let out = out_dir.join("compiler.rs");
     let generated = format!("{source}\npub mod cli {{\n{cli}\n{cli_system}\n}}\n{system}");
     fs::write(out, generated).expect("compiler.rs");
+
+    println!("cargo:rustc-check-cfg=cfg(anu_native_selfhosted)");
+    if is_native_linux_x86_64() {
+        let self_hosted = build_self_hosted_compiler(&source, &system, &out_dir);
+        println!(
+            "cargo:rustc-env=ANU_SELF_HOSTED_COMPILER={}",
+            self_hosted.display()
+        );
+        println!("cargo:rustc-cfg=anu_native_selfhosted");
+    }
 
     // Compiler tables use the stack; the default Windows stack is too small.
     if env::var("CARGO_CFG_WINDOWS").is_ok() {
@@ -22,4 +38,83 @@ fn main() {
     println!("cargo:rerun-if-changed=language/cli.anu");
     println!("cargo:rerun-if-changed=language/cli-system.anu");
     println!("cargo:rerun-if-changed=language/system.anu");
+    println!("cargo:rerun-if-env-changed=RUSTC");
+}
+
+fn is_native_linux_x86_64() -> bool {
+    env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux")
+        && env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64")
+        && env::var("HOST").ok() == env::var("TARGET").ok()
+}
+
+fn build_self_hosted_compiler(source: &str, system: &str, out_dir: &Path) -> PathBuf {
+    let bootstrap_source = out_dir.join("anu-bootstrap.rs");
+    let bootstrap_source_text =
+        format!("{source}\n{}", system.replace("    #![dialect(Rust)]", ""));
+    fs::write(&bootstrap_source, bootstrap_source_text).expect("write Rust bootstrap source");
+
+    let bootstrap = out_dir.join("anu-bootstrap");
+    let rustc = env::var_os("RUSTC").expect("Cargo did not provide RUSTC");
+    let status = Command::new(rustc)
+        .arg("--edition=2024")
+        .arg("--crate-name")
+        .arg("anu_bootstrap")
+        .arg("-o")
+        .arg(&bootstrap)
+        .arg(&bootstrap_source)
+        .status()
+        .expect("start Rust stage-0 compiler");
+    assert!(status.success(), "Rust stage-0 compiler build failed");
+
+    let generation_one = compile_generation(&bootstrap, source.as_bytes(), "stage 0");
+    let generation_one_path = out_dir.join("anu-generation-one");
+    write_executable(&generation_one_path, &generation_one);
+
+    let generation_two = compile_generation(&generation_one_path, source.as_bytes(), "stage 1");
+    assert_eq!(
+        generation_one, generation_two,
+        "Anu self-hosting failed: stage 1 and stage 2 outputs differ"
+    );
+
+    let self_hosted = out_dir.join("anu-self-hosted");
+    write_executable(&self_hosted, &generation_two);
+    self_hosted
+}
+
+fn compile_generation(compiler: &Path, source: &[u8], stage: &str) -> Vec<u8> {
+    let mut child = Command::new(compiler)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap_or_else(|error| panic!("start Anu compiler at {stage}: {error}"));
+    child
+        .stdin
+        .take()
+        .expect("compiler stdin is piped")
+        .write_all(source)
+        .unwrap_or_else(|error| panic!("send compiler source to {stage}: {error}"));
+    let output = child
+        .wait_with_output()
+        .unwrap_or_else(|error| panic!("wait for Anu compiler at {stage}: {error}"));
+    assert!(
+        output.status.success(),
+        "Anu compiler at {stage} failed:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        output.stdout.starts_with(b"\x7fELF"),
+        "Anu compiler at {stage} did not emit a Linux ELF executable"
+    );
+    output.stdout
+}
+
+fn write_executable(path: &Path, bytes: &[u8]) {
+    fs::write(path, bytes).unwrap_or_else(|error| panic!("write {}: {error}", path.display()));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755))
+            .unwrap_or_else(|error| panic!("make {} executable: {error}", path.display()));
+    }
 }

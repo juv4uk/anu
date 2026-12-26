@@ -60,9 +60,49 @@ pub mod cli_system {
         }
     }
 
+    #[cfg(not(anu_native_selfhosted))]
     pub fn compile_stdin() -> i32 {
         super::super::main();
         0
+    }
+
+    #[cfg(anu_native_selfhosted)]
+    pub fn compile_stdin() -> i32 {
+        let executable = match write_temporary_executable(crate::SELF_HOSTED_COMPILER) {
+            Ok(path) => path,
+            Err(error) => {
+                eprintln!("cannot create temporary self-hosted compiler: {error}");
+                return 1;
+            }
+        };
+        let result = Command::new(&executable).status();
+        let _ = fs::remove_file(&executable);
+        match result {
+            Ok(status) => status.code().unwrap_or(1),
+            Err(error) => {
+                eprintln!("cannot start self-hosted compiler: {error}");
+                1
+            }
+        }
+    }
+
+    #[cfg(anu_native_selfhosted)]
+    fn write_temporary_executable(contents: &[u8]) -> io::Result<std::path::PathBuf> {
+        let path = temporary_executable()?;
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o700);
+        }
+        let mut file = options.open(&path)?;
+        if let Err(error) = file.write_all(contents) {
+            drop(file);
+            let _ = fs::remove_file(&path);
+            return Err(error);
+        }
+        Ok(path)
     }
 
     pub fn compile_source(
