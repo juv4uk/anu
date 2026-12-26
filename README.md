@@ -54,7 +54,7 @@ See [the Ukrainian version](docs/LANGUAGE-POLICY.uk.md). Repository-wide cleanup
 
 > **25 December 2026: the Anu compiler compiled itself.** It is written in Anu and
 > emits x86-64 machine code with no C, assembler or linker; the second generation
-> matched the first byte for byte. [Record and how to check it](docs/SELF-HOSTING.uk.md) (Ukrainian).
+> matched the first byte for byte. [self-hosting record](docs/SELF-HOSTING.md) and its [Ukrainian translation](docs/SELF-HOSTING.uk.md).
 
 It now builds every example in the repository (`anu.py build`); what it cannot
 build yet it refuses with `not yet supported`.
