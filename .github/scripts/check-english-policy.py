@@ -240,7 +240,7 @@ def comments_for(path: str, source: str) -> list[tuple[int, str]]:
 
 
 def sibling_link_exists(source: str, basename: str) -> bool:
-    return re.search(r"\\]\\([^)]*" + re.escape(basename) + r"(?:#[^)]*)?\\)", source, re.I) is not None
+    return re.search(r"\]\([^)]*" + re.escape(basename) + r"(?:#[^)]*)?\)", source, re.I) is not None
 
 
 def read_text(path: str) -> str | None:
@@ -269,11 +269,11 @@ def self_test() -> None:
     assert path_error("anu/новий.ану")
     assert path_error("anu/chytach/new.py")
     assert path_error("tests/fixtures/знання.lisp") is None
-    py = 'value = "# data"\\n# Український коментар\\n'
+    py = 'value = "# data"\n# Український коментар\n'
     assert len(python_comments(py)) == 1
-    rust = 'let s = r#"// text"#; // real comment\\n'
+    rust = 'let s = r#"// text"#; // real comment\n'
     assert len(c_style_comments(rust)) == 1
-    lisp = '(print "; data") ; real comment\\n'
+    lisp = '(print "; data") ; real comment\n'
     assert len(semicolon_comments(lisp)) == 1
 
 
@@ -310,7 +310,7 @@ def main() -> int:
             current_path = row[6:]
             added_lines.setdefault(current_path, set())
         elif row.startswith("@@"):
-            match = re.search(r"\\+(\\d+)(?:,(\\d+))?", row)
+            match = re.search(r"\+(\d+)(?:,(\d+))?", row)
             if match:
                 current_line = int(match.group(1))
         elif row.startswith("+") and not row.startswith("+++"):
@@ -323,7 +323,7 @@ def main() -> int:
     changed_paths = set(added_lines)
     added_paths = {
         fields[1] for row in status.splitlines()
-        if (fields := row.split("\\t")) and fields[0] == "A" and len(fields) == 2
+        if (fields := row.split("\t")) and fields[0] == "A" and len(fields) == 2
     }
     errors = []
 
