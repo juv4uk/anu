@@ -7,38 +7,44 @@ pub struct Drib {
     den: i64,
 }
 
-fn drib_abs(x: i64) -> i64 {
-    if x < 0 {
-        return -x;
-    }
-    return x;
-}
-
 fn drib_gcd(a: i64, b: i64) -> i64 {
-    let mut x = drib_abs(a);
-    let mut y = drib_abs(b);
+    let mut x = a;
+    let mut y = b;
+    if x > 0 {
+        x = -x;
+    }
+    if y > 0 {
+        y = -y;
+    }
     while y != 0 {
+        if y == -1 {
+            return 1;
+        }
         let t = x % y;
         x = y;
         y = t;
     }
-    return x;
+    if x == -9223372036854775807i64 - 1i64 {
+        return x;
+    }
+    return -x;
 }
 
 pub fn drib_new(num: i64, den: i64) -> Drib {
     assert!(den != 0);
-    let mut n = num;
-    let mut d = den;
+    if num == 0 {
+        return Drib { num: 0, den: 1 };
+    }
+    let g = drib_gcd(num, den);
+    if g == -9223372036854775807i64 - 1i64 {
+        return Drib { num: 1, den: 1 };
+    }
+    let mut n = num / g;
+    let mut d = den / g;
     if d < 0 {
         n = -n;
         d = -d;
     }
-    if n == 0 {
-        return Drib { num: 0, den: 1 };
-    }
-    let g = drib_gcd(n, d);
-    n = n / g;
-    d = d / g;
     return Drib { num: n, den: d };
 }
 

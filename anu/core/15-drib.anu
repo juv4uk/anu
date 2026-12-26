@@ -28,6 +28,11 @@ fn main() {
     println!("{}", drib_cmp(a, b));
     println!("{}", drib_is_int(drib_div(a, a)));
     println!("{}", drib_is_int(a));
+    let min = 0i64 - 9223372036854775807i64 - 1i64;
+    drib_print(drib_new(min, -2i64));
+    drib_print(drib_new(0i64, min));
+    drib_print(drib_new(min, min));
+    drib_print(drib_new(min, 2i64));
 }
 // вивід: 1/2
 // вивід: 1/6
@@ -39,3 +44,7 @@ fn main() {
 // вивід: 1
 // вивід: true
 // вивід: false
+// вивід: 4611686018427387904
+// вивід: 0
+// вивід: 1
+// вивід: -4611686018427387904
