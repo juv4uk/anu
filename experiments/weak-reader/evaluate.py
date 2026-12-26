@@ -72,7 +72,7 @@ def check():
         assert CONTROL not in names and len(set(names)) == len(names), group
         for question, options in questions:
             assert len(options) == len(set(options)) == 4, (group, question)
-    print("іспит складено правильно")
+    print("Exam data is valid")
 
 
 def run(model_name, revision):
@@ -110,7 +110,7 @@ def run(model_name, revision):
         return " ".join(tokenizer.decode(out[0, inputs.shape[1]:], skip_special_tokens=True).split())
 
     print(f"## {model_name}\n")
-    print("| функція | назва | оцінка | правильно | пояснення моделі |")
+    print("| Function | Name | Score | Correct answers | Model explanation |")
     print("|---|---|---|---|---|")
     for group, signature, names, questions in EXAM:
         for name in names + [CONTROL]:
