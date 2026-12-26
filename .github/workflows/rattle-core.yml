@@ -22,6 +22,31 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: cargo test --test anu
 
+  rattle-comparison:
+    name: Compare shared core programs with Rattle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: juv4uk/rattle
+          ref: c735baaf8030a3118e87fad207e5935c9be24013
+          path: rattle-source
+      - name: Download pinned Rattle compiler
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p rattle-source/build
+          gh release download rattle-c735baaf8 -R juv4uk/rattle -p rattle -D rattle-source/build
+          echo 'f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0  rattle-source/build/rattle' | sha256sum --check --strict
+          chmod +x rattle-source/build/rattle
+      - name: Compare program results
+        env:
+          RATTLE_COMPILER: ${{ github.workspace }}/rattle-source/build/rattle
+          RATTLE_LIBRARY: ${{ github.workspace }}/rattle-source/rattle/library
+        run: cargo test --test rattle_comparison -- --ignored --nocapture
+
   rustc:
     name: Rust build and integration tests
     needs: forma

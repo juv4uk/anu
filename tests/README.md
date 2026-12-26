@@ -5,10 +5,12 @@
 This directory holds Anu's language test material.
 
 - `anu.rs` is Cargo's standard Rust integration-test entry point. It exercises the Rust CLI and self-hosted compiler directly.
+- `rattle_comparison.rs` compares shared, non-overflowing core programs with the pinned Rattle compiler. The dedicated Ubuntu CI job supplies the compiler and library; run it with `cargo test --test rattle_comparison -- --ignored` after setting `RATTLE_COMPILER` and `RATTLE_LIBRARY`.
 - `core/` contains the supported-core examples, error cases, and deliberately forbidden-language fixtures.
+- `rattle/` contains source programs shared by Anu and the Rattle comparison test. The test adds Rattle's required Rust dialect declaration to the same source text.
 - `semantics/` contains executable cases for the language behavior documented in the [language reference](../docs/reference/language.md).
 - `verification/` contains proof-oriented examples and inputs for Rattle. These are proof cases, not Rust crates, and they do not prove the Anu compiler itself.
 
-Run the compiler integration tests from the repository root with `cargo test`.
+Run the compiler integration tests from the repository root with `cargo test`. The Rattle comparison test is ignored by default because it needs a separate Linux x86-64 toolchain; CI runs it explicitly with its pinned dependencies.
 The proof corpus is retained as historical research material; its former Python
 translator and CI workflow have been removed.

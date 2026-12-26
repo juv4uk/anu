@@ -1,0 +1,16 @@
+fn sum(values: &[u32; 4]) -> u32 {
+    let mut total: u32 = 0;
+    let mut i: usize = 0;
+    while i < 4 {
+        total += values[i];
+        i += 1;
+    }
+    return total;
+}
+
+fn main() {
+    let mut values = [0u32; 4];
+    values[1] = 4;
+    values[3] = 9;
+    println!("{}", sum(&values));
+}
