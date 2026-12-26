@@ -10,6 +10,7 @@
   "antt_comment": "-- Український коментар\nvalue = \"-- це рядок\"\n",
   "antt_string": "value = \"-- український текст у рядку\"\n",
   "patch_comments": "--- a/file.rs\n+++ b/file.rs\n@@ -0,0 +1,2 @@\n+/// Український коментар\n+let value = \"// дані\";\n-/// upstream comment\n /// context comment\n",
+  "git_config_comments": "# Український коментар\n; Український коментар\n[remote \"origin\"]\n\turl = \"https://example.test/#not-comment\"\n",
   "markdown": "# English title\n\nУкраїнський текст у канонічній документації.\n\n```rust\n// Український коментар у прикладі коду\n```\n\nEnglish prose.\n",
   "test_annotation": "// output: український очікуваний вивід\n",
   "missing_pair": {

@@ -181,6 +181,15 @@ def hash_comments(source: str) -> list[tuple[int, str]]:
     return out
 
 
+def git_config_comments(source: str) -> list[tuple[int, str]]:
+    out: list[tuple[int, str]] = []
+    for line_number, line in enumerate(source.splitlines(), 1):
+        stripped = line.lstrip()
+        if stripped.startswith(("#", ";")):
+            add_comment_lines(out, line_number, stripped)
+    return out
+
+
 def skip_quote(source: str, start: int, quote: str) -> int:
     i = start + 1
     while i < len(source):
@@ -320,6 +329,8 @@ def wirth_comments(source: str) -> list[tuple[int, str]]:
 
 def comments_for(path: str, source: str) -> list[tuple[int, str]]:
     suffix, name = Path(path).suffix.lower(), Path(path).name
+    if name == ".gitmodules":
+        return git_config_comments(source)
     if suffix in PATCH:
         return patch_comments(source)
     if suffix in PYTHON:
@@ -416,6 +427,10 @@ def self_test() -> None:
     assert comments_for("Lib.antt", fixtures["antt_string"]) == []
     assert comments_for("dialect.patch", fixtures["patch_comments"]) == [
         (4, "/// Український коментар")
+    ]
+    assert comments_for(".gitmodules", fixtures["git_config_comments"]) == [
+        (1, "# Український коментар"),
+        (2, "; Український коментар"),
     ]
     assert len(semicolon_comments('(print "; data") ; real comment\n')) == 1
     assert len(wirth_comments('MODULE Demo; (* real comment *) END Demo;\n')) == 1
