@@ -296,7 +296,7 @@ def self_test() -> None:
     assert path_error("новий.ану")
     assert path_error("chytach/new.py")
     assert path_error("MEZHI.md")
-    assert path_error("tests/fixtures/знання.lisp") is None
+    assert path_error("cml/tests/fixtures/знання.lisp") is None
     py = 'value = "# data"\n# Український коментар\n'
     assert len(python_comments(py)) == 1
     rust = 'let s = r#"// text"#; // real comment\n'
