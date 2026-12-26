@@ -44,6 +44,9 @@ ALLOWED_UKRAINIAN_DOCS = {
     "CORE.md": "Legacy mixed-language Anu core guide; owner: Anu project owner; migrate under #762.",
     "docs/decisions/2026-12-23-rattle-core-subset.md": "Existing Ukrainian decision record; owner: Anu project owner; migrate under #762.",
     "docs/decisions/2026-12-24-agent-language-properties.md": "Existing Ukrainian decision record; owner: Anu project owner; migrate under #762.",
+    "research/pryntsyp-5/anu_tech-characteristics.md": "Historical Ukrainian agent research notes; owner: Anu project owner; migrate under #762.",
+    "research/rattle-dovidnyk/01-frontend.md": "Historical mixed-language research notes; owner: Anu project owner; migrate under #762.",
+    "research/rattle-dovidnyk/04-dokazy.md": "Historical Ukrainian research notes; owner: Anu project owner; migrate under #762.",
 }
 
 PYTHON = {".py"}
