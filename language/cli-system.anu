@@ -236,15 +236,16 @@ pub mod cli_system {
             return -1;
         }
 
-        #[cfg(target_os = "linux")]
-        let result = Command::new(&executable).status();
-        #[cfg(target_os = "windows")]
-        let result = run_with_wsl(&executable);
-        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
-        let result: io::Result<process::ExitStatus> = Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "the self-hosted compiler emits Linux x86-64 executables; run requires Linux or WSL",
-        ));
+        let result: io::Result<process::ExitStatus> = if cfg!(target_os = "linux") {
+            Command::new(&executable).status()
+        } else if cfg!(target_os = "windows") {
+            run_with_wsl(&executable)
+        } else {
+            Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "the self-hosted compiler emits Linux x86-64 executables; run requires Linux or WSL",
+            ))
+        };
 
         let status = match result {
             Ok(status) => status.code().unwrap_or(-1),
@@ -267,7 +268,6 @@ pub mod cli_system {
         Ok(())
     }
 
-    #[cfg(target_os = "windows")]
     fn run_with_wsl(executable: &Path) -> io::Result<process::ExitStatus> {
         let path = executable
             .to_str()
