@@ -6,7 +6,7 @@
 
 Anu is a small programming language for AI agents. It is designed so that even a small language model can read the rules, understand valid programs, and produce correct code without guessing.
 
-Anu is not designed as a human-first language. Its main users are AI agents. Human-readable explanations are provided separately in Ukrainian.
+Anu is not designed as a human-first language. Its main users are AI agents. The main project documentation is in English; complete Ukrainian translations are provided in separate `.uk.md` files.
 
 Anu is a deliberately small subset of Rust, developed in the spirit of Niklaus Wirth:
 - one clear way to express each supported operation;
