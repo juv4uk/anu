@@ -71,7 +71,8 @@ python anu/anu.py anu/core/01-variables.anu
 - **Виміряно:** [опис і повідомлення в токенах](anu/CORE.md),
   [агент пише з самого опису](anu/agent-test/README.md).
 
-[Що гарантовано і чому доводиться вірити](anu/MEZHI.md).
+[Що гарантовано і чому доводиться вірити](anu/MEZHI.md) ·
+[Anu і Rattle: у чому сила кожної](anu/PORIVNIANNIA.md).
 
 З кореня репозиторію `cargo build --release` збирає компілятор Anu, а `cargo test`
 запускає всі його проби (потрібні Python і `rustc`).
@@ -115,7 +116,8 @@ Overflow stops it when `anu` or `compiler.anu` builds the program; with plain `r
 add `-C overflow-checks=on`, or it wraps silently.
 Requirements and promises written as plain `assert!` can be proved with Rattle (a
 separate language, Apache-2.0). A proof covers only what the `assert!`s say;
-`compiler.anu` itself is not proved. Status: research draft.
+`compiler.anu` itself is not proved. [How Anu and Rattle compare](anu/PORIVNIANNIA.md)
+(Ukrainian). Status: research draft.
 
 **The old `cml` compiler has moved to SENS.** The multi-target compiler for SENS
 moved, with its whole history, to
