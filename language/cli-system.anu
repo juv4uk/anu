@@ -33,6 +33,13 @@ pub mod cli_system {
         std::env::args().skip(1).count()
     }
 
+    pub fn argument_length(index: usize) -> usize {
+        std::env::args()
+            .skip(index + 1)
+            .next()
+            .map_or(0, |value| value.len())
+    }
+
     pub fn write_stderr_byte(byte: u8) -> i32 {
         match io::stderr().write_all(&[byte]) {
             Ok(()) => 0,
@@ -52,10 +59,6 @@ pub mod cli_system {
     ) -> bool {
         let mut source_path = [0u8; 4096];
         let source_length = argument(source_index, &mut source_path);
-        if source_length > 4096 {
-            write_path_error();
-            return false;
-        }
         if !compile_source(&source_path, source_length, output, output_length) {
             return false;
         }
@@ -90,10 +93,6 @@ pub mod cli_system {
 
         let mut output_path = [0u8; 4096];
         let output_path_length = argument(output_index, &mut output_path);
-        if output_path_length > 4096 {
-            write_path_error();
-            return 1;
-        }
         if write_output(&output_path, output_path_length, &output, output_length) {
             return 0;
         }
@@ -107,10 +106,6 @@ pub mod cli_system {
             return 1;
         }
         run_output(&output, output_length)
-    }
-
-    pub fn write_path_error() {
-        eprintln!("argument path exceeds 4096 bytes");
     }
 
     pub fn compile_source(

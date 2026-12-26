@@ -56,6 +56,27 @@ fn cli_errors_are_rendered_by_anu_to_stderr() {
 }
 
 #[test]
+fn cli_rejects_paths_longer_than_4096_bytes_in_anu() {
+    let too_long = "x".repeat(4097);
+
+    let source = anu(&["check", &too_long]);
+    assert_eq!(source.status.code(), Some(1));
+    assert!(source.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8_lossy(&source.stderr),
+        "argument path exceeds 4096 bytes\n"
+    );
+
+    let output = anu(&["build", "tests/core/03-control.anu", &too_long]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        "argument path exceeds 4096 bytes\n"
+    );
+}
+
+#[test]
 fn check_accepts_a_supported_integer_program() {
     let output = anu(&["check", "tests/core/03-control.anu"]);
     assert!(

@@ -1,3 +1,6 @@
+const CLI_MAX_PATH_BYTES: usize = 4096;
+const CLI_PATH_ERROR: [u8; 33] = *b"argument path exceeds 4096 bytes\n";
+
 fn cli_name_is(name: &[u8; 16], length: usize, expected: &[u8; 16], expected_length: usize) -> bool {
     if length != expected_length {
         return false;
@@ -10,6 +13,18 @@ fn cli_name_is(name: &[u8; 16], length: usize, expected: &[u8; 16], expected_len
         i += 1;
     }
     return true;
+}
+
+pub fn cli_path_is_supported(length: usize) -> bool {
+    return length <= CLI_MAX_PATH_BYTES;
+}
+
+fn cli_write_path_error(write_stderr_byte: fn(u8) -> i32) {
+    let mut i = 0usize;
+    while i < 33 {
+        write_stderr_byte(CLI_PATH_ERROR[i]);
+        i += 1;
+    }
 }
 
 pub fn cli_action(name: &[u8; 16], length: usize, argument_count: usize) -> u32 {
@@ -150,6 +165,7 @@ pub fn cli_main(
     command_name_length: fn() -> usize,
     command_name_byte: fn(usize) -> u8,
     count_arguments: fn() -> usize,
+    argument_length: fn(usize) -> usize,
     check_source: fn(usize) -> i32,
     build_source: fn(usize, usize) -> i32,
     run_source: fn(usize) -> i32,
@@ -177,6 +193,16 @@ pub fn cli_main(
     }
 
     let source_index = cli_source_argument(&name, length, action);
+    if !cli_path_is_supported(argument_length(source_index)) {
+        cli_write_path_error(write_stderr_byte);
+        return 1;
+    }
+    if action == 2 {
+        if !cli_path_is_supported(argument_length(2)) {
+            cli_write_path_error(write_stderr_byte);
+            return 1;
+        }
+    }
     if action == 1 {
         let status = check_source(source_index);
         if status == 0 {

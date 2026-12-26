@@ -7,6 +7,7 @@ fn main() {
         compiler::cli::cli_system::command_name_length,
         compiler::cli::cli_system::command_name_byte,
         compiler::cli::cli_system::count_arguments,
+        compiler::cli::cli_system::argument_length,
         compiler::cli::cli_system::check_source,
         compiler::cli::cli_system::build_source,
         compiler::cli::cli_system::run_source,
@@ -43,6 +44,8 @@ mod tests {
         assert_eq!(action(b"program.anu", 1), 3);
         assert_eq!(action(b"check", 1), 4);
         assert_eq!(action(b"unknown", 2), 5);
+        assert!(compiler::cli::cli_path_is_supported(4096));
+        assert!(!compiler::cli::cli_path_is_supported(4097));
     }
 
     #[test]
