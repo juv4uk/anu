@@ -9,6 +9,7 @@ const PROGRAMS: &[(&str, &str)] = &[
     ("arithmetic", include_str!("rattle/arithmetic.anu")),
     ("loop", include_str!("rattle/loop.anu")),
     ("array", include_str!("rattle/array.anu")),
+    ("branch", include_str!("rattle/branch.anu")),
 ];
 
 struct ProgramResult {
