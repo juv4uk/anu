@@ -185,3 +185,18 @@ fn active_baseline_report_does_not_embed_semantic_answer_keys() {
         "historical truthy two-part cond source must not remain active"
     );
 }
+
+#[test]
+fn test_baseline_json_escapes_control_characters() {
+    // RFC 8259 forbids a raw control character inside a string. A commit name
+    // or a CPU model with a tab must not make the report unparseable.
+    let report = generate_baseline_report("head\twith\u{0001}control", "pin");
+    let json = report.to_json();
+    assert!(!json.contains('\t'), "raw tab inside the JSON report");
+    assert!(
+        !json.contains('\u{0001}'),
+        "raw control character inside the JSON report"
+    );
+    assert!(json.contains("\\t"));
+    assert!(json.contains("\\u0001"));
+}

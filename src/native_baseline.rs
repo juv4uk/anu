@@ -124,11 +124,21 @@ pub struct BaselineReport {
 }
 
 fn json_escape(value: &str) -> String {
-    value
-        .replace('\\', "\\\\")
-        .replace('"', "\\\"")
-        .replace('\n', "\\n")
-        .replace('\r', "\\r")
+    let mut out = String::with_capacity(value.len());
+    for ch in value.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\u{0008}' => out.push_str("\\b"),
+            '\u{000c}' => out.push_str("\\f"),
+            other if (other as u32) >= 0x20 => out.push(other),
+            other => out.push_str(&format!("\\u{:04x}", other as u32)),
+        }
+    }
+    out
 }
 
 fn sexpr_escape(value: &str) -> String {
