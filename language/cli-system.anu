@@ -18,6 +18,21 @@ pub mod cli_system {
         bytes.len()
     }
 
+    pub fn command_name_length() -> usize {
+        std::env::args().nth(1).map_or(0, |value| value.len())
+    }
+
+    pub fn command_name_byte(index: usize) -> u8 {
+        std::env::args()
+            .nth(1)
+            .and_then(|value| value.as_bytes().get(index).copied())
+            .unwrap_or(0)
+    }
+
+    pub fn count_arguments() -> usize {
+        std::env::args().skip(1).count()
+    }
+
     pub fn write_cli_error(action: u32) -> i32 {
         if action == 4 {
             eprintln!("invalid arguments; run `anu help` for usage");

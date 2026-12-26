@@ -3,20 +3,10 @@ mod compiler {
 }
 
 fn main() {
-    let arguments: Vec<String> = std::env::args().skip(1).collect();
-    let mut name = [0u8; 16];
-    let length = if let Some(first) = arguments.first() {
-        for (slot, byte) in name.iter_mut().zip(first.as_bytes()) {
-            *slot = *byte;
-        }
-        first.len()
-    } else {
-        0
-    };
     let status = compiler::cli::cli_main(
-        &name,
-        length,
-        arguments.len(),
+        compiler::cli::cli_system::command_name_length,
+        compiler::cli::cli_system::command_name_byte,
+        compiler::cli::cli_system::count_arguments,
         compiler::cli::cli_system::check_source,
         compiler::cli::cli_system::build_source,
         compiler::cli::cli_system::run_source,

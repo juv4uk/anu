@@ -59,16 +59,24 @@ pub fn cli_usage() {
 }
 
 pub fn cli_main(
-    name: &[u8; 16],
-    length: usize,
-    argument_count: usize,
+    command_name_length: fn() -> usize,
+    command_name_byte: fn(usize) -> u8,
+    count_arguments: fn() -> usize,
     check_source: fn(usize) -> i32,
     build_source: fn(usize, usize) -> i32,
     run_source: fn(usize) -> i32,
     write_cli_error: fn(u32) -> i32,
     compile_stdin: fn() -> i32,
 ) -> i32 {
-    let action = cli_action(name, length, argument_count);
+    let mut name = [0u8; 16];
+    let length = command_name_length();
+    let mut i = 0usize;
+    while i < 16 {
+        name[i] = command_name_byte(i);
+        i += 1;
+    }
+    let argument_count = count_arguments();
+    let action = cli_action(&name, length, argument_count);
     if action == 6 {
         return compile_stdin();
     }
@@ -80,7 +88,7 @@ pub fn cli_main(
         return write_cli_error(action);
     }
 
-    let source_index = cli_source_argument(name, length, action);
+    let source_index = cli_source_argument(&name, length, action);
     if action == 1 {
         let status = check_source(source_index);
         if status == 0 {
