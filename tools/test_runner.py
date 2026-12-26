@@ -503,33 +503,42 @@ def english():
         source for source, _ in _LABEL_REPLACEMENTS
         if _has_non_english(_english_text(source))
     ]
-    output_files = (
-        ".github/scripts/check-english-policy.py",
-        "tools/test_runner.py",
-        "tools/verify.py",
-        "tools/compiler_fuzz.py",
-        "tools/prove.py",
-        "tools/counterexample.py",
-        "tools/empty_program_size.py",
-        "tools/tokens.py",
-        "tools/fuzz.py",
-        "experiments/exhaustive-checking/run_checks.py",
-        "experiments/sens-d3-placement/verify.py",
-        "experiments/sens-function-placement/verify.py",
-        "experiments/weak-reader/teacher.py",
-        "experiments/weak-reader/student.py",
-        "experiments/weak-reader/evaluate.py",
-        "experiments/weak-reader/vocabulary.py",
-        "experiments/small-model/evaluate.py",
-        "experiments/agent-evaluation/3/judge.py",
-    )
+    # core.py and core_check.py intentionally retain opt-in Ukrainian diagnostics.
+    # Their default locale is English; all other maintained tools below use English output.
+    output_markers = {
+        ".github/scripts/check-english-policy.py": ("print(", "sys.exit(", "RuntimeError("),
+        "tools/test_runner.py": ("print(", "sys.exit(", "RuntimeError("),
+        "tools/verify.py": ("print(", "sys.exit(", "RuntimeError("),
+        "tools/counterexample.py": ("print(", "sys.exit(", "RuntimeError("),
+        "tools/empty_program_size.py": ("print(", "sys.exit(", "RuntimeError(", "write_summary("),
+        "tools/tokens.py": ("print(", "row("),
+        "tools/fuzz.py": ("print(", "sys.exit(", "return seed,"),
+        "tools/compiler_fuzz.py": ("print(", "sys.exit(", "raise SystemExit(", "found.append(("),
+        "tools/prove.py": ("print(", "proved.append("),
+        "experiments/exhaustive-checking/run_checks.py": ("print(", "sys.exit("),
+        "experiments/sens-d3-placement/verify.py": ("print(", "sys.exit("),
+        "experiments/sens-function-placement/verify.py": ("print(", "sys.exit("),
+        "experiments/weak-reader/teacher.py": ("print(",),
+        "experiments/weak-reader/student.py": ("print(",),
+        "experiments/weak-reader/evaluate.py": ("print(",),
+        "experiments/weak-reader/vocabulary.py": ("print(", "sys.exit("),
+        "experiments/small-model/evaluate.py": ("print(", "return ", "rows.append("),
+        "experiments/agent-evaluation/3/judge.py": ("print(", "sys.exit("),
+        "scripts/checked.sh": ("echo ", "printf "),
+        "scripts/rattle.sh": ("echo ", "printf "),
+        "scripts/verify-rattle.sh": ("echo ", "printf "),
+    }
     direct_output_lines = []
-    for relative_path in output_files:
+    for relative_path, markers in output_markers.items():
         source = read(os.path.join(ROOT, relative_path))
         for number, line in enumerate(source.splitlines(), 1):
-            if any(marker in line for marker in ("print(", "sys.exit(", "RuntimeError(")):
-                if _has_non_english(line):
-                    direct_output_lines.append(f"{relative_path}:{number}: {line.strip()}")
+            # Keep source programs and expected output literals in this runtime test unchanged.
+            if relative_path == "scripts/verify-rattle.sh" and (
+                line.lstrip().startswith("printf ") or "fn main()" in line or "println!" in line
+            ):
+                continue
+            if any(marker in line for marker in markers) and _has_non_english(line):
+                direct_output_lines.append(f"{relative_path}:{number}: {line.strip()}")
     source_output_ok = not untranslated_labels and not direct_output_lines
     source_output_detail = (
         f"untranslated labels={untranslated_labels[:5]}; "
