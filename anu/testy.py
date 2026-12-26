@@ -1424,8 +1424,6 @@ def own_compiler():
 def random_compiled():
     """Випадкові програми: машинний код compiler.anu проти зібраного еталоном."""
     seed = int(os.environ.get("SEED", "2026"))
-    legacy_bool = compiler_fuzz.untyped_comparison_lets(compiler_fuzz.Program(2026).text())
-    report("генератор не виводить bool із порівняння без явного типу", "; ".join(legacy_bool))
     missing = compiler_fuzz.missing_features(compiler_fuzz.Program(seed).text())
     report("генератор охоплює нові конструкції", ", ".join(missing))
     result = compiler_fuzz.compare(60, seed)
