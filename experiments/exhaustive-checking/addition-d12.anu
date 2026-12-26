@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-VOLNOSTI
-// Додавання по бітах із перенесенням проти додавання процесора: кожна пара D12, перенос 0 і 1.
+// Bit-by-bit addition with carry compared with CPU addition: every D12 pair, carry 0 and 1.
 fn dodavannia(a: u32, b: u32, perenos: u32) -> u32 {
     let mut suma: u32 = 0;
     let mut x: u32 = a;

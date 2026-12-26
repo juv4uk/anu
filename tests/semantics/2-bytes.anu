@@ -1,4 +1,4 @@
-// вивід: 97 10 39 40 true
+// output: 97 10 39 40 true
 const LPAREN: u8 = b'(';
 fn main() {
     let c = b'z';

@@ -1,4 +1,4 @@
-// Та сама черга з однією доданою вимогою у pop: хвіст не виходить за місткість.
+// The same queue with one added precondition in pop: the tail stays within capacity.
 const CAPACITY: usize = 10000;
 
 struct Queue {

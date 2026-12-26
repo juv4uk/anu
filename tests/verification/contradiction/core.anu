@@ -1,4 +1,4 @@
-// Вимоги, яким не відповідає жодне число. Чи помітить це доказ?
+// Preconditions satisfied by no number. Check whether the proof detects this.
 fn f(x: u32) -> u32 {
     assert!(x < 1);
     assert!(1 < x);

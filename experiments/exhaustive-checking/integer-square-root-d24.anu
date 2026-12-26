@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-VOLNOSTI
-// Цілий корінь: кожне число D24, від 0 до 16 777 215.
+// Integer square root: every D24 number from 0 to 16,777,215.
 fn korin(n: u32) -> u32 {
     let mut r: u32 = 0;
     let mut krok: u32 = 2048;

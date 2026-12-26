@@ -1,5 +1,5 @@
-// Обмежене додавання, як у машинному ефекті sens: обидва числа менші за 2^32,
-// тож сума в u64 не переповниться.
+// Bounded addition, as in the sens machine effect: both numbers are below 2^32,
+// so the sum cannot overflow in u64.
 fn add(a: u64, b: u64) -> u64 {
     assert!(a < 4294967296);
     assert!(b < 4294967296);

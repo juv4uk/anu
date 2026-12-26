@@ -1,4 +1,4 @@
-// Черга з лабіринту, який написав агент (agent-test/3), з тими самими вимогами.
+// Queue from the agent-written maze (experiments/agent-evaluation/3), with the same preconditions.
 const CAPACITY: usize = 10000;
 
 struct Queue {

@@ -1,8 +1,8 @@
-(* Граматика малого ядра Rattle. Це не переказ: core_check.py читає саме цей файл.
-   "x" - знак чи слово;  NAME NUMBER STRING BYTE BYTES - види лексем;
-   [x] - може бути;  {x} - нуль чи більше;  | - або (перша, що підходить);
-   ~x - тут літерал запису не можна (умови);  +x - усередині дужок знову можна;
-   def - оголошення імені;  ref - ужиток імені, що має бути оголошене у файлі.   *)
+(* Grammar of the small Rattle core. This is authoritative: core_check.py reads this file directly.
+   "x" - punctuation or keyword;  NAME NUMBER STRING BYTE BYTES - token kinds;
+   [x] - optional;  {x} - zero or more;  | - alternative (first match wins);
+   ~x - struct literals are forbidden here (conditions);  +x - allowed again inside parentheses;
+   def - name declaration;  ref - name use that must be declared in the file.   *)
 
 program  = {item} .
 item     = derive ["pub"] struct | ["pub"] (const | struct | function | module)
