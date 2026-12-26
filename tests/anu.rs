@@ -77,6 +77,23 @@ fn cli_rejects_paths_longer_than_4096_bytes_in_anu() {
 }
 
 #[test]
+fn cli_rejects_source_files_larger_than_262144_bytes_in_anu() {
+    let directory = test_directory("source-limit");
+    let source = directory.join("oversized.anu");
+    fs::write(&source, vec![b'x'; 262145]).expect("write oversized source");
+
+    let output = anu(&["check", source.to_str().expect("UTF-8 test path")]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        "source exceeds 262144 bytes\n"
+    );
+
+    fs::remove_dir_all(directory).expect("remove source size test directory");
+}
+
+#[test]
 fn check_accepts_a_supported_integer_program() {
     let output = anu(&["check", "tests/core/03-control.anu"]);
     assert!(

@@ -46,6 +46,8 @@ mod tests {
         assert_eq!(action(b"unknown", 2), 5);
         assert!(compiler::cli::cli_path_is_supported(4096));
         assert!(!compiler::cli::cli_path_is_supported(4097));
+        assert!(compiler::cli::cli_source_is_supported(262144));
+        assert!(!compiler::cli::cli_source_is_supported(262145));
     }
 
     #[test]
