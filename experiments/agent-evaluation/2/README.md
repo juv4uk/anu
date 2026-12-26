@@ -1,11 +1,13 @@
-# Другий замір: свіжий агент лише з `--opys` (2026-12-23)
+# Second measurement: a fresh agent given only \`--opys\` (2026-12-23)
 
-Агент прочитав тільки [description.md](description.md) (вивід `core.sh --opys` на той момент) і
-[tasks.md](tasks.md), нічого не компілював і відповідей (`in*`, `out*`) не бачив.
+[Ukrainian version](README.uk.md)
 
-- t1, t2, t3, t4, t6: зібралися й дали правильну відповідь **з першої спроби** - 5 із 5.
-- t5 (надрукувати текст): агент правильно визначив, що ядро цього не вміє, і не викручувався ([t5.txt](t5.txt)).
-- Він назвав 9 місць, де опис мовчав. Їх перевірено запуском і дописано в
-  [ZVIT.md](../../docs/reference/language.uk.md), з тестами в [semantika](../../tests/semantics).
+The agent read only [description.md](description.md), the output of \`core.sh --opys\` at that time, and [tasks.md](tasks.md). It did not compile the programs or see the expected answers (\`in*\`, \`out*\`).
 
-Межі: агент знає Rust, це один прогін і шість невеликих задач.
+- t1, t2, t3, t4, and t6 compiled and produced the correct answer on the **first attempt**: five of five.
+- For t5 (printing text), the agent correctly identified that the core could not do this and did not invent a workaround ([t5.txt](t5.txt)).
+- The agent identified nine omissions in the description. They were checked by execution and added to the [language reference](../../docs/reference/language.md), with regression cases in [tests/semantics](../../tests/semantics).
+
+**Limitations:** the agent knew Rust; this was one run with six small tasks.
+
+The Ukrainian \`description.md\` and \`tasks.md\` files are preserved verbatim as frozen experiment inputs so the original measurement remains reproducible.

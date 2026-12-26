@@ -50,20 +50,15 @@ EXCLUDED_PATH_REASONS = {
     "third_party": "Third-party code keeps its own rules and provenance; owner: upstream maintainers.",
     "external": "External submodule content is governed by its upstream repository; owner: upstream maintainers.",
     "generated": "Generated files are checked through their source inputs; owner: source generator.",
+    "research": "Historical research snapshots are preserved verbatim from ecosystem; owner: Anu project owner.",
 }
 CORE_DOCS = ("README.md", "AGENTS.md", "docs/LANGUAGE-POLICY.md")
-# Existing mixed-language technical records awaiting the separate #762 migration.
+# Frozen historical inputs intentionally retained verbatim; each exception has a reason and owner.
 ALLOWED_UKRAINIAN_DOCS = {
-    "docs/CORE.md": "Legacy mixed-language Anu core guide; owner: Anu project owner; migrate under #762.",
-    "docs/decisions/2026-12-23-rattle-core-subset.md": "Existing Ukrainian decision record; owner: Anu project owner; migrate under #762.",
-    "docs/decisions/2026-12-24-agent-language-properties.md": "Existing Ukrainian decision record; owner: Anu project owner; migrate under #762.",
-    "research/pryntsyp-5/anu_tech-characteristics.md": "Historical Ukrainian agent research notes; owner: Anu project owner; migrate under #762.",
-    "research/rattle-dovidnyk/01-frontend.md": "Historical mixed-language research notes; owner: Anu project owner; migrate under #762.",
-    "research/rattle-dovidnyk/04-dokazy.md": "Historical Ukrainian research notes; owner: Anu project owner; migrate under #762.",
-    "research/rattle-dovidnyk/02-konveier.md": "Historical Ukrainian research notes; owner: Anu project owner; migrate under #762.",
-    "research/rattle-dovidnyk/03-bekend.md": "Historical Ukrainian research notes; owner: Anu project owner; migrate under #762.",
-    "experiments/agent-evaluation/2/README.md": "Historical Ukrainian experiment record; owner: Anu project owner; migrate under #762.",
-    "experiments/agent-evaluation/4/README.md": "Existing Ukrainian experiment report; owner: Anu project owner; migrate under #762.",
+    "experiments/agent-evaluation/description.md": "Frozen Ukrainian experiment input; preserve verbatim for historical reproducibility."
+    "experiments/agent-evaluation/tasks.md": "Frozen Ukrainian task prompt; preserve verbatim for historical reproducibility."
+    "experiments/agent-evaluation/2/description.md": "Frozen Ukrainian experiment input; preserve verbatim for historical reproducibility."
+    "experiments/agent-evaluation/2/tasks.md": "Frozen Ukrainian task prompt; preserve verbatim for historical reproducibility."
 }
 
 PYTHON = {".py"}
@@ -308,6 +303,21 @@ def read_text(path: str) -> str | None:
         return None
 
 
+def markdown_prose_lines(source: str):
+    """Yield Markdown prose lines, excluding fenced code blocks."""
+    fence_char, fence_size = None, 0
+    for number, line in enumerate(source.splitlines(), 1):
+        stripped = line.lstrip()
+        marker = re.match(r"(`{3,}|~{3,})", stripped)
+        if fence_char is None:
+            if marker:
+                fence_char, fence_size = marker.group(1)[0], len(marker.group(1))
+                continue
+            yield number, line
+        elif marker and marker.group(1)[0] == fence_char and len(marker.group(1)) >= fence_size:
+            fence_char, fence_size = None, 0
+
+
 def check_pair(path: str) -> list[str]:
     if not path.endswith(".md") or path.endswith(".uk.md"):
         return []
@@ -338,6 +348,8 @@ def self_test() -> None:
     assert len(wirth_comments(w0)) == 1
     assert comment_for_policy("tests/core/example.anu", "// output: український текст") == "// output:"
     assert comment_for_policy("tools/core.py", "// output: український текст") == "// output: український текст"
+    prose = list(markdown_prose_lines("# Title\n\n```text\nУкраїнський приклад\n```\nEnglish text"))
+    assert [line for _, line in prose] == ["# Title", "", "English text"]
     assert sibling_link_exists("[Ukrainian version](README.uk.md)", "README.uk.md")
 
 
@@ -406,7 +418,7 @@ def main() -> int:
         if not changed:
             continue
         if path.endswith(".md") and not path.endswith(".uk.md") and path not in ALLOWED_UKRAINIAN_DOCS:
-            for number, content in enumerate(source.splitlines(), 1):
+            for number, content in markdown_prose_lines(source):
                 if number in changed and CYRILLIC.search(content):
                     errors.append(
                         f"{path}:{number}: український текст in an English canonical document; "
@@ -427,7 +439,14 @@ def main() -> int:
                     )
 
     docs = set(CORE_DOCS)
-    docs.update(p for p in added_paths if p.endswith(".md") and not p.endswith(".uk.md"))
+    tracked_markdown = git("ls-files", "--", "*.md").splitlines()
+    docs.update(
+        p for p in tracked_markdown
+        if p.endswith(".md")
+        and not p.endswith(".uk.md")
+        and not excluded(p)
+        and p not in ALLOWED_UKRAINIAN_DOCS
+    )
     for path in sorted(docs):
         errors.extend(check_pair(path))
 
