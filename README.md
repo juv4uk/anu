@@ -25,17 +25,25 @@
 
 **A small language for agents · Мала мова для агентів** — अणु, найменше, атом.
 
-## Repository language / Мова репозиторію
+## Repository language policy
 
-**English is primary; Ukrainian is second.** Anu is designed primarily for AI agents, so the README, technical documentation, agent instructions, and task/PR text use English first. Add a complete Ukrainian explanation second so the owner can understand the work. See [the language policy](docs/LANGUAGE-POLICY.md).
+English is the canonical language of this repository's files, paths, source comments, identifiers used for tooling, technical communication, and primary documentation. Anu is designed first for AI agents: consistent, direct English helps even small and less capable models understand the project and produce correct Anu code.
 
-**Англійська — основна, українська — друга.** Anu створюється передусім для ШІ-агентів, тому README, технічні документи, інструкції та задачі спочатку оформлюються англійською. Після них додається повне українське пояснення для власника.
+For every maintained documentation item:
+- Keep the canonical document in an English-named file, normally `NAME.md`.
+- Put the complete Ukrainian version in a separate sibling file, normally `NAME.uk.md`.
+- Do not mix English and Ukrainian sections in the same canonical document.
+- Keep the two files semantically aligned; English is authoritative if a mismatch is found, and the mismatch must be corrected in the Ukrainian counterpart.
 
-This is a documentation rule, **not** permission to change Anu's syntax or alphabet. Do not transliterate Ukrainian into Latin or introduce Latinized Anu syntax without the owner's explicit decision.
+For source and project files:
+- Use clear English names for files, directories, modules, symbols, and generated artifact names. Do not use Ukrainian transliteration as a substitute for English names.
+- Write source-code comments, doc comments, test descriptions, diagnostic text, commit messages, issue titles/bodies, and pull-request text in English.
+- Keep the language syntax itself separate from the repository's communication language. Do not change Anu keywords, syntax, or source alphabet unless the owner explicitly approves that language-design change.
+- Ukrainian text is allowed in Ukrainian documentation counterparts (`.uk.md`) and in deliberate test fixtures whose purpose is to test Unicode, localization, or Ukrainian text. Such fixture content must not become an accidental source-comment or filename convention.
 
-Це правило документації, **а не** дозвіл змінювати синтаксис чи абетку Anu. Не транслітеруй українську латинкою й не вводь латинізований синтаксис Anu без прямого рішення власника.
+This policy applies repository-wide to first-party maintained files, including files under `anu/`, `docs/`, `tests/`, `.github/`, scripts, examples, and build configuration. Third-party vendored material, upstream submodules, generated snapshots, binary fixtures, and historical records are not to be rewritten blindly; preserve provenance and handle any necessary migration explicitly.
 
-[English](#english) · [Українська](#українська) · [Куди подівся cml](#старий-компілятор-cml-переїхав-у-sens)
+See [the Ukrainian version](LANGUAGE-POLICY.uk.md).
 
 ## English
 
@@ -75,87 +83,4 @@ checked automatically here. This repository was
 previously named `juv4uk/cml`; it is now about Anu.
 
 
-## Українська
 
-Anu - підмножина мови Rust за принципами Вірта: кожна програма на Anu є
-програмою Rust. Одна дія - один спосіб запису, нічого мовчазного, і все про себе
-мова каже сама.
-
-**Anu — мова, яку можна прочитати цілком. Тому її можна перевірити.**
-
-> **25 грудня 2026: компілятор Anu зібрав сам себе.** Він написаний на Anu,
-> пише машинний код x86-64 без C, асемблера й компонувальника; друге покоління
-> збіглося з першим байт у байт. [Як це було і як перевірити](anu/SAMOZBIRANNIA.md).
-
-```powershell
-python anu/anu.py help
-```
-
-```powershell
-python anu/anu.py check anu/core/01-variables.anu
-```
-
-```powershell
-python anu/anu.py anu/core/01-variables.anu
-```
-
-Потрібні Python і `rustc`.
-
-- **Свій компілятор** `compiler.anu` (`python anu/anu.py build програма.anu`) пише
-  програму Linux x86-64 без C й асемблера; збирає всі приклади репозиторію.
-  [Що вміє й чого ще ні](anu/CORE.md#компілятор).
-- **`help`** - увесь опис: звіт, граматика, чого нема і як писати замість того,
-  бібліотека, робочі приклади.
-- **Відмова** називає рядок і стовпець, показує сам рядок і радить, як написати.
-  Мова повідомлень англійська, українська - за `CORE_LANG=uk`.
-- **Переповнення, ділення на нуль, вихід за межі** зупиняють програму. `as`,
-  `unsafe`, `match`, власних макросів у мові нема. Переповнення зупиняє, коли
-  програму збирає `anu` чи `compiler.anu`; голому `rustc -O` додайте
-  `-C overflow-checks=on`, інакше воно пройде мовчки.
-- **Доведення.** Вимоги й обіцянки процедур, записані звичайним `assert!`,
-  перевіряє [Rattle](anu/verify/README.md) (чужа мова, Apache-2.0). Так знайдено
-  пропущену вимогу в черзі з програми агента, яка пройшла 211 лабіринтів.
-  Доведено лише те, що записано в `assert!`; компілятор `compiler.anu` так не доведений.
-- **[Повний перебір](anu/perebir/README.md):** для малих чисел Anu перевіряє кожен вхід
-  без винятку, десятки мільйонів за секунду-дві. Це доказ без жодного доказувача.
-- **Виміряно:** [опис і повідомлення в токенах](anu/CORE.md),
-  [агент пише з самого опису](anu/agent-test/README.md).
-
-[Що гарантовано і чому доводиться вірити](anu/MEZHI.md) ·
-[Anu і Rattle: у чому сила кожної](anu/PORIVNIANNIA.md).
-
-З кореня репозиторію `cargo build --release` збирає компілятор Anu, а `cargo test`
-запускає всі його проби (потрібні Python і `rustc`).
-
-Стан: дослідна чернетка. Тести й порівняння двох перевірників - це перевірки, а не
-доведення всієї мови. Докладно: [CORE.md](anu/CORE.md),
-[ADR-007](docs/decisions/2026-12-23-rattle-core-subset.md),
-[ADR-008](docs/decisions/2026-12-24-agent-language-properties.md).
-
-### Старий компілятор cml переїхав у SENS
-
-`cml`, компілятор для SENS на кілька цілей (C/CPU, CUDA, FPGA, x86_64, WASI),
-22 грудня 2026 разом з усією історією переїхав у
-[SENS, тека `compiler/`](https://github.com/juv4uk/sens/tree/main/compiler). Там
-він і живе далі. Тут лишилися його код та [стара сторінка](docs/CML.md), бо на
-них ще посилаються інші репозиторії; тут він уже не збирається й сам не
-перевіряється (опис старої збірки - `Cargo.cml.toml`). Цей репозиторій раніше звався `juv4uk/cml`;
-тепер його справа - Anu.
-
-## Ліцензія та походження
-
-**Авторство.** Авторська робота в цьому репозиторії є виключно роботою AHAPXICT. Автор не дозволяє применшувати його внесок у розвиток наук і технологій або приписувати його роботу машині чи іншій людині.
-
-**Authorship.** The authored work in this repository is solely the work of AHAPXICT. The author does not permit belittling this contribution to science and technology, or attributing the work to a machine or to another person.
-
-**Машини не є суб'єктами авторства.** AI-модель, агент або програмний інструмент не має суб'єктності й не може бути автором чи співавтором. Його назва в історичному Git trailer `Co-authored-by` не створює авторства, частки авторства або прав на твір. Авторська робота власника — робота AHAPXICT; інструменти є лише засобами її створення.
-
-Оригінальні авторські матеріали CML поширюються під [ВОЛЬНОСТЯМИ](LICENSE). Це не змінює ліцензій Cargo-залежностей, upstream-коду, форків, vendored-компонентів чи інших сторонніх матеріалів: кожен зберігає власні copyright, LICENSE, SPDX та NOTICE. Точний перелік і scope зафіксовано в [THIRD-PARTY-NOTICES.md](docs/THIRD-PARTY-NOTICES.md).
-
-ВОЛЬНОСТІ — короткий людяний текст про свободу користування, вивчення, зміни й творення нового, взаємність волі, свободу наступників і прагнення зменшувати залежність. Їхні переваги — зрозумілість, стислість, етична послідовність і відсутність надмірної бюрократичної мови. Усе сказано в самому LICENSE; не домислюйте того, чого в ньому немає.
-
-Повна [політика ВОЛЬНОСТЕЙ](https://github.com/juv4uk/pravda/blob/master/docs/LICENSING-POLICY.md) обов'язкова для агентів і всіх змін. Наша авторська робота — ВОЛЬНОСТІ; чужі матеріали — під їхніми власними умовами.
-
-Cargo dependencies `wgpu`, `pollster`, `cudarc` та інші залежності зберігають задекларовані MIT OR Apache-2.0 або інші upstream-умови; див. [THIRD-PARTY-NOTICES.md](docs/THIRD-PARTY-NOTICES.md).
-
-Власник відкликав машинну атрибуцію, зафіксовану в історичних трейлерах. Самі старі повідомлення комітів поки не переписані; підтверджені записи наведено в [заяві власника для цього репозиторію](docs/AUTHORSHIP-ATTRIBUTION-CORRECTION-2026-12-23.md) та [центральному реєстрі](https://github.com/juv4uk/pravda/blob/master/docs/AUTHORSHIP-CORRECTIONS-2026-12-23.md).
