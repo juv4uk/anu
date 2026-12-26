@@ -190,7 +190,64 @@ ADVICE = [
 ]
 
 
-def advise(message):
+ARROW = re.compile(r"-->\s*[^\s:]+:(\d+):(\d+)")
+
+
+def _span(message, source):
+    """Рядок джерела й стовпець, на які вказує компілятор; ("", 0), коли не знайдено."""
+    found = ARROW.search(message or "")
+    if not found or not source:
+        return "", 0
+    lines = source.splitlines()
+    number = int(found.group(1))
+    if not 1 <= number <= len(lines):
+        return "", 0
+    return lines[number - 1], int(found.group(2))
+
+
+def _word(line, column):
+    """Слово під стрілкою."""
+    start = column - 1
+    while start < len(line) and line[start] in " \t":
+        start += 1
+    end = start
+    while end < len(line) and (line[end].isalnum() or line[end] == "_"):
+        end += 1
+    return line[start:end]
+
+
+def _sign_before(line, column):
+    """Найближчий знак перед словом під стрілкою (пробіли пропускаємо)."""
+    start = column - 1
+    while start > 0 and (line[start - 1].isalnum() or line[start - 1] == "_"):
+        start -= 1
+    while start > 0 and line[start - 1] in " \t":
+        start -= 1
+    return line[start - 1] if start > 0 else ""
+
+
+def _advice_named(title):
+    return next((t(uk, en) for name, _, uk, _, en in ADVICE if name == title), "")
+
+
+def _parameter(name, source):
+    """Чи є ім'я параметром якоїсь fn у джерелі."""
+    if not name:
+        return False
+    for head in re.findall(r"\bfn\s+\w+\s*\(([^)]*)\)", source or ""):
+        for part in head.split(","):
+            if part.split(":")[0].strip() == name:
+                return True
+    return False
+
+
+def advise(message, source=""):
+    line, column = _span(message, source)
+    # Той самий текст буває в різних випадках: розрізняємо за місцем у джерелі.
+    if re.search(r"expected `usize`, found `u32`|expected `u32`, found `usize`", message) and _sign_before(line, column) == "[":
+        return _advice_named("масив проіндексовано не usize")
+    if re.search(r"isn't `mut` is assigned twice", message) and _parameter(_word(line, column), source):
+        return _advice_named("параметр незмінний")
     return next((t(uk, en) for _, pattern, uk, _, en in ADVICE if re.search(pattern, message)), "")
 
 
