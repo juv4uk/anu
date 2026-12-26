@@ -11,8 +11,8 @@ copied into this repository.
 | `cudarc` | `0.19.9` | MIT OR Apache-2.0 | Optional CUDA Driver and NVRTC runtime backend | <https://crates.io/crates/cudarc/0.19.9> |
 | `Qwen/Qwen2.5-0.5B-Instruct` | `7ae557604adf` | Apache-2.0 | "Weak reader" naming experiment; downloaded in CI only | <https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct> |
 | `HuggingFaceTB/SmolLM2-1.7B-Instruct` | `31b70e2e869a` | Apache-2.0 | "Weak reader" naming experiment; downloaded in CI only | <https://huggingface.co/HuggingFaceTB/SmolLM2-1.7B-Instruct> |
-| `Qwen/Qwen2.5-Coder-0.5B-Instruct` | `ea3f2471cf1b` | Apache-2.0 | Local model exam `anu/nn`; kept outside the repository | <https://huggingface.co/Qwen/Qwen2.5-Coder-0.5B-Instruct> |
-| `Qwen/Qwen2.5-Coder-1.5B-Instruct` | `2e1fd397ee46` | Apache-2.0 | Local model exam `anu/nn`; kept outside the repository | <https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct> |
+| `Qwen/Qwen2.5-Coder-0.5B-Instruct` | `ea3f2471cf1b` | Apache-2.0 | Local model exam `nn`; kept outside the repository | <https://huggingface.co/Qwen/Qwen2.5-Coder-0.5B-Instruct> |
+| `Qwen/Qwen2.5-Coder-1.5B-Instruct` | `2e1fd397ee46` | Apache-2.0 | Local model exam `nn`; kept outside the repository | <https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct> |
 
 These dependencies remain governed by the upstream licenses shown above. Their
 presence does not replace or redefine the repository's author license.
@@ -32,8 +32,8 @@ presence does not replace or redefine the repository's author license.
 | `cudarc` | `0.19.9` | MIT OR Apache-2.0 | Опціональний бекенд для виконання через CUDA Driver та NVRTC | <https://crates.io/crates/cudarc/0.19.9> |
 | `Qwen/Qwen2.5-0.5B-Instruct` | `7ae557604adf` | Apache-2.0 | Дослід «слабкий читач»; завантажується лише в CI | <https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct> |
 | `HuggingFaceTB/SmolLM2-1.7B-Instruct` | `31b70e2e869a` | Apache-2.0 | Дослід «слабкий читач»; завантажується лише в CI | <https://huggingface.co/HuggingFaceTB/SmolLM2-1.7B-Instruct> |
-| `Qwen/Qwen2.5-Coder-0.5B-Instruct` | `ea3f2471cf1b` | Apache-2.0 | Локальний іспит `anu/nn`; лежить поза репозиторієм | <https://huggingface.co/Qwen/Qwen2.5-Coder-0.5B-Instruct> |
-| `Qwen/Qwen2.5-Coder-1.5B-Instruct` | `2e1fd397ee46` | Apache-2.0 | Локальний іспит `anu/nn`; лежить поза репозиторієм | <https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct> |
+| `Qwen/Qwen2.5-Coder-0.5B-Instruct` | `ea3f2471cf1b` | Apache-2.0 | Локальний іспит `nn`; лежить поза репозиторієм | <https://huggingface.co/Qwen/Qwen2.5-Coder-0.5B-Instruct> |
+| `Qwen/Qwen2.5-Coder-1.5B-Instruct` | `2e1fd397ee46` | Apache-2.0 | Локальний іспит `nn`; лежить поза репозиторієм | <https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct> |
 
 Ці залежності й надалі регулюються зазначеними upstream-ліцензіями. Їхня
 наявність не замінює і не перевизначає авторську ліцензію репозиторію.

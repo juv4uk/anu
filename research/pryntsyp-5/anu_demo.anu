@@ -1,5 +1,5 @@
 // Anu demonstration program
-// Runs in Anu compiler (anu/anu.py)
+// Runs in Anu compiler (anu.py)
 
 // Simple program with function and while loop in main
 fn square(x: u64) -> u64 {
