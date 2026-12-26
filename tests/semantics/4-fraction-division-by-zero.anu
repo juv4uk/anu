@@ -1,10 +1,10 @@
 // panic: assertion failed
 mod fraction;
-use fraction::drib_new;
-use fraction::drib_div;
+use fraction::fraction_new;
+use fraction::fraction_div;
 
 fn main() {
-    let a = drib_new(1i64, 2i64);
-    let b = drib_new(0i64, 5i64);
-    drib_div(a, b);
+    let a = fraction_new(1i64, 2i64);
+    let b = fraction_new(0i64, 5i64);
+    fraction_div(a, b);
 }

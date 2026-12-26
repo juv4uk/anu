@@ -1,38 +1,38 @@
 // Exact fractions after SENS D12+: reduced, positive denominator, exact actions.
 mod fraction;
-use fraction::drib_new;
-use fraction::drib_add;
-use fraction::drib_sub;
-use fraction::drib_mul;
-use fraction::drib_div;
-use fraction::drib_cmp;
-use fraction::drib_eq;
-use fraction::drib_is_int;
-use fraction::drib_num;
-use fraction::drib_den;
-use fraction::drib_print;
+use fraction::fraction_new;
+use fraction::fraction_add;
+use fraction::fraction_sub;
+use fraction::fraction_mul;
+use fraction::fraction_div;
+use fraction::fraction_cmp;
+use fraction::fraction_eq;
+use fraction::fraction_is_int;
+use fraction::fraction_num;
+use fraction::fraction_den;
+use fraction::fraction_print;
 
 fn main() {
-    let a = drib_new(1i64, 3i64);
-    let b = drib_new(1i64, 6i64);
-    drib_print(drib_add(a, b));
-    drib_print(drib_sub(a, b));
-    drib_print(drib_mul(a, b));
-    drib_print(drib_div(a, b));
+    let a = fraction_new(1i64, 3i64);
+    let b = fraction_new(1i64, 6i64);
+    fraction_print(fraction_add(a, b));
+    fraction_print(fraction_sub(a, b));
+    fraction_print(fraction_mul(a, b));
+    fraction_print(fraction_div(a, b));
     // 2/4 and 3/-6 are reduced at construction time
-    let c = drib_new(2i64, 4i64);
-    let d = drib_new(3i64, -6i64);
-    println!("{} {}", drib_num(c), drib_den(c));
-    println!("{} {}", drib_num(d), drib_den(d));
-    println!("{}", drib_eq(c, drib_new(1i64, 2i64)));
-    println!("{}", drib_cmp(a, b));
-    println!("{}", drib_is_int(drib_div(a, a)));
-    println!("{}", drib_is_int(a));
+    let c = fraction_new(2i64, 4i64);
+    let d = fraction_new(3i64, -6i64);
+    println!("{} {}", fraction_num(c), fraction_den(c));
+    println!("{} {}", fraction_num(d), fraction_den(d));
+    println!("{}", fraction_eq(c, fraction_new(1i64, 2i64)));
+    println!("{}", fraction_cmp(a, b));
+    println!("{}", fraction_is_int(fraction_div(a, a)));
+    println!("{}", fraction_is_int(a));
     let min = 0i64 - 9223372036854775807i64 - 1i64;
-    drib_print(drib_new(min, -2i64));
-    drib_print(drib_new(0i64, min));
-    drib_print(drib_new(min, min));
-    drib_print(drib_new(min, 2i64));
+    fraction_print(fraction_new(min, -2i64));
+    fraction_print(fraction_new(0i64, min));
+    fraction_print(fraction_new(min, min));
+    fraction_print(fraction_new(min, 2i64));
 }
 // output: 1/2
 // output: 1/6
