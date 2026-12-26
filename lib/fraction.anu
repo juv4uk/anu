@@ -1,10 +1,10 @@
-// Exact reduced fractions after SENS D12+: numerator and positive denominator,
-// gcd reduction, exact arithmetic, no float or rounding.
-// A denominator of zero stops the program. Components are i64; overflow stops.
+// Exact reduced fractions with logical width tiers 12, 24, 48, and 96.
+// Components use i64 storage; arithmetic beyond i64 stops the program.
 #[derive(Clone, Copy)]
 pub struct Drib {
     num: i64,
     den: i64,
+    bits: i64,
 }
 
 fn drib_gcd(a: i64, b: i64) -> i64 {
@@ -30,14 +30,31 @@ fn drib_gcd(a: i64, b: i64) -> i64 {
     return -x;
 }
 
-pub fn drib_new(num: i64, den: i64) -> Drib {
+fn drib_width(num: i64, den: i64, minimum: i64) -> i64 {
+    let mut bits = 12i64;
+    if num < -2048i64 || num > 2047i64 || den > 2047i64 {
+        bits = 24i64;
+    }
+    if num < -8388608i64 || num > 8388607i64 || den > 8388607i64 {
+        bits = 48i64;
+    }
+    if num < -140737488355328i64 || num > 140737488355327i64 || den > 140737488355327i64 {
+        bits = 96i64;
+    }
+    if bits < minimum {
+        bits = minimum;
+    }
+    return bits;
+}
+
+fn drib_new_at_width(num: i64, den: i64, minimum: i64) -> Drib {
     assert!(den != 0);
     if num == 0 {
-        return Drib { num: 0, den: 1 };
+        return Drib { num: 0, den: 1, bits: drib_width(0, 1, minimum) };
     }
     let g = drib_gcd(num, den);
     if g == -9223372036854775807i64 - 1i64 {
-        return Drib { num: 1, den: 1 };
+        return Drib { num: 1, den: 1, bits: drib_width(1, 1, minimum) };
     }
     let mut n = num / g;
     let mut d = den / g;
@@ -45,19 +62,23 @@ pub fn drib_new(num: i64, den: i64) -> Drib {
         n = -n;
         d = -d;
     }
-    return Drib { num: n, den: d };
+    return Drib { num: n, den: d, bits: drib_width(n, d, minimum) };
+}
+
+pub fn drib_new(num: i64, den: i64) -> Drib {
+    return drib_new_at_width(num, den, 12i64);
 }
 
 pub fn drib_zero() -> Drib {
-    return Drib { num: 0, den: 1 };
+    return Drib { num: 0, den: 1, bits: 12 };
 }
 
 pub fn drib_one() -> Drib {
-    return Drib { num: 1, den: 1 };
+    return Drib { num: 1, den: 1, bits: 12 };
 }
 
 pub fn drib_from_int(n: i64) -> Drib {
-    return Drib { num: n, den: 1 };
+    return drib_new(n, 1);
 }
 
 pub fn drib_num(r: Drib) -> i64 {
@@ -68,8 +89,12 @@ pub fn drib_den(r: Drib) -> i64 {
     return r.den;
 }
 
+pub fn drib_bits(r: Drib) -> i64 {
+    return r.bits;
+}
+
 pub fn drib_neg(r: Drib) -> Drib {
-    return Drib { num: -r.num, den: r.den };
+    return Drib { num: -r.num, den: r.den, bits: drib_width(-r.num, r.den, r.bits) };
 }
 
 pub fn drib_add(a: Drib, b: Drib) -> Drib {
@@ -78,7 +103,11 @@ pub fn drib_add(a: Drib, b: Drib) -> Drib {
     let bd = b.den / g;
     let n = a.num * bd + b.num * ad;
     let d = ad * b.den;
-    return drib_new(n, d);
+    let mut bits = a.bits;
+    if b.bits > bits {
+        bits = b.bits;
+    }
+    return drib_new_at_width(n, d, bits);
 }
 
 pub fn drib_sub(a: Drib, b: Drib) -> Drib {
@@ -90,17 +119,21 @@ pub fn drib_mul(a: Drib, b: Drib) -> Drib {
     let g2 = drib_gcd(b.num, a.den);
     let n = (a.num / g1) * (b.num / g2);
     let d = (a.den / g2) * (b.den / g1);
-    return drib_new(n, d);
+    let mut bits = a.bits;
+    if b.bits > bits {
+        bits = b.bits;
+    }
+    return drib_new_at_width(n, d, bits);
 }
 
 pub fn drib_div(a: Drib, b: Drib) -> Drib {
     assert!(b.num != 0);
-    return drib_mul(a, drib_new(b.den, b.num));
+    return drib_mul(a, drib_new_at_width(b.den, b.num, b.bits));
 }
 
 pub fn drib_recip(r: Drib) -> Drib {
     assert!(r.num != 0);
-    return drib_new(r.den, r.num);
+    return drib_new_at_width(r.den, r.num, r.bits);
 }
 
 pub fn drib_cmp(a: Drib, b: Drib) -> i64 {

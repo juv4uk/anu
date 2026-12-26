@@ -2,7 +2,7 @@
 
 [Ukrainian version](FRACTIONS-SUMMARY.uk.md)
 ## Overview
-Implemented an Anu library for reduced fractions stored as an `i64` numerator and denominator. It is inspired by exact-rational ideas in SENS D12+, but does not implement the SENS numeric-domain ladder or its domain-preserving widening.
+The Anu fraction library stores reduced numerators and denominators as `i64`. Each fraction also tracks a logical width tier that starts at 12 bits and doubles to 24, 48, or 96 when its normalized components exceed the corresponding signed range. Arithmetic keeps the wider input tier and promotes the result when needed; component storage and arithmetic remain limited to `i64`, so this is not arbitrary-precision arithmetic or the SENS domain-preserving numeric ladder.
 
 ## Files Created
 - `lib/drib.anu` - Drib library module with full fraction API
@@ -24,6 +24,7 @@ Implemented an Anu library for reduced fractions stored as an `i64` numerator an
 - Denominator always positive; sign carried by numerator
 - `drib_new(2, 4)` → `1/2` (reduced at construction)
 - `drib_new(3, -6)` → `-1/2` (canonical form)
+- `drib_bits(r)` reports the logical tier: 12, 24, 48, or 96; a tier does not change the `i64` storage representation.
 - `drib_is_int(r)` → true when den==1
 - Fraction operations: `drib_add`, `drib_sub`, `drib_mul`, `drib_div`; values and intermediate calculations are limited by `i64`, so overflow stops execution even when the mathematically reduced result might fit
 - Division by zero stops the program
@@ -39,5 +40,6 @@ Implemented an Anu library for reduced fractions stored as an `i64` numerator an
 ## Design
 - Library module pattern (like `mod bits_uN;`, `mod packed_u12x8;`)
 - No float literals; `1.5` still refused with guidance to use `mod drib;`
-- Stores numerator and denominator in `i64`; overflow stops execution, and the library does not widen values to larger numeric domains
-- Reduces fractions and does not use floating-point rounding when operations fit; unlike SENS D12+, it does not preserve domain identities or implement D12/D24/D48/... widening
+- Stores numerator and denominator in `i64`; arithmetic overflow stops execution.
+- Tracks logical width tiers 12, 24, 48, and 96, but does not change the `i64` storage representation or support values beyond `i64`.
+- Reduces fractions without floating-point rounding when operations fit; it does not preserve SENS domain identities or implement arbitrary-precision D12/D24/D48/... arithmetic.

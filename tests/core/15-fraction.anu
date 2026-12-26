@@ -10,6 +10,7 @@ use fraction::drib_eq;
 use fraction::drib_is_int;
 use fraction::drib_num;
 use fraction::drib_den;
+use fraction::drib_bits;
 use fraction::drib_print;
 
 fn main() {
@@ -28,6 +29,15 @@ fn main() {
     println!("{}", drib_cmp(a, b));
     println!("{}", drib_is_int(drib_div(a, a)));
     println!("{}", drib_is_int(a));
+    println!("{}", drib_bits(a));
+    println!("{}", drib_bits(drib_new(2048i64, 1i64)));
+    println!("{}", drib_bits(drib_new(8388608i64, 1i64)));
+    println!("{}", drib_bits(drib_new(140737488355328i64, 1i64)));
+    let wide_product = drib_mul(drib_new(64i64, 1i64), drib_new(64i64, 1i64));
+    println!("{}", drib_bits(wide_product));
+    drib_print(wide_product);
+    let reduced_wide = drib_mul(drib_new(2048i64, 1i64), drib_new(1i64, 2048i64));
+    println!("{}", drib_bits(reduced_wide));
     let min = 0i64 - 9223372036854775807i64 - 1i64;
     drib_print(drib_new(min, -2i64));
     drib_print(drib_new(0i64, min));
@@ -44,6 +54,13 @@ fn main() {
 // output: 1
 // output: true
 // output: false
+// output: 12
+// output: 24
+// output: 48
+// output: 96
+// output: 24
+// output: 4096
+// output: 24
 // output: 4611686018427387904
 // output: 0
 // output: 1
