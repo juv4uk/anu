@@ -358,15 +358,15 @@ def linux_path(path):
 def missing_features(source):
     """Feature coverage added when the generator was extended."""
     required = (
-        ("масив у параметрі &mut", "a: &mut [u32; 4]"),
-        ("процедурний параметр", "f: fn(u32) -> u32"),
-        ("гілка else if", "else if "),
-        ("модуль вузького числа", "mod bits_u12;"),
-        ("модуль знакового вузького числа", "mod bits_i1;"),
-        ("щільний масив", "mod packed_u12x8;"),
-        ("стала", "const FUZZ_OFFSET: u32 ="),
-        ("від'ємна стала", "const FUZZ_NEGATIVE: i8 = -"),
-        ("вкладений масив у результаті", "fn nested_grid() -> [[u32; 2]; 2]"),
+        ("&mut array parameter", "a: &mut [u32; 4]"),
+        ("function parameter", "f: fn(u32) -> u32"),
+        ("else-if branch", "else if "),
+        ("narrow unsigned module", "mod bits_u12;"),
+        ("narrow signed module", "mod bits_i1;"),
+        ("packed array", "mod packed_u12x8;"),
+        ("constant", "const FUZZ_OFFSET: u32 ="),
+        ("negative constant", "const FUZZ_NEGATIVE: i8 = -"),
+        ("nested array return type", "fn nested_grid() -> [[u32; 2]; 2]"),
     )
     return [name for name, marker in required if marker not in source]
 
@@ -383,7 +383,7 @@ def compare(count, seed, compiler_command=None):
             with open(os.path.join(ROOT, "language", "compiler.anu"), encoding="utf-8") as source:
                 compiler, message = core.build(source.read(), folder)
             if not compiler:
-                raise SystemExit("compiler.anu не компілюється: " + message[:500])
+                raise SystemExit("compiler.anu does not compile: " + message[:500])
         found, ready, skipped = [], [], 0
         invalid_place = os.path.join(folder, "nested-invalid")
         os.mkdir(invalid_place)
@@ -394,7 +394,7 @@ def compare(count, seed, compiler_command=None):
         for text in invalid_nested:
             reference, _ = core.build(text, invalid_place)
             if reference:
-                found.append((seed, "rustc прийняв некоректний вкладений масив", text))
+                found.append((seed, "rustc accepted an invalid nested array", text))
                 continue
             if compiler_command is None:
                 code, out, _ = core.run(compiler, text.encode(), timeout=60)
@@ -402,7 +402,7 @@ def compare(count, seed, compiler_command=None):
                 done = subprocess.run(compiler_command, input=text.encode(), capture_output=True, timeout=60)
                 code, out = done.returncode, done.stdout
             if code or not out.startswith(b"not yet supported"):
-                found.append((seed, "не відхилив хибний тип чи розмір вкладеного масиву", text))
+                found.append((seed, "did not reject an invalid nested array type or length", text))
         for number in range(seed, seed + count):
             text = Program(number).text()
             place = os.path.join(folder, f"case{number}")
@@ -413,7 +413,7 @@ def compare(count, seed, compiler_command=None):
             try:
                 assembled, _ = core.assemble(source_path)
             except core.Outside as error:
-                found.append((number, "не розгорнув згенеровані модулі: " + str(error)[:80], text))
+                found.append((number, "failed to expand generated modules: " + str(error)[:80], text))
                 continue
             reference, message = core.build(assembled, place)
             if not reference:
@@ -426,7 +426,7 @@ def compare(count, seed, compiler_command=None):
                 code, out, err = done.returncode, done.stdout, done.stderr
             if code or not out.startswith(b"\x7fELF"):
                 detail = err or out
-                found.append((number, "не зібрав: " + detail[:80].decode("utf-8", "replace"), text))
+                found.append((number, "failed to build: " + detail[:80].decode("utf-8", "replace"), text))
                 continue
             with open(os.path.join(place, "ours"), "wb") as target:
                 target.write(out)
@@ -445,7 +445,7 @@ def compare(count, seed, compiler_command=None):
                 out = source.read()
             want = core.run(reference, b"", timeout=30)
             if (code, out.split()) != (101 if want[0] else 0, want[1].split()):
-                found.append((number, f"коди {code} і {want[0]}, вивід {out[-60:]!r} і {want[1][-60:]!r}", text))
+                found.append((number, f"exit codes {code} and {want[0]}, outputs {out[-60:]!r} and {want[1][-60:]!r}", text))
         return len(ready), skipped, found
 
 
@@ -456,11 +456,11 @@ def main():
     seed = int(sys.argv[2]) if len(sys.argv) > 2 else 1
     result = compare(count, seed)
     if result is None:
-        raise SystemExit("нема Linux (на Windows - WSL)")
+        raise SystemExit("Linux is unavailable (use WSL on Windows)")
     checked, skipped, found = result
-    print(f"порівняно {checked}, пропущено {skipped} (rustc не прийняв), знахідок {len(found)}")
+    print(f"Compared {checked}; skipped {skipped} (rejected by rustc); findings: {len(found)}")
     for number, what, text in found[:5]:
-        print(f"--- зерно {number}: {what}")
+        print(f"--- Seed {number}: {what}")
     if found:
         print(min((f[2] for f in found), key=len))
     sys.exit(1 if found else 0)
