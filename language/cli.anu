@@ -57,6 +57,16 @@ fn cli_source_argument(name: &[u8; 16], length: usize, action: u32) -> usize {
     return 1;
 }
 
+pub fn cli_output_is_elf(
+    length: usize,
+    first: u8,
+    second: u8,
+    third: u8,
+    fourth: u8,
+) -> bool {
+    return length >= 4 && first == 127 && second == b'E' && third == b'L' && fourth == b'F';
+}
+
 pub fn cli_usage() {
     println!("Anu self-hosted compiler\n\nUsage:\n  anu help\n  anu check <source.anu>\n  anu build <source.anu> <output>\n  anu run <source.anu>\n  anu <source.anu>\n\nThe compiler currently supports its documented integer core. Unsupported forms, including default rational values, are refused.");
 }
@@ -107,4 +117,3 @@ pub fn cli_main(
     }
     return 2;
 }
-

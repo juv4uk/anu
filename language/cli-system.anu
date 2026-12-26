@@ -61,12 +61,13 @@ pub mod cli_system {
         if !compile_source(&source_path, source_length, output, output_length) {
             return false;
         }
-        if *output_length < 4
-            || output[0] != 0x7f
-            || output[1] != b'E'
-            || output[2] != b'L'
-            || output[3] != b'F'
-        {
+        if !super::cli_output_is_elf(
+            *output_length,
+            output[0],
+            output[1],
+            output[2],
+            output[3],
+        ) {
             write_stderr(output, *output_length);
             return false;
         }

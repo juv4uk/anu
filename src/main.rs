@@ -44,4 +44,11 @@ mod tests {
         assert_eq!(action(b"check", 1), 4);
         assert_eq!(action(b"unknown", 2), 5);
     }
+
+    #[test]
+    fn anu_cli_validates_linux_elf_headers() {
+        assert!(compiler::cli::cli_output_is_elf(4, 127, b'E', b'L', b'F'));
+        assert!(!compiler::cli::cli_output_is_elf(3, 127, b'E', b'L', b'F'));
+        assert!(!compiler::cli::cli_output_is_elf(4, 0, b'E', b'L', b'F'));
+    }
 }
