@@ -282,7 +282,7 @@ def translate(source, found=None, unwitnessed=None, proved=None):
         requires += "".join(f"    ensures {{ {clause} }}\n" for clause in promises(source, tokens, j, end, unsigned))
         if proved is not None:  # This is what the prover receives; the translator itself is trusted.
             said = "; ".join(f"{kind} {what}" for kind, what in re.findall(r"(requires|ensures) \{ (.*) \}", requires))
-            proved.append(f"{tokens[i + 1][0]}: {said or 'лише без паніки й завершується'}")
+            proved.append(f"{tokens[i + 1][0]}: {said or 'does not panic and terminates'}")
         if conditions and unwitnessed is not None:
             types, plain = parameters(source, source[tokens[i + 2][1]:tokens[body][1]], conditions)
             if witness(plain, types, constants) is None:
@@ -316,7 +316,7 @@ def main():
         mark = os.path.join(folder, "no_witness")
         if unwitnessed:
             write(mark, "".join(f"{f}\n" for f in unwitnessed))
-            print(f"НЕ ПЕРЕВІРЕНО {name}: нема значень, на яких вимоги істинні: {', '.join(unwitnessed)}")
+            print(f"NOT VERIFIED {name}: no values satisfy the preconditions: {', '.join(unwitnessed)}")
         elif os.path.exists(mark):
             os.remove(mark)
         written = os.path.join(folder, "proofs", "Invariants.antt")
@@ -327,7 +327,7 @@ def main():
         write(os.path.join(folder, "BUILD.bazel"),
               f'load("//bazel:rules.bzl", "rattle_library")\n\nrattle_library(\n    name = "{name}",\n)\n')
         write(os.path.join(folder, "proofs", "Lib.antt"), LEMMAS)
-        print(f"перекладено {name} (main не доводиться)" + "".join(f"\n    {p}" for p in proved))
+        print(f"Translated {name} (main is not proved)" + "".join(f"\n    {p}" for p in proved))
 
 
 if __name__ == "__main__":
