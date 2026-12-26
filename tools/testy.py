@@ -130,10 +130,13 @@ def forma():
     grammar = re.sub(r"\A\(\*.*?\*\)\s*", "", grammar, flags=re.S).strip()
     # Ті самі приклади, що їх перелічує --opys: 01-08 і всі 1x, разом із новими.
     examples = glob.glob(os.path.join(ROOT, "tests", "core", "0[1-8]-*.anu")) + glob.glob(os.path.join(ROOT, "tests", "core", "1*.anu"))
-    report_title = read(os.path.join(ROOT, "docs", "reference", "language.md")).splitlines()[0]
+    report_titles = [
+        read(os.path.join(ROOT, "docs", "reference", name)).splitlines()[0]
+        for name in ("language.md", "language.uk.md")
+    ]
     grammar_ok = grammar in described
     heading_count = described.count("\n### ")
-    title_ok = report_title in described
+    title_ok = any(title in described for title in report_titles)
     ok = grammar_ok and heading_count == len(examples) and title_ok
     detail = "" if ok else f"grammar={grammar_ok}; examples={heading_count}/{len(examples)}; report_title={title_ok}"
     report(f"--opys містить звіт, граматику й {len(examples)} прикладів", detail)
