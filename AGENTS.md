@@ -20,6 +20,29 @@
 Власник вдячний за зроблену працю, але після [випадку 21.12.2026](https://github.com/juv4uk/wsm-desktop/blob/main/docs/audit/2026-12-21-second-law-review.md) насторожений. Довіру агент заслуговує ділом. [Чому так і повні правила](https://github.com/juv4uk/pravda/blob/master/docs/LICENSING-POLICY.md), [закони повністю](https://github.com/juv4uk/wsm-desktop/blob/main/AGENTS.md).
 <!-- OWNER-MAIN-COMMAND-20261223:END -->
 
+## ANU repository language policy — English first, Ukrainian second
+
+This repository is an explicit exception to the owner's other repositories.
+
+- English is the primary language for Anu documentation, agent instructions, GitHub issue titles and bodies, pull requests, technical decisions, reports, and status updates. Write the complete technical requirement in English first.
+- Ukrainian is the mandatory second language for substantive documentation and tasks. Add a faithful Ukrainian explanation after the English text so the owner can understand the work.
+- Use standard Ukrainian Cyrillic. Never transliterate Ukrainian into Latin characters.
+- This rule concerns documentation and agent communication only. It does not authorize changing Anu syntax, keywords, identifiers, notation, or source alphabet. Do not introduce Latinized Anu syntax or change its alphabet without the owner's explicit decision.
+- Do not mass-rewrite historical CML/SENS issues. Apply the rule to Anu tasks and newly edited Anu material.
+- The canonical policy is [docs/LANGUAGE-POLICY.md](docs/LANGUAGE-POLICY.md).
+
+## Мовне правило репозиторію ANU — спочатку англійська, потім українська
+
+Цей репозиторій є окремим винятком із правил інших репозиторіїв власника.
+
+- Англійська — основна мова документації Anu, інструкцій агентам, назв і описів задач GitHub, pull request, технічних рішень, звітів і повідомлень про стан. Повну технічну вимогу спочатку викладай англійською.
+- Українська — обов'язкова друга мова змістовної документації та задач. Після англійського тексту додай точне українське пояснення, щоб власник розумів виконувану роботу.
+- Використовуй звичайну українську кирилицю. Не транслітеруй українські слова латинкою.
+- Це правило стосується документації та спілкування агентів. Воно не дозволяє змінювати синтаксис Anu, ключові слова, ідентифікатори, запис чи абетку вихідної мови. Не вводь латинізований синтаксис і не змінюй абетку без прямого рішення власника.
+- Не переписуй масово історичні задачі CML/SENS. Правило застосовуй до задач Anu та нових матеріалів Anu.
+- Канонічне правило: [docs/LANGUAGE-POLICY.md](docs/LANGUAGE-POLICY.md).
+
+
 ## Мова цього репозиторію — Anu · 25.12.2026
 
 Тут живе мова **Anu** (тека `anu/`): підмножина Rust за принципами Вірта, з власним компілятором `anu/compiler.anu`. Це не Lisp.
