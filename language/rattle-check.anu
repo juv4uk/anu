@@ -29,7 +29,7 @@ fn comparison_expected_length(program: usize) -> usize {
         return 6;
     }
     if program == 9 {
-        return 4;
+        return 8;
     }
     return 0;
 }
@@ -154,6 +154,18 @@ fn comparison_expected_byte(program: usize, index: usize) -> u8 {
             return b'2';
         }
         if index == 3 {
+            return b' ';
+        }
+        if index == 4 {
+            return b'6';
+        }
+        if index == 5 {
+            return b' ';
+        }
+        if index == 6 {
+            return b'9';
+        }
+        if index == 7 {
             return b'\n';
         }
     }

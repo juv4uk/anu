@@ -11,5 +11,7 @@ fn shift(point: &mut Point, dx: i64) {
 fn main() {
     let mut point = Point { x: 1, y: 2 };
     shift(&mut point, 5);
-    println!("{} {}", point.x, point.y);
+    let mut copy = point;
+    copy.y += 7;
+    println!("{} {} {} {}", point.x, point.y, copy.x, copy.y);
 }
