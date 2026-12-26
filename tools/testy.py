@@ -130,7 +130,8 @@ def forma():
     grammar = re.sub(r"\A\(\*.*?\*\)\s*", "", grammar, flags=re.S).strip()
     # Ті самі приклади, що їх перелічує --opys: 01-08 і всі 1x, разом із новими.
     examples = glob.glob(os.path.join(ROOT, "tests", "core", "0[1-8]-*.anu")) + glob.glob(os.path.join(ROOT, "tests", "core", "1*.anu"))
-    ok = grammar in described and described.count("\n### ") == len(examples) and "# Звіт малого ядра" in described
+    report_title = read(os.path.join(ROOT, "docs", "reference", "language.md")).splitlines()[0]
+    ok = grammar in described and described.count("\n### ") == len(examples) and report_title in described
     report(f"--opys містить звіт, граматику й {len(examples)} прикладів", "" if ok else "чогось бракує")
     compiler_fuzz_generator()
 
