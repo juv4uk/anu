@@ -504,13 +504,19 @@ def english():
         if _has_non_english(_english_text(source))
     ]
     output_files = (
+        ".github/scripts/check-english-policy.py",
         "tools/test_runner.py",
         "tools/verify.py",
+        "tools/compiler_fuzz.py",
+        "tools/prove.py",
         "tools/counterexample.py",
         "tools/empty_program_size.py",
         "tools/tokens.py",
         "tools/fuzz.py",
         "experiments/exhaustive-checking/run_checks.py",
+        "experiments/sens-d3-placement/verify.py",
+        "experiments/sens-function-placement/verify.py",
+        "experiments/weak-reader/teacher.py",
         "experiments/weak-reader/student.py",
         "experiments/weak-reader/evaluate.py",
         "experiments/weak-reader/vocabulary.py",
