@@ -38,7 +38,7 @@ python anu.py help
 оточення не читає й говорить лише англійською. Опис (`anu.py help`) теж
 англійський: його звіт - [reference/language.md](reference/language.md), український
 [reference/language.uk.md](reference/language.uk.md). Обидва мусять говорити про той самий код, це перевіряє
-`testy.py`.
+`run_tests.py`.
 
 ### Скільки коштує мова повідомлень
 
@@ -52,7 +52,7 @@ python anu.py help
 | код без коментарів: трансліт проти англійських імен | 11836 | 10739 | у 1,10 раза |
 
 Знаків в англійських повідомленнях навіть трохи більше: дорожче коштує саме
-кирилиця. Увесь опис (`--opys`, з граматикою, бібліотекою й прикладами): українською
+кирилиця. Увесь опис (`--describe`, з граматикою, бібліотекою й прикладами): українською
 7523 токени, англійською 5950, у 1,26 раза менше.
 
 ## Вузькі числа й щільні масиви
@@ -97,7 +97,7 @@ python anu.py help
 Все на `rustc` (Windows чи Linux):
 
 ```powershell
-python testy.py
+python run_tests.py
 ```
 
 Запустити власну програму:
@@ -109,7 +109,7 @@ python anu.py tests/core/01-variables.anu
 Другий компілятор, Rattle (лише Linux):
 
 ```powershell
-env CORE_KOMPILIATOR=rattle python3 testy.py
+env CORE_COMPILER=rattle python3 run_tests.py
 ```
 
 ## Чи вірити компілятору
@@ -120,10 +120,10 @@ env CORE_KOMPILIATOR=rattle python3 testy.py
 позики `&mut`, `assert!`. Модулі, рекурсія й текст тут не перевіряються.
 
 ```powershell
-env CORE_KOMPILIATOR=rattle python3 tools/fuzz.py 300 1
+env CORE_COMPILER=rattle python3 tools/fuzz.py 300 1
 ```
 
-Скільки це триває (міряно 24.12.2026): у CI крок `testy.py` з Rattle - 302 с, з
+Скільки це триває (міряно 24.12.2026): у CI крок `run_tests.py` з Rattle - 302 с, з
 `rustc` - 20 с на Linux і 90 с на Windows (майже весь цей час - компіляція). Складання самого Rattle - 199 і 94 хв.
 На ПК власника тести з Rattle 24.12 близько 04:20 не вклалися в 10 хвилин.
 
@@ -139,7 +139,7 @@ python anu.py build tests/core/03-control.anu control
 
 **Збирає сам себе** ([25.12.2026](SELF-HOSTING.uk.md)): те, що зібрав `rustc`, компілює `language/compiler.anu`;
 одержане компілює `language/compiler.anu` ще раз і дає той самий файл байт у байт. Це звіряє
-`testy.py` (на Windows через WSL).
+`run_tests.py` (на Windows через WSL).
 
 Збирає всі приклади з `tests/core/` і програми з `research/` (35 з 35 на 25.12.2026):
 
@@ -192,7 +192,7 @@ python anu.py build tests/core/03-control.anu control
 програмах, з них 3000 випадково породжені з граматики: розбіжностей у вироку й
 номері рядка - 0. Це свідчення на цих входах, не доведення.
 
-Обидва кажуть, як написати дозволеним способом, тими самими словами: `testy.py`
+Обидва кажуть, як написати дозволеним способом, тими самими словами: `run_tests.py`
 звіряє підказку на прикладах відмови і на пробі кожної. Перевірник ядром не
 друкує байтів посеред рядка, тож ім'я чи знак він показує наступним рядком.
 

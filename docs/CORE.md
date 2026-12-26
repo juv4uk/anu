@@ -31,7 +31,7 @@ python anu.py help
 
 Check a program without running it with \`anu.py check program.anu\`. A rejection shows the source line and a caret at the offending column. Exit codes: 0 means success, 1 means outside the core, and 2 means compiler rejection.
 
-Diagnostics are in English because agents read them. Set \`$env:CORE_LANG = "uk"\` for Ukrainian diagnostics (Linux: \`CORE_LANG=uk\`). The checker written in the core does not read the environment and speaks English only. The \`anu.py help\` description is also English: its canonical report is [reference/language.md](reference/language.md), with a Ukrainian translation at [reference/language.uk.md](reference/language.uk.md). Both must describe the same code; \`testy.py\` checks this.
+Diagnostics are in English because agents read them. Set \`$env:CORE_LANG = "uk"\` for Ukrainian diagnostics (Linux: \`CORE_LANG=uk\`). The checker written in the core does not read the environment and speaks English only. The \`anu.py help\` description is also English: its canonical report is [reference/language.md](reference/language.md), with a Ukrainian translation at [reference/language.uk.md](reference/language.uk.md). Both must describe the same code; \`run_tests.py\` checks this.
 
 ### Token cost of diagnostic language
 
@@ -43,7 +43,7 @@ Measured on 2026-12-24 with [../tools/tokens.py](../tools/tokens.py) and the Qwe
 | 29 full rejection messages | 1773 | 1271 | 1.39× |
 | Code without comments: transliterated names vs English names | 11836 | 10739 | 1.10× |
 
-English diagnostics contain slightly more characters. The extra token cost comes from Cyrillic. The complete description (\`--opys\`, including grammar, library, and examples) used 7523 Ukrainian tokens and 5950 English tokens, 1.26× fewer in English.
+English diagnostics contain slightly more characters. The extra token cost comes from Cyrillic. The complete description (\`--describe\`, including grammar, library, and examples) used 7523 Ukrainian tokens and 5950 English tokens, 1.26× fewer in English.
 
 ## Narrow integers and packed arrays
 
@@ -78,7 +78,7 @@ The core removed \`for\` (use \`while\`), a trailing expression as a function re
 Run the full suite with \`rustc\` on Windows or Linux:
 
 \`\`\`powershell
-python testy.py
+python run_tests.py
 \`\`\`
 
 Run an individual program:
@@ -90,7 +90,7 @@ python anu.py tests/core/01-variables.anu
 The second compiler, Rattle, is supported on Linux only:
 
 \`\`\`powershell
-env CORE_KOMPILIATOR=rattle python3 testy.py
+env CORE_COMPILER=rattle python3 run_tests.py
 \`\`\`
 
 ## Compiler confidence
@@ -98,10 +98,10 @@ env CORE_KOMPILIATOR=rattle python3 testy.py
 [../tools/fuzz.py](../tools/fuzz.py) generates random programs and independently computes in Python what they must print and where they must stop. Coverage includes integer types, \`+ - * / %\`, comparisons, \`if\`, \`while\`, arrays, \`from\`, function calls, structs and copies, \`&mut\` borrows, and \`assert!\`. Modules, recursion, and text are not covered by this fuzzer.
 
 \`\`\`powershell
-env CORE_KOMPILIATOR=rattle python3 tools/fuzz.py 300 1
+env CORE_COMPILER=rattle python3 tools/fuzz.py 300 1
 \`\`\`
 
-Runtime measurements from 2026-12-24: in CI, the \`testy.py\` Rattle step took 302 seconds; with \`rustc\`, it took 20 seconds on Linux and 90 seconds on Windows, mostly due to compilation. Building Rattle itself took 199 and 94 minutes. On the owner's PC, the Rattle tests did not finish within ten minutes at about 04:20 on 2026-12-24.
+Runtime measurements from 2026-12-24: in CI, the \`run_tests.py\` Rattle step took 302 seconds; with \`rustc\`, it took 20 seconds on Linux and 90 seconds on Windows, mostly due to compilation. Building Rattle itself took 199 and 94 minutes. On the owner's PC, the Rattle tests did not finish within ten minutes at about 04:20 on 2026-12-24.
 
 ## Compiler
 
@@ -111,7 +111,7 @@ python anu.py build tests/core/03-control.anu control
 
 [../language/compiler.anu](../language/compiler.anu) is the Anu compiler written in Anu. It reads a program and emits a complete Linux x86-64 executable: an ELF header and machine instructions, without C, assembly source, or a linker.
 
-**It builds itself** ([25 December 2026](SELF-HOSTING.md)): the compiler built by \`rustc\` compiles \`language/compiler.anu\`; that output compiles \`language/compiler.anu\` again and produces a byte-for-byte identical file. \`testy.py\` checks this (through WSL on Windows).
+**It builds itself** ([25 December 2026](SELF-HOSTING.md)): the compiler built by \`rustc\` compiles \`language/compiler.anu\`; that output compiles \`language/compiler.anu\` again and produces a byte-for-byte identical file. \`run_tests.py\` checks this (through WSL on Windows).
 
 The compiler builds every example in \`tests/core/\` and the programs in \`research/\` (35 of 35 on 2026-12-25):
 
@@ -137,7 +137,7 @@ A concise list of guarantees and limits is in [GUARANTEES.md](GUARANTEES.md).
 
 [../tools/core_check.py](../tools/core_check.py) is the reference checker and reads the grammar from a file. [09-checker.anu](../tests/core/09-checker.anu) is the checker written in the core; it accepts its own source. On 2026-12-23, [../tools/verify.py](../tools/verify.py) compared the two on 6032 programs, including 3000 random programs generated from the grammar. There were zero differences in verdicts or line numbers. This is evidence for those inputs, not a proof.
 
-Both checkers give the same permitted replacement advice. \`testy.py\` compares their hints on rejection examples and on a probe for each hint. The core checker does not print bytes in the middle of a line, so it displays a name or character on the next line.
+Both checkers give the same permitted replacement advice. \`run_tests.py\` compares their hints on rejection examples and on a probe for each hint. The core checker does not print bytes in the middle of a line, so it displays a name or character on the next line.
 
 The core checker knows the same rejections and hints as the reference checker: Rust-specific patterns (\`habit()\`: bitwise operations with an exact shift replacement, hexadecimal numbers, fractions, slices, \`if\` as a value, \`let\` without a value, generics, an empty \`println!()\`, struct fields without values, and tuples), \`!\` before a number, and misplaced \`///\` or \`//!\` comments. It does not yet know Rust reserved words (\`try\`, \`gen\`, \`final\`, \`yield\`), \`f32\`/\`f64\`, \`u32::MAX\` and similar constants, narrow-integer module names such as \`bits_u12\`, or braces in \`println!\` strings.
 

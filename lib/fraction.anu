@@ -1,13 +1,13 @@
 // Exact reduced fractions with logical width tiers 12, 24, 48, and 96.
 // Components use i64 storage; arithmetic beyond i64 stops the program.
 #[derive(Clone, Copy)]
-pub struct Drib {
+pub struct Fraction {
     num: i64,
     den: i64,
     bits: i64,
 }
 
-fn drib_gcd(a: i64, b: i64) -> i64 {
+fn fraction_gcd(a: i64, b: i64) -> i64 {
     let mut x = a;
     let mut y = b;
     if x > 0 {
@@ -30,7 +30,7 @@ fn drib_gcd(a: i64, b: i64) -> i64 {
     return -x;
 }
 
-fn drib_width(num: i64, den: i64, minimum: i64) -> i64 {
+fn fraction_width(num: i64, den: i64, minimum: i64) -> i64 {
     let mut bits = 12i64;
     if num < -2048i64 || num > 2047i64 || den > 2047i64 {
         bits = 24i64;
@@ -47,14 +47,14 @@ fn drib_width(num: i64, den: i64, minimum: i64) -> i64 {
     return bits;
 }
 
-fn drib_new_at_width(num: i64, den: i64, minimum: i64) -> Drib {
+fn fraction_new_at_width(num: i64, den: i64, minimum: i64) -> Fraction {
     assert!(den != 0);
     if num == 0 {
-        return Drib { num: 0, den: 1, bits: drib_width(0, 1, minimum) };
+        return Fraction { num: 0, den: 1, bits: fraction_width(0, 1, minimum) };
     }
-    let g = drib_gcd(num, den);
+    let g = fraction_gcd(num, den);
     if g == -9223372036854775807i64 - 1i64 {
-        return Drib { num: 1, den: 1, bits: drib_width(1, 1, minimum) };
+        return Fraction { num: 1, den: 1, bits: fraction_width(1, 1, minimum) };
     }
     let mut n = num / g;
     let mut d = den / g;
@@ -62,43 +62,43 @@ fn drib_new_at_width(num: i64, den: i64, minimum: i64) -> Drib {
         n = -n;
         d = -d;
     }
-    return Drib { num: n, den: d, bits: drib_width(n, d, minimum) };
+    return Fraction { num: n, den: d, bits: fraction_width(n, d, minimum) };
 }
 
-pub fn drib_new(num: i64, den: i64) -> Drib {
-    return drib_new_at_width(num, den, 12i64);
+pub fn fraction_new(num: i64, den: i64) -> Fraction {
+    return fraction_new_at_width(num, den, 12i64);
 }
 
-pub fn drib_zero() -> Drib {
-    return Drib { num: 0, den: 1, bits: 12 };
+pub fn fraction_zero() -> Fraction {
+    return Fraction { num: 0, den: 1, bits: 12 };
 }
 
-pub fn drib_one() -> Drib {
-    return Drib { num: 1, den: 1, bits: 12 };
+pub fn fraction_one() -> Fraction {
+    return Fraction { num: 1, den: 1, bits: 12 };
 }
 
-pub fn drib_from_int(n: i64) -> Drib {
-    return drib_new(n, 1);
+pub fn fraction_from_int(n: i64) -> Fraction {
+    return fraction_new(n, 1);
 }
 
-pub fn drib_num(r: Drib) -> i64 {
+pub fn fraction_num(r: Fraction) -> i64 {
     return r.num;
 }
 
-pub fn drib_den(r: Drib) -> i64 {
+pub fn fraction_den(r: Fraction) -> i64 {
     return r.den;
 }
 
-pub fn drib_bits(r: Drib) -> i64 {
+pub fn fraction_bits(r: Fraction) -> i64 {
     return r.bits;
 }
 
-pub fn drib_neg(r: Drib) -> Drib {
-    return Drib { num: -r.num, den: r.den, bits: drib_width(-r.num, r.den, r.bits) };
+pub fn fraction_neg(r: Fraction) -> Fraction {
+    return Fraction { num: -r.num, den: r.den, bits: fraction_width(-r.num, r.den, r.bits) };
 }
 
-pub fn drib_add(a: Drib, b: Drib) -> Drib {
-    let g = drib_gcd(a.den, b.den);
+pub fn fraction_add(a: Fraction, b: Fraction) -> Fraction {
+    let g = fraction_gcd(a.den, b.den);
     let ad = a.den / g;
     let bd = b.den / g;
     let n = a.num * bd + b.num * ad;
@@ -107,36 +107,36 @@ pub fn drib_add(a: Drib, b: Drib) -> Drib {
     if b.bits > bits {
         bits = b.bits;
     }
-    return drib_new_at_width(n, d, bits);
+    return fraction_new_at_width(n, d, bits);
 }
 
-pub fn drib_sub(a: Drib, b: Drib) -> Drib {
-    return drib_add(a, drib_neg(b));
+pub fn fraction_sub(a: Fraction, b: Fraction) -> Fraction {
+    return fraction_add(a, fraction_neg(b));
 }
 
-pub fn drib_mul(a: Drib, b: Drib) -> Drib {
-    let g1 = drib_gcd(a.num, b.den);
-    let g2 = drib_gcd(b.num, a.den);
+pub fn fraction_mul(a: Fraction, b: Fraction) -> Fraction {
+    let g1 = fraction_gcd(a.num, b.den);
+    let g2 = fraction_gcd(b.num, a.den);
     let n = (a.num / g1) * (b.num / g2);
     let d = (a.den / g2) * (b.den / g1);
     let mut bits = a.bits;
     if b.bits > bits {
         bits = b.bits;
     }
-    return drib_new_at_width(n, d, bits);
+    return fraction_new_at_width(n, d, bits);
 }
 
-pub fn drib_div(a: Drib, b: Drib) -> Drib {
+pub fn fraction_div(a: Fraction, b: Fraction) -> Fraction {
     assert!(b.num != 0);
-    return drib_mul(a, drib_new_at_width(b.den, b.num, b.bits));
+    return fraction_mul(a, fraction_new_at_width(b.den, b.num, b.bits));
 }
 
-pub fn drib_recip(r: Drib) -> Drib {
+pub fn fraction_recip(r: Fraction) -> Fraction {
     assert!(r.num != 0);
-    return drib_new_at_width(r.den, r.num, r.bits);
+    return fraction_new_at_width(r.den, r.num, r.bits);
 }
 
-pub fn drib_cmp(a: Drib, b: Drib) -> i64 {
+pub fn fraction_cmp(a: Fraction, b: Fraction) -> i64 {
     let left = a.num * b.den;
     let right = b.num * a.den;
     if left < right {
@@ -147,31 +147,31 @@ pub fn drib_cmp(a: Drib, b: Drib) -> i64 {
     return 0;
 }
 
-pub fn drib_eq(a: Drib, b: Drib) -> bool {
+pub fn fraction_eq(a: Fraction, b: Fraction) -> bool {
     return a.num == b.num && a.den == b.den;
 }
 
-pub fn drib_lt(a: Drib, b: Drib) -> bool {
-    return drib_cmp(a, b) < 0;
+pub fn fraction_lt(a: Fraction, b: Fraction) -> bool {
+    return fraction_cmp(a, b) < 0;
 }
 
-pub fn drib_le(a: Drib, b: Drib) -> bool {
-    return drib_cmp(a, b) <= 0;
+pub fn fraction_le(a: Fraction, b: Fraction) -> bool {
+    return fraction_cmp(a, b) <= 0;
 }
 
-pub fn drib_gt(a: Drib, b: Drib) -> bool {
-    return drib_cmp(a, b) > 0;
+pub fn fraction_gt(a: Fraction, b: Fraction) -> bool {
+    return fraction_cmp(a, b) > 0;
 }
 
-pub fn drib_ge(a: Drib, b: Drib) -> bool {
-    return drib_cmp(a, b) >= 0;
+pub fn fraction_ge(a: Fraction, b: Fraction) -> bool {
+    return fraction_cmp(a, b) >= 0;
 }
 
-pub fn drib_is_int(r: Drib) -> bool {
+pub fn fraction_is_int(r: Fraction) -> bool {
     return r.den == 1;
 }
 
-pub fn drib_print(r: Drib) {
+pub fn fraction_print(r: Fraction) {
     if r.den == 1 {
         println!("{}", r.num);
     } else {

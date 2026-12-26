@@ -6,7 +6,7 @@ These Python utilities support the Anu compiler and its verification workflow. R
 
 - `core.py` — command implementation behind the root `anu.py` entry point.
 - `core_check.py` — reference parser, form checker, diagnostics, and generated language description.
-- `testy.py` — full language test suite; the root `testy.py` wrapper and Cargo integration test call it.
+- `test_runner.py` — full language test suite; the root `run_tests.py` wrapper and Cargo integration test call it.
 - `compiler_fuzz.py` — differential tests for the self-hosted compiler against `rustc`.
 - `fuzz.py` — generated Anu programs checked against an independent Python evaluator.
 - `verify.py` — compares the self-hosted checker with the reference checker.

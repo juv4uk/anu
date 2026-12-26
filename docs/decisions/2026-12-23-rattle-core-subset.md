@@ -70,7 +70,7 @@ Available at the time: the core list ([CORE.md](../CORE.md)); a grammar and refe
 Items that did not yet meet the decisions:
 
 - Type and evaluation rules were in a short report ([language.uk.md](../reference/language.uk.md)), not formally or completely specified.
-- Since 2026-12-24, the checker written in the core reports the same column and gives the same hints as the reference checker (compared by \`testy.py\`), but it does not list everything it expected. Type errors come from the compilers and differ between them.
+- Since 2026-12-24, the checker written in the core reports the same column and gives the same hints as the reference checker (compared by \`run_tests.py\`), but it does not list everything it expected. Type errors come from the compilers and differ between them.
 - The language did not fully describe itself: \`--opys\` and hints from both checkers were available, but type errors outside the common list had no advice.
 - \`println!\` and \`derive\` are macros, although custom macros are excluded.
 - The compiler itself accepts unsupported constructs; only \`tools/core.py\` enforces the boundary.

@@ -1,9 +1,9 @@
 // panic: assertion failed
 mod fraction;
-use fraction::drib_new;
-use fraction::drib_num;
+use fraction::fraction_new;
+use fraction::fraction_num;
 
 fn main() {
-    let r = drib_new(1i64, 0i64);
-    println!("{}", drib_num(r));
+    let r = fraction_new(1i64, 0i64);
+    println!("{}", fraction_num(r));
 }

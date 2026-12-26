@@ -8,7 +8,7 @@ Exit codes: 0 means success, 1 means outside the language core, and 2 means
 a compiler rejection. Any other code means the program stopped at runtime.
 
 The language does not depend on a compiler. The default is rustc.
-Set CORE_KOMPILIATOR=rattle to use Rattle (Linux x86-64 only).
+Set CORE_COMPILER=rattle to use Rattle (Linux x86-64 only).
 """
 import json
 import os
@@ -23,7 +23,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 from core_check import Outside, Parser, advise, assemble, describe, lex, refusal, t  # noqa: E402
 
-COMPILER = os.environ.get("CORE_KOMPILIATOR", "rustc")
+COMPILER = os.environ.get("CORE_COMPILER", os.environ.get("CORE_KOMPILIATOR", "rustc"))
 
 
 def read(path):
@@ -69,7 +69,7 @@ def build(source, folder, found=None):
     with open(path, "w", encoding="utf-8", newline="\n") as target:
         target.write(adapt(source))
     if COMPILER == "rustc":
-        command = ["rustc", "--edition", "2021", "--crate-name", "prohrama", "-C", "overflow-checks=on", "-C", "opt-level=2", "--error-format=json", "-o", binary, path]
+        command = ["rustc", "--edition", "2021", "--crate-name", "anu_program", "-C", "overflow-checks=on", "-C", "opt-level=2", "--error-format=json", "-o", binary, path]
         if os.name == "nt":
             command[1:1] = ["-C", "link-arg=/STACK:8388608"]  # Use the default Linux stack size.
         env = None
@@ -226,7 +226,7 @@ def main():
     own = arguments[:1] == ["build"]
     if only_check or own:
         del arguments[0]
-    if arguments[:1] in (["help"], ["--help"], ["-h"], ["--opys"]) and not only_check:
+    if arguments[:1] in (["help"], ["--help"], ["-h"], ["--describe"]) and not only_check:
         print(describe())
         return
     if not arguments:
