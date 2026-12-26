@@ -18,7 +18,7 @@ WORD = re.compile(r"[a-z0-9]+")
 TRANSLITERATED = {
     "chytach", "hramatyka", "kontrpryklad", "mezhi", "perebir",
     "perevirka", "porivniannia", "pryklad", "prohrama", "rezultaty",
-    "samozbirannia", "slabkyi", "znannia", "zvit",
+    "samozbirannia", "slabkyi", "znannia", "zvit", "vypravleni", "pomylkamy",
 }
 
 # Deliberate Unicode fixtures. Every exception has a reason and an owner.
@@ -63,6 +63,7 @@ ALLOWED_UKRAINIAN_DOCS = {
     "research/rattle-dovidnyk/02-konveier.md": "Historical Ukrainian research notes; owner: Anu project owner; migrate under #762.",
     "research/rattle-dovidnyk/03-bekend.md": "Historical Ukrainian research notes; owner: Anu project owner; migrate under #762.",
     "experiments/agent-evaluation/2/README.md": "Historical Ukrainian experiment record; owner: Anu project owner; migrate under #762.",
+    "experiments/agent-evaluation/4/README.md": "Existing Ukrainian experiment report; owner: Anu project owner; migrate under #762.",
 }
 
 PYTHON = {".py"}
