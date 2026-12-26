@@ -18,6 +18,7 @@ const PROGRAMS: &[(&str, &str)] = &[
         "division_remainder",
         include_str!("rattle/division_remainder.anu"),
     ),
+    ("structs", include_str!("rattle/structs.anu")),
 ];
 
 struct ProgramResult {
