@@ -123,8 +123,6 @@ The compiler builds every example in \`tests/core/\` and the programs in \`resea
 
 Random differential tests in \`tools/compiler_fuzz.py\` compare compiled programs with \`rustc\`. The generator covers arrays passed through \`&mut\`, function parameters of type \`fn(..) -> ..\`, \`else if\`, \`bits_*\` and \`packed_*\` modules, constants, and negative constants. Before either compiler is called, \`core.assemble\` expands embedded modules, so both compilers receive the same source text. This broadens the test sample but does not prove compiler correctness.
 
-One unsupported operation remains: assigning a struct or array into an array element (for example, \`a[0] = [5u32; 2];\`). The compiler reports \`not yet supported\`.
-
 Type checking is partial: the input must already be accepted by the Rust compiler. For struct literals, the compiler checks each field's type and visibility and detects missing or duplicate fields. The program does not detect stack overflow from excessive recursion; the Linux kernel stops it.
 
 A concise list of guarantees and limits is in [GUARANTEES.md](GUARANTEES.md).

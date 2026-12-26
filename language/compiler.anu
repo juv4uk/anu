@@ -12,7 +12,7 @@
 // Copy arrays are copied; arrays with other elements are moved byte by byte.
 // Numeric references in parameters (&u32, &u8) can be read through *x and passed on;
 // &mut can be passed as &, but cannot be written through & or passed where &mut is required.
-// Assigning a struct or array to an element is not supported yet.
+// Struct and array assignment copies Copy values or transfers the bytes of moved values.
 //
 // Expression values are on the processor stack; variables are in the procedure frame. Every
 // memory location has an address; values are read from and written to that address.
@@ -1926,8 +1926,10 @@ fn primary(c: &mut C) -> u32 {
     if c.kind[c.at] == NAME && find_struct(c, c.at) < c.struct_count && mark(c, c.at + 1, b'{') {
         // Struct literal in an expression: use a temporary variable and put its address on the stack.
         let kind = struct_type(c, c.at);
+        let mutable = c.mutable_next;
         c.mutable_next = false;
         define_struct(c, c.at, false);
+        c.mutable_next = mutable;
         address_of(c, c.local_count - 1);
         push(c);
         c.address_kind = kind;
@@ -2989,29 +2991,63 @@ fn assignment(c: &mut C, k: usize) {
     let op = c.t[c.start[c.at]];
     advance(c);
     let value = expression(c);
+    let mut value_kind = value;
+    let mut value_length = 0u32;
+    let value_mode = c.address_mode;
+    if value == ADDRESS {
+        value_kind = c.address_kind;
+        value_length = c.address_length;
+    } else if value >= ARRAY {
+        value_type(c, value);
+        value_kind = c.value_kind;
+        value_length = c.value_length;
+    }
     expect(c, b';');
     if c.failed {
         return;
     }
     let end = c.at;
     c.at = start;
+    let through_path = sign(c, b'.') || sign(c, b'[');
     place(c, k);
     // rustc would reject assignment without mut.
     need_writable(c, k, true);
     let kind = c.type_kind;
-    if c.type_length != 0 || kind >= STRUCT || !(sign(c, b'=') || double(c, b'+', b'=') || double(c, b'-', b'=')) {
+    let aggregate = c.type_length != 0 || (kind >= STRUCT && !is_function_kind(kind));
+    if !(sign(c, b'=') || double(c, b'+', b'=') || double(c, b'-', b'=')) {
+        refuse(c);
+    }
+    if aggregate {
+        let slot = find_local(c, c.start[k], c.span[k]);
+        if !plain || value_mode != 0 || value_kind != kind || value_length != c.type_length
+            || (slot < 256 && c.by_reference[slot] && !through_path) {
+            refuse(c);
+        }
+    } else if kind >= STRUCT {
         refuse(c);
     }
     if c.failed {
         return;
     }
     c.at = end;
-    need(c, kind, value);
-    if !plain {
-        need_number(c, kind);
+    if !aggregate {
+        need(c, kind, value);
+        if !plain {
+            need_number(c, kind);
+        }
     }
     put2(c, b'\x58', b'\x59'); // pop rax: address; pop rcx: value
-    if plain {
+    if aggregate {
+        put3(c, b'\x48', b'\x89', b'\xCE'); // mov rsi, rcx: source
+        put3(c, b'\x48', b'\x89', b'\xC7'); // mov rdi, rax: destination
+        put(c, b'\xB9'); // mov ecx, byte count
+        let mut size = element_size(c, kind);
+        if c.type_length != 0 {
+            size = size * c.type_length;
+        }
+        put_number(c, size, 4);
+        put2(c, b'\xF3', b'\xA4'); // rep movsb
+    } else if plain {
         move_to(c, kind);
     } else {
         push(c);

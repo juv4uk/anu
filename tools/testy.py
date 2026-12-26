@@ -892,6 +892,43 @@ SIGNED_DIVISION = """fn main() {
 }
 """
 
+ARRAY_ASSIGN = """fn main() {
+    let mut grid = [[0u32; 2]; 2];
+    grid[1] = [7u32, 8u32];
+    let replacement = [9u32, 10u32];
+    grid[0] = replacement;
+    println!("{} {} {} {}", grid[0][0], grid[0][1], grid[1][0], grid[1][1]);
+    let mut whole = [1u32, 2u32];
+    whole = [3u32, 4u32];
+    println!("{} {}", whole[0], whole[1]);
+}
+"""
+
+STRUCT_ASSIGN = """struct Pair {
+    left: u32,
+    right: u32,
+}
+fn main() {
+    let mut pairs = [Pair { left: 1u32, right: 2u32 }, Pair { left: 3u32, right: 4u32 }];
+    pairs[1] = Pair { left: 5u32, right: 6u32 };
+    let replacement_pair = Pair { left: 9u32, right: 10u32 };
+    pairs[0] = replacement_pair;
+    println!("{} {} {} {}", pairs[0].left, pairs[0].right, pairs[1].left, pairs[1].right);
+}
+"""
+
+DIRECT_STRUCT_ASSIGN = """#[derive(Clone, Copy)]
+struct Pair {
+    left: u32,
+    right: u32,
+}
+fn main() {
+    let mut pair = Pair { left: 1u32, right: 2u32 };
+    pair = Pair { left: 5u32, right: 6u32 };
+    println!("{} {}", pair.left, pair.right);
+}
+"""
+
 # Programs accepted by rustc but miscompiled silently by compiler.anu must be rejected.
 MUST_REFUSE = [
     ("пропущене поле запису", "struct S { x: u32, y: u32 } fn main() { let s = S { x: 1u32 }; }"),
@@ -950,6 +987,8 @@ MUST_REFUSE = [
     ("if від числа", "fn main() { if 5u32 { return; } }"),
     ("індекс u32", "fn main() { let a = [1u32; 2]; let s = a[1u32]; }"),
     ("інший тип у присвоєнні", "fn main() { let mut x = 1u32; x = true; }"),
+    ("array element assignment with wrong length", "fn main() { let mut a = [[0u32; 2]; 1]; a[0] = [1u32; 3]; }"),
+    ("array element assignment with a different struct type", "struct A { x: u32 } struct B { x: u32 } fn main() { let mut a = [A { x: 1u32 }]; let b = B { x: 2u32 }; a[0] = b; }"),
     ("return не того типу", "fn f(x: u32) -> bool { return x; } fn main() {}"),
     ("мало аргументів", "fn f(x: u32, y: u32) -> u32 { return x; } fn main() { let s = f(1u32); }"),
     ("дві процедури з іменем", "fn f() {} fn f() {} fn main() {}"),
@@ -1387,6 +1426,9 @@ def own_compiler():
         programs.append(("nested-arrays", "", NESTED_ARRAYS))
         programs.append(("array-copy", "", ARRAY_COPY))
         programs.append(("array-move", "", ARRAY_MOVE))
+        programs.append(("array-assignment", "", ARRAY_ASSIGN))
+        programs.append(("direct-struct-assignment", "", DIRECT_STRUCT_ASSIGN))
+        programs.append(("struct-assignment", "", STRUCT_ASSIGN))
         programs.append(("signed-i64", "", SIGNED_I64))
         programs.append(("signed-division", "", SIGNED_DIVISION))
         programs.append(("narrow", "", NARROW))
