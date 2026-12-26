@@ -21,7 +21,9 @@ Run the current Rust checks from the repository root with:
 cargo test
 ```
 
-The current integration suite checks that the compiler source builds itself; it
-does not check byte-for-byte generation parity. This record describes a
-historical byte-for-byte result, not compiler correctness. The former Python
-differential tests and proof tools have been removed. See [Anu guarantees](GUARANTEES.md).
+On Linux, the integration suite checks byte-for-byte parity between two native
+compiler generations. Other platforms check that the compiler source builds
+into a Linux ELF executable, which they cannot run locally. This regression
+checks reproducibility for the current source, not compiler correctness. The
+former Python differential tests and proof tools have been removed. See [Anu
+guarantees](GUARANTEES.md).

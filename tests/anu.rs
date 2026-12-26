@@ -1,6 +1,10 @@
 use std::fs;
+#[cfg(target_os = "linux")]
+use std::io::Write;
 use std::path::PathBuf;
 use std::process::Command;
+#[cfg(target_os = "linux")]
+use std::process::Stdio;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 fn root() -> PathBuf {
@@ -175,6 +179,60 @@ fn self_hosted_compiler_builds_its_source() {
     let bytes = fs::read(executable).expect("read self-built compiler");
     assert!(bytes.starts_with(b"\x7fELF"));
     fs::remove_dir_all(directory).expect("remove test output directory");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn self_hosted_compiler_generations_are_byte_identical() {
+    let directory = test_directory("self-host-parity");
+    let source_path = root().join("language").join("compiler.anu");
+    let source = fs::read(&source_path).expect("read self-hosted compiler source");
+    let generation_one = directory.join("compiler-generation-one");
+    let output = anu(&[
+        "build",
+        source_path.to_str().expect("UTF-8 compiler source path"),
+        generation_one.to_str().expect("UTF-8 compiler output path"),
+    ]);
+    assert!(
+        output.status.success(),
+        "generation one failed\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let generation_one_bytes = fs::read(&generation_one).expect("read first compiler generation");
+    assert!(generation_one_bytes.starts_with(b"\x7fELF"));
+
+    let mut compiler = Command::new(&generation_one)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("start first compiler generation");
+    compiler
+        .stdin
+        .take()
+        .expect("compiler stdin is piped")
+        .write_all(&source)
+        .expect("send source to first compiler generation");
+    let generation_two = compiler
+        .wait_with_output()
+        .expect("wait for second compiler generation");
+    assert!(
+        generation_two.status.success(),
+        "generation two failed\nstdout length: {}\nstderr: {}",
+        generation_two.stdout.len(),
+        String::from_utf8_lossy(&generation_two.stderr)
+    );
+    assert!(generation_two.stdout.starts_with(b"\x7fELF"));
+    assert_eq!(
+        generation_two.stdout,
+        generation_one_bytes,
+        "compiler generations differ: generation one is {} bytes, generation two is {} bytes",
+        generation_one_bytes.len(),
+        generation_two.stdout.len()
+    );
+
+    fs::remove_dir_all(directory).expect("remove self-host parity directory");
 }
 
 #[cfg(target_os = "linux")]
