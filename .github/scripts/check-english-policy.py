@@ -421,7 +421,7 @@ def main() -> int:
             for number, content in markdown_prose_lines(source):
                 if number in changed and CYRILLIC.search(content):
                     errors.append(
-                        f"{path}:{number}: український текст in an English canonical document; "
+                        f"{path}:{number}: Ukrainian text in an English canonical document; "
                         "move it to the .uk.md counterpart."
                     )
         for number, comment in comments_for(path, source):

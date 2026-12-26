@@ -1,4 +1,4 @@
-"""Independent maze judge: judge.py labirynt.rt."""
+"""Independent maze judge: judge.py maze.rt."""
 import os
 import random
 import sys

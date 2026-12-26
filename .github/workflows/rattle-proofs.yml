@@ -1,4 +1,4 @@
-name: Докази Rattle (дослід)
+name: Rattle proofs (experiment)
 
 on:
   push:
@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       no_cache:
-        description: "Без кешу доказів: вирок, на який можна покластися"
+        description: "Disable proof cache for a clean verification run"
         type: boolean
         default: false
 
@@ -28,9 +28,9 @@ jobs:
           repository: juv4uk/rattle
           ref: ${{ env.RATTLE_REV }}
           path: fork
-      - name: Місце на диску
+      - name: Free disk space
         run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
-      - name: Компілятор з релізу форка
+      - name: Compiler from fork release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -38,7 +38,7 @@ jobs:
           echo "$RATTLE_SHA256  fork/rattle/build/rattle" | sha256sum --check --strict
           chmod +x fork/rattle/build/rattle
       # A stale cache can replay an old success, so a separate run uses an empty cache.
-      - name: Кеш перевірених доказів
+      - name: Cache verified proofs
         if: ${{ !inputs.no_cache }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -47,9 +47,9 @@ jobs:
             ~/.cache/rattle-repos
           key: rattle-proofs-${{ github.run_id }}
           restore-keys: rattle-proofs-
-      - name: Перекласти програми ядра
+      - name: Translate core programs
         run: python3 tools/prove.py
-      - name: Довести кожен приклад
+      - name: Prove each example
         run: |
           cp -r tests/verification fork/rattle/verify
           cd fork/rattle
@@ -76,9 +76,9 @@ jobs:
           fi
           # Verdicts are visible on the run page without signing in; any mismatch with the expected result fails the job.
           awk -F'|' 'NR>2 { gsub(/^ +| +$/,"",$2); gsub(/^ +| +$/,"",$3); gsub(/^ +| +$/,"",$4)
-                            printf "%s=%s%s\n", $2, $4, ($3==$4 || $3=="невідомо" ? "" : " (чекали " $3 ")") }' result.md > vyroky.txt
-          echo "::notice title=Вироки${{ inputs.no_cache && ' без кешу' || '' }} (лише процедури, main не доводиться)::$(sed -z 's/\n/; /g' vyroky.txt)"
-          if grep -q 'чекали' vyroky.txt; then
-            echo "::error title=Вирок не той::$(grep 'чекали' vyroky.txt | sed -z 's/\n/; /g')"
+                            printf "%s=%s%s\n", $2, $4, ($3==$4 || $3=="невідомо" ? "" : " (expected " $3 ")") }' result.md > verdicts.txt
+          echo "::notice title=Verdicts${{ inputs.no_cache && ' without cache' || '' }} (procedures only, main is not proved)::$(sed -z 's/\n/; /g' verdicts.txt)"
+          if grep -q 'expected ' verdicts.txt; then
+            echo "::error title=Verdict mismatch::$(grep 'expected ' verdicts.txt | sed -z 's/\n/; /g')"
             exit 1
           fi

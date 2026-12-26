@@ -124,7 +124,7 @@ jobs:
               owner_email="85576956+juv4uk@users.noreply.github.com"
               if [[ "$author_login" != juv4uk || "$author_email" != "$owner_email" ||
                     "$committer_login" != juv4uk || "$committer_email" != "$owner_email" ]]; then
-                echo "::error::Коміт $sha належить не власникові."
+                echo "::error::Commit $sha does not belong to the owner."
                 failed=1
               fi
             fi
@@ -132,7 +132,7 @@ jobs:
             message="$(git show -s --format=%B "$sha")"
             # Machine-generated trailers: co-author, session link, and promotional text.
             if grep -Eiq '^[[:space:]]*(co-authored-by:.*((claude|anthropic|manus|junie|copilot|codex|chatgpt|openai|gemini|cursor|devin|aider|windsurf|codeium|opencode|open code|deepseek|qwen|mistral|grok)([^[:alpha:]]|$)|[ -]agent[[:space:]]*<)|(claude|codex|chatgpt|gemini|manus|junie)-session:|[^[:alnum:]]*generated[ -](with|by):?[^[:alnum:]]*(claude|anthropic|manus|junie|copilot|codex|chatgpt|openai|gemini|cursor|devin|aider|windsurf|codeium|opencode|open code|deepseek|qwen|mistral|grok)([^[:alnum:]]|$))' <<< "$message"; then
-              echo "::error::Коміт $sha має мітку машини в повідомленні."
+              echo "::error::Commit $sha contains a machine tag in the message."
               failed=1
             fi
             while IFS= read -r trailer; do

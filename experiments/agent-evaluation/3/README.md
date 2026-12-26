@@ -14,7 +14,7 @@ A new subagent learned the language only from `core_check.py --opys`. The task w
 | Our checker | accepted |
 | Second compiler, Rattle | compiled and returned the correct answer for the 3×3 example |
 
-Program: [labirynt.rt](labirynt.rt), exactly as written by the agent.
+Program: [maze.rt](maze.rt), exactly as written by the agent.
 
 ## What the language description lacked, according to the agent
 

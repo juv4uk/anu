@@ -1,4 +1,4 @@
-name: Нові версії Rust
+name: New Rust releases
 
 # Check Anu against current Rust stable, beta, and nightly once a week.
 # Detect regressions in language rules or diagnostic text before a new Rust release.
@@ -28,14 +28,14 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Поставити свіжий компілятор
+      - name: Install toolchain
         run: |
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
           version=$(rustc --version)
           echo "$version" >> "$GITHUB_STEP_SUMMARY"
           echo "::notice title=Rust $RUSTUP_TOOLCHAIN::$version"
 
-      - name: Тести Anu й випадкові програми
+      - name: Anu tests and fuzzing
         run: |
           cargo build --release
           cargo test
