@@ -22,5 +22,6 @@
     "path": "docs/example.md",
     "english": "# Example\n\n[Ukrainian version](example.uk.md)",
     "ukrainian": "# Приклад"
-  }
+  },
+  "markdown_transliteration": "The word opys is transliterated Ukrainian, not English prose.\\n\\nThe legacy flag `--opys` is kept as code.\\n"
 }

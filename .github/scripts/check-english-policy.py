@@ -390,6 +390,11 @@ def markdown_prose_lines(source: str):
             fence_char, fence_size = None, 0
 
 
+def transliterated_tokens(text: str) -> list[str]:
+    """Return known Ukrainian transliteration tokens in prose."""
+    return sorted(set(WORD.findall(text.lower())) & TRANSLITERATED)
+
+
 def pair_errors(path: str, english: str | None, ukrainian: str | None) -> list[str]:
     uk_path = path[:-3] + ".uk.md"
     if english is None or ukrainian is None:
@@ -440,6 +445,12 @@ def self_test() -> None:
     prose = list(markdown_prose_lines(fixtures["markdown"]))
     assert any(CYRILLIC.search(line) for _, line in prose)
     assert not any("коментар у прикладі" in line for _, line in prose)
+    transliterated_prose = list(markdown_prose_lines(fixtures["markdown_transliteration"]))
+    assert any("opys" in transliterated_tokens(line) for _, line in transliterated_prose)
+    assert not any(
+        transliterated_tokens(line)
+        for _, line in markdown_prose_lines("The legacy flag is `--opys`.")
+    )
     assert pair_errors(
         fixtures["missing_pair"]["path"],
         fixtures["missing_pair"]["english"],
@@ -536,7 +547,7 @@ def main() -> int:
             if CYRILLIC.search(checked_comment):
                 errors.append(f"{path}:{number}: non-English source comment; rewrite it in simple English.")
             else:
-                tokens = sorted(set(WORD.findall(checked_comment.lower())) & TRANSLITERATED)
+                tokens = transliterated_tokens(checked_comment)
                 if tokens:
                     errors.append(
                         f"{path}:{number}: transliterated Ukrainian comment token(s) "
@@ -557,6 +568,13 @@ def main() -> int:
                     errors.append(
                         f"{path}:{number}: Ukrainian text in an English canonical document; "
                         "move it to the .uk.md counterpart."
+                    )
+                tokens = transliterated_tokens(content)
+                if tokens:
+                    errors.append(
+                        f"{path}:{number}: transliterated Ukrainian text in an English canonical document: "
+                        + ", ".join(tokens)
+                        + "; use an English term or move the text to the .uk.md counterpart."
                     )
         errors.extend(check_pair(path))
 

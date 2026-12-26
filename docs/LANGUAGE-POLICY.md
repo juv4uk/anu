@@ -7,12 +7,14 @@ English is the canonical language of this repository's files, paths, source comm
 - Keep the canonical document in an English-named file, normally `NAME.md`.
 - Put the complete Ukrainian version in a separate sibling file, normally `NAME.uk.md`.
 - Do not mix English and Ukrainian sections in the same canonical document.
+- Do not use Ukrainian words in Latin transliteration in canonical English prose. Use an English term or put Ukrainian text in the `.uk.md` counterpart. Keep literal syntax and identifiers in code spans or code blocks.
 - Keep the pair semantically aligned. English is authoritative if a mismatch is found; correct the Ukrainian counterpart.
 
 ## Source and project files
 
 - Use clear English names for files, directories, modules, symbols, and generated artifact names. Do not use Ukrainian transliteration as a substitute for English names.
 - Write source-code comments, doc comments, test descriptions, diagnostic text, commit messages, issue titles/bodies, and pull-request text in English.
+- English is the default language for CLI help, diagnostics, and tool output. Ukrainian localization is opt-in only where explicitly supported (for example, `CORE_LANG=uk`); it must not replace the English default.
 - Write GitHub issue and pull-request titles and descriptions in English. Keep quoted code, logs, and test payloads unchanged; the policy checker does not infer the language of arbitrary snippets.
 - Keep the language syntax separate from repository communication. Do not change Anu keywords, syntax, or source alphabet unless the owner explicitly approves that language-design change.
 - Ukrainian text is allowed in Ukrainian documentation counterparts (`.uk.md`) and deliberate test fixtures whose purpose is to test Unicode, localization, or Ukrainian text. Such fixture content must not become an accidental source-comment or filename convention.
