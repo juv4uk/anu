@@ -1,0 +1,380 @@
+#!/usr/bin/env python3
+"""Reject new violations of the repository English-first policy."""
+
+from __future__ import annotations
+
+import argparse
+import io
+import re
+import subprocess
+import tokenize
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+CYRILLIC = re.compile(r"[А-Яа-яЁёІіЇїЄєҐґ]")
+WORD = re.compile(r"[a-z0-9]+")
+
+# Known Ukrainian transliterations only; this is not a general language detector.
+TRANSLITERATED = {
+    "chytach", "hramatyka", "kontrpryklad", "mezhi", "perebir",
+    "perevirka", "porivniannia", "pryklad", "prohrama", "rezultaty",
+    "samozbirannia", "slabkyi", "znannia", "zvit",
+}
+
+# Deliberate Unicode fixtures. Every exception has a reason and an owner.
+ALLOWED_PATHS = {
+    "tests/fixtures/знання.lisp": "Ukrainian identifier fixture; owner: Anu project owner.",
+    "tests/fixtures/приклад.lisp": "Ukrainian source fixture; owner: Anu project owner.",
+    "tests/fixtures/програма.lisp": "Ukrainian source fixture; owner: Anu project owner.",
+}
+EXCLUDED_PARTS = {".git", "build", "dist", "target", "vendor", "third_party", "external", "generated"}
+CORE_DOCS = ("README.md", "AGENTS.md", "docs/LANGUAGE-POLICY.md")
+
+PYTHON = {".py"}
+LISP = {".lisp", ".scm", ".rkt", ".cl", ".el"}
+HASH = {".sh", ".bash", ".zsh", ".yml", ".yaml", ".toml", ".ini", ".cfg", ".conf", ".mk", ".service", ".gitignore"}
+C_STYLE = {".rs", ".anu", ".rt", ".w0", ".rattle", ".c", ".h", ".cc", ".cpp", ".hpp", ".js", ".jsx", ".ts", ".tsx", ".java", ".go"}
+XML = {".xml", ".html", ".htm", ".svg"}
+EBNF = {".ebnf"}
+
+
+def excluded(path: str) -> bool:
+    return any(part in EXCLUDED_PARTS for part in Path(path).parts)
+
+
+def path_error(path: str) -> str | None:
+    if path in ALLOWED_PATHS or excluded(path):
+        return None
+    if CYRILLIC.search(path):
+        return "Cyrillic characters are not allowed in first-party paths."
+    bad = sorted(set(WORD.findall(path.lower())) & TRANSLITERATED)
+    return "Ukrainian transliteration in path token(s): " + ", ".join(bad) if bad else None
+
+
+def add_comment_lines(out: list[tuple[int, str]], first: int, value: str) -> None:
+    lines = value.splitlines() or [value]
+    out.extend((first + offset, line) for offset, line in enumerate(lines))
+
+
+def python_comments(source: str) -> list[tuple[int, str]]:
+    out = []
+    try:
+        for token in tokenize.generate_tokens(io.StringIO(source).readline):
+            if token.type == tokenize.COMMENT:
+                out.append((token.start[0], token.string))
+    except (tokenize.TokenError, IndentationError):
+        pass
+    return out
+
+
+def semicolon_comments(source: str) -> list[tuple[int, str]]:
+    out, i, line = [], 0, 1
+    while i < len(source):
+        ch = source[i]
+        if ch == "\n":
+            line += 1
+            i += 1
+        elif ch == '"':
+            i += 1
+            while i < len(source):
+                if source[i] == "\\":
+                    i += 2
+                elif source[i] == '"':
+                    i += 1
+                    break
+                else:
+                    line += source[i] == "\n"
+                    i += 1
+        elif ch == ";":
+            end = source.find("\n", i)
+            if end < 0:
+                end = len(source)
+            add_comment_lines(out, line, source[i:end])
+            i = end
+        else:
+            i += 1
+    return out
+
+
+def hash_comments(source: str) -> list[tuple[int, str]]:
+    out, i, line, quote, escaped_char = [], 0, 1, None, False
+    while i < len(source):
+        ch = source[i]
+        if quote:
+            if escaped_char:
+                escaped_char = False
+            elif ch == "\\" and quote != "'":
+                escaped_char = True
+            elif ch == quote:
+                quote = None
+            if ch == "\n":
+                line += 1
+                quote = None
+                escaped_char = False
+            i += 1
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+        elif ch == "#" and (i == 0 or source[i - 1].isspace()):
+            end = source.find("\n", i)
+            if end < 0:
+                end = len(source)
+            add_comment_lines(out, line, source[i:end])
+            i = end
+            continue
+        elif ch == "\n":
+            line += 1
+        i += 1
+    return out
+
+
+def skip_quote(source: str, start: int, quote: str) -> int:
+    i = start + 1
+    while i < len(source):
+        if source[i] == "\\":
+            i += 2
+        elif source[i] == quote:
+            return i + 1
+        else:
+            i += 1
+    return len(source)
+
+
+def c_style_comments(source: str) -> list[tuple[int, str]]:
+    out, i, line = [], 0, 1
+    while i < len(source):
+        raw = re.match(r"(?:br|r)(#+)?\"", source[i:])
+        if raw and (i == 0 or not (source[i - 1].isalnum() or source[i - 1] == "_")):
+            end_mark = '"' + (raw.group(1) or "")
+            end_at = source.find(end_mark, i + raw.end())
+            end = len(source) if end_at < 0 else end_at + len(end_mark)
+            line += source[i:end].count("\n")
+            i = end
+            continue
+        ch = source[i]
+        if ch == '"':
+            end = skip_quote(source, i, '"')
+            line += source[i:end].count("\n")
+            i = end
+            continue
+        if ch == chr(96):
+            end = skip_quote(source, i, chr(96))
+            line += source[i:end].count("\n")
+            i = end
+            continue
+        if ch == "'":
+            end = skip_quote(source, i, "'")
+            if "\n" not in source[i:end] and end - i <= 8:
+                i = end
+                continue
+        if source.startswith("//", i):
+            end = source.find("\n", i)
+            if end < 0:
+                end = len(source)
+            add_comment_lines(out, line, source[i:end])
+            i = end
+            continue
+        if source.startswith("/*", i):
+            first, start, depth = line, i, 1
+            i += 2
+            while i < len(source) and depth:
+                if source.startswith("/*", i):
+                    depth += 1
+                    i += 2
+                elif source.startswith("*/", i):
+                    depth -= 1
+                    i += 2
+                else:
+                    line += source[i] == "\n"
+                    i += 1
+            add_comment_lines(out, first, source[start:i])
+            continue
+        line += ch == "\n"
+        i += 1
+    return out
+
+
+def xml_comments(source: str) -> list[tuple[int, str]]:
+    out, i, line = [], 0, 1
+    while True:
+        start = source.find("<!--", i)
+        if start < 0:
+            return out
+        marker = source.find("-->", start + 4)
+        end = len(source) if marker < 0 else marker + 3
+        add_comment_lines(out, line + source[i:start].count("\n"), source[start:end])
+        line += source[i:end].count("\n")
+        i = end
+
+
+def ebnf_comments(source: str) -> list[tuple[int, str]]:
+    out, i, line = [], 0, 1
+    while i < len(source):
+        if source.startswith("(*", i):
+            end_at = source.find("*)", i + 2)
+            end = len(source) if end_at < 0 else end_at + 2
+            add_comment_lines(out, line, source[i:end])
+            line += source[i:end].count("\n")
+            i = end
+        else:
+            line += source[i] == "\n"
+            i += 1
+    return out
+
+
+def comments_for(path: str, source: str) -> list[tuple[int, str]]:
+    suffix, name = Path(path).suffix.lower(), Path(path).name
+    if suffix in PYTHON:
+        return python_comments(source)
+    if suffix in LISP:
+        return semicolon_comments(source)
+    if suffix in HASH or name in {"Makefile", "Dockerfile"}:
+        return hash_comments(source)
+    if suffix in C_STYLE:
+        return c_style_comments(source)
+    if suffix in XML:
+        return xml_comments(source)
+    if suffix in EBNF:
+        return ebnf_comments(source)
+    return []
+
+
+def sibling_link_exists(source: str, basename: str) -> bool:
+    return re.search(r"\\]\\([^)]*" + re.escape(basename) + r"(?:#[^)]*)?\\)", source, re.I) is not None
+
+
+def read_text(path: str) -> str | None:
+    try:
+        return (ROOT / path).read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return None
+
+
+def check_pair(path: str) -> list[str]:
+    if not path.endswith(".md") or path.endswith(".uk.md"):
+        return []
+    uk_path = path[:-3] + ".uk.md"
+    english, ukrainian = read_text(path), read_text(uk_path)
+    if english is None or ukrainian is None:
+        return [f"{path}: missing required Ukrainian counterpart {uk_path}."]
+    errors = []
+    if not sibling_link_exists(english, Path(uk_path).name):
+        errors.append(f"{path}: add a link to {Path(uk_path).name}.")
+    if not sibling_link_exists(ukrainian, Path(path).name):
+        errors.append(f"{uk_path}: add a reciprocal link to {Path(path).name}.")
+    return errors
+
+
+def self_test() -> None:
+    assert path_error("anu/новий.ану")
+    assert path_error("anu/chytach/new.py")
+    assert path_error("tests/fixtures/знання.lisp") is None
+    py = 'value = "# data"\\n# Український коментар\\n'
+    assert len(python_comments(py)) == 1
+    rust = 'let s = r#"// text"#; // real comment\\n'
+    assert len(c_style_comments(rust)) == 1
+    lisp = '(print "; data") ; real comment\\n'
+    assert len(semicolon_comments(lisp)) == 1
+
+
+def git(*args: str) -> str:
+    return subprocess.run(
+        ["git", *args], cwd=ROOT, check=True, text=True,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    ).stdout
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Check new English-first policy violations.")
+    parser.add_argument("--base", required=True, help="Base commit to compare with HEAD.")
+    args = parser.parse_args()
+    try:
+        git("cat-file", "-e", args.base + "^{commit}")
+        diff = git("diff", "--no-ext-diff", "--no-renames", "--unified=0", args.base + "...HEAD", "--")
+        status = git("diff", "--name-status", "--no-renames", args.base + "...HEAD", "--")
+    except subprocess.CalledProcessError as error:
+        print("ENGLISH-POLICY: cannot compute the change set.")
+        print(error.stderr.strip())
+        return 2
+
+    try:
+        self_test()
+    except AssertionError:
+        print("ENGLISH-POLICY: internal self-test failed.")
+        return 2
+
+    added_lines: dict[str, set[int]] = {}
+    current_path, current_line = None, 0
+    for row in diff.splitlines():
+        if row.startswith("+++ b/"):
+            current_path = row[6:]
+            added_lines.setdefault(current_path, set())
+        elif row.startswith("@@"):
+            match = re.search(r"\\+(\\d+)(?:,(\\d+))?", row)
+            if match:
+                current_line = int(match.group(1))
+        elif row.startswith("+") and not row.startswith("+++"):
+            if current_path is not None:
+                added_lines.setdefault(current_path, set()).add(current_line)
+                current_line += 1
+        elif row.startswith(" ") and current_path is not None:
+            current_line += 1
+
+    changed_paths = set(added_lines)
+    added_paths = {
+        fields[1] for row in status.splitlines()
+        if (fields := row.split("\\t")) and fields[0] == "A" and len(fields) == 2
+    }
+    errors = []
+
+    for path in sorted(added_paths):
+        violation = path_error(path)
+        if violation:
+            errors.append(f"{path}: {violation}")
+
+    for path in sorted(changed_paths):
+        if excluded(path) or path in ALLOWED_PATHS:
+            continue
+        source = read_text(path)
+        if source is None:
+            continue
+        changed = added_lines.get(path, set())
+        if not changed:
+            continue
+        if path.endswith(".md") and not path.endswith(".uk.md"):
+            for number, content in enumerate(source.splitlines(), 1):
+                if number in changed and CYRILLIC.search(content):
+                    errors.append(
+                        f"{path}:{number}: Ukrainian text in an English canonical document; "
+                        "move it to the .uk.md counterpart."
+                    )
+        for number, comment in comments_for(path, source):
+            if number not in changed:
+                continue
+            if CYRILLIC.search(comment):
+                errors.append(f"{path}:{number}: non-English source comment; rewrite it in simple English.")
+            else:
+                tokens = sorted(set(WORD.findall(comment.lower())) & TRANSLITERATED)
+                if tokens:
+                    errors.append(
+                        f"{path}:{number}: transliterated Ukrainian comment token(s) "
+                        + ", ".join(tokens) + "; rewrite the comment in simple English."
+                    )
+
+    docs = set(CORE_DOCS)
+    docs.update(p for p in added_paths if p.endswith(".md") and not p.endswith(".uk.md"))
+    for path in sorted(docs):
+        errors.extend(check_pair(path))
+
+    if errors:
+        print("ENGLISH-POLICY: FAIL")
+        for error in sorted(set(errors)):
+            print("- " + error)
+        return 1
+    print(f"ENGLISH-POLICY: PASS (changed files={len(changed_paths)}, new paths={len(added_paths)})")
+    print("Existing migration debt is not blocked; new violations are blocked.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
