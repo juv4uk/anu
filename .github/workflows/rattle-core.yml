@@ -45,6 +45,9 @@ jobs:
       - run: rustc --version
       - run: cargo build --release
       - run: cargo test
+      - name: Check small-model judge
+        if: matrix.os == 'ubuntu-24.04'
+        run: python3 experiments/small-model/evaluate.py --judge
       - run: python experiments/exhaustive-checking/run_checks.py
       # First real task compared with the original SENS implementation at a pinned revision.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
