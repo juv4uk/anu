@@ -329,6 +329,7 @@ FRAZY = ["there are no methods: write a function and call f(x); the length of [T
          "assert is a macro: write assert!(condition);",
          'println is a macro: write println!("text", ...);',
          "a struct literal cannot be written in a condition: bind it to a variable first",
+         "a parameter is immutable: copy it with let mut x = x; or pass &mut T",
          "a /// comment goes before an item and //! only at the top of a file: write // here",
          "! on a number flips bits and there are no bit operations; use ! only on a condition",
          "use is allowed only at the top level of the file, outside functions"]
@@ -404,6 +405,7 @@ def hints(binary):
               ("println без !", "fn main() {\n    println();\n}\n"),
               ("інструкція на верхньому рівні", "let x = 1u32;\nfn main() { }\n"),
               ("літерал запису в умові", "struct S { a: u32 }\nfn main() {\n    let s = S { a: 1u32 };\n    if S { a: 1u32 } == s { }\n}\n"),
+              ("параметр mut", "fn f(mut x: u32) { }\nfn main() { }\n"),
               ("звичка: узагальнення", "fn f<T>(a: u32) { }\nfn main() { }\n"),
               ("! перед числом", "fn main() {\n    let x = !5u32;\n}\n"),
               ("/// не на місці", "fn main() {\n    let x = 1u32;\n    /// хвіст\n}\n")]
@@ -456,7 +458,8 @@ def habits():
     with tempfile.TemporaryDirectory() as folder:
         wrong = []
         cases = [("fn main() {\n    " + body + "\n}\n", phrase) for body, phrase in HABITS]
-        cases += [("fn f(a: &[u8]) { }\nfn main() { }\n", "no slices"), ("fn f<T>(a: u32) { }\nfn main() { }\n", "no generics")]
+        cases += [("fn f(a: &[u8]) { }\nfn main() { }\n", "no slices"), ("fn f<T>(a: u32) { }\nfn main() { }\n", "no generics"),
+                  ("fn f(mut x: u32) { }\nfn main() { }\n", "a parameter is immutable")]
         for text, phrase in cases:
             path = os.path.join(folder, "p.anu")
             with open(path, "w", encoding="utf-8") as target:

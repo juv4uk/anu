@@ -123,7 +123,7 @@ ADVICE = [
      "кожен шлях мусить кінчатися return: допиши return після if чи while",
      "a function does not always return a value",
      "every path must end with return: add return after the if or while"),
-    ("масив проіндексовано не usize", r"cannot be indexed by|expected `usize`, found",
+    ("масив проіндексовано не usize", r"cannot be indexed by|slice indices are of type",
      "індекс масиву має тип usize: let i = 0usize;",
      "array indexed by something other than usize",
      "an array index has type usize: let i = 0usize;"),
@@ -175,6 +175,14 @@ ADVICE = [
      "println! друкує лише числа й bool; текст друкуй system::write_stdout(&buf, n), де buf: [u8; 262144]",
      "printing an array or struct",
      "println! prints only numbers and bool; print text with system::write_stdout(&buf, n), where buf: [u8; 262144]"),
+    ("u32 і usize через from", r"expected `usize`, found `u32`|expected `u32`, found `usize`",
+     "між u32 та usize: system::usize_from_u32(x) і system::u32_from_usize(x); from їх не перетворює",
+     "u32 and usize through from",
+     "between u32 and usize use system::usize_from_u32(x) and system::u32_from_usize(x); from does not convert them"),
+    ("параметр незмінний", r"cannot assign to immutable argument",
+     "параметр не міняється: зроби let mut x = x; або прийми &mut T",
+     "assigning to an immutable parameter",
+     "a parameter is immutable: copy it with let mut x = x; or take &mut T"),
     ("типи не збігаються", r"mismatched types|expected `[^`]+`, found `",
      "типи різні, само нічого не перетворюється; між числами - лише в ширший: u64::from(x)",
      "types do not match",
@@ -240,6 +248,9 @@ def habit(tokens, at, expected=()):
         return t('println! завжди має рядок: println!("")', 'println! always takes a string: println!("")')
     if tokens[at - 1][0] == "NAME" and ((text == "," and word(at - 2) in ("{", ",")) or (text == "}" and (word(at - 2) == "," or (word(at - 2) == "{" and expected == {"':'"})))):
         return t("поле запису пиши з значенням: S { a: a }", "write a struct field with its value: S { a: a }")
+    if text == "mut" and at and word(at - 1) in ("(", ",") and tokens[at + 1][0] == "NAME" and word(at + 2) == ":":
+        return t("параметр незмінний: зроби копію let mut x = x; або передавай &mut T",
+                 "a parameter is immutable: copy it with let mut x = x; or pass &mut T")
     if text == ":" and at >= 3 and tokens[at - 1][0] == "NAME" and word(at - 2) == "{":
         i = at - 3
         while i >= 0:

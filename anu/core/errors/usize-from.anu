@@ -1,0 +1,5 @@
+fn main() {
+    let i: usize = 1u32;
+    println!("{i}");
+}
+// порада: між u32 та usize: system::usize_from_u32(x) і system::u32_from_usize(x); from їх не перетворює
