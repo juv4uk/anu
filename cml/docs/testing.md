@@ -1,5 +1,13 @@
 # Testing · Тестування · Testen
 
+> **Archive note:** Local Python scripts and their dependent workflows were
+> removed from this checkout. Python-based commands below are historical and
+> are not runnable from the archived tree.
+>
+> **Примітка до архіву:** локальні Python-скрипти й залежні workflow з цього
+> checkout видалено. Команди з Python нижче — історичні й не запускаються з
+> архівного дерева.
+
 [English](#english) · [Українська](#українська) · [Deutsch](#deutsch)
 
 ## English

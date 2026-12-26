@@ -4,6 +4,9 @@
 > [SENS, тека `compiler/`](https://github.com/juv4uk/sens/tree/main/compiler), там він і живе далі.
 > Нижче - стара сторінка без змін у змісті.
 
+> **Примітка до архіву:** локальні Python-скрипти й залежні workflow з цього
+> checkout видалено. Згадки Python та команди нижче є історичними.
+
 **Автор · Author:** [AHAPXICT](https://github.com/juv4uk)
 
 **Виправлення історичної атрибуції інструментів:** [заява власника](AUTHORSHIP-ATTRIBUTION-CORRECTION-2026-12-23.md).

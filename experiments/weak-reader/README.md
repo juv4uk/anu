@@ -4,7 +4,11 @@
 
 [Ukrainian version](README.uk.md)
 
-This study asks whether small language models can infer a function's behavior from its name and type alone. It is linked to point 5 of [ADR-007](../../docs/decisions/2026-12-23-rattle-core-subset.md). The GitHub Actions workflows run the tests without copying model weights into the repository.
+This historical study asks whether small language models can infer a function's
+behavior from its name and type alone. It is linked to point 5 of
+[ADR-007](../../docs/decisions/2026-12-23-rattle-core-subset.md). Its Python
+evaluators and workflows have been removed; the results below are not rerun by
+the current CI.
 
 ## Main findings
 

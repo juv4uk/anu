@@ -6,7 +6,7 @@
 
 For a finite input domain, checking every possible input can establish the stated property without an external theorem prover. These Anu programs use loops and `assert!` to enumerate all inputs.
 
-## Reproduced checks
+## Recorded checks
 
 | Program | Property checked | Inputs | Measured time including compilation |
 |---|---|---:|---:|
@@ -14,7 +14,9 @@ For a finite input domain, checking every possible input can establish the state
 | `multiplication-d12` | Shift-based multiplication against the processor for every D12 pair | 16,777,216 | 1.7 s |
 | `addition-d12` | Bitwise addition against the processor for every D12 pair and carry bit | 33,554,432 | 1.5 s |
 
-Times were measured once on 2026-12-26 on a typical home computer. See the source programs and [the runner](run_checks.py).
+Times were measured once on 2026-12-26 on a typical home computer. The Python
+runner has been removed; these measurements are historical and are not
+reproduced by the current Rust test suite.
 
 ## Limits
 

@@ -2,22 +2,16 @@ name: Anu core
 
 on:
   push:
-    paths: ['language/**', 'tools/**', 'scripts/**', 'examples/**', 'Cargo.toml', 'Cargo.lock', 'build.rs', 'src/**', 'tests/**', 'experiments/**', 'research/**', 'lib/**', '.github/workflows/rattle-core.yml']
+    paths: ['language/**', 'scripts/**', 'examples/**', 'Cargo.toml', 'Cargo.lock', 'build.rs', 'src/**', 'tests/**', 'lib/**', '.github/workflows/rattle-core.yml']
   pull_request:
     paths: ['**', '.github/workflows/rattle-core.yml']
   workflow_dispatch:
-  # Run weekly to keep the compiler cached and catch regressions.
+  # Run weekly to catch regressions.
   schedule:
     - cron: '23 4 * * 1'
 
 permissions:
   contents: read
-
-env:
-  # Third-party compiler (Anthropic PBC, Apache 2.0), built by the owner in the owner's fork.
-  RATTLE_REV: c735baaf8030a3118e87fad207e5935c9be24013
-  RATTLE_RELEASE: rattle-c735baaf8
-  RATTLE_SHA256: f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0
 
 jobs:
   forma:
@@ -29,7 +23,7 @@ jobs:
       - run: cargo test --test anu
 
   rustc:
-    name: Values on rustc
+    name: Rust build and integration tests
     needs: forma
     strategy:
       fail-fast: false
@@ -37,76 +31,8 @@ jobs:
         os: [ubuntu-24.04, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
-    env:
-      SEED: ${{ github.run_number }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustc --version
       - run: cargo build --release
       - run: cargo test
-      - name: Check small-model judge
-        if: matrix.os == 'ubuntu-24.04'
-        run: python3 experiments/small-model/evaluate.py --judge
-      - run: python experiments/exhaustive-checking/run_checks.py
-      # First real task compared with the original SENS implementation at a pinned revision.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: juv4uk/sens
-          ref: aa4dd6330cb1cd3bb03ed64667d051abdf70d681
-          path: .sens
-          sparse-checkout: |
-            contracts
-            experiments/function-placement
-            lib
-      - run: python experiments/sens-d3-placement/verify.py .sens
-      - run: python experiments/sens-function-placement/verify.py .sens
-
-  rattle:
-    name: Values on Rattle
-    needs: forma
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: juv4uk/rattle
-          ref: ${{ env.RATTLE_REV }}
-          path: .rattle-fork
-
-      - name: Compiler from cache
-        id: cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .rattle-artifact
-          key: rattle-release-${{ env.RATTLE_SHA256 }}
-
-      # Fork release: binary together with licenses for all included components.
-      - name: Compiler from fork release
-        if: steps.cache.outputs.cache-hit != 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release download "$RATTLE_RELEASE" -R juv4uk/rattle -p rattle -D .rattle-artifact
-
-      - name: Verify compiler checksum
-        run: |
-          chmod +x .rattle-artifact/rattle
-          cd .rattle-artifact
-          echo "$RATTLE_SHA256  rattle" | sha256sum --check --strict
-          echo "$RATTLE_SHA256  rattle" > SHA256SUMS
-
-      - name: Compare empty program sizes
-        env:
-          RATTLE_COMPILER: ${{ github.workspace }}/.rattle-artifact/rattle
-          RATTLE_FORK: ${{ github.workspace }}/.rattle-fork
-          RUNNER_NAME: ${{ runner.name }}
-        run: python3 tools/empty_program_size.py
-
-      - name: Value tests and examples
-        env:
-          RATTLE_ARTIFACT: ${{ github.workspace }}/.rattle-artifact
-          RATTLE_FORK: ${{ github.workspace }}/.rattle-fork
-          SEED: ${{ github.run_number }}
-        run: |
-          cargo build --release
-          cargo test

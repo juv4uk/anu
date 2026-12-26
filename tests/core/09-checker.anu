@@ -1,6 +1,6 @@
-// Checker for the small core, written in the core itself. It uses the same grammar as core_check.py.
+// Checker for the small core, written in the core itself. Its grammar is documented in language/grammar.ebnf.
 // Output is English: "accepted" or "outside core, line N: column M: reason".
-// Hints must match the reference checker; run_tests.py compares them.
+// The former Python reference comparison is historical and is no longer run.
 use system::read_stdin;
 use system::write_stdout;
 

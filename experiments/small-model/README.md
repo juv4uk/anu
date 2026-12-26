@@ -22,4 +22,6 @@ The optional JSON report uses stable English values:
 - `mode`: `rust`, `concise`, or `full`.
 - `verdict`: `accepted`, `unsafe`, `language`, `compiler`, `runtime_stop`, or `output`.
 
-These values are part of the report format and are not localized. Run `python3 experiments/small-model/evaluate.py --judge` to test the judge against known solutions without downloading model weights or using CUDA; the check requires `rustc`.
+These values are part of the report format and are not localized. The Python
+evaluator and its judge have been removed; the benchmark results above are
+historical and are not reproduced by the current Rust test suite.

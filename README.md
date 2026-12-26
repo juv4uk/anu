@@ -88,13 +88,15 @@ overflow checks enabled as an explicit safety setting.
 A refusal names the line and column, shows the line and says what to write
 instead. The current compiler rejects default rational values; supported integer
 overflow, division by zero, and out-of-bounds access stop the program.
-Requirements and promises written as plain `assert!` can be proved with Rattle (a
-separate language, Apache-2.0). A proof covers only what the `assert!`s say;
-`language/compiler.anu` itself is not proved. [Anu and Rattle comparison](docs/COMPARISON.md) and its [Ukrainian translation](docs/COMPARISON.uk.md)
-(Ukrainian). Status: research draft.
+Past experiments translated `assert!` contracts to Rattle (a separate language,
+Apache-2.0), but the Python proof tools and their workflow have been removed.
+Those proofs are not currently run from this repository; `language/compiler.anu`
+is not proved. [Anu and Rattle comparison](docs/COMPARISON.md) and its
+[Ukrainian translation](docs/COMPARISON.uk.md). Status: research draft.
 
 **CML is separated from Anu.** Its preserved source tree, build manifest, tests,
-research, and historical workflows are under `cml/`. The active project moved,
+research, and remaining historical workflows are under `cml/`; Python-based
+scripts and workflows have been removed. The active project moved,
 with its history, to [SENS, folder `compiler/`](https://github.com/juv4uk/sens/tree/main/compiler)
 on 22 December 2026. The preserved description is [cml/docs/CML.md](cml/docs/CML.md),
 and its independent build manifest is `cml/Cargo.toml`. The SENS submodule is
@@ -108,9 +110,8 @@ This repository was previously named `juv4uk/cml`.
 
 - `src/` — the Rust entry point for the Anu compiler.
 - `tests/` — the language-core examples, semantic regression cases, and proof corpus; see [tests/README.md](tests/README.md).
-- `experiments/` — reproducible studies of agents, small models, exhaustive checking, and SENS workloads; see [experiments/README.md](experiments/README.md).
+- `experiments/` — research records and preserved studies of agents, small models, exhaustive checking, and SENS workloads; see [experiments/README.md](experiments/README.md).
 - `language/` — the compiler source, built-in system module, and formal grammar.
-- `tools/` — optional analysis, fuzzing, proof, and measurement utilities; they are not used by the compiler executable or Cargo tests.
 - `scripts/` — shell helpers for Rattle experiments.
 - `examples/` — small standalone Rattle examples.
 - `lib/` — Anu modules used by programs.

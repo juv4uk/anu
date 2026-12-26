@@ -15,10 +15,13 @@ The recorded source commit was `4b852cad47e8f424e364a31af853868117e1f0b8`. The s
 
 The run was reproduced on Windows 11 with WSL (Kali Linux), using `rustc 1.101.0`. The same commit also passed the self-build step on GitHub Actions, with both the Rust and Rattle bootstrap routes.
 
-Run the complete checks from the repository root with:
+Run the current Rust checks from the repository root with:
 
 ```powershell
-python run_tests.py
+cargo test
 ```
 
-The suite checks that the generations match. This demonstrates self-reproduction, not compiler correctness. Differential tests compare selected compiler behavior with `rustc`; the compiler is not formally proved. See [Anu guarantees](GUARANTEES.md).
+The current integration suite checks that the compiler source builds itself; it
+does not check byte-for-byte generation parity. This record describes a
+historical byte-for-byte result, not compiler correctness. The former Python
+differential tests and proof tools have been removed. See [Anu guarantees](GUARANTEES.md).

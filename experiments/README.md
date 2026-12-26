@@ -2,7 +2,9 @@
 
 [Ukrainian version](README.uk.md)
 
-This directory groups reproducible studies that support the language project but are not part of the compiler's Rust package or its ordinary language test corpus.
+This directory groups historical experiment records. Their Python runners have
+been removed; the recorded results are not reproduced by the compiler's Rust
+package or its ordinary language test corpus.
 
 - `agent-evaluation/` records attempts by AI agents to write programs from the language description.
 - `weak-reader/` studies whether small language models can infer API behavior from function names.

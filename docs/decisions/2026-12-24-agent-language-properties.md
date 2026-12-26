@@ -4,7 +4,7 @@
 
 [Ukrainian version](2026-12-24-agent-language-properties.uk.md)
 
-**Status:** Items 1 and 2 ACCEPTED and implemented (owner decision, 2026-12-24); the rest PROPOSED
+**Status:** Items 1 and 2 ACCEPTED and historically implemented; their Python proof tools and CI workflow have since been removed. The rest are PROPOSED.
 **Date:** 2026-12-24
 **Author:** AHAPXICT
 **Scope:** Research in the Anu repository root; extends [ADR-007](2026-12-23-rattle-core-subset.md). It does not change SENS, CML IR, or the \`cml\` backend.
@@ -46,13 +46,13 @@ Adopt only changes that do not increase the language. Use the same measure as AD
 
 Item 2 is implemented when \`contradiction\` receives “not checked”, while existing honest examples with requirements remain “proved”. Item 1 is implemented when an agent can see the condition and \`b = 0\` for \`no_precondition\` without reading the CI log.
 
-## Implemented
+## Historical implementation (removed)
 
-**Item 2 (2026-12-24, \`6fa33ac8\`).** [prove.py](../../tools/prove.py) searches for a witness for every function with requirements; without one, CI reports “not checked”. \`contradiction\` is “not checked”, while honest examples remain “proved”.
+**Item 2 (2026-12-24, \`6fa33ac8\`).** The former Python proof translator searched for a witness for every function with requirements; without one, CI reported “not checked”. \`contradiction\` was “not checked”, while honest examples remained “proved”. The translator and its workflow have been removed.
 
 Limitations: witnesses are searched for numbers, \`bool\`, struct fields, comparisons, \`+ - *\`, \`&&\`, and \`||\`. A witness cannot be found for requirements about arrays or calls, so the verdict is “not checked” even when the requirements are honest. Handwritten Rattle examples that are not translated from the core are not checked this way.
 
-**Item 1 (2026-12-24, \`624d9d2f\`).** [counterexample.py](../../tools/counterexample.py) extracts the function, source line, goal name, and values from a Rattle log. CI writes the result to the job summary and a “Counterexamples” notice, visible with \`gh run view\`:
+**Item 1 (2026-12-24, \`624d9d2f\`).** The former Python report helper extracted the function, source line, goal name, and values from a Rattle log. CI wrote the result to the job summary and a “Counterexamples” notice, visible with \`gh run view\`:
 
     no_precondition: divide, lib.rt:5 \`return a / b;\` (nonzero_div-result): false when b = 0, a = 0
 

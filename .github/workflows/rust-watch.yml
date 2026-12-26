@@ -35,8 +35,7 @@ jobs:
           echo "$version" >> "$GITHUB_STEP_SUMMARY"
           echo "::notice title=Rust $RUSTUP_TOOLCHAIN::$version"
 
-      - name: Anu tests and fuzzing
+      - name: Anu tests
         run: |
           cargo build --release
           cargo test
-          python3 tools/fuzz.py 100 ${{ github.run_number }}

@@ -25,42 +25,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
-          python3 - <<'PY'
-          import json
-          import os
-          import time
-          import urllib.request
-
-          repo = os.environ["GITHUB_REPOSITORY"]
-          pr_number = os.environ["PR_NUMBER"]
-          run_id = os.environ["GITHUB_RUN_ID"]
-          headers = {
-              "Authorization": f"Bearer {os.environ['GH_TOKEN']}",
-              "Accept": "application/vnd.github+json",
-              "X-GitHub-Api-Version": "2022-11-28",
-          }
-
-          pr_request = urllib.request.Request(
-              f"https://api.github.com/repos/{repo}/pulls/{pr_number}",
-              headers=headers,
-          )
-          with urllib.request.urlopen(pr_request) as response:
-              state = json.load(response)["state"]
-
-          print(f"current PR state={state}", flush=True)
-          if state != "open":
-              cancel_request = urllib.request.Request(
-                  f"https://api.github.com/repos/{repo}/actions/runs/{run_id}/cancel",
-                  data=b"",
-                  method="POST",
-                  headers=headers,
-              )
-              with urllib.request.urlopen(cancel_request) as response:
-                  if response.status not in (202, 204):
-                      raise RuntimeError(f"unexpected cancel status {response.status}")
-              print("stale PR run cancellation requested", flush=True)
-              time.sleep(3)
-          PY
+          set -euo pipefail
+          state="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" --jq '.state')"
+          echo "current PR state=$state"
+          if [[ "$state" != open ]]; then
+            gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
+            sleep 3
+          fi
 
 
       - name: Checkout cml
@@ -77,20 +48,6 @@ jobs:
       - name: Commit metadata ownership guard
         working-directory: cml
         run: sh scripts/test-clean-commit-message.sh
-
-      - name: SENS conformance adapter self-test
-        working-directory: cml
-        run: python3 scripts/test-sens-execution-conformance-adapter.py
-
-      - name: SENS CUDA L3 conformance adapter self-test
-        working-directory: cml
-        run: python3 scripts/test-cml-cuda-l3-conformance.py
-
-      # Два джерела правди не мають розходитися: compatibility.lisp відставав
-      # від capability-matrix.lisp на три місяці, і ніщо цього не ловило.
-      - name: Contract sources agree
-        working-directory: cml
-        run: python3 scripts/check-contract-sources-agree.py
 
       - name: Resolve sens revision channels
         id: upstream_revisions
@@ -239,25 +196,6 @@ jobs:
           echo "WASI_CC=$wasi_cc" >> "$GITHUB_ENV"
           echo "WASMTIME=$wasmtime" >> "$GITHUB_ENV"
 
-      - name: Import supported-pin SENS Contract 11.8 oracle rows
-        working-directory: cml
-        shell: bash
-        run: |
-          set -euo pipefail
-          (
-            cd ../sens-supported
-            cargo build --release -p sens --example current_en_vs_d1d8_cpu
-            python3 benchmarks/execution-ladder-conformance/emit_oracle.py \
-              --manifest benchmarks/current-en-vs-d1d8/fixtures/d3-smoke.json \
-              --helper target/release/examples/current_en_vs_d1d8_cpu \
-              --out /tmp/sens-d3-oracle.jsonl
-          )
-          python3 scripts/check-sens-execution-conformance.py \
-            /tmp/sens-d3-oracle.jsonl \
-            --sens-dir ../sens-supported \
-            | tee /tmp/cml-sens-oracle-import.txt
-          test "$(grep -c '^CML-CONFORMANCE-CASE ' /tmp/cml-sens-oracle-import.txt)" -eq 2
-          grep -F "CML-CONFORMANCE-IMPORT-GREEN cases=2" /tmp/cml-sens-oracle-import.txt
 
       - name: Ensure Icarus Verilog
         run: |

@@ -1,10 +1,16 @@
-# Fractions Implementation Summary for Anu
+# Historical Fractions Implementation Summary for Anu
 
 [Ukrainian version](FRACTIONS-SUMMARY.uk.md)
-## Overview
-Unsuffixed numbers use exact rational semantics by default in the standard `anu.py` Rust backend. The fraction library stores each magnitude in 64 checked base-4096 `u12` limbs and stores the sign separately. Its logical signed width starts at 12 bits and doubles through 24, 48, 96, 192, 384, and 768 bits as normalized components need more range. The fixed capacity is 768 bits; exceeding it stops the program. This is bounded precision, not arbitrary precision or the SENS domain-preserving numeric ladder.
+## Historical overview
 
-## Files Changed
+The former Python backend implemented exact rational semantics by default, but
+it has been removed. The current Rust compiler supports its documented integer
+subset and refuses default rational values. The fraction library described
+below stores each magnitude in 64 checked base-4096 `u12` limbs, with a fixed
+768-bit capacity. This is bounded precision, not arbitrary precision or the
+SENS domain-preserving numeric ladder.
+
+## Files Changed in the Historical Python Implementation
 - `lib/fraction.anu` - 12-bit input type, 12-bit magnitude limbs, arithmetic, exact decimal parsing, and decimal output
 - `language/grammar.ebnf` - root-qualified `use crate::...` imports
 - `docs/reference/language.md` and `docs/reference/language.uk.md` - module import rules
@@ -12,7 +18,7 @@ Unsuffixed numbers use exact rational semantics by default in the standard `anu.
 - `tests/core/09-checker.anu`, `tests/core/15-fraction.anu`, `tests/core/16-fraction-decimal.anu`, `tests/core/17-rational-default.anu`, `tests/core/18-fraction-type.anu`, and fraction semantic tests - regression coverage
 - `docs/reports/FRACTIONS-SUMMARY.md` and `docs/reports/FRACTIONS-SUMMARY.uk.md` - this report
 
-## Key Behavior
+## Historical Behavior
 - `mod fraction;` imports the fraction library
 - `fraction_new(i12_new(n), i12_new(d))` builds a reduced fraction; a zero denominator stops the program
 - Unsuffixed literals such as `1`, `1/3`, and `0.125` are exact rational values by default; no `mod fraction;` import is required
@@ -32,17 +38,15 @@ Unsuffixed numbers use exact rational semantics by default in the standard `anu.
 - `fraction_print(r)` outputs `n` (int) or `n/d` (fraction)
 - `println!` works via `fraction_print`
 
-## Tests
-- `python run_tests.py` → exit 0, 0 failures; Stage 1 checker parity passed across 218 cases
-- `python anu.py check tests/core/15-fraction.anu` → `ok`
-- `python anu.py tests/core/17-rational-default.anu` → exact integer/decimal literals, mixed operations, and a large exact integer
-- `python anu.py tests/core/18-fraction-type.anu` → the `Fraction` type is available in function signatures
-- `python anu.py tests/semantics/5-fraction-width-limit.anu` → expected assertion at the 768-bit limit
+## Historical Tests
 
-## Design
+The former Python runner reported zero failures and Stage 1 checker parity on
+218 cases. Its test commands and backend have been removed; the current Rust
+integration suite does not reproduce those rational-arithmetic checks.
+
+## Historical Design
 - Library module pattern (like `mod bits_uN;`, `mod packed_u12x8;`)
-- Decimal source literals are exact rational values. `fraction_from_decimal` remains available for parsing decimal bytes into the library type.
-- `language/compiler.anu` and Rattle do not yet support default rational values; the self-hosted build command rejects them instead of generating integer results.
+- The former Python backend treated decimal source literals as exact rational values; the current Rust compiler rejects default rational values.
 - Stores magnitudes in checked `u12` limbs; `i12` values are the input type and the sign is stored separately.
 - Promotes logical signed widths by doubling from 12 up to a fixed maximum of 768 bits.
 - Reduces fractions without floating-point rounding when operations fit; it does not preserve SENS domain identities or provide unbounded D12/D24/D48/... arithmetic.

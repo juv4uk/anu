@@ -9,4 +9,6 @@ This directory holds Anu's language test material.
 - `semantics/` contains executable cases for the language behavior documented in the [language reference](../docs/reference/language.md).
 - `verification/` contains proof-oriented examples and inputs for Rattle. These are proof cases, not Rust crates, and they do not prove the Anu compiler itself.
 
-Run the compiler integration tests from the repository root with `cargo test`. They do not invoke Python. The proof corpus has separate tools and CI steps.
+Run the compiler integration tests from the repository root with `cargo test`.
+The proof corpus is retained as historical research material; its former Python
+translator and CI workflow have been removed.

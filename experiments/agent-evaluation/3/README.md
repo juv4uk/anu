@@ -4,13 +4,13 @@
 
 [Ukrainian version](README.uk.md)
 
-A new subagent learned the language only from `core_check.py --opys`. The task was to find the shortest path through a maze up to 100×100, using a custom queue module, a procedure parameter, `&mut`, `assert!`, `read_stdin`, and `write_stdout`.
+A new subagent learned the language only from the former Python checker description. The task was to find the shortest path through a maze up to 100×100, using a custom queue module, a procedure parameter, `&mut`, `assert!`, `read_stdin`, and `write_stdout`.
 
 | Measure | Result |
 |---|---:|
 | Attempts before a correct program | 1 |
 | Checker refusals and compiler errors | 0 |
-| Independent judge ([judge.py](judge.py)) | 211 of 211 mazes |
+| Independent judge (Python script removed) | 211 of 211 mazes |
 | Our checker | accepted |
 | Second compiler, Rattle | compiled and returned the correct answer for the 3×3 example |
 
@@ -26,4 +26,4 @@ The language also lacks `break` and closures, so state must be passed through pa
 
 ## Limitations
 
-The agent already knows Rust, so this measurement does not show that the description is sufficient for someone who does not know Rust. No checker or compiler errors occurred, so this run says nothing about the usefulness of error messages. Testing that would require giving the agent programs with errors.
+The agent already knows Rust, so this historical measurement does not show that the description is sufficient for someone who does not know Rust. The checker and judge scripts have been removed, so the recorded result is not reproduced by current tests.
