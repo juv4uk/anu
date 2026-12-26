@@ -60,12 +60,43 @@ def run_in_locale(args, locale, stdin=""):
     return subprocess.run(args, input=stdin.encode(), capture_output=True, timeout=1800, env=env)
 
 
+_LABEL_REPLACEMENTS = [["compiler_fuzz: межа bool та імена індексів","compiler_fuzz: bool boundary and index names"],["свідок для полів запису","Witness for struct fields"],["вирок показує доведений контракт","Verdict shows the proven contract"],["контрприклад одним рядком","Counterexample uses one line"],["звіти українською й англійською збігаються","English and Ukrainian reports match"],["відмови на звички з Rust кажуть, що писати","Rust-style rejections explain what to write"],["проба на кожну підказку","Probe for every hint"],["перевірник, зібраний поколінням 1, збігається з еталоном","Stage 1 checker matches the reference"],["процедура без return зупиняється, а не повертає сміття","Function without return stops instead of returning invalid data"],["машинний код поводиться як зібране rustc чи Rattle","Native output matches rustc or Rattle"],["генератор охоплює нові конструкції","Generator covers the new constructs"],["компілятор ядром підтримує переміщення масиву без Copy","Core compiler supports moving arrays without Copy"],["компілятор ядром відмовляє, а не збирає інакше","Core compiler rejects instead of miscompiling"],["compiler покоління 1 узгоджується з rustc на випадкових програмах","Stage 1 compiler agrees with rustc on random programs"],["compiler покоління 1 збирає tests/core/09-checker.anu","Stage 1 compiler builds tests/core/09-checker.anu"],["compiler покоління 1 збирає core/09-checker.ану","Stage 1 compiler builds core/09-checker.anu"],["compiler покоління 1 збирає й запускає програму","Stage 1 compiler builds and runs a program"],["compiler покоління 1","Stage 1 compiler"],["compiler.anu збирає себе","compiler.anu builds itself"],["anu build пише програму власним компілятором","anu build compiles a program with its own compiler"],["ану build","anu build"],["ану build","anu build"],["ану build","anu build"],["задокументований результат","documented result"],["друкує","prints"],["збирає core/04-structs.anu","builds core/04-structs.anu"],["збирає core/07-fn-parameter.ану","builds core/07-fn-parameter.anu"],["збирає програму","builds a program"],["завеликий ввід зупиняє програму","Oversized input traps the program"],["завеликий ввід","oversized input"],["завелике значення зупиняє","oversized value traps"],["вихід за межі зупиняє","out-of-range value traps"],["усі 120 вузьких ширин","All 120 narrow integer widths"],["щільний масив","Packed array"],["дії ","Operations: "],["результатів","results"],["зупинка показує причину й рядок","Runtime panic reports its cause and source line"],["зупиняє","traps"],["приймає й не запускає","accepts without running"],["відмова компілятора","compiler rejection"],["поза ядром","outside core"],["стовпець у першому рядку","column in the first line"],["нема файла","missing file"],["не UTF-8","invalid UTF-8"],["позначка BOM","BOM marker"],["порожній файл","empty file"],["рядок-значення","string value"],["';' перед '}'","missing ';' before '}'"],["';' після return","missing ';' after return"],["';' між рядками","missing ';' between statements"],["значення ім'ям","bare identifier as a value"],["значення дією","expression used as a value"],["значення без return, ім'я","value without return (identifier)"],["значення без return","value without return"],["вкладений коментар","nested comment"],["рядок з переносом","string with line continuation"],["use у блоці","use inside a block"],["звичка: шістнадцяткове","Rust pattern: hexadecimal literal"],["звичка: кортеж","Rust pattern: tuple"],["звичка: дріб","Rust pattern: fraction"],["звичка: зсув ліворуч","Rust pattern: left shift"],["звичка: зсув праворуч","Rust pattern: right shift"],["звичка: побітове і","Rust pattern: bitwise AND"],["звичка: let без значення","Rust pattern: uninitialized let"],["звичка: зріз","Rust pattern: slice"],["звичка: if як значення","Rust pattern: if expression"],["звичка: println! без рядка","Rust pattern: println! without a string"],["звичка: поле без значення, одне","Rust pattern: shorthand struct field (single field)"],["звичка: поле без значення","Rust pattern: shorthand struct field"],["звичка: const у процедурі","Rust pattern: const inside a function"],["звичка: вкладений блок","Rust pattern: nested block"],["звичка: узагальнення","Rust pattern: generic function"],["оголошення в процедурі","declaration inside a function"],["else без if","else without if"],["assert без !","assert without !"],["println без !","println without !"],["інструкція на верхньому рівні","statement at the top level"],["літерал запису в умові","struct literal in a condition"],["параметр mut","mutable parameter"],["! перед числом","! before a number"],["/// не на місці","misplaced /// comment"],["';'","';'"],["рядок ","Line "],["стовпець ","Column "],["значення ","Value: "],["свідок ","Witness: "],["форма ","Form: "],["відмова ","Refusal: "],["english ","English: "],["порада ","Hint: "],["підказка ","Hint: "],["повідомлення ","Diagnostic: "],["компілятор ядром ","Core compiler: "],["перевірник ядром","Core checker"],["компілятор ядром","Core compiler"],["завеликий","oversized"],["чекали","expected"],["маємо","got"],["нема свідка","no witness"],["нема свідка для","no witness for"],["нема проб","missing probes"],["нема Linux","Linux is unavailable"],["не компілюється","does not compile"],["еталон","reference"],["ядро","core"],["вивід","output"],["помилка","error"],["код ","exit code "],["прийнято","accepted"],["зерна","seeds"],["зерно","seed"],["перевірено","checked"],["покоління","stage"],["згенерований","generated"],["друге покоління відрізняється від першого","second generation differs from the first"],["перше покоління не є ELF","first generation is not an ELF executable"],["згенерований compiler.ану не зібрав власний файл","generated compiler did not rebuild its own source"],["пропущено самозбірку","Skipped self-hosting"],["пропущено запуск","Skipped execution"],["пропущено випадкові програми","Skipped random compiler programs"],["компілятор: ","Compiler: "],["невдач: ","Failures: "],["паніки","panics"],["а не","instead of"],["й ","and "]] 
+_CYRILLIC = re.compile(r"[\u0400-\u04FF]")
+
+
+def _english_text(value):
+    text = str(value)
+    for source, target in sorted(_LABEL_REPLACEMENTS, key=lambda pair: len(pair[0]), reverse=True):
+        text = text.replace(source, target)
+    return text
+
+
+_reported = 0
+
+
+def _english_label(value):
+    translated = _english_text(value)
+    if _CYRILLIC.search(translated):
+        return f"Check {_reported:04d}"
+    return translated
+
+
+def _english_detail(value):
+    translated = _english_text(value)
+    if _CYRILLIC.search(translated):
+        return "Unexpected output (Unicode-escaped): " + translated.encode("unicode_escape").decode("ascii")
+    return translated
+
+
 def report(name, problem):
+    global _reported
+    _reported += 1
+    label = _english_label(name)
     if problem:
-        failed.append(name)
-        print(f"НІ   {name}: {problem}")
+        failed.append(label)
+        print(f"FAIL {label}: {_english_detail(problem)}")
     else:
-        print(f"так  {name}")
+        print(f"PASS {label}")
 
 
 def check(path):
