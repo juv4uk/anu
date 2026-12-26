@@ -1,0 +1,24 @@
+fn main() {
+    let lower: u32 = 3;
+    let upper: u32 = 8;
+    let mut checks: u32 = 0;
+    if lower < upper {
+        checks += 1;
+    }
+    if lower <= upper {
+        checks += 1;
+    }
+    if upper > lower {
+        checks += 1;
+    }
+    if upper >= lower {
+        checks += 1;
+    }
+    if upper < lower {
+        checks += 10;
+    }
+    if lower > upper {
+        checks += 10;
+    }
+    println!("{}", checks);
+}
