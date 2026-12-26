@@ -23,7 +23,7 @@ sys.path.insert(0, HERE)
 import compiler_fuzz  # noqa: E402
 import core  # noqa: E402
 import prove  # noqa: E402
-import counterexample  # noqa: E402
+import counterexample as counterexample_module  # noqa: E402
 from core_check import HINTS, Outside, Parser, advise, assemble, t  # noqa: E402
 
 # Очікуване в програмах записане українською; англійські повідомлення перевіряються окремо.
@@ -91,7 +91,7 @@ def counterexample():
         "      -- `known.args.z` = `9`",
     ])
     expected = ["dilyty, lib.rt:5 (nonzero_div-result): хибно, коли b = 0, a = 3"]
-    got = list(counterexample.lines(log))
+    got = list(counterexample_module.lines(log))
     report("контрприклад одним рядком", "" if got == expected else f"маємо {got}")
 
 

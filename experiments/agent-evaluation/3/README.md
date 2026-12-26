@@ -1,32 +1,29 @@
 <!-- SPDX-License-Identifier: LicenseRef-VOLNOSTI -->
 
-# Замір 3: складніша задача з фішками мови (2026-12-24)
+# Run 3: a harder task using language features (2026-12-24)
 
-Свіжий субагент дізнавався про мову лише з `core_check.py --opys`. Задача:
-найкоротший шлях у лабіринті до 100x100, з обов'язковими власним модулем із
-чергою, процедурним параметром, `&mut`, `assert!`, `read_stdin` і `write_stdout`.
+[Ukrainian version](README.uk.md)
 
-| Що | Вислід |
-|---|---|
-| Спроб до правильної програми | 1 |
-| Відмов перевірника й помилок компілятора | 0 |
-| Незалежний суддя ([judge.py](judge.py)) | 211 з 211 лабіринтів |
-| Наш перевірник (`09-perevirnyk.rt`) | прийнято |
-| Другий компілятор, Rattle | зібрав і дав правильну відповідь на прикладі 3x3 |
+A new subagent learned the language only from `core_check.py --opys`. The task was to find the shortest path through a maze up to 100×100, using a custom queue module, a procedure parameter, `&mut`, `assert!`, `read_stdin`, and `write_stdout`.
 
-Програма: [labirynt.rt](labirynt.rt), як її написав агент.
+| Measure | Result |
+|---|---:|
+| Attempts before a correct program | 1 |
+| Checker refusals and compiler errors | 0 |
+| Independent judge ([judge.py](judge.py)) | 211 of 211 mazes |
+| Our checker (`09-perevirnyk.rt`) | accepted |
+| Second compiler, Rattle | compiled and returned the correct answer for the 3×3 example |
 
-## Чого в описі бракувало (зі слів агента)
+Program: [labirynt.rt](labirynt.rt), exactly as written by the agent.
 
-- чи можна `const` і `pub const` у модулі й брати його довжиною масиву;
-- приклад модуля зі станом: `pub struct` із прихованими полями й конструктором;
-- чи зберігається порядок виводу між `println!` і `write_stdout`.
+## What the language description lacked, according to the agent
 
-З мови незручні: нема `break`, нема замикань (стан передається параметрами),
-масиви фіксованої довжини без узагальнень.
+- Whether `const` and `pub const` are allowed in a module and can be used as an array length.
+- An example of a stateful module: a `pub struct` with private fields and a constructor.
+- Whether output order is preserved between `println!` and `write_stdout`.
 
-## Межі
+The language also lacks `break` and closures, so state must be passed through parameters. Arrays have fixed lengths and no generics.
 
-Агент знає Rust, тож замір не показує, що опису досить тому, хто Rust не знає.
-Помилок не було, тож про користь повідомлень про помилки він не каже нічого:
-для цього треба давати програми з помилками.
+## Limitations
+
+The agent already knows Rust, so this measurement does not show that the description is sufficient for someone who does not know Rust. No checker or compiler errors occurred, so this run says nothing about the usefulness of error messages. Testing that would require giving the agent programs with errors.
