@@ -6,6 +6,12 @@ pub mod cli_system {
     use std::process::{self, Command, Stdio};
     use std::time::{SystemTime, UNIX_EPOCH};
 
+    const MAX_SOURCE_BYTES: usize = 262144;
+
+    pub fn source_is_supported(length: usize) -> bool {
+        length <= MAX_SOURCE_BYTES
+    }
+
     pub fn argument(index: usize, output: &mut [u8; 4096]) -> usize {
         let Some(value) = std::env::args().skip(index + 1).next() else {
             return 0;
@@ -123,7 +129,9 @@ pub mod cli_system {
                 return false;
             }
         };
-        if !super::cli_source_is_supported(source.len()) {
+        let anu_supports_source = super::cli_source_is_supported(source.len());
+        let rust_supports_source = source_is_supported(source.len());
+        if !anu_supports_source || !rust_supports_source {
             super::cli_write_source_size_error(write_stderr_byte);
             return false;
         }

@@ -51,6 +51,12 @@ mod tests {
     }
 
     #[test]
+    fn rust_host_enforces_source_size_limit() {
+        assert!(compiler::cli::cli_system::source_is_supported(262144));
+        assert!(!compiler::cli::cli_system::source_is_supported(262145));
+    }
+
+    #[test]
     fn anu_cli_validates_linux_elf_headers() {
         assert!(compiler::cli::cli_output_is_elf(4, 127, b'E', b'L', b'F'));
         assert!(!compiler::cli::cli_output_is_elf(3, 127, b'E', b'L', b'F'));
