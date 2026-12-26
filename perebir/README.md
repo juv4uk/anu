@@ -10,11 +10,11 @@
 ## Запустити
 
 ```powershell
-python anu/anu.py anu/perebir/korin-d24.anu
+python anu.py perebir/korin-d24.anu
 ```
 
 ```powershell
-python anu/perebir/proba.py
+python perebir/proba.py
 ```
 
 Друга команда запускає всі три програми, а тоді навмисне псує кожну й

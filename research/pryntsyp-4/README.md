@@ -1,6 +1,6 @@
 # Четвертий принцип: чи зручно агентові писати програми на Anu
 
-Дослід 26.12.2026 на собі: агент узяв лише `python anu/anu.py help` і написав
+Дослід 26.12.2026 на собі: агент узяв лише `python anu.py help` і написав
 чотири нові програми, яких немає серед прикладів. Джерела й документацію
 репозиторію для цього не відкривав.
 
@@ -47,7 +47,7 @@
 ## Запуск
 
 ```powershell
-python anu/anu.py check anu/research/pryntsyp-4/p1-sum-max.anu
+python anu/anu.py check research/pryntsyp-4/p1-sum-max.anu
 "10 2 33 7" | python anu/anu.py anu/research/pryntsyp-4/p1-sum-max.anu
 "5 10 20 30 40 50 30" | python anu/anu.py anu/research/pryntsyp-4/p2-bsearch.anu
 "hi there wonderful ok" | python anu/anu.py anu/research/pryntsyp-4/p3-longest.anu

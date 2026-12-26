@@ -44,7 +44,7 @@ For source and project files:
 - Keep the language syntax itself separate from the repository's communication language. Do not change Anu keywords, syntax, or source alphabet unless the owner explicitly approves that language-design change.
 - Ukrainian text is allowed in Ukrainian documentation counterparts (`.uk.md`) and in deliberate test fixtures whose purpose is to test Unicode, localization, or Ukrainian text. Such fixture content must not become an accidental source-comment or filename convention.
 
-This policy applies repository-wide to first-party maintained files, including files under ``, `docs/`, `tests/`, `.github/`, scripts, examples, and build configuration. Third-party vendored material, upstream submodules, generated snapshots, binary fixtures, and historical records are not to be rewritten blindly; preserve provenance and handle any necessary migration explicitly.
+This policy applies to maintained Anu files at the repository root and to Anu's `docs/`, `.github/`, scripts, examples, tests, and build configuration. The former CML project is isolated under `cml/` as a separate archive; its preserved source tree and historical workflows are not part of Anu's active source or CI. Third-party vendored material, upstream submodules, generated snapshots, binary fixtures, and historical records must not be rewritten blindly; preserve provenance and handle any necessary migration explicitly.
 
 See [the Ukrainian version](docs/LANGUAGE-POLICY.uk.md). Repository-wide cleanup is tracked in [ANU-7](https://github.com/juv4uk/issues/759).
 

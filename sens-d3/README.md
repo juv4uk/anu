@@ -6,7 +6,7 @@
 таблиць SENS: вхід береться з ратифікованого запису під час запуску.
 
 ```powershell
-python C:/Users/juv4u/Documents/GitHub/cml/anu/sens-d3/zvirka.py
+python sens-d3/zvirka.py .sens
 ```
 
 **Результат:** 28 рядків із 28 збіглися з оригіналом з першого запуску, на

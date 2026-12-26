@@ -6,7 +6,7 @@
 числа. Нічого не ратифікує.
 
 ```powershell
-python C:/Users/juv4u/Documents/GitHub/cml/anu/sens-placer/zvirka.py
+python sens-placer/zvirka.py .sens
 ```
 
 **Результат:** 3961 код із 3961 збігся з оригіналом на `rustc`. Сама розстановка:
