@@ -27,7 +27,16 @@ ALLOWED_PATHS = {
     "tests/fixtures/приклад.lisp": "Ukrainian source fixture; owner: Anu project owner.",
     "tests/fixtures/програма.lisp": "Ukrainian source fixture; owner: Anu project owner.",
 }
-EXCLUDED_PARTS = {".git", "build", "dist", "target", "vendor", "third_party", "external", "generated"}
+EXCLUDED_PATH_REASONS = {
+    ".git": "Git metadata is not maintained source; owner: Git tooling.",
+    "build": "Build output is generated; owner: project build process.",
+    "dist": "Distribution output is generated; owner: release process.",
+    "target": "Compiler output is generated; owner: Cargo.",
+    "vendor": "Vendored code keeps upstream provenance; owner: upstream maintainers.",
+    "third_party": "Third-party code keeps its own rules and provenance; owner: upstream maintainers.",
+    "external": "External submodule content is governed by its upstream repository; owner: upstream maintainers.",
+    "generated": "Generated files are checked through their source inputs; owner: source generator.",
+}
 CORE_DOCS = ("README.md", "AGENTS.md", "docs/LANGUAGE-POLICY.md")
 
 PYTHON = {".py"}
@@ -39,7 +48,7 @@ EBNF = {".ebnf"}
 
 
 def excluded(path: str) -> bool:
-    return any(part in EXCLUDED_PARTS for part in Path(path).parts)
+    return any(part in EXCLUDED_PATH_REASONS for part in Path(path).parts)
 
 
 def path_error(path: str) -> str | None:
@@ -268,6 +277,7 @@ def check_pair(path: str) -> list[str]:
 def self_test() -> None:
     assert path_error("anu/новий.ану")
     assert path_error("anu/chytach/new.py")
+    assert path_error("anu/MEZHI.md")
     assert path_error("tests/fixtures/знання.lisp") is None
     py = 'value = "# data"\n# Український коментар\n'
     assert len(python_comments(py)) == 1
@@ -275,6 +285,7 @@ def self_test() -> None:
     assert len(c_style_comments(rust)) == 1
     lisp = '(print "; data") ; real comment\n'
     assert len(semicolon_comments(lisp)) == 1
+    assert sibling_link_exists("[Ukrainian version](README.uk.md)", "README.uk.md")
 
 
 def git(*args: str) -> str:
