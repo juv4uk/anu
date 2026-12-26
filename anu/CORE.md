@@ -1,5 +1,18 @@
 # Anu: мале ядро за принципами Вірта
 
+## Project documentation language
+
+English is the primary language for Anu's project documentation and AI-agent work. The English description of the language is [ZVIT.en.md](ZVIT.en.md); its Ukrainian counterpart is [ZVIT.md](ZVIT.md). New or substantially revised technical documentation and tasks must put English first and provide Ukrainian second.
+
+This communication policy does not define or change Anu's programming-language syntax or alphabet. In particular, it is not permission to transliterate Ukrainian or to introduce Latinized Anu syntax. Such changes require the owner's explicit decision. See [the repository language policy](../docs/LANGUAGE-POLICY.md).
+
+## Мова документації
+
+Англійська — основна мова документації Anu та роботи ШІ-агентів. Англійський опис мови: [ZVIT.en.md](ZVIT.en.md); український відповідник: [ZVIT.md](ZVIT.md). Нові й суттєво оновлені технічні документи та задачі мають спочатку містити англійський текст, а потім український.
+
+Це правило спілкування не визначає й не змінює синтаксис або абетку мови програмування Anu. Воно не дозволяє транслітерувати українську чи вводити латинізований синтаксис Anu. Такі зміни можливі лише за прямим рішенням власника. Докладніше: [мовне правило репозиторію](../docs/LANGUAGE-POLICY.md).
+
+
 Назва - санскритське अणु, найменше, атом (і «А ну!»). Команда - `anu.py`.
 
 Підмножина мови Rust, яку визначають звіт і граматика, а не компілятор
