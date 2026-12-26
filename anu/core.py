@@ -251,8 +251,8 @@ def main():
         if not binary:
             # рядки модулів називаємо їхнім файлом
             print(compact(found, os.path.basename(program), source, place) or re.sub(r"main\.r[st]:(\d+)", lambda m: place(int(m[1])).replace(t(", рядок ", ", line "), ":").replace(t("рядок ", "line "), t("рядок:", "line:")), short(message)), file=sys.stderr)
-            if advise(message):
-                print(t("порада: ", "advice: ") + advise(message), file=sys.stderr)
+            if advise(message, source):
+                print(t("порада: ", "advice: ") + advise(message, source), file=sys.stderr)
             sys.exit(2)
         if only_check:
             print("ok")

@@ -289,9 +289,10 @@ def advice():
     """Кожна типова помилка компілятора дає пораду, однакову для обох."""
     for path in sorted(glob.glob(os.path.join(HERE, "core", "errors", "*.anu"))):
         wanted = marks(read(path), "порада")
+        source = assemble(path)[0]
         with tempfile.TemporaryDirectory() as folder:
-            binary, message = core.build(assemble(path)[0], folder)
-        said = advise(message)
+            binary, message = core.build(source, folder)
+        said = advise(message, source)
         good = not binary and wanted and wanted[0] == said
         report("порада " + rel(path), "" if good else f"чекали {wanted}, а маємо {said!r}: {message.strip()[:150]!r}")
 
