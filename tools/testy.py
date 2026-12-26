@@ -1093,7 +1093,7 @@ def self_hosting(compiler, source, folder):
     with open(checker, "wb") as output:
         output.write(checker_built.stdout)
     os.chmod(checker, 0o755)
-    checker_script = os.path.join(HERE, "zvirka.py")
+    checker_script = os.path.join(HERE, "verify.py")
     if runner:
         checker = "/mnt/" + checker[0].lower() + checker[2:].replace("\\", "/")
         checker_script = "/mnt/" + checker_script[0].lower() + checker_script[2:].replace("\\", "/")
@@ -1452,7 +1452,7 @@ def self_checker():
             report("перевірник ядром", "не компілюється: " + message.strip()[:300])
             return
         hints(binary)
-        done = run([sys.executable, os.path.join(HERE, "zvirka.py"), binary, "3000", os.environ.get("SEED", "2026")])
+        done = run([sys.executable, os.path.join(HERE, "verify.py"), binary, "3000", os.environ.get("SEED", "2026")])
         print(done.stdout.decode("utf-8", "replace").rstrip())
         report("перевірник ядром збігається з еталоном", "" if done.returncode == 0 else done.stderr.decode()[-300:])
 
