@@ -1,0 +1,669 @@
+# Report of the Anu language
+
+Anu is a subset of Rust: every core program is a Rust program. The
+form is defined by `hramatyka.ebnf` (shown below), the meaning by this report.
+
+## 1. Program
+
+A program consists of constants, structs, functions, modules and `use`.
+Execution starts at `fn main()` without parameters. Comments: `//` and `/* */`.
+
+A name is a letter or `_`, then letters, digits, `_`. Rust keywords are not
+names. Numbers are decimal only; `_` may separate digits: `1_000`. There is no
+`0x..` in the core.
+
+## 2. Types
+
+| Type | Values |
+|---|---|
+| `i8 i16 i32 i64 isize` | signed integers |
+| `u8 u16 u32 u64 usize` | unsigned integers |
+| `bool` | `true`, `false` |
+| `[T; N]` | N values of type T; N is known at compile time |
+| struct name | the fields of the struct |
+| `&T`, `&mut T` | borrow: read; read and change |
+| `fn(A, B) -> R` | a function as a value |
+
+Other widths, 1 to 63 bits, come from a module: `mod bits_u12;`, `mod bits_i1;`.
+The type `u12` is stored in a `u16`, and a value outside its range stops the
+program; the operations are `u12_add`, `u12_sub`, `u12_mul`, `u12_div`,
+`u12_rem`, while `u12_new` and `u12_get` create and read (see example
+13-narrow-types.anu).
+
+A packed array is `mod packed_u12x8;`: 8 numbers of 12 bits in 12 bytes, with
+`u12x8_new`, `u12x8_get`, `u12x8_set` (see example 14-packed-array.anu). It saves
+memory, and each operation costs more than with an ordinary array.
+
+Prefer to write the type of a number: `5u32`, `let x: u64 = 5;`.
+
+`b'a'` is one ASCII character as a `u8` number (`b'\n'`, `b'\''`, `b'\x41'`).
+Write `c == b'('`, not `c == 40`. There is no character type. Escapes in `b'x'`:
+`\n \t \r \0 \\ \' \" \x41`.
+
+A number without a suffix takes its type from the declaration or from the other
+side of the operator; if nothing fixes it, it is `i32`. Different number types
+do not mix in one operation: convert first.
+
+`b"abc"` is a `&[u8; 3]`: element `b"abc"[1]`, a copy of the array `*b"abc"`.
+Arrays of `bool` and arrays of arrays are copied too. An array may be a struct field.
+
+## 3. Values and borrows
+
+`let` names a value; only `let mut` may be changed. A second `let` with the same
+name makes a new value.
+
+Numbers, `bool` and arrays of numbers are copied: changing the copy does not
+change the original. A fresh array of zeros: `[0u8; 262144]`.
+
+A struct without `Copy` is moved: the old name can no longer be used. With
+`#[derive(Clone, Copy)]` the struct is copied.
+
+`&mut x` lets a function change `x`. A field or element through a borrow is
+written without `*`: `s.v`, `a[i]`. While a value is borrowed as `&mut` in a
+call, it cannot be read in another argument: instead of `f(&mut s, s.a)` write
+`let x = s.a;` first. A parameter `s: &mut S` may be passed on (`f(s)`) and stays
+usable after the call. While a mutable borrow exists there can be no other borrow
+of the same value; a violation is rejected at compile time.
+
+## 4. Operators
+
+From weakest: `||`; `&&`; comparisons `== != < > <= >=` (no chains); `+ -`;
+`* / %`; unary `- ! * & &mut`. `||` and `&&` do not evaluate the right side when
+the answer is already known. Integer division drops the fraction toward zero:
+`-7 / 2 == -3`, `-7 % 2 == -1`.
+
+Overflow, division by zero and an index out of bounds **stop the program** with
+an explanation. Nothing is silently replaced. The same for `-x` and `x / -1` on
+the smallest signed number. A number that does not fit its type, and overflow in
+a `const`, do not compile.
+
+`anu` and `compiler.anu` guarantee this. Plain `rustc -O` does not check overflow: it
+needs `-C overflow-checks=on`.
+
+The stack is limited (`ulimit -s`, usually 8 MiB). Too deep recursion or too big
+a local array stops the program ("stack exhausted"); it does not corrupt memory.
+
+## 5. Converting numbers
+
+`T::from(x)`: only into a type that holds every value of `x`.
+
+| from | to |
+|---|---|
+| `u8` | `u16 u32 u64 usize i16 i32 i64 isize` |
+| `u16` | `u32 u64 usize i32 i64` |
+| `u32` | `u64 i64` |
+| `i8 i16` | wider signed, also `isize` |
+| `i32` | `i64` |
+| `bool` | number types (`false` is 0, `true` is 1) |
+
+`u32` to `usize` and `usize` to `u64` do not convert with `from` (for `u32` and
+`usize` there are functions in `system`, section 8). Narrowing and sign change are
+rejected. There is no `as` in the core, because it silently truncates:
+`300 as u8` gives 44.
+
+## 6. Statements
+
+- `let [mut] x [: T] = e;`
+- `x = e;`, `x += e;`, `x -= e;` - into a variable, field, array element or `*x`.
+- `f(a, b);` - a call.
+- `if cond { } else if cond { } else { }`
+- `while cond { }` - the only loop.
+- `return e;` - the only way to return a value; `return;` leaves a function
+  without `->`. A function with `->` that can end without `return` does not compile.
+- `assert!(cond);` - the condition must be true here. If not, the program stops
+  ("assertion failed"). Write at the start of a function what it requires, and
+  before `return` what it promises. Rattle can prove such an assertion before the
+  program runs.
+- `println!("text {x} {}", e);` - prints a line; it always ends it with a newline.
+  Braces in the text are written `{{` and `}}`; values go where `{}` or `{name}`
+  are. Numbers and `bool` can be printed; a byte prints as a number. Text made of
+  bytes is printed by `write_stdout` (section 8).
+
+`if` is a statement, not an expression. A struct literal cannot be written in a
+condition. Recursion is allowed.
+
+The place of `assert!` matters: at the start of a function it is a requirement on
+the caller, before the last `return name;` it is a promise to the caller
+(`assert!(r > 0); return r;`).
+
+A function should require everything it needs to be safe on its own, not only
+with today's caller. Every index `i` into `[T; N]` needs `i < N`, and when `i` is
+a struct field, the requirement is about that field:
+
+```rust
+pub fn pop(s: &mut Stack) -> u8 {
+    assert!(s.len > 0 && s.len <= CAPACITY);   // without the second part items[s.len] is unguarded
+    s.len -= 1;
+    return s.items[s.len];
+}
+```
+
+## 7. Modules
+
+`mod m { pub fn f() {} }` hides everything not marked `pub`. `use m::f;` makes a
+name available. Every name used must be declared in the same file.
+
+A module may hold `const` and `pub const`, and a `const` may be an array length.
+`pub struct S { a: u32 }` shows the type but hides the field `a`: give a `pub fn`
+that builds the struct (see example 12-module-state.anu).
+
+`mod numbers;` at the start of a line adds the file `numbers.anu` from the
+program's folder or from `lib/`. Then `use numbers::number;`. Only `pub` names are
+visible. A module from a file does not add other files and does not use `system`.
+
+## 8. Input and output
+
+`use system::read_stdin;` - `read_stdin(&mut buf)`, where `buf: [u8; 262144]`,
+reads all input and returns the number of bytes (`usize`). Bigger input stops the
+program. The module is added automatically; do not declare it. There are no
+characters or strings as values: compare bytes with `b'x'` or take a byte string
+`b"..."` (its value is a `[u8; N]` behind `*`).
+
+`use system::write_stdout;` - `write_stdout(&buf, n)` prints the first `n` bytes
+of `buf: [u8; 262144]` as they are, with no newline; `n` above 262144 stops the
+program. Print text with it: put the bytes into an array and pass it. A newline is
+the byte `b'\n'`. Output of `println!` and `write_stdout` appears in the order of
+the calls.
+
+`use system::usize_from_u32;` and `use system::u32_from_usize;` convert between
+`u32` and `usize`. The first always works; the second stops the program if the
+number does not fit. So big tables are kept in `u32` and indexed with `usize`.
+
+## 9. Not yet defined
+
+The order in which arguments are evaluated, and the exact recursion depth the
+stack holds. What the compiler does on examples is evidence, not proof.
+
+## 10. What a clean run means
+
+Checked before the run: the form of the program, names and `main` (the form
+checker); types and borrows (the compiler). Checked during the run: indexes,
+overflow, division by zero and `assert!`, only for the values of that run.
+
+Not checked: that the result is the one you wanted, and that the program ends (a
+loop that never ends is not stopped). A passing `assert!` is not a proof; a proof
+is a separate step (Rattle, Linux). It covers the procedures, not `main`: the
+calls that `main` makes are not proven.
+
+Trusted, not proven: the form checker and the compiler. Test with inputs at the
+limits and compare the output with an answer you got another way.
+
+## Grammar
+
+(* "x" - a sign or word; NAME NUMBER STRING BYTE BYTES - kinds of token; [x] optional;
+   {x} zero or more; | or (the first that fits); ~x no struct literal here; +x allowed again;
+   def - declares a name; ref - uses a name that must be declared in the file. *)
+
+program  = {item} .
+item     = derive ["pub"] struct | ["pub"] (const | struct | function | module)
+         | "use" ref {"::" ref} ";" .
+derive   = "#" "[" "derive" "(" trait {"," trait} ")" "]" .
+trait    = "Clone" | "Copy" .
+const    = "const" def ":" type "=" expr ";" .
+struct   = "struct" def "{" [field {"," field} [","]] "}" .
+field    = ["pub"] NAME ":" type .
+function = "fn" def "(" [param {"," param} [","]] ")" ["->" type] block .
+param    = def ":" type .
+module   = "mod" def "{" {item} "}" .
+
+type     = "&" ["mut"] type | "[" type ";" expr "]"
+         | "fn" "(" [type {"," type} [","]] ")" ["->" type]
+         | int | "bool" | ref .
+int      = "i8" | "i16" | "i32" | "i64" | "isize" | "u8" | "u16" | "u32" | "u64" | "usize" .
+
+block    = "{" {stmt} "}" .
+stmt     = "let" ["mut"] def [":" type] "=" expr ";"
+         | "while" ~expr block
+         | if
+         | "return" [expr] ";"
+         | "println" "!" "(" STRING {"," expr} ")" ";"
+         | "assert" "!" "(" +expr ")" ";"
+         | call ";"
+         | place assign expr ";" .
+if       = "if" ~expr block ["else" (if | block)] .
+place    = ["*"] ref {"." NAME | "[" +expr "]"} .
+assign   = "=" | "+=" | "-=" .
+
+expr     = and {"||" and} .
+and      = cmp {"&&" cmp} .
+cmp      = sum [("==" | "!=" | "<" | ">" | "<=" | ">=") sum] .
+sum      = term {("+" | "-") term} .
+term     = unary {("*" | "/" | "%") unary} .
+unary    = ("-" | "!" | "*") unary | "&" ["mut"] unary | postfix .
+postfix  = primary {"." NAME | "[" +expr "]"} .
+primary  = NUMBER | BYTE | BYTES | "true" | "false"
+         | int "::" "from" "(" +expr ")"
+         | "(" +expr ")"
+         | "[" +expr (";" +expr "]" | {"," +expr} [","] "]")
+         | call | record | path .
+call     = path "(" [+expr {"," +expr} [","]] ")" .
+record   = path "{" [init {"," init} [","]] "}" .
+init     = NAME ":" +expr .
+path     = ref {"::" ref} .
+def      = NAME .
+ref      = NAME .
+
+## What is missing and what to write instead
+
+- *=: write x = x * y;
+- /=: write x = x / y;
+- %=: write x = x % y;
+- ': a single character is b'x' (ASCII only); there are no string values
+- Drop: do not write Drop; #[derive(Clone, Copy)] or nothing is enough
+- as: write u64::from(x): widening only, no narrowing
+- for: write while with a counter
+- loop: write while with a condition
+- break: use a bool flag and test it in the while condition
+- continue: wrap the rest of the loop body in if
+- match: write if / else if / else
+- enum: use constants: const NAME: u8 = 1;
+- impl: write plain functions: fn f(x: &mut T)
+- trait: the only generic form is a function parameter: f: fn(u32) -> u32
+- unsafe: there is no unsafe in the core
+- async: there is no async in the core
+- static: write const
+- type: there are no type aliases; write the full type
+- macro_rules: there are no user macros; write a function
+- ensures: write assert!(condition); at the start of the function or before return
+- requires: write assert!(condition); at the start of the function or before return
+- !: the only macros are println! and assert!(condition);
+- |: there are no closures or bit operations; declare a separate fn
+
+## How to run
+
+python anu.py check program.anu   - check only (prints ok); does not read standard input.
+python anu.py program.anu   - check, build, run; input comes from standard input.
+python anu.py build program.anu [file]   - build with our own compiler compiler.anu for Linux x86-64; not the whole language.
+Exit codes: 0 ok, 1 outside core, 2 compiler error, anything else - stopped while running.
+A refusal "outside core, line N: column M: ..." comes from the form checker; other errors (types, borrows) come from the compiler.
+
+## Compiler errors and how to write it correctly
+
+- changing an immutable variable: to change it, declare: let mut x = ...;
+- a function does not always return a value: every path must end with return: add return after the if or while
+- array indexed by something other than usize: an array index has type usize: let i = 0usize;
+- reading while borrowed as &mut: save the value first: let x = s.a; then f(&mut s, x);
+- two &mut borrows at once: put the result in its own variable first: let x = g(&s); then f(&mut s, x);
+- &mut borrow of an immutable variable: to borrow as &mut, declare: let mut x = ...;
+- use of a moved value: the value was already passed on; pass &x or add #[derive(Clone, Copy)] before the struct
+- narrowing or sign change through from: from only widens; between u32 and usize: system::usize_from_u32 and system::u32_from_usize
+- a number does not fit its type: use a wider type
+- wrong number of arguments: pass as many arguments as fn has parameters
+- missing struct fields: set every field: S { a: 1, b: 2 }
+- unknown field: the struct has no such field: check the name
+- a private field: the field is private on purpose: create and read the value with the module's functions, do not add pub
+- private name from a module: add pub to what you take from the module
+- printing an array or struct: println! prints only numbers and bool; print text with system::write_stdout(&buf, n), where buf: [u8; 262144]
+- types do not match: the types differ and nothing converts by itself; between numbers only widen: u64::from(x)
+
+## Library (use it: mod name; use name::item;)
+
+#### numbers.anu
+
+// Numbers from input. Takes the next non-negative integer from buf[at..n] and moves at past it.
+// Stops the program if there are no more numbers.
+pub fn number(input_data: &[u8; 262144], n: usize, de: &mut usize) -> usize {
+    while *de < n && (input_data[*de] < b'0' || input_data[*de] > b'9') {
+        *de += 1;
+    }
+    assert!(*de < n);
+    let mut x = 0usize;
+    while *de < n && input_data[*de] >= b'0' && input_data[*de] <= b'9' {
+        x = x * 10 + usize::from(input_data[*de] - b'0');
+        *de += 1;
+    }
+    return x;
+}
+
+## Examples (every one works)
+
+### 01-variables.anu
+
+const BOUND: u32 = 10;
+fn main() {
+    let a: u32 = 3;
+    let mut b = a;
+    b += BOUND;
+    let yes: bool = b > a;
+    // convert only into a wider type
+    let wide = u64::from(a) + 5000000000;
+    println!("{b} {yes} {wide}");
+}
+// output: 13 true 5000000003
+
+### 02-procedures.anu
+
+fn square(x: u64) -> u64 {
+    return x * x;
+}
+fn increment(x: &mut u64) {
+    *x += 1;
+}
+fn main() {
+    let mut n = square(7);
+    increment(&mut n);
+    println!("{n}");
+}
+// output: 50
+
+### 03-control.anu
+
+fn main() {
+    let mut sum = 0u32;
+    let mut i = 0u32;
+    while i < 10 {
+        if i % 2 == 0 {
+            sum += i;
+        } else if i == 7 {
+            sum += 100;
+        }
+        i += 1;
+    }
+    let mut n = 0u32;
+    while n < 5 {
+        n += 1;
+    }
+    println!("{sum} {n}");
+}
+// output: 120 5
+
+### 04-structs.anu
+
+#[derive(Clone, Copy)]
+struct Point {
+    x: i64,
+    y: i64,
+}
+fn shift(t: &mut Point, dx: i64) {
+    t.x += dx;
+}
+fn main() {
+    let mut t = Point { x: 1, y: 2 };
+    shift(&mut t, 5);
+    println!("{} {}", t.x, t.y);
+}
+// output: 6 2
+
+### 05-arrays.anu
+
+fn sum(a: &[u32; 4]) -> u32 {
+    let mut s = 0;
+    let mut i = 0usize;
+    while i < 4 {
+        s += a[i];
+        i += 1;
+    }
+    return s;
+}
+fn main() {
+    let mut a = [0u32; 4];
+    a[2] = 40;
+    a[0] = 2;
+    println!("{}", sum(&a));
+}
+// output: 42
+
+### 06-modules.anu
+
+mod geometry {
+    pub fn area(a: u32, b: u32) -> u32 {
+        return a * b;
+    }
+}
+use geometry::area;
+fn main() {
+    println!("{}", area(6, 7));
+}
+// output: 42
+
+### 07-fn-parameter.anu
+
+fn double(x: u32) -> u32 {
+    return x * 2;
+}
+fn apply(f: fn(u32) -> u32, x: u32) -> u32 {
+    return f(x);
+}
+fn main() {
+    println!("{}", apply(double, 21));
+}
+// output: 42
+
+### 08-reader.anu
+
+// The first piece of the checker, written in the core itself: reads a program and checks brackets.
+use system::read_stdin;
+
+fn opening(c: u8) -> bool {
+    return c == b'(' || c == b'[' || c == b'{';
+}
+
+fn couple(opened: u8, closed: u8) -> bool {
+    return (opened == b'(' && closed == b')') || (opened == b'[' && closed == b']')
+        || (opened == b'{' && closed == b'}');
+}
+
+fn main() {
+    let mut text = [0u8; 262144];
+    let n = read_stdin(&mut text);
+    let mut stack = [0u8; 256];
+    let mut depth = 0usize;
+    let mut line = 1u32;
+    // the open quote of a string or byte literal, or 0
+    let mut quotes = 0u8;
+    let mut in_comment = false;
+    let mut i = 0usize;
+    while i < n {
+        let c = text[i];
+        if c == b'\n' {
+            line += 1;
+            in_comment = false;
+        } else if in_comment {
+        } else if quotes != 0 {
+            if c == b'\\' {
+                i += 1;
+            } else if c == quotes {
+                quotes = 0;
+            }
+        } else if c == b'"' || c == b'\'' {
+            quotes = c;
+        } else if c == b'/' && i + 1 < n && text[i + 1] == b'/' {
+            in_comment = true;
+        } else if opening(c) {
+            stack[depth] = c;
+            depth += 1;
+        } else if c == b')' || c == b']' || c == b'}' {
+            if depth == 0 || !couple(stack[depth - 1], c) {
+                println!("extra bracket, line {line}");
+                return;
+            }
+            depth -= 1;
+        }
+        i += 1;
+    }
+    if depth > 0 {
+        println!("unclosed brackets: {depth}");
+    } else {
+        println!("brackets are balanced, lines: {}", line - 1);
+    }
+}
+
+### 10-stack-and-numbers.anu
+
+// Typical: numbers from input and a stack (a struct with an array)
+use system::read_stdin;
+
+struct Stack {
+    data: [u64; 64],
+    height: usize,
+}
+
+fn put(s: &mut Stack, x: u64) {
+    s.data[s.height] = x;
+    s.height += 1;
+}
+
+fn take(s: &mut Stack) -> u64 {
+    s.height -= 1;
+    return s.data[s.height];
+}
+
+fn main() {
+    let mut input_data = [0u8; 262144];
+    let n = read_stdin(&mut input_data);
+    let mut s = Stack { data: [0u64; 64], height: 0 };
+    let mut number = 0u64;
+    let mut found = false;
+    let mut i = 0usize;
+    while i <= n {
+        if i < n && input_data[i] >= b'0' && input_data[i] <= b'9' {
+            number = number * 10 + u64::from(input_data[i] - b'0');
+            found = true;
+        } else if found {
+            put(&mut s, number);
+            number = 0;
+            found = false;
+        }
+        i += 1;
+    }
+    while s.height > 0 {
+        println!("{}", take(&mut s));
+    }
+}
+// input: 3 10 7
+// output: 7
+// output: 10
+// output: 3
+
+### 11-counter.anu
+
+// Counts lines, words and bytes of the input
+// input: one two  three
+// output: lines: 1, words: 3, bytes: 14
+use system::read_stdin;
+
+fn is_space(c: u8) -> bool {
+    return c == b' ' || c == b'\n' || c == b'\t' || c == b'\r';
+}
+
+fn main() {
+    let mut text = [0u8; 262144];
+    let n = read_stdin(&mut text);
+    let mut lines = 0usize;
+    let mut words = 0usize;
+    let mut in_word = false;
+    let mut i = 0usize;
+    while i < n {
+        let c = text[i];
+        if c == b'\n' {
+            lines += 1;
+        }
+        if is_space(c) {
+            in_word = false;
+        } else if !in_word {
+            in_word = true;
+            words += 1;
+        }
+        i += 1;
+    }
+    // a last line without a newline is a line too
+    if n > 0 && text[n - 1] != b'\n' {
+        lines += 1;
+    }
+    println!("lines: {lines}, words: {words}, bytes: {n}");
+}
+
+### 12-module-state.anu
+
+// A module that owns its data: private fields, pub constant, constructor, &mut
+// output: cab
+use system::write_stdout;
+
+mod stack {
+    pub const CAPACITY: usize = 8;
+
+    // The fields are not pub: only this module can touch them.
+    pub struct Stack {
+        items: [u8; CAPACITY],
+        len: usize,
+    }
+
+    pub fn empty() -> Stack {
+        return Stack { items: [0u8; CAPACITY], len: 0 };
+    }
+
+    pub fn push(s: &mut Stack, x: u8) {
+        assert!(s.len < CAPACITY);
+        s.items[s.len] = x;
+        s.len += 1;
+    }
+
+    pub fn pop(s: &mut Stack) -> u8 {
+        assert!(s.len > 0 && s.len <= CAPACITY);
+        s.len -= 1;
+        return s.items[s.len];
+    }
+}
+
+use stack::Stack;
+use stack::empty;
+use stack::push;
+use stack::pop;
+
+fn main() {
+    let mut s = empty();
+    push(&mut s, b'b');
+    push(&mut s, b'a');
+    push(&mut s, b'c');
+    let mut buf = [0u8; 262144];
+    let mut n = 0usize;
+    while n < 3 {
+        buf[n] = pop(&mut s);
+        n += 1;
+    }
+    buf[n] = b'\n';
+    // write_stdout prints the first n + 1 bytes of buf as they are
+    write_stdout(&buf, n + 1);
+}
+
+### 13-narrow-types.anu
+
+// Numbers of any width, 1..63 bits: mod bits_uN; or mod bits_iN; (8, 16, 32 are built in)
+// output: 4095
+// output: -1
+mod bits_u12;
+mod bits_i1;
+
+use bits_u12::u12;
+use bits_u12::u12_new;
+use bits_u12::u12_add;
+use bits_u12::u12_get;
+use bits_i1::i1_new;
+use bits_i1::i1_get;
+
+fn main() {
+    let a: u12 = u12_new(4000u16);
+    // also u12_sub, u12_mul, u12_div, u12_rem; a result outside 0..4095 stops the program
+    let c = u12_add(a, u12_new(95u16));
+    println!("{}", u12_get(c));
+    println!("{}", i1_get(i1_new(-1i8)));
+}
+
+### 14-packed-array.anu
+
+// Packed array: mod packed_uNxM; - M numbers of N bits each, here 8 * 12 bits in 12 bytes
+// output: 4095 7
+mod packed_u12x8;
+
+use packed_u12x8::u12x8;
+use packed_u12x8::u12x8_new;
+use packed_u12x8::u12x8_get;
+use packed_u12x8::u12x8_set;
+
+fn main() {
+    let mut p: u12x8 = u12x8_new();
+    // set stops the program if the index or the value is out of range
+    u12x8_set(&mut p, 0usize, 4095u16);
+    u12x8_set(&mut p, 1usize, 7u16);
+    println!("{} {}", u12x8_get(&p, 0usize), u12x8_get(&p, 1usize));
+}
