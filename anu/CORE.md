@@ -1,4 +1,4 @@
-# Anu: мале ядро за принципами Вірта
+# Anu: Wirth-style small core / Мале ядро за принципами Вірта
 
 ## Project documentation language
 
