@@ -26,28 +26,32 @@ fn main() {
 }
 
 fn cli(args: &[String]) -> i32 {
-    match args.first().map(String::as_str) {
-        Some("help") | Some("--help") | Some("-h") | None => {
-            print_help();
+    let mut name = [0u8; 8];
+    let length = if let Some(first) = args.first() {
+        for (slot, byte) in name.iter_mut().zip(first.as_bytes()) {
+            *slot = *byte;
+        }
+        first.len()
+    } else {
+        0
+    };
+    match compiler::cli_action(&name, length, args.len()) {
+        0 => {
+            compiler::cli_usage();
             0
         }
-        Some("check") if args.len() == 2 => check(Path::new(&args[1])),
-        Some("build") if args.len() == 3 => build(Path::new(&args[1]), Path::new(&args[2])),
-        Some("run") if args.len() == 2 => run(Path::new(&args[1])),
-        Some(command) if command == "check" || command == "build" || command == "run" => {
+        1 => check(Path::new(&args[1])),
+        2 => build(Path::new(&args[1]), Path::new(&args[2])),
+        3 => run(Path::new(&args[1])),
+        4 => {
             eprintln!("invalid arguments; run `anu help` for usage");
             2
         }
-        Some(_) if args.len() == 1 => run(Path::new(&args[0])),
-        Some(_) => {
+        _ => {
             eprintln!("unknown command; run `anu help` for usage");
             2
         }
     }
-}
-
-fn print_help() {
-    println!("Anu self-hosted compiler\n\nUsage:\n  anu help\n  anu check <source.anu>\n  anu build <source.anu> <output>\n  anu run <source.anu>\n  anu <source.anu>\n\nThe compiler currently supports its documented integer core. Unsupported forms, including default rational values, are refused.");
 }
 
 fn compile_source(source_path: &Path) -> Result<Vec<u8>, String> {
@@ -172,7 +176,14 @@ fn run_with_wsl(executable: &Path) -> io::Result<process::ExitStatus> {
             "temporary executable path has no drive letter",
         ));
     }
-    let wsl_path = format!("/mnt/{}/{}", drive.to_ascii_lowercase(), chars.as_str().trim_start_matches(['\\', '/']).replace('\\', "/"));
+    let wsl_path = format!(
+        "/mnt/{}/{}",
+        drive.to_ascii_lowercase(),
+        chars
+            .as_str()
+            .trim_start_matches(['\\', '/'])
+            .replace('\\', "/")
+    );
     Command::new("wsl.exe").arg("--exec").arg(wsl_path).status()
 }
 
@@ -182,4 +193,31 @@ fn temporary_executable() -> io::Result<PathBuf> {
         .map_err(io::Error::other)?
         .as_nanos();
     Ok(env::temp_dir().join(format!("anu-{}-{ticks}", process::id())))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::compiler;
+
+    fn action(name: &[u8], argument_count: usize) -> u32 {
+        let mut bytes = [0u8; 8];
+        let mut i = 0usize;
+        while i < name.len() && i < bytes.len() {
+            bytes[i] = name[i];
+            i += 1;
+        }
+        compiler::cli_action(&bytes, name.len(), argument_count)
+    }
+
+    #[test]
+    fn anu_cli_router_classifies_commands_and_argument_errors() {
+        assert_eq!(compiler::cli_action(&[0u8; 8], 0, 0), 0);
+        assert_eq!(action(b"--help", 1), 0);
+        assert_eq!(action(b"check", 2), 1);
+        assert_eq!(action(b"build", 3), 2);
+        assert_eq!(action(b"run", 2), 3);
+        assert_eq!(action(b"program.anu", 1), 3);
+        assert_eq!(action(b"check", 1), 4);
+        assert_eq!(action(b"unknown", 2), 5);
+    }
 }
