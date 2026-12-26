@@ -1,216 +1,146 @@
-# Anu: Wirth-style small core / Мале ядро за принципами Вірта
+<!-- SPDX-License-Identifier: LicenseRef-VOLNOSTI -->
 
-## Project documentation language
+# Anu: Wirth-style small core
 
-English is the primary language for Anu's project documentation and AI-agent work. The English description of the language is [reference/language.md](reference/language.md); its Ukrainian counterpart is [reference/language.uk.md](reference/language.uk.md). New or substantially revised technical documentation and tasks must put English first and provide Ukrainian second.
+[Ukrainian version](CORE.uk.md)
 
-This communication policy does not define or change Anu's programming-language syntax or alphabet. In particular, it is not permission to transliterate Ukrainian or to introduce Latinized Anu syntax. Such changes require the owner's explicit decision. See [the repository language policy](LANGUAGE-POLICY.md).
+## Documentation language
 
-## Мова документації
+English is the primary language for Anu project documentation and AI-agent work. The language reference is [reference/language.md](reference/language.md), with its complete Ukrainian counterpart at [reference/language.uk.md](reference/language.uk.md). New and substantially revised technical documents and tasks must provide English first and Ukrainian second.
 
-Англійська — основна мова документації Anu та роботи ШІ-агентів. Англійський опис мови: [reference/language.md](reference/language.md); український відповідник: [reference/language.uk.md](reference/language.uk.md). Нові й суттєво оновлені технічні документи та задачі мають спочатку містити англійський текст, а потім український.
+This communication policy does not define or change the Anu programming-language syntax or alphabet. It does not permit Ukrainian transliteration or Latinized Anu syntax. Such changes require the owner's explicit decision. See the [repository language policy](LANGUAGE-POLICY.md).
 
-Це правило спілкування не визначає й не змінює синтаксис або абетку мови програмування Anu. Воно не дозволяє транслітерувати українську чи вводити латинізований синтаксис Anu. Такі зміни можливі лише за прямим рішенням власника. Докладніше: [мовне правило репозиторію](LANGUAGE-POLICY.md).
+## Project
 
+The name is Sanskrit अणु, meaning the smallest thing or atom (and sounding like “A nu!”). The command-line entry point is \`anu.py\`.
 
-Назва - санскритське अणु, найменше, атом (і «А ну!»). Команда - `anu.py`.
+Anu is a Rust subset whose language is defined by this report and its grammar, not by a compiler ([ADR-007](decisions/2026-12-23-rattle-core-subset.md)). The project began from the “Rattle Core” direction in AHAPXICT's research in ecosystem.
 
-Підмножина мови Rust, яку визначають звіт і граматика, а не компілятор
-([ADR-007](docs/decisions/2026-12-23-rattle-core-subset.md)). Почалося з
-напряму «Rattle Core» з досліджень AHAPXICT в ecosystem.
+Status: draft.
 
-Статус: чорновик.
+- **Meaning of each construct:** [reference/language.md](reference/language.md).
+- **Syntax:** [../language/grammar.ebnf](../language/grammar.ebnf). The reference checker reads this exact file, so the grammar and checker cannot silently diverge.
 
-- **Що означає** кожна конструкція: [reference/language.uk.md](reference/language.uk.md).
-- **Яка її форма:** [../language/grammar.ebnf](../language/grammar.ebnf). Еталонний перевірник читає
-  саме цей файл, тож граматика й еталон розійтися не можуть.
+## Self-description
 
-## Мова про себе
+One command prints the complete language description: grammar, unsupported features and their replacements, input reading, and working examples. An agent does not need to read the repository.
 
-Одна команда видає повний опис: граматику, чого нема і як писати замість того,
-читання вводу та робочі приклади. Репозиторій агентові читати не треба.
-
-```powershell
+\`\`\`powershell
 python anu.py help
-```
+\`\`\`
 
-Перевірити без запуску - `anu.py check програма.anu`. Відмова показує сам рядок і
-стрілку під стовпцем. Коди виходу: 0 - гаразд, 1 - поза ядром, 2 - компілятор.
+Check a program without running it with \`anu.py check program.anu\`. A rejection shows the source line and a caret at the offending column. Exit codes: 0 means success, 1 means outside the core, and 2 means compiler rejection.
 
-Повідомлення про помилки - англійською, бо їх читають агенти. Українською:
-`$env:CORE_LANG = "uk"` (Linux: `CORE_LANG=uk`). Перевірник, написаний ядром,
-оточення не читає й говорить лише англійською. Опис (`anu.py help`) теж
-англійський: його звіт - [reference/language.md](reference/language.md), український
-[reference/language.uk.md](reference/language.uk.md). Обидва мусять говорити про той самий код, це перевіряє
-`testy.py`.
+Diagnostics are in English because agents read them. Set \`$env:CORE_LANG = "uk"\` for Ukrainian diagnostics (Linux: \`CORE_LANG=uk\`). The checker written in the core does not read the environment and speaks English only. The \`anu.py help\` description is also English: its canonical report is [reference/language.md](reference/language.md), with a Ukrainian translation at [reference/language.uk.md](reference/language.uk.md). Both must describe the same code; \`testy.py\` checks this.
 
-### Скільки коштує мова повідомлень
+### Token cost of diagnostic language
 
-Міряно 2026-12-24 ([../tools/tokens.py](../tools/tokens.py), токенізатор Qwen2.5-Coder; у Claude
-свій, числа можуть відрізнятися):
+Measured on 2026-12-24 with [../tools/tokens.py](../tools/tokens.py) and the Qwen2.5-Coder tokenizer. Claude uses a different tokenizer, so its counts may differ.
 
-| що | українською | англійською | різниця |
-|---|---|---|---|
-| усі поради | 848 | 569 | у 1,49 раза |
-| 29 повних відмов | 1773 | 1271 | у 1,39 раза |
-| код без коментарів: трансліт проти англійських імен | 11836 | 10739 | у 1,10 раза |
+| Item | Ukrainian | English | Difference |
+|---|---:|---:|---:|
+| All hints | 848 | 569 | 1.49× |
+| 29 full rejection messages | 1773 | 1271 | 1.39× |
+| Code without comments: transliterated names vs English names | 11836 | 10739 | 1.10× |
 
-Знаків в англійських повідомленнях навіть трохи більше: дорожче коштує саме
-кирилиця. Увесь опис (`--opys`, з граматикою, бібліотекою й прикладами): українською
-7523 токени, англійською 5950, у 1,26 раза менше.
+English diagnostics contain slightly more characters. The extra token cost comes from Cyrillic. The complete description (\`--opys\`, including grammar, library, and examples) used 7523 Ukrainian tokens and 5950 English tokens, 1.26× fewer in English.
 
-## Вузькі числа й щільні масиви
+## Narrow integers and packed arrays
 
-`mod bits_uN;` / `bits_iN;` - числа від 1 до 63 бітів; `mod packed_uNxM;` - M
-чисел по N бітів впритул. Файлів на диску нема: текст модуля складає
-`tools/core_check.py`.
+\`mod bits_uN;\` and \`bits_iN;\` provide integers from 1 to 63 bits. \`mod packed_uNxM;\` packs M N-bit values without gaps. These modules are generated in memory by \`tools/core_check.py\`; no module files are stored on disk.
 
-Ціна щільності, міряна 2026-12-25 на одній машині (медіана з 5 запусків, 8 млн
-читань і записів): масив `[u16; 4096]` - 25 мс і 8192 байти, `packed_u12x4096` -
-270 мс і 6144 байти. Тобто на чверть менше пам'яті приблизно за вдесятеро більший
-час. Брати варто лише там, де бракує саме пам'яті.
+Packed-array cost was measured on 2026-12-25 on one machine (median of five runs, eight million reads and writes): \`[u16; 4096]\` took 25 ms and used 8192 bytes; \`packed_u12x4096\` took 270 ms and used 6144 bytes. This saves one quarter of memory at roughly ten times the runtime. Use packed arrays only when memory is the limiting resource.
 
-## Правило допуску (з профілю W0, §3)
+## Admission rule (W0 profile, `3)
 
-Конструкція входить, лише якщо: її поведінку можна коротко визначити повністю;
-для її задачі нема другої конструкції; видно, у що вона перетворюється; для
-неї можна сформулювати правила, які перевіряються.
+A construct is admitted only when its behavior can be fully defined briefly, no second construct is needed for the same task, its lowering is visible, and its rules can be checked.
 
-## Приклади
+## Examples
 
-| Тема | Приклад |
+| Topic | Example |
 |---|---|
-| константи, `let`, перетворення `u64::from` | [01](../tests/core/01-variables.anu) |
-| процедури, `&mut`, `return` | [02](../tests/core/02-procedures.anu) |
-| `if`, `while` | [03](../tests/core/03-control.anu) |
-| записи | [04](../tests/core/04-structs.anu) |
-| масиви фіксованої довжини | [05](../tests/core/05-arrays.anu) |
-| модулі | [06](../tests/core/06-modules.anu) |
-| процедурний параметр | [07](../tests/core/07-fn-parameter.anu) |
-| читання вводу й друк тексту через [../language/system.anu](../language/system.anu) | [08](../tests/core/08-reader.anu) |
-| числа з вводу, масив у записі | [10](../tests/core/10-stack-and-numbers.anu) |
+| Constants, \`let\`, and \`u64::from\` conversions | [01](../tests/core/01-variables.anu) |
+| Functions, \`&mut\`, and \`return\` | [02](../tests/core/02-procedures.anu) |
+| \`if\` and \`while\` | [03](../tests/core/03-control.anu) |
+| Structs | [04](../tests/core/04-structs.anu) |
+| Fixed-length arrays | [05](../tests/core/05-arrays.anu) |
+| Modules | [06](../tests/core/06-modules.anu) |
+| Function parameters | [07](../tests/core/07-fn-parameter.anu) |
+| Input and text output through [../language/system.anu](../language/system.anu) | [08](../tests/core/08-reader.anu) |
+| Numbers from input and arrays in structs | [10](../tests/core/10-stack-and-numbers.anu) |
 
-## Що обрізано 2026-12-23
+## Features removed on 2026-12-23
 
-`for` (лишився `while`), останній вираз як результат (лишився `return`), бітові
-дії та зсуви, присвоєння крім `= += -=`, скорочений запис поля. Додано
-`u64::from(x)` замість `as`, який мовчки обрізає числа.
+The core removed \`for\` (use \`while\`), a trailing expression as a function result (use \`return\`), bitwise operations and shifts, assignment operators other than \`=\`, \`+=\`, and \`-=\`, and shorthand struct-field initialization. \`u64::from(x)\` was added instead of \`as\`, which silently truncates numbers.
 
-## Перевірка
+## Testing
 
-Все на `rustc` (Windows чи Linux):
+Run the full suite with \`rustc\` on Windows or Linux:
 
-```powershell
+\`\`\`powershell
 python testy.py
-```
+\`\`\`
 
-Запустити власну програму:
+Run an individual program:
 
-```powershell
+\`\`\`powershell
 python anu.py tests/core/01-variables.anu
-```
+\`\`\`
 
-Другий компілятор, Rattle (лише Linux):
+The second compiler, Rattle, is supported on Linux only:
 
-```powershell
+\`\`\`powershell
 env CORE_KOMPILIATOR=rattle python3 testy.py
-```
+\`\`\`
 
-## Чи вірити компілятору
+## Compiler confidence
 
-[../tools/fuzz.py](../tools/fuzz.py) будує випадкові програми й окремо рахує в Python, що вони
-мусять надрукувати і на якій дії зупинитися. Охоплено цілі типи, дії `+ - * / %`,
-порівняння, `if`, `while`, масив, `from`, виклики процедур, записи та їх копії,
-позики `&mut`, `assert!`. Модулі, рекурсія й текст тут не перевіряються.
+[../tools/fuzz.py](../tools/fuzz.py) generates random programs and independently computes in Python what they must print and where they must stop. Coverage includes integer types, \`+ - * / %\`, comparisons, \`if\`, \`while\`, arrays, \`from\`, function calls, structs and copies, \`&mut\` borrows, and \`assert!\`. Modules, recursion, and text are not covered by this fuzzer.
 
-```powershell
+\`\`\`powershell
 env CORE_KOMPILIATOR=rattle python3 tools/fuzz.py 300 1
-```
+\`\`\`
 
-Скільки це триває (міряно 24.12.2026): у CI крок `testy.py` з Rattle - 302 с, з
-`rustc` - 20 с на Linux і 90 с на Windows (майже весь цей час - компіляція). Складання самого Rattle - 199 і 94 хв.
-На ПК власника тести з Rattle 24.12 близько 04:20 не вклалися в 10 хвилин.
+Runtime measurements from 2026-12-24: in CI, the \`testy.py\` Rattle step took 302 seconds; with \`rustc\`, it took 20 seconds on Linux and 90 seconds on Windows, mostly due to compilation. Building Rattle itself took 199 and 94 minutes. On the owner's PC, the Rattle tests did not finish within ten minutes at about 04:20 on 2026-12-24.
 
-## Компілятор
+## Compiler
 
-```powershell
+\`\`\`powershell
 python anu.py build tests/core/03-control.anu control
-```
+\`\`\`
 
-[../language/compiler.anu](../language/compiler.anu) - компілятор Anu, написаний на Anu. Читає програму, пише готову
-програму для Linux x86-64: заголовок ELF і команди, без C, асемблера й
-компонувальника.
+[../language/compiler.anu](../language/compiler.anu) is the Anu compiler written in Anu. It reads a program and emits a complete Linux x86-64 executable: an ELF header and machine instructions, without C, assembly source, or a linker.
 
-**Збирає сам себе** ([25.12.2026](SELF-HOSTING.uk.md)): те, що зібрав `rustc`, компілює `language/compiler.anu`;
-одержане компілює `language/compiler.anu` ще раз і дає той самий файл байт у байт. Це звіряє
-`testy.py` (на Windows через WSL).
+**It builds itself** ([25 December 2026](SELF-HOSTING.md)): the compiler built by \`rustc\` compiles \`language/compiler.anu\`; that output compiles \`language/compiler.anu\` again and produces a byte-for-byte identical file. \`testy.py\` checks this (through WSL on Windows).
 
-Збирає всі приклади з `tests/core/` і програми з `research/` (35 з 35 на 25.12.2026):
+The compiler builds every example in \`tests/core/\` and the programs in \`research/\` (35 of 35 on 2026-12-25):
 
-- числа `u8`, `u16`, `u32`, `u64`, `usize`, `i8`, `i16`, `i32`, `i64` і `bool`; переповнення та
-  ділення на нуль зупиняють програму; мінус перед знаковим; `T::from` лише в ширший тип;
-- `const`, `let` із типом чи з виведеним зі сталої або змінної, `while`, `if` / `else if`,
-  `assert!`, `println!`, модуль `system`;
-- `struct` (з `derive(Clone, Copy)` - копія, параметр значенням і результат), масиви з
-  перевіркою меж і списком `[a, b, c]`; локальні масиви копіюються, якщо елементи `Copy`,
-  а масив зі змінної можна перемістити й без `Copy`; копія працює також для вкладених масивів;
-  масив як результат (`return [v; N]`, `return [a, b]`,
-  `return місце`, вкладений масив-літерал, `let a = процедура();`), запис у записі
-  (поле-запис, читання `b.a.x`, вкладений літерал), список записів
-  `[S { .. }, S { .. }]` і масив масивів `[[T; M]; N]`;
-- `fn` з `&` і `&mut`; числові посилання в параметрах (`&u32`, `&u8`) можна читати через `*x` і передавати далі,
-  а `&mut` можна передати як `&`; запис крізь `&` і передавання `&` замість `&mut` відхиляються;
-  процедура параметром `fn(..) -> ..`;
-- `mod` у файлі й окремим файлом, `pub` і `use`, вузькі числа та щільні масиви.
+- Integer types \`u8\`, \`u16\`, \`u32\`, \`u64\`, \`usize\`, \`i8\`, \`i16\`, \`i32\`, \`i64\`, and \`bool\`. Overflow and division by zero stop the program. Negation is supported for signed numbers. \`T::from\` only converts to a wider type.
+- \`const\`, \`let\` with an explicit type or a type inferred from a constant or variable, \`while\`, \`if\` / \`else if\`, \`assert!\`, \`println!\`, and the \`system\` module.
+- \`struct\` values (with \`derive(Clone, Copy)\` for copying), value parameters and return values, arrays with bounds checks and array literals \`[a, b, c]\`. Local arrays are copied when their elements implement \`Copy\`; an array held in a variable can be moved even without \`Copy\`. Copies also work for nested arrays. Supported results include returned arrays (\`return [v; N]\`, \`return [a, b]\`, \`return place\`, nested array literals, and \`let a = function();\`), nested structs (struct fields, \`b.a.x\`, and nested literals), arrays of structs (\`[S { .. }, S { .. }]\`), and arrays of arrays (\`[[T; M]; N]\`).
+- \`fn\` with \`&\` and \`&mut\`. Numeric references in parameters (\`&u32\`, \`&u8\`) can be read through \`*x\` and passed onward. An \`&mut\` reference can be passed as \`&\`; writes through \`&\` and passing \`&\` where \`&mut\` is required are rejected. Function parameters can themselves be functions: \`fn(..) -> ..\`.
+- Inline and file-based \`mod\`, \`pub\`, \`use\`, narrow integers, and packed arrays.
 
-Випадкові диференційні проби `tools/compiler_fuzz.py` зіставляють зібрану програму
-з результатом `rustc`. Генератор включає масив у параметрі `&mut`, процедуру
-параметром `fn(..) -> ..`, `else if`, модулі `bits_*` і `packed_*`, сталі
-та від'ємні сталі. Перед обома компіляторами `core.assemble` розгортає
-вбудовані модулі, тож їм подається однаковий текст. Це розширює вибірку
-перевірок, але не є доведенням правильності компілятора.
+Random differential tests in \`tools/compiler_fuzz.py\` compare compiled programs with \`rustc\`. The generator covers arrays passed through \`&mut\`, function parameters of type \`fn(..) -> ..\`, \`else if\`, \`bits_*\` and \`packed_*\` modules, constants, and negative constants. Before either compiler is called, \`core.assemble\` expands embedded modules, so both compilers receive the same source text. This broadens the test sample but does not prove compiler correctness.
 
-Чого ще не вміє: присвоєння запису чи масиву в елемент
-(`a[0] = [5u32; 2];`). Про це каже `not yet supported`.
+One unsupported operation remains: assigning a struct or array into an array element (for example, \`a[0] = [5u32; 2];\`). The compiler reports \`not yet supported\`.
 
-Типи перевіряє лише частково: вхід мусить уже приймати компілятор Rust. Для літералів
-запису перевіряє тип і видимість кожного поля, відсутність пропущених і повторених
-полів. Переповнення стека (надто глибока рекурсія) програма сама не ловить: її
-зупиняє ядро Linux.
+Type checking is partial: the input must already be accepted by the Rust compiler. For struct literals, the compiler checks each field's type and visibility and detects missing or duplicate fields. The program does not detect stack overflow from excessive recursion; the Linux kernel stops it.
 
-Межі коротко: [GUARANTEES.uk.md](GUARANTEES.uk.md).
+A concise list of guarantees and limits is in [GUARANTEES.md](GUARANTEES.md).
 
-## Доведення
+## Proofs
 
-[../tools/prove.py](../tools/prove.py) перекладає програму ядра для Rattle: перші `assert!`
-процедури стають вимогами до того, хто викликає, а `assert!` перед останнім
-`return імʼя;` - обіцянками, якими той користується. Приклади й межі -
-[verification](../tests/verification/README.md). Працює в CI (Linux).
+[../tools/prove.py](../tools/prove.py) translates a core program for Rattle. Leading \`assert!\` statements become requirements on callers; \`assert!\` statements before the final \`return name;\` become postconditions that callers may use. Examples and limitations are in [the verification guide](../tests/verification/README.md). This runs in CI on Linux.
 
-«Довести» означає: доведено процедури програми. `fn main` у крейт не потрапляє,
-тож його виклики не перевірені; під час запуску їх стереже `assert!` у самій
-процедурі.
+“Proved” means the program's functions were proved. \`fn main\` is not included in the crate, so its calls are not verified. At runtime, the functions' own \`assert!\` statements still guard those calls.
 
-## Два перевірники
+## Two checkers
 
-[../tools/core_check.py](../tools/core_check.py) - еталон, що читає граматику з файла.
-[09-checker.anu](../tests/core/09-checker.anu) - перевірник, написаний самим ядром;
-він приймає власний текст. [../tools/verify.py](../tools/verify.py) 2026-12-23 звірила їх на 6032
-програмах, з них 3000 випадково породжені з граматики: розбіжностей у вироку й
-номері рядка - 0. Це свідчення на цих входах, не доведення.
+[../tools/core_check.py](../tools/core_check.py) is the reference checker and reads the grammar from a file. [09-checker.anu](../tests/core/09-checker.anu) is the checker written in the core; it accepts its own source. On 2026-12-23, [../tools/verify.py](../tools/verify.py) compared the two on 6032 programs, including 3000 random programs generated from the grammar. There were zero differences in verdicts or line numbers. This is evidence for those inputs, not a proof.
 
-Обидва кажуть, як написати дозволеним способом, тими самими словами: `testy.py`
-звіряє підказку на прикладах відмови і на пробі кожної. Перевірник ядром не
-друкує байтів посеред рядка, тож ім'я чи знак він показує наступним рядком.
+Both checkers give the same permitted replacement advice. \`testy.py\` compares their hints on rejection examples and on a probe for each hint. The core checker does not print bytes in the middle of a line, so it displays a name or character on the next line.
 
-Перевірник ядром знає ті самі відмови й поради, що й еталон: звички з Rust
-(`habit()`: бітові дії з точною заміною зсуву, шістнадцяткові числа, дроби,
-зрізи, `if` як значення, `let` без значення, узагальнення, порожній `println!()`,
-поле запису без значення, кортеж), `!` перед числом і `///` чи `//!` не на місці.
-Чого він ще не знає: зарезервованих слів Rust (`try`, `gen`, `final`, `yield`),
-`f32`/`f64`, `u32::MAX` і подібного, імен вузьких чисел (`bits_u12`) і фігурних
-дужок у рядку `println!`.
+The core checker knows the same rejections and hints as the reference checker: Rust-specific patterns (\`habit()\`: bitwise operations with an exact shift replacement, hexadecimal numbers, fractions, slices, \`if\` as a value, \`let\` without a value, generics, an empty \`println!()\`, struct fields without values, and tuples), \`!\` before a number, and misplaced \`///\` or \`//!\` comments. It does not yet know Rust reserved words (\`try\`, \`gen\`, \`final\`, \`yield\`), \`f32\`/\`f64\`, \`u32::MAX\` and similar constants, narrow-integer module names such as \`bits_u12\`, or braces in \`println!\` strings.
 
-**Межі:** перевіряється форма, імена й наявність `main`; типи й позики
-перевіряє компілятор. Компілятор сам по собі заборонене приймає: межу тримає
-`core.py`.
+**Limits:** the checker validates syntax, names, and the presence of \`main\`; the compiler checks types and borrows. The compiler by itself accepts some unsupported constructs; \`core.py\` enforces that boundary.

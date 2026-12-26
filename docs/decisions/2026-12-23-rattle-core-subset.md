@@ -1,125 +1,94 @@
 <!-- SPDX-License-Identifier: LicenseRef-VOLNOSTI -->
 
-# ADR-007: Мале ядро - діалект Rust, зручний для агентів
+# ADR-007: The small core as an agent-friendly Rust dialect
 
-**Status:** ACCEPTED (рішення власника)
-**Date:** 2026-12-23; рішення 1 змінено 2026-12-24
+[Ukrainian version](2026-12-23-rattle-core-subset.uk.md)
+
+**Status:** ACCEPTED (owner decision)
+**Date:** 2026-12-23; decision 1 amended on 2026-12-24
 **Author:** AHAPXICT
-**Scope:** дослідження кореневого дерева Anu; не змінює SENS, CML IR чи backend, ABI WSM і форк `juv4uk/rattle`.
+**Scope:** Research in the Anu repository root. This does not change SENS, CML IR or backend, the WSM ABI, or the \`juv4uk/rattle\` fork.
 
-## Контекст
+## Context
 
-Rattle - чужа мова (Copyright 2026 Anthropic PBC, Apache 2.0): Rust-подібна
-поверхня, доказові контракти, компілятор, написаний нею самою. Вона велика, а
-збірка без доказів у її рідному діалекті не перевіряє меж і переповнень
-(перевірено запуском, [anu/README.md](../../README.md)).
+Rattle is a third-party language (Copyright 2026 Anthropic PBC, Apache 2.0). It has a Rust-like surface, proof contracts, and a compiler written in the language itself. It is large, and a build without proofs in its native dialect does not check bounds and overflow (confirmed by execution; see [anu/README.md](../../README.md)).
 
-## Рішення
+## Decision
 
-1. **Діалект (підмножина) Rust.** Мову визначають наші звіт і граматика, а не
-   компілятор. Кожна програма ядра є програмою Rust; `rustc` - основний
-   компілятор, Rattle - другий.
-2. **Максимально маленька й проста.**
-3. **За принципами Ніклауса Вірта.**
-4. **Максимально зручна для агентів.**
-5. **Мова сама розповідає агентові все про себе.**
+1. **A Rust dialect (subset).** The language is defined by our report and grammar, not by a compiler. Every core program is a Rust program; \`rustc\` is the primary compiler and Rattle is the second compiler.
+2. **As small and simple as possible.**
+3. **Based on Niklaus Wirth's principles.**
+4. **As convenient for agents as possible.**
+5. **The language describes itself to the agent.**
 
-### Чому змінено рішення 1 (2026-12-24)
+### Why decision 1 changed (2026-12-24)
 
-Спершу рішення звучало «підмножина Rattle». Rattle важко збирає сам себе
-(два завдання CI, 199 і 94 хвилини), а 49 з 51 тесту мови без зміни поведінки
-пройшли на `rustc` за хвилину; дві відмінності були: `rustc` не вимагає
-`derive(Drop)` і іншими словами зупиняє завеликий друк. Тому мова не повинна
-залежати від одного компілятора, а обрядів одного з них у програмі бути не має.
+The original decision was “a Rattle subset”. Rattle takes a long time to build itself (two CI jobs took 199 and 94 minutes), while 49 of 51 language tests passed under \`rustc\` in about a minute without behavior changes. The two differences were that \`rustc\` does not require \`derive(Drop)\` and reports oversized output differently. The language must therefore not depend on one compiler, and programs must not contain rituals specific to one compiler.
 
-Поле, де мова може змагатися з Rattle, - докази. Це напрям, а не наявна
-властивість: сьогодні є перевірка форми, тести, звірка з незалежним обчисленням
-і зупинка при помилці під час виконання.
+The area where the language can compete with Rattle is proofs. This is a direction, not a current property: today the project has a form checker, tests, comparisons with an independent evaluator, and runtime stops on errors.
 
-## Що з цього випливає
+## Consequences of the decision
 
-Нижче - робочі правила, виведені з рішень; їх можна уточнювати без зміни самих рішень.
+The following are working rules derived from the decisions. They can be refined without changing the decisions themselves.
 
-### Мала (рішення 2)
+### Small (decision 2)
 
-- Конструкція входить лише за наявності прикладу, якому без неї не обійтися.
-- На одну задачу - один засіб.
-- Уся граматика має лишатися настільки малою, щоб читатися за один раз.
+- Admit a construct only when there is an example that cannot be written without it.
+- Use one mechanism for each task.
+- Keep the grammar small enough to read in one pass.
 
-### За Віртом (рішення 3)
+### Wirth's principles (decision 3)
 
-- Коротке повне визначення конструкції йде перед її реалізацією.
-- Залежність від машини й системи - лише через вузький модуль `system`.
-- Еталонна реалізація проста й незалежна; інші реалізації звіряються з нею.
-- Мова перевіряє себе, а згодом і збирає себе.
-- Приховані ресурси й мовчазні підміни заборонені: переповнений буфер зупиняє програму.
+- Write a short, complete definition of a construct before implementing it.
+- Access to the machine and system is available only through the narrow \`system\` module.
+- Keep the reference implementation simple and independent; compare other implementations against it.
+- The language checks itself and eventually builds itself.
+- Forbid hidden resources and silent substitutions: an overflowing buffer stops the program.
 
-### Для агентів (рішення 4)
+### For agents (decision 4)
 
-Агент має написати правильну програму з короткого опису й виправити її з
-повідомлення про помилку, не вгадуючи.
+An agent must write a correct program from a short description and fix it from an error message without guessing.
 
-- Увесь опис мови вміщається в один невеликий файл, який агент читає цілком.
-- Поза граматикою - відмова з номером рядка й причиною. Нічого не приймається
-  «приблизно».
-- Одна команда перевіряє, збирає й запускає; результат однаковий при повторенні.
-- Помилки під час роботи зупиняють програму з поясненням (перевірки
-  переповнення увімкнені в кожному компіляторі).
-- Кожна конструкція має робочий приклад, кожна заборона - приклад відмови.
+- The complete language description fits in one small file that the agent reads in full.
+- Anything outside the grammar is rejected with a line number and a reason. Nothing is accepted approximately.
+- One command checks, builds, and runs; repeating it produces the same result.
+- Runtime errors stop the program with an explanation. Overflow checks are enabled in every compiler.
+- Every construct has a working example; every prohibition has a rejection example.
 
-### Самоописна (рішення 5)
+### Self-describing (decision 5)
 
-Агентові не треба мати під рукою репозиторій, документи чи пам'ять про мову:
-усе потрібне він дістає від самої мови.
+The agent should not need the repository, documents, or prior memory of the language. It obtains everything it needs from the language itself.
 
-- Команда мови без програми видає повний опис: граматику, конструкції,
-  заборони, модуль `system`, приклади.
-- Кожна відмова каже, що тут очікувалося і як написати дозволеним способом.
-- Опис виходить із того самого джерела, що й перевірка, тож не може їй
-  суперечити.
+- Running the language command without a program prints the complete description: grammar, constructs, prohibitions, the \`system\` module, and examples.
+- Every rejection says what was expected and how to write an allowed alternative.
+- The description is generated from the same source as checking, so it cannot contradict the checker.
 
-## Стан на дату рішення
+## Status at the date of the decision
 
-Є: перелік ядра ([CORE.md](../CORE.md)); граматика й
-еталонний перевірник на Python; перевірник, написаний самим ядром, що приймає
-себе і збігся з еталоном на тисячах програм; діалект `Checked`; вісім прикладів
-і сімнадцять прикладів відмови.
+Available at the time: the core list ([CORE.md](../CORE.md)); a grammar and reference checker in Python; a checker written in the core that accepts itself and matches the reference checker on thousands of programs; the \`Checked\` dialect; eight examples and seventeen rejection examples.
 
-Ще не відповідає рішенням:
+Items that did not yet meet the decisions:
 
-- правила типів і обчислення записані коротким звітом
-  ([ZVIT.md](../reference/language.uk.md)), не формально й не повністю;
-- перевірник, написаний ядром, з 2026-12-24 називає той самий стовпець і дає ті
-  самі підказки, що й еталон (звіряє `testy.py`), але не перелічує всього, чого
-  чекав; помилки типів приходять від компілятора й у двох різні;
-- мова розповідає про себе не повністю: є `--opys` і підказки обох перевірників,
-  а помилки типів поза переліком типових приходять без поради;
-- `println!` і `derive` - макроси, хоч власні макроси виключено;
-- компілятор сам заборонене приймає: межу тримає лише `tools/core.py`;
-- перший замір на агенті ([agent-test](../../experiments/agent-evaluation/README.md)):
-  5 із 6 задач з першої спроби, шоста з другої; агент знав Rust, тож це не
-  доводить самодостатності опису;
-- без перетворення типів байт із вводу перетворюється на число лише циклом.
+- Type and evaluation rules were in a short report ([language.uk.md](../reference/language.uk.md)), not formally or completely specified.
+- Since 2026-12-24, the checker written in the core reports the same column and gives the same hints as the reference checker (compared by \`testy.py\`), but it does not list everything it expected. Type errors come from the compilers and differ between them.
+- The language did not fully describe itself: \`--opys\` and hints from both checkers were available, but type errors outside the common list had no advice.
+- \`println!\` and \`derive\` are macros, although custom macros are excluded.
+- The compiler itself accepts unsupported constructs; only \`tools/core.py\` enforces the boundary.
+- The first agent measurement ([agent test](../../experiments/agent-evaluation/README.md)) solved five of six tasks on the first attempt and the sixth on the second. The agent knew Rust, so this does not prove that the description is self-sufficient.
+- Without type conversions, a byte from input can be converted to a number only with a loop.
 
-## Наслідки
+## Consequences
 
-- Ядро свідомо бідніше за Rust: частину програм доведеться писати довше.
-- Ядро залежить від чужих компіляторів, доки не має власного, але не від одного.
-- Відкрито: назва; `enum` із `match`; чи потрібні контракти окремим шаром.
+- The core is deliberately poorer than Rust; some programs take longer to write.
+- The core depends on external compilers until it has its own, but it does not depend on only one compiler.
+- Open questions: the name; whether to add \`enum\` with \`match\`; whether contracts should be a separate layer.
 
-## Перевірка рішення 4
+## Verification of decision 4
 
-Дати агентові лише опис ядра й кілька задач і порахувати, зі скількох спроб
-програма проходить перевірник, компілюється й дає правильну відповідь.
+Give an agent only the core description and several tasks. Count how many attempts it needs before a program passes the checker, compiles, and produces the correct answer.
 
-## Перевірка рішення 5 (2026-12-23)
+## Verification of decision 5 (2026-12-23)
 
-Свіжий агент лише з `--opys` написав 5 із 5 програм правильно з першої спроби й
-правильно назвав шосту задачу неможливою:
-[замір](../../experiments/agent-evaluation/2/README.md). Друк тексту з байтів
-тоді ж додано (`system::pysaty`). Тоді відкритим лишалося: перевірник, написаний ядром, не давав підказок (дає з 2026-12-24).
+A fresh agent given only \`--opys\` wrote five of five programs correctly on the first attempt and correctly identified the sixth task as impossible ([measurement](../../experiments/agent-evaluation/2/README.md)). Text output from bytes was added at the same time (\`system::pysaty\`). The remaining issue then was that the checker written in the core did not provide hints; it has done so since 2026-12-24.
 
-Типові помилки компілятора (15) дають однакову пораду, яка каже, як написати
-правильно, і в `rustc`, і в Rattle (`tests/core/errors`, 2026-12-24).
-Поради є в `--opys`. Помилки поза цим переліком приходять без поради.
-
+Fifteen common compiler errors now produce the same advice on how to fix the program in both \`rustc\` and Rattle (\`tests/core/errors\`, 2026-12-24). The advice appears in \`--opys\`. Errors outside this list still have no hint.

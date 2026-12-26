@@ -1,79 +1,59 @@
 <!-- SPDX-License-Identifier: LicenseRef-VOLNOSTI -->
 
-# ADR-008: Шість властивостей мови для агентів
+# ADR-008: Six properties of a language for agents
 
-**Статус:** пункти 1 і 2 ПРИЙНЯТО й виконано (слово власника 2026-12-24); решта - ЗАПРОПОНОВАНО
-**Дата:** 2026-12-24
-**Автор:** AHAPXICT
-**Обсяг:** дослідження кореневого дерева Anu; доповнює [ADR-007](2026-12-23-rattle-core-subset.md). Не змінює SENS, IR чи backend `cml`.
+[Ukrainian version](2026-12-24-agent-language-properties.uk.md)
 
-## Звідки
+**Status:** Items 1 and 2 ACCEPTED and implemented (owner decision, 2026-12-24); the rest PROPOSED
+**Date:** 2026-12-24
+**Author:** AHAPXICT
+**Scope:** Research in the Anu repository root; extends [ADR-007](2026-12-23-rattle-core-subset.md). It does not change SENS, CML IR, or the \`cml\` backend.
 
-Власник показав кадр зі стороннього відео про «ідеальну мову для агентів» із шістьма
-властивостями. Перелік узято як запитання до нашої мови, а не як твердження про
-Rattle чи будь-яку іншу мову: їх тут не перевіряли.
+## Origin
 
-## Що було на час складання
+The owner showed a frame from a third-party video about an “ideal language for agents” with six properties. The list is treated as questions for our language, not as claims about Rattle or any other language; those languages were not evaluated here.
 
-| Властивість | Стан | Що саме |
+## State at the time of writing
+
+| Property | State | Details |
 |---|---|---|
-| 1. Діагностика з контрприкладом | частково | Доказувач Rattle називає значення, на яких умова хибна (`known.args.b = 0`). Видно це лише в сирому журналі CI. `rustc` дає місце помилки й пораду, без контрприкладу. |
-| 2. Перевірка самих специфікацій | **нема** | Суперечливі вимоги (`x < 1` і `1 < x`) роблять «доведеним» будь-що: приклад [contradiction](../../tests/verification/contradiction/core.anu) прийнято, хоч у тілі переповнення. |
-| 3. Контракти на ресурси | частково | Завершення циклу доводиться мірою; купи в мові нема. Обмежень на кроки, час чи глибину рекурсії нема; переповнення стека лише зупиняє програму. |
-| 4. Контракти архітектури | частково | `mod` і `pub` ховають непозначене; модуль із файла не дістає `system`. Заборон «цей модуль не кличе той» нема. |
-| 5. Перевірка розподілених протоколів | **нема** | У мові нема паралельності й зв'язку між програмами. |
-| 6. Перевірка за мілісекунди | частково | Власний перевірник: 14 мс на 44 рядки, 99 мс на 345 рядків. `rustc`: 1,6-1,7 с. Доказ одного малого прикладу в CI: 0-3 с, але від пуша до вироку - хвилини. |
+| 1. Diagnostics with counterexamples | Partial | The Rattle prover reports values where a condition is false (\`known.args.b = 0\`). This is visible only in the raw CI log. \`rustc\` reports an error location and a hint, but no counterexample. |
+| 2. Checking specifications themselves | **Missing** | Contradictory requirements (\`x < 1\` and \`1 < x\`) make anything appear “proved”: the [contradiction](../../tests/verification/contradiction/core.anu) example was accepted even though its body overflows. |
+| 3. Resource contracts | Partial | Loop termination can be proved with a measure; the language has no heap. There are no limits on steps, time, or recursion depth; stack overflow merely stops the program. |
+| 4. Architecture contracts | Partial | \`mod\` and \`pub\` hide unmarked items; a file-based module cannot access \`system\`. There are no rules such as “this module must not call that module”. |
+| 5. Distributed protocol checking | **Missing** | The language has no concurrency or communication between programs. |
+| 6. Checking in milliseconds | Partial | The self-hosted checker takes 14 ms for 44 lines and 99 ms for 345 lines. \`rustc\` takes 1.6–1.7 s. Proving one small example in CI takes 0–3 s, but a verdict after a push takes minutes. |
 
-Числа міряно 2026-12-24: перевірник і `rustc` - на ПК власника (Windows), докази - у CI.
+Measurements were made on 2026-12-24: the checker and \`rustc\` on the owner's Windows PC; proofs in CI.
 
-## Рішення (пропозиція)
+## Proposed decision
 
-Брати те, що не збільшує мову. Мірило те саме, що в ADR-007: Вірт - додавати лише
-те, чого вимагає задача.
+Adopt only changes that do not increase the language. Use the same measure as ADR-007: following Wirth, add only what a task requires.
 
-1. **Спершу пункт 2.** Зелений доказ, який нічого не означає, гірший за відсутній.
-   Для кожної процедури з `requires` перекладач має вимагати свідка: значення, за
-   яких вимоги істинні (наприклад, виклик у тестах або окрема перевірка
-   виконуваності). Без свідка вирок - «не перевірено», а не «доведено».
-2. **Далі пункт 1.** Контрприклад із журналу Rattle показувати агентові рядком
-   поряд із порадою: яка процедура, яка умова, на яких значеннях.
-3. **Пункт 6 - утримати.** Перевірник лишається миттєвим; `rustc` щодня, Rattle
-   лише тоді, коли треба доказ.
-4. **Пункт 4 - чекає задачі.** `mod` і `pub` поки достатньо.
-5. **Пункт 3 - чекає задачі.** Нового синтаксису для ресурсів не вводити.
-6. **Пункт 5 - не брати.** Паралельність суперечить малості ядра; якщо знадобиться,
-   це окреме рішення власника.
+1. **First, item 2.** A green proof that says nothing is worse than no proof. For each function with \`requires\`, the translator must require a witness: values that satisfy all requirements (for example, a call in tests or a separate satisfiability check). Without a witness, the verdict is “not checked”, not “proved”.
+2. **Next, item 1.** Show the counterexample from the Rattle log to the agent in one line beside the hint: the function, condition, and values that make it false.
+3. **Keep item 6 as is.** The checker stays immediate; use \`rustc\` daily and Rattle only when a proof is needed.
+4. **Defer item 4 until a task requires it.** \`mod\` and \`pub\` are enough for now.
+5. **Defer item 3 until a task requires it.** Do not introduce syntax for resources.
+6. **Reject item 5.** Parallelism conflicts with the small core. If needed, it requires a separate owner decision.
 
-## Наслідки
+## Consequences
 
-- Мова не росте: пункти 1 і 2 - зміни в перекладачі й виводі, не в граматиці.
-- Доки пункт 2 не зроблено, слово «доведено» читати разом із вимогами процедури:
-  якщо вони суперечать одна одній, доказ порожній.
+- The language does not grow: items 1 and 2 change the translator and output, not the grammar.
+- Until item 2 is implemented, read the word “proved” together with the function requirements: contradictory requirements make the proof empty.
 
-## Перевірка
+## Verification
 
-Пункт 2 зроблено, коли `contradiction` дістає «не перевірено», а наявні
-чесні приклади з вимогами - «доведено», як досі. Пункт 1 зроблено, коли для
-`no_precondition` агент бачить умову й `b = 0` без читання журналу CI.
+Item 2 is implemented when \`contradiction\` receives “not checked”, while existing honest examples with requirements remain “proved”. Item 1 is implemented when an agent can see the condition and \`b = 0\` for \`no_precondition\` without reading the CI log.
 
-## Виконано
+## Implemented
 
-**Пункт 2 (2026-12-24, `6fa33ac8`).** [prove.py](../../tools/prove.py) шукає
-для кожної процедури з вимогами свідка; без нього CI пише «не перевірено».
-`contradiction` - «не перевірено», чесні приклади - «довести», як досі.
+**Item 2 (2026-12-24, \`6fa33ac8\`).** [prove.py](../../tools/prove.py) searches for a witness for every function with requirements; without one, CI reports “not checked”. \`contradiction\` is “not checked”, while honest examples remain “proved”.
 
-Межі: свідок шукається для чисел, `bool`, полів запису, порівнянь, `+ - *`,
-`&&`, `||`. Для вимог про масиви чи виклики його не знайти, і вирок буде «не
-перевірено», навіть коли вимоги чесні. Приклади, написані для Rattle руками, а не
-перекладені з ядра, так не перевіряються.
+Limitations: witnesses are searched for numbers, \`bool\`, struct fields, comparisons, \`+ - *\`, \`&&\`, and \`||\`. A witness cannot be found for requirements about arrays or calls, so the verdict is “not checked” even when the requirements are honest. Handwritten Rattle examples that are not translated from the core are not checked this way.
 
-**Пункт 1 (2026-12-24, `624d9d2f`).** [counterexample.py](../../tools/counterexample.py)
-з журналу Rattle бере процедуру, рядок програми, назву цілі й значення. CI пише
-це в підсумок і в анотацію «Контрприклади», тож видно з `gh run view`:
+**Item 1 (2026-12-24, \`624d9d2f\`).** [counterexample.py](../../tools/counterexample.py) extracts the function, source line, goal name, and values from a Rattle log. CI writes the result to the job summary and a “Counterexamples” notice, visible with \`gh run view\`:
 
-    no_precondition: dilyty, lib.rt:5 `return a / b;` (nonzero_div-result): хибно, коли b = 0, a = 0
+    no_precondition: divide, lib.rt:5 \`return a / b;\` (nonzero_div-result): false when b = 0, a = 0
 
-Межі: для циклу Rattle значень не називає, і рядок так і каже. Пораду, як у
-помилок `rustc`, до цього рядка не додано. Формат журналу узято з релізу форка;
-інший реліз може писати інакше.
-
+Limitations: Rattle does not report values for loops, and the output says so. This line is not accompanied by a hint like rustc's compiler errors. The log format is based on the fork release; another release may use a different format.
