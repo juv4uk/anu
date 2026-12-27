@@ -55,13 +55,13 @@ bash scripts/bootstrap-self-hosted.sh target/anu-bootstrap
 ```
 
 The output directory must not already exist. The script appends the same default
-fraction module as the standard CLI, builds three native generations from the checked-in
-seed, checks their ELF headers, and requires byte-for-byte equality. `generation-three` is
-the resulting standalone compiler. It also uses generation three to compile and run
+fraction module as the standard CLI, builds four native generations from the checked-in
+seed, checks their ELF headers, and requires byte-for-byte equality. `generation-four` is
+the resulting standalone compiler. It also uses generation four to compile and run
 `tests/core/03-control.anu`, requiring the exact output `120 5\n`. This path needs the
 repository seed and standard Linux shell utilities, but no Rust compiler or Cargo. To
 refresh the seed after a compiler change, first run this check successfully, copy
-`generation-three` over `generated/anu-seed-linux-x86_64`, then run the check again with a
+`generation-four` over `generated/anu-seed-linux-x86_64`, then run the check again with a
 new output directory.
 
 Run the integration and compiler-comparison tests from the repository root:
@@ -76,8 +76,9 @@ status, and stderr. These checks cover reproducibility and representative execut
 not full compiler correctness. The former Python differential tests and proof tools have
 been removed.
 
-The seeded-bootstrap integration test also compiles and runs control-flow, array, and exact-
-rational programs with generation three. For the rational case, it supplies the same default
+The seeded-bootstrap integration test also verifies that generation three produces an
+identical generation four, then compiles and runs control-flow, array, and exact-rational
+programs with generation four. For the rational case, it supplies the same default
 `Fraction` module as the standard CLI and checks that `0.1 + 0.2` prints `3/10` and
 `1 / 3 + 1 / 6` prints `1/2`.
 See [Anu guarantees](GUARANTEES.md).

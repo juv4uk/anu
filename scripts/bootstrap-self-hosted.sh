@@ -58,8 +58,10 @@ compile_generation() {
 compile_generation "$SEED" "$OUTPUT_DIR/generation-one" 'generation one'
 compile_generation "$OUTPUT_DIR/generation-one" "$OUTPUT_DIR/generation-two" 'generation two'
 compile_generation "$OUTPUT_DIR/generation-two" "$OUTPUT_DIR/generation-three" 'generation three'
+compile_generation "$OUTPUT_DIR/generation-three" "$OUTPUT_DIR/generation-four" 'generation four'
 if ! cmp -s "$OUTPUT_DIR/generation-one" "$OUTPUT_DIR/generation-two" \
-  || ! cmp -s "$OUTPUT_DIR/generation-two" "$OUTPUT_DIR/generation-three"; then
+  || ! cmp -s "$OUTPUT_DIR/generation-two" "$OUTPUT_DIR/generation-three" \
+  || ! cmp -s "$OUTPUT_DIR/generation-three" "$OUTPUT_DIR/generation-four"; then
   printf 'self-hosted compiler generations differ\n' >&2
   exit 1
 fi
@@ -67,8 +69,8 @@ fi
 SMOKE_BINARY=$OUTPUT_DIR/self-hosted-smoke
 SMOKE_OUTPUT=$OUTPUT_DIR/self-hosted-smoke.output
 SMOKE_EXPECTED=$OUTPUT_DIR/self-hosted-smoke.expected
-if ! "$OUTPUT_DIR/generation-three" < "$ROOT/tests/core/03-control.anu" > "$SMOKE_BINARY"; then
-  printf 'generation three failed to compile the self-hosted smoke program\n' >&2
+if ! "$OUTPUT_DIR/generation-four" < "$ROOT/tests/core/03-control.anu" > "$SMOKE_BINARY"; then
+  printf 'generation four failed to compile the self-hosted smoke program\n' >&2
   exit 1
 fi
 if ! is_elf "$SMOKE_BINARY"; then
@@ -88,5 +90,5 @@ fi
 
 printf 'self-hosted program output: 120 5\n'
 printf 'Verified self-hosted compiler generations: %s\n' "$OUTPUT_DIR"
-printf 'generation-three SHA-256: '
-sha256sum "$OUTPUT_DIR/generation-three"
+printf 'generation-four SHA-256: '
+sha256sum "$OUTPUT_DIR/generation-four"
