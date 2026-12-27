@@ -1,4 +1,4 @@
-load("//bazel:rules.bzl", "rattle_library")
+load("@rattle//bazel:rules.bzl", "rattle_library")
 
 rattle_library(
     name = "add_ten",

@@ -101,10 +101,11 @@ overflow checks enabled as an explicit safety setting.
 A refusal names the line and column, shows the line and says what to write
 instead. Rational division by zero and failure to obtain more heap memory stop
 the program; supported integer overflow and out-of-bounds access also stop it.
-Past experiments translated `assert!` contracts to Rattle (a separate language,
-Apache-2.0), but the Python proof tools and their workflow have been removed.
-Those proofs are not currently run from this repository; `language/compiler.anu`
-is not proved. [Anu and Rattle comparison](docs/COMPARISON.md) and its
+The Python translator for Rattle proofs has been removed. Linux CI now runs the
+10 executable Rattle proof packages with pinned Rattle: six must prove and four
+must produce counterexamples. Historical cases without Bazel targets are not
+automated; these contracts do not prove `language/compiler.anu`.
+[Anu and Rattle comparison](docs/COMPARISON.md) and its
 [Ukrainian translation](docs/COMPARISON.uk.md). Status: research draft.
 
 **CML is separated from Anu.** Its preserved source tree, build manifest, tests,

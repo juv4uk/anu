@@ -207,7 +207,7 @@ fn self_hosted_compilers(directory: &Path) -> Vec<(String, PathBuf)> {
     let mut previous = compilers[0].1.clone();
     let mut first_generation = None;
 
-    for generation in 1..=3 {
+    for generation in 1..=4 {
         let name = format!("generation-{generation}");
         let executable = directory.join(&name);
         compile_anu(

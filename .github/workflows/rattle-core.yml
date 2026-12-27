@@ -50,6 +50,17 @@ jobs:
           gh release download rattle-c735baaf8 -R juv4uk/rattle -p rattle -D rattle-source/build
           echo 'f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0  rattle-source/build/rattle' | sha256sum --check --strict
           chmod +x rattle-source/build/rattle
+          mkdir -p rattle-source/rattle/build
+          cp rattle-source/build/rattle rattle-source/rattle/build/rattle
+      - name: Set up Bazel for Rattle proofs
+        uses: bazel-contrib/setup-bazel@104e3eea9447cdaa4b00d0fb46191a3985d26ab3 # 0.19.1
+        with:
+          bazelisk-cache: true
+          disk-cache: rattle-proofs
+          module-root: tests/verification
+          repository-cache: true
+      - name: Prove Rattle contract cases
+        run: bash scripts/run-rattle-proofs.sh
       - name: Build release binary
         run: cargo build --release --locked
       - name: Run full test suite with Rattle comparison

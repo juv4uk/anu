@@ -99,9 +99,11 @@ longer contains Python programs; the maintained build and test path uses Rust.
 
 ## Compiler confidence
 
-Python-based differential fuzzing and earlier test-runner measurements are
-historical only; their scripts have been removed and the results are not
-reproduced by the current Rust test suite.
+The shared behavioral corpus compares 16 programs against `rustc`, pinned Rattle,
+and Anu seed/self-hosted generations 1–4. Linux CI also runs ten executable
+Rattle proof contracts. These checks cover selected behavior; they do not prove
+the compiler. Python-based differential fuzzing and earlier test-runner
+measurements remain historical because their scripts were removed.
 
 ## Compiler
 
@@ -131,9 +133,11 @@ A concise list of guarantees and limits is in [GUARANTEES.md](GUARANTEES.md).
 
 ## Proofs
 
-The verification guide records Rattle contracts and their limits. The former
-Python translation helper and its CI workflow have been removed, so these
-proofs are not run by the current workflow.
+The verification guide records Rattle contracts and their limits. Linux CI runs
+ten executable contracts with pinned Rattle: `prove` cases must build, and
+`reject` cases must produce explicit counterexamples. Historical cases without
+Bazel targets are not automated. These contracts prove properties of selected
+functions, not the Anu compiler.
 
 “Proved” means the program's functions were proved. \`fn main\` is not included in the crate, so its calls are not verified. At runtime, the functions' own \`assert!\` statements still guard those calls.
 
