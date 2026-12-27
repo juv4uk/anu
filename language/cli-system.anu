@@ -20,6 +20,22 @@ pub mod cli_system {
         TimedOut,
     }
 
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[repr(C)]
+    struct LinuxRLimit {
+        rlim_cur: u64,
+        rlim_max: u64,
+    }
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    const LINUX_RLIMIT_DATA: i32 = 2;
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    unsafe extern "C" {
+        fn getrlimit(resource: i32, limits: *mut LinuxRLimit) -> i32;
+        fn setrlimit(resource: i32, limits: *const LinuxRLimit) -> i32;
+    }
+
     static COMPILED_OUTPUT: Mutex<Option<CompiledOutput>> = Mutex::new(None);
 
     pub fn read_limited_source<R: Read>(reader: R) -> io::Result<Vec<u8>> {
@@ -50,6 +66,29 @@ pub mod cli_system {
 
     pub fn parse_compile_timeout(value: Option<&str>) -> Result<Option<Duration>, ()> {
         parse_run_timeout(value)
+    }
+
+    pub fn parse_memory_limit(value: Option<&str>) -> Result<Option<u64>, ()> {
+        let Some(value) = value else {
+            return Ok(None);
+        };
+        let bytes = value.parse::<u64>().map_err(|_| ())?;
+        if bytes == 0 {
+            return Err(());
+        }
+        Ok(Some(bytes))
+    }
+
+    fn configured_memory_limit(name: &str) -> Result<Option<u64>, ()> {
+        match std::env::var(name) {
+            Ok(value) => parse_memory_limit(Some(&value)),
+            Err(std::env::VarError::NotPresent) => parse_memory_limit(None),
+            Err(std::env::VarError::NotUnicode(_)) => Err(()),
+        }
+    }
+
+    fn configured_run_memory_limit() -> Result<Option<u64>, ()> {
+        configured_memory_limit("ANU_RUN_MEMORY_LIMIT_BYTES")
     }
 
     fn configured_compile_timeout() -> Result<Option<Duration>, ()> {
@@ -126,11 +165,12 @@ pub mod cli_system {
             let _ = fs::remove_file(&executable);
             return 1;
         }
+        let mut command = Command::new(&executable);
         let result = match timeout {
-            Some(timeout) => Command::new(&executable)
+            Some(timeout) => command
                 .spawn()
                 .and_then(|child| wait_child_with_timeout(child, timeout)),
-            None => Command::new(&executable).status().map(ChildOutcome::Exited),
+            None => command.status().map(ChildOutcome::Exited),
         };
         let _ = fs::remove_file(&executable);
         match result {
@@ -355,8 +395,19 @@ pub mod cli_system {
                 return -1;
             }
         };
+        let memory_limit = match configured_run_memory_limit() {
+            Ok(memory_limit) => memory_limit,
+            Err(()) => {
+                eprintln!("ANU_RUN_MEMORY_LIMIT_BYTES must be a positive integer number of bytes");
+                return -1;
+            }
+        };
         if timeout.is_some() && !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
             eprintln!("ANU_RUN_TIMEOUT_MS is supported only on native Linux x86-64");
+            return -1;
+        }
+        if memory_limit.is_some() && !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+            eprintln!("ANU_RUN_MEMORY_LIMIT_BYTES is supported only on native Linux x86-64");
             return -1;
         }
         let executable = match temporary_executable() {
@@ -374,10 +425,14 @@ pub mod cli_system {
 
         let result: io::Result<ChildOutcome> = if cfg!(target_os = "linux") {
             match timeout {
-                Some(timeout) => run_with_timeout(&executable, timeout),
-                None => Command::new(&executable)
-                    .status()
-                    .map(ChildOutcome::Exited),
+                Some(timeout) => run_with_timeout(&executable, timeout, memory_limit),
+                None => {
+                    let mut command = Command::new(&executable);
+                    if let Some(limit) = memory_limit {
+                        apply_data_limit(&mut command, limit);
+                    }
+                    command.status().map(ChildOutcome::Exited)
+                }
             }
         } else if cfg!(target_os = "windows") {
             run_with_wsl(&executable).map(ChildOutcome::Exited)
@@ -406,9 +461,44 @@ pub mod cli_system {
         status
     }
 
-    fn run_with_timeout(executable: &Path, timeout: Duration) -> io::Result<ChildOutcome> {
-        let child = Command::new(executable).spawn()?;
+    fn run_with_timeout(
+        executable: &Path,
+        timeout: Duration,
+        memory_limit: Option<u64>,
+    ) -> io::Result<ChildOutcome> {
+        let mut command = Command::new(executable);
+        if let Some(limit) = memory_limit {
+            apply_data_limit(&mut command, limit);
+        }
+        let child = command.spawn()?;
         wait_child_with_timeout(child, timeout)
+    }
+
+    fn apply_data_limit(command: &mut Command, bytes: u64) {
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        {
+            use std::os::unix::process::CommandExt;
+            unsafe {
+                command.pre_exec(move || {
+                    let mut limit = LinuxRLimit {
+                        rlim_cur: 0,
+                        rlim_max: 0,
+                    };
+                    if getrlimit(LINUX_RLIMIT_DATA, &mut limit) != 0 {
+                        return Err(io::Error::last_os_error());
+                    }
+                    limit.rlim_cur = limit.rlim_cur.min(bytes);
+                    if setrlimit(LINUX_RLIMIT_DATA, &limit) != 0 {
+                        return Err(io::Error::last_os_error());
+                    }
+                    Ok(())
+                });
+            }
+        }
+        #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+        {
+            let _ = (command, bytes);
+        }
     }
 
     fn wait_child_with_timeout(

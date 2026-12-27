@@ -304,6 +304,7 @@ fn help_is_available_without_python() {
     assert!(text.contains("anu build <source.anu> <output>"));
     assert!(text.contains("ANU_COMPILE_TIMEOUT_MS=<positive milliseconds>"));
     assert!(text.contains("ANU_RUN_TIMEOUT_MS=<positive milliseconds>"));
+    assert!(text.contains("ANU_RUN_MEMORY_LIMIT_BYTES=<positive bytes>"));
     assert!(text.contains("Warning: anu run executes generated native code with the caller's operating-system permissions."));
     assert!(text.contains("It does not sandbox programs or isolate resources."));
     assert!(text.contains("Do not treat untrusted programs as isolated."));
@@ -538,13 +539,43 @@ fn rational_heap_allocation_failure_has_a_stable_result() {
         String::from_utf8_lossy(&build.stderr)
     );
 
-    let output = Command::new("bash")
-        .arg("-c")
-        .arg("ulimit -d 0 && ulimit -c 0 && exec \"$1\"")
-        .arg("anu-rational-heap-exhaustion")
-        .arg(&executable)
+    let invalid = Command::new(env!("CARGO_BIN_EXE_anu"))
+        .arg("run")
+        .arg(&source)
+        .env("ANU_RUN_MEMORY_LIMIT_BYTES", "0")
+        .current_dir(root())
         .output()
-        .expect("start program with no data-segment growth");
+        .expect("reject a zero run-memory limit");
+    assert_eq!(invalid.status.code(), Some(1));
+    assert!(invalid.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8_lossy(&invalid.stderr),
+        "ANU_RUN_MEMORY_LIMIT_BYTES must be a positive integer number of bytes\n"
+    );
+
+    let normal = Command::new(env!("CARGO_BIN_EXE_anu"))
+        .arg("run")
+        .arg(&source)
+        .env("ANU_RUN_MEMORY_LIMIT_BYTES", "16777216")
+        .current_dir(root())
+        .output()
+        .expect("run a rational program within its data-segment limit");
+    assert!(
+        normal.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&normal.stdout),
+        String::from_utf8_lossy(&normal.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&normal.stdout), "1\n");
+    assert!(normal.stderr.is_empty());
+
+    let output = Command::new(env!("CARGO_BIN_EXE_anu"))
+        .arg("run")
+        .arg(&source)
+        .env("ANU_RUN_MEMORY_LIMIT_BYTES", "1")
+        .current_dir(root())
+        .output()
+        .expect("run program with a bounded data segment");
     assert_eq!(output.status.code(), Some(101));
     assert!(output.stdout.is_empty());
     assert_eq!(

@@ -184,6 +184,23 @@ mod tests {
     }
 
     #[test]
+    fn memory_limit_requires_a_positive_integer_byte_value() {
+        assert_eq!(
+            compiler::cli::cli_system::parse_memory_limit(None),
+            Ok(None)
+        );
+        assert_eq!(
+            compiler::cli::cli_system::parse_memory_limit(Some("4096")),
+            Ok(Some(4096))
+        );
+        assert!(compiler::cli::cli_system::parse_memory_limit(Some("0")).is_err());
+        assert!(compiler::cli::cli_system::parse_memory_limit(Some("1.5")).is_err());
+        assert!(
+            compiler::cli::cli_system::parse_memory_limit(Some("18446744073709551616")).is_err()
+        );
+    }
+
+    #[test]
     fn anu_cli_converts_windows_paths_for_wsl() {
         let mut windows_path = [0u8; 4096];
         let input = br"C:\Users\runner\AppData\Local\Temp\anu.exe";
