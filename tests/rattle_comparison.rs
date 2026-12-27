@@ -732,7 +732,9 @@ fn parse_grammar_mutation_report(output: &[u8]) -> Vec<GrammarMutationCase> {
         .expect("Anu grammar mutation report omits its case count")
         .parse::<usize>()
         .expect("Anu grammar mutation case count is an integer");
-    let expected_lines: [u32; 16] = [0, 3, 0, 3, 0, 4, 0, 2, 0, 1, 0, 2, 0, 2, 0, 3];
+    let expected_lines: [u32; 24] = [
+        0, 3, 0, 3, 0, 4, 0, 2, 0, 1, 0, 2, 0, 2, 0, 3, 0, 4, 0, 5, 0, 2, 0, 1,
+    ];
     assert_eq!(case_count, expected_lines.len());
     let mut cases = Vec::with_capacity(case_count);
 

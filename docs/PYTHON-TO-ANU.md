@@ -16,7 +16,7 @@ capability has been ported. The migration work is tracked by [issue #779](https:
 | `tools/core_check.py` | Reference parser and checker for the old core | Partly replaced by the self-hosted compiler and the explicit acceptance/rejection matrix in `tests/anu.rs`. There is no independent Anu reference checker now. |
 | `tools/compiler_fuzz.py` | Generate programs and compare Anu output and behavior with `rustc` | Partly replaced by `tests/generators/arithmetic.anu`: it emits a reproducible 64-operation `u32` program and oracle, checked against the seed, generations 1–4, `rustc`, and Rattle. This is much narrower than the former generator. |
 | `tools/fuzz.py` | Generate core programs and compare them with an independent Python evaluator, including expected runtime stops | Ported as `tests/generators/evaluator_fuzz.anu`. Its independent Anu evaluator emits five deterministic cases of 48 operations, expected stdout, generated source, and expected normal or error termination. The comparison harness checks the generated programs with the seed, generations 1–4, `rustc`, and pinned Rattle. This is a bounded CI fuzz corpus, not an unrestricted or command-line-configurable fuzz runner. |
-| `tools/verify.py` | Generate grammar-valid and token-mutated inputs; compare the self-hosted checker with the reference checker | Partly ported as `tests/generators/grammar_mutation.anu`: it deterministically emits eight valid template programs and eight one-token mutations. The harness checks acceptance, rejection, and diagnostic lines across the seed and generations 1–4. It does not include an independent reference parser or unrestricted grammar generation. |
+| `tools/verify.py` | Generate grammar-valid and token-mutated inputs; compare the self-hosted checker with the reference checker | Partly ported as `tests/generators/grammar_mutation.anu`: it deterministically emits twelve valid template programs and twelve one-token mutations. The harness checks acceptance, rejection, and diagnostic lines across the seed and generations 1–4. It does not include an independent reference parser or unrestricted grammar generation. |
 | `tools/prove.py`, `tools/counterexample.py` | Prepare Rattle proof inputs and summarize counterexamples | Replaced in the maintained proof workflow by `scripts/run-rattle-proofs.sh`, checked-in Rattle cases, and the Anu-owned proof summary/reporting rules. |
 | `tools/tokens.py` | Measure source-token cost | One-off research measurement; no maintained test or CI contract currently depends on it. Excluded unless an active token-budget requirement is adopted. |
 | `tools/empty_program_size.py` | Measure the size of a minimal executable | Partly covered by `benches/compiler_comparison.rs`, which records executable sizes for maintained workloads. The old standalone measurement is not a compiler correctness check and is not currently required in CI. |
@@ -36,8 +36,8 @@ capability has been ported. The migration work is tracked by [issue #779](https:
 
 The Anu evaluator fuzzer currently uses five fixed seeds and 48 operations per case. It
 does not provide the former Python command's configurable count and seed, and its bounded
-CI corpus is not unrestricted fuzzing. The grammar-mutation port currently uses eight fixed
-templates and eight single-token mutations; it does not compare against an independent
+CI corpus is not unrestricted fuzzing. The grammar-mutation port currently uses twelve fixed
+templates and twelve single-token mutations; it does not compare against an independent
 reference parser or generate arbitrary grammar-valid programs. Expand both corpora with
 explicit seeds, expected behavior, and minimized reproducers, and coordinate compiler feature
 coverage with [issue #755](https://github.com/juv4uk/anu/issues/755) to avoid duplicating its
