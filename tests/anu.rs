@@ -186,8 +186,21 @@ fn anu(args: &[&str]) -> std::process::Output {
         .expect("start Rust Anu executable")
 }
 
+fn compiler_backend() -> &'static str {
+    if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        "Anu self-hosted compiler"
+    } else {
+        "Rust compiler fallback"
+    }
+}
+
 fn assert_fixture_matrix(directory: &str, expected: &[(&str, bool)]) {
     let fixtures = source_fixtures(directory);
+    let (mut accepted_count, mut rejected_count) = (0, 0);
+    println!(
+        "Compiler capability matrix ({}) for {directory}:",
+        compiler_backend()
+    );
     assert_eq!(
         fixtures.len(),
         expected.len(),
@@ -204,14 +217,19 @@ fn assert_fixture_matrix(directory: &str, expected: &[(&str, bool)]) {
             .unwrap_or_else(|| panic!("missing expected compiler outcome for {directory}/{name}"));
         if accepted {
             assert_accepted(&source);
+            accepted_count += 1;
+            println!("  ACCEPT  {directory}/{name}");
         } else {
             assert_rejected_with_source_line(&source);
+            rejected_count += 1;
+            println!("  REJECT  {directory}/{name}");
         }
     }
+    println!("  Summary: {accepted_count} accepted, {rejected_count} rejected");
 }
 
 #[test]
-fn compiler_matches_core_fixture_expectations() {
+fn capability_matrix_core_fixtures() {
     const EXPECTED: &[(&str, bool)] = &[
         ("01-variables.anu", true),
         ("02-procedures.anu", true),
@@ -236,7 +254,7 @@ fn compiler_matches_core_fixture_expectations() {
 }
 
 #[test]
-fn compiler_matches_partial_type_checker_fixture_expectations() {
+fn capability_matrix_partial_type_checker_fixtures() {
     const EXPECTED: &[(&str, bool)] = &[
         ("borrow-and-read.anu", true),
         ("borrow-without-mut.anu", false),
@@ -261,10 +279,21 @@ fn compiler_matches_partial_type_checker_fixture_expectations() {
 }
 
 #[test]
-fn compiler_rejects_every_forbidden_fixture_with_source_lines() {
-    for source in source_fixtures("tests/core/forbidden") {
-        assert_rejected_with_source_line(&source);
+fn capability_matrix_forbidden_fixtures() {
+    let fixtures = source_fixtures("tests/core/forbidden");
+    println!(
+        "Compiler capability matrix ({}) for tests/core/forbidden:",
+        compiler_backend()
+    );
+    for source in &fixtures {
+        assert_rejected_with_source_line(source);
+        let name = source
+            .file_name()
+            .and_then(|name| name.to_str())
+            .expect("UTF-8 compiler fixture name");
+        println!("  REJECT  tests/core/forbidden/{name}");
     }
+    println!("  Summary: 0 accepted, {} rejected", fixtures.len());
 }
 
 #[test]
