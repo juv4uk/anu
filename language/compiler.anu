@@ -2392,28 +2392,22 @@ fn arithmetic(c: &mut C, op: u8, kind: u32, power_shift: u32) {
             if shift != 0 {
                 if wide {
                     put3(c, b'\x48', b'\x89', b'\xC1'); // mov rcx, rax
-                    put3(c, b'\x48', b'\xC1', b'\xE9'); // shr rcx, 64 - shift
-                    put(c, low(64 - shift));
-                    put3(c, b'\x48', b'\x85', b'\xC9'); // test rcx, rcx
-                    jump_if(c, b'\x85', c.mul_stop); // jne
-                } else if bytes_of(kind) == 4 {
-                    let mut limit = 4294967295usize;
-                    let mut i = 0u32;
-                    while i < shift {
-                        limit = limit / 2;
-                        i += 1;
-                    }
-                    put(c, b'\x3D'); // cmp eax, maximum before shift
-                    put_number(c, system::u32_from_usize(limit), 4);
-                    jump_if(c, b'\x87', c.mul_stop); // ja
+                    put3(c, b'\x48', b'\xC1', b'\xE9'); // shr rcx, width - shift
+                } else {
+                    put2(c, b'\x89', b'\xC1'); // mov ecx, eax
+                    put2(c, b'\xC1', b'\xE9'); // shr ecx, width - shift
                 }
+                put(c, low(width - shift));
+                if wide {
+                    put3(c, b'\x48', b'\x85', b'\xC9'); // test rcx, rcx
+                } else {
+                    put2(c, b'\x85', b'\xC9'); // test ecx, ecx
+                }
+                jump_if(c, b'\x85', c.mul_stop); // jne
                 if wide {
                     put(c, b'\x48');
                 }
                 put3(c, b'\xC1', b'\xE0', low(shift)); // shl eax/rax, shift
-            }
-            if !wide {
-                narrow_result(c, op, kind);
             }
             push(c);
             return;

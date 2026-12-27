@@ -698,6 +698,7 @@ fn unsigned_power_of_two_multiplication_keeps_exact_results_and_overflow_checks(
     );
 
     for (name, body) in [
+        ("u8", "let value: u8 = 4; println!(\"{}\", value * 64);"),
         (
             "u16",
             "let value: u16 = 4096; println!(\"{}\", value * 16);",
