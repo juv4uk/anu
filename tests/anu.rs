@@ -655,22 +655,49 @@ fn self_hosted_compiler_generations_are_byte_identical() {
     fs::set_permissions(&generation_three_path, permissions)
         .expect("make third compiler generation executable");
 
-    let programs: [(&str, &str, &[u8]); 2] = [
-        ("control", include_str!("core/03-control.anu"), b"120 5\n"),
-        ("arrays", include_str!("core/05-arrays.anu"), b"42\n"),
+    let programs: [(&str, &str, &[u8], bool); 3] = [
+        (
+            "control",
+            include_str!("core/03-control.anu"),
+            b"120 5\n",
+            false,
+        ),
+        ("arrays", include_str!("core/05-arrays.anu"), b"42\n", false),
+        (
+            "rational",
+            r#"fn main() {
+    let exact = 0.1 + 0.2;
+    let halves = (1 / 3) + (1 / 6);
+    println!("{} {}", exact, halves);
+}
+"#,
+            b"3/10 1/2\n",
+            true,
+        ),
     ];
-    for (name, program, expected_stdout) in programs {
+    for (name, program, expected_stdout, uses_default_fraction) in programs {
         let mut compiler = Command::new(&generation_three_path)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
             .expect("start third compiler generation");
+        let source = if uses_default_fraction {
+            [
+                program.as_bytes(),
+                b"\nmod __anu_default_fraction {\n",
+                include_str!("../lib/fraction.anu").as_bytes(),
+                b"\n}\nuse __anu_default_fraction::Fraction;\n",
+            ]
+            .concat()
+        } else {
+            program.as_bytes().to_vec()
+        };
         compiler
             .stdin
             .take()
             .expect("compiler stdin is piped")
-            .write_all(program.as_bytes())
+            .write_all(&source)
             .expect("send program to third compiler generation");
         let compiled_program = compiler
             .wait_with_output()

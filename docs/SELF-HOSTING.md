@@ -73,4 +73,9 @@ self-hosted generations 1–3, `rustc`, and pinned Rattle. Anu checks expected o
 status, and stderr. These checks cover reproducibility and representative execution paths,
 not full compiler correctness. The former Python differential tests and proof tools have
 been removed.
+
+The seeded-bootstrap integration test also compiles and runs control-flow, array, and exact-
+rational programs with generation three. For the rational case, it supplies the same default
+`Fraction` module as the standard CLI and checks that `0.1 + 0.2` prints `3/10` and
+`1 / 3 + 1 / 6` prints `1/2`.
 See [Anu guarantees](GUARANTEES.md).
