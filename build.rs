@@ -71,8 +71,16 @@ fn build_self_hosted_compiler(source: &str, out_dir: &Path) -> PathBuf {
         "Anu self-hosting failed: stage 1 and stage 2 outputs differ"
     );
 
+    let generation_two_path = out_dir.join("anu-generation-two");
+    write_executable(&generation_two_path, &generation_two);
+    let generation_three = compile_generation(&generation_two_path, source.as_bytes(), "stage 2");
+    assert_eq!(
+        generation_two, generation_three,
+        "Anu self-hosting failed: stage 2 and stage 3 outputs differ"
+    );
+
     let self_hosted = out_dir.join("anu-self-hosted");
-    write_executable(&self_hosted, &generation_two);
+    write_executable(&self_hosted, &generation_three);
     self_hosted
 }
 

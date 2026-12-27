@@ -587,6 +587,16 @@ fn self_hosted_compiler_generations_are_byte_identical() {
         generation_one_bytes.len(),
         generation_two_bytes.len()
     );
+    let bootstrap_generation_three_path = bootstrap_directory.join("generation-three");
+    let bootstrap_generation_three_bytes =
+        fs::read(&bootstrap_generation_three_path).expect("read third compiler generation");
+    assert_eq!(
+        bootstrap_generation_three_bytes,
+        generation_two_bytes,
+        "compiler generations differ: generation two is {} bytes, generation three is {} bytes",
+        generation_two_bytes.len(),
+        bootstrap_generation_three_bytes.len()
+    );
     let rerun = Command::new("bash")
         .arg(root().join("scripts").join("bootstrap-self-hosted.sh"))
         .arg(&bootstrap_directory)
@@ -598,6 +608,11 @@ fn self_hosted_compiler_generations_are_byte_identical() {
         fs::read(&generation_two_path).expect("re-read second compiler generation"),
         generation_two_bytes,
         "rejected bootstrap rerun changed the existing compiler"
+    );
+    assert_eq!(
+        fs::read(&bootstrap_generation_three_path).expect("re-read third compiler generation"),
+        bootstrap_generation_three_bytes,
+        "rejected bootstrap rerun changed the final compiler"
     );
 
     let mut compiler = Command::new(&generation_two_path)

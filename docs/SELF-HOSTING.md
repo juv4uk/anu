@@ -22,9 +22,10 @@ For a native Linux x86-64 Cargo build, `build.rs` now performs and verifies the 
 1. The build copies the checked-in `generated/anu-seed-linux-x86_64` executable as stage 0.
 2. Stage 0 compiles `language/compiler.anu` into stage 1.
 3. Stage 1 compiles the same source into stage 2.
-4. The build fails unless stages 1 and 2 are byte-for-byte identical Linux ELF files.
+4. Stage 2 compiles the same source into stage 3.
+5. The build fails unless stages 1, 2, and 3 are byte-for-byte identical Linux ELF files.
 
-The Cargo CLI embeds stage 2 and uses it to compile user programs. This path
+The Cargo CLI embeds stage 3 and uses it to compile user programs. This path
 still needs Rust to build the CLI and system adapter. The checked-in seed is a bootstrap
 artifact, not a proof of compiler correctness.
 
@@ -39,7 +40,7 @@ cargo run -- run tests/core/03-control.anu
 ```
 
 The command policy lives in `language/cli.anu`, while the Rust host supplies filesystem
-and process operations. On native Linux x86-64, Cargo builds two self-hosted compiler
+and process operations. On native Linux x86-64, Cargo builds three self-hosted compiler
 generations and uses the resulting compiler for user programs. The CLI does not use a
 Bash wrapper. The separate seeded-rebuild check below remains a Bash-based development
 tool, not a way to invoke the CLI.
@@ -54,11 +55,11 @@ bash scripts/bootstrap-self-hosted.sh target/anu-bootstrap
 ```
 
 The output directory must not already exist. The script appends the same default
-fraction module as the standard CLI, builds two native generations from the checked-in
-seed, checks their ELF headers, and requires byte-for-byte equality. `generation-two` is
+fraction module as the standard CLI, builds three native generations from the checked-in
+seed, checks their ELF headers, and requires byte-for-byte equality. `generation-three` is
 the resulting standalone compiler. This path needs the repository seed and standard
 Linux shell utilities, but no Rust compiler or Cargo. To refresh the seed after a compiler
-change, first run this check successfully, copy `generation-two` over
+change, first run this check successfully, copy `generation-three` over
 `generated/anu-seed-linux-x86_64`, then run the check again with a new output directory.
 
 Run the integration and compiler-comparison tests from the repository root:

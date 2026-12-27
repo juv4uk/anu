@@ -57,10 +57,12 @@ compile_generation() {
 
 compile_generation "$SEED" "$OUTPUT_DIR/generation-one" 'generation one'
 compile_generation "$OUTPUT_DIR/generation-one" "$OUTPUT_DIR/generation-two" 'generation two'
-if ! cmp -s "$OUTPUT_DIR/generation-one" "$OUTPUT_DIR/generation-two"; then
+compile_generation "$OUTPUT_DIR/generation-two" "$OUTPUT_DIR/generation-three" 'generation three'
+if ! cmp -s "$OUTPUT_DIR/generation-one" "$OUTPUT_DIR/generation-two" \
+  || ! cmp -s "$OUTPUT_DIR/generation-two" "$OUTPUT_DIR/generation-three"; then
   printf 'self-hosted compiler generations differ\n' >&2
   exit 1
 fi
 
 printf 'Verified self-hosted compiler generations: %s\n' "$OUTPUT_DIR"
-sha256sum "$OUTPUT_DIR/generation-two"
+sha256sum "$OUTPUT_DIR/generation-three"
