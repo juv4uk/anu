@@ -148,10 +148,22 @@ fn compile_and_run_rustc(compiler: &str, source: &Path, executable: &Path, name:
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn write_executable(path: &Path, bytes: &[u8]) {
-    fs::write(path, bytes).unwrap_or_else(|error| panic!("write {}: {error}", path.display()));
+    let name = path
+        .file_name()
+        .expect("executable path has a file name")
+        .to_string_lossy();
+    let ticks = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("system clock is before UNIX epoch")
+        .as_nanos();
+    let temporary = path.with_file_name(format!(".{name}-{}-{ticks}.tmp", std::process::id()));
+    fs::write(&temporary, bytes)
+        .unwrap_or_else(|error| panic!("write {}: {error}", temporary.display()));
     use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o755))
-        .unwrap_or_else(|error| panic!("make {} executable: {error}", path.display()));
+    fs::set_permissions(&temporary, fs::Permissions::from_mode(0o755))
+        .unwrap_or_else(|error| panic!("make {} executable: {error}", temporary.display()));
+    fs::rename(&temporary, path)
+        .unwrap_or_else(|error| panic!("publish {}: {error}", path.display()));
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -201,8 +213,14 @@ fn self_hosted_compilers(directory: &Path) -> Vec<(String, PathBuf)> {
     write_executable(&seed, seed_bytes);
 
     let compiler_source =
-        fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("language/compiler.anu"))
+        fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("language/compiler.anu"))
             .expect("read Anu compiler source");
+    let fraction_source =
+        fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("lib/fraction.anu"))
+            .expect("read Anu default fraction module");
+    let compiler_source = format!(
+        "{compiler_source}\nmod __anu_default_fraction {{\n{fraction_source}\n}}\nuse __anu_default_fraction::Fraction;\n"
+    );
     let mut compilers = vec![("seed".to_owned(), seed)];
     let mut previous = compilers[0].1.clone();
     let mut first_generation = None;
@@ -212,7 +230,7 @@ fn self_hosted_compilers(directory: &Path) -> Vec<(String, PathBuf)> {
         let executable = directory.join(&name);
         compile_anu(
             &previous,
-            &compiler_source,
+            compiler_source.as_bytes(),
             &executable,
             &format!("Anu {name} compiler"),
         );
