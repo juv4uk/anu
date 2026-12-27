@@ -302,6 +302,8 @@ fn help_is_available_without_python() {
     let text = String::from_utf8_lossy(&output.stdout);
     assert!(text.contains("anu check <source.anu>"));
     assert!(text.contains("anu build <source.anu> <output>"));
+    assert!(text.contains("ANU_COMPILE_TIMEOUT_MS=<positive milliseconds>"));
+    assert!(text.contains("ANU_RUN_TIMEOUT_MS=<positive milliseconds>"));
     assert!(text.contains("Warning: anu run executes generated native code with the caller's operating-system permissions."));
     assert!(text.contains("It does not sandbox programs or isolate resources."));
     assert!(text.contains("Do not treat untrusted programs as isolated."));
@@ -606,6 +608,57 @@ fn configured_run_timeout_allows_fast_programs_and_stops_long_programs() {
         "execution timed out after 100 ms\n"
     );
     fs::remove_dir_all(directory).expect("remove run-timeout directory");
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn configured_compile_timeout_allows_fast_programs_and_stops_slow_compilations() {
+    let directory = test_directory("compile-timeout");
+    let quick_source = directory.join("quick.anu");
+    let timed_source = directory.join("timed.anu");
+    fs::write(&quick_source, "fn main() {}\n").expect("write quick compile-timeout fixture");
+    fs::write(&timed_source, "fn main() {}\n").expect("write timed compile-timeout fixture");
+
+    let quick = Command::new(env!("CARGO_BIN_EXE_anu"))
+        .args([
+            "check",
+            quick_source.to_str().expect("UTF-8 quick source path"),
+        ])
+        .env("ANU_COMPILE_TIMEOUT_MS", "5000")
+        .current_dir(root())
+        .output()
+        .expect("start quick compilation with a timeout");
+    assert!(
+        quick.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&quick.stdout),
+        String::from_utf8_lossy(&quick.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&quick.stdout), "ok\n");
+    assert!(quick.stderr.is_empty());
+
+    let timed = Command::new("timeout")
+        .args(["--preserve-status", "--signal=KILL", "5s"])
+        .arg(env!("CARGO_BIN_EXE_anu"))
+        .arg("check")
+        .arg(&timed_source)
+        .env("ANU_COMPILE_TIMEOUT_MS", "1")
+        .current_dir(root())
+        .output()
+        .expect("start timed compilation with an outer test watchdog");
+    assert_eq!(
+        timed.status.code(),
+        Some(1),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&timed.stdout),
+        String::from_utf8_lossy(&timed.stderr)
+    );
+    assert!(timed.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8_lossy(&timed.stderr),
+        "compilation timed out after 1 ms\n"
+    );
+    fs::remove_dir_all(directory).expect("remove compile-timeout directory");
 }
 
 #[cfg(target_os = "linux")]

@@ -104,7 +104,7 @@ anu run tests/core/03-control.anu
 
 Warning: `anu run` executes generated native code with the caller's operating-system permissions. It does not sandbox programs or isolate resources. Do not treat untrusted programs as isolated.
 
-On native Linux x86-64, set `ANU_RUN_TIMEOUT_MS` to a positive integer number of milliseconds to limit only the generated program's wall-clock run time. When the limit expires, the CLI kills that process, writes `execution timed out after <milliseconds> ms`, and exits with status 124. The variable is unset by default; it does not limit compilation, direct execution of a built file, memory use, or Windows/WSL runs.
+On native Linux x86-64, set `ANU_COMPILE_TIMEOUT_MS` to a positive integer number of milliseconds to limit the self-hosted compiler process used by `anu check`, `anu build`, and `anu run`. If it expires, the compiler is killed, the CLI writes `compilation timed out after <milliseconds> ms`, and the command fails. This setting is unset by default and does not limit Cargo/build-script compilation or memory use. Set `ANU_RUN_TIMEOUT_MS` to a positive integer number of milliseconds to limit only the generated program's wall-clock run time under `anu run`; on expiry, the CLI kills that process, writes `execution timed out after <milliseconds> ms`, and exits with status 124. This second setting is also unset by default and does not limit direct execution of a built file, memory use, or Windows/WSL runs.
 
 The Rust integration tests cover the CLI, a supported integer program, the
 documented stdin buffer, and default rational values. On Linux they execute

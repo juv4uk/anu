@@ -15,7 +15,7 @@ pub mod cli_system {
         status: i32,
     }
 
-    enum RunOutcome {
+    enum ChildOutcome {
         Exited(process::ExitStatus),
         TimedOut,
     }
@@ -44,6 +44,18 @@ pub mod cli_system {
         match std::env::var("ANU_RUN_TIMEOUT_MS") {
             Ok(value) => parse_run_timeout(Some(&value)),
             Err(std::env::VarError::NotPresent) => parse_run_timeout(None),
+            Err(std::env::VarError::NotUnicode(_)) => Err(()),
+        }
+    }
+
+    pub fn parse_compile_timeout(value: Option<&str>) -> Result<Option<Duration>, ()> {
+        parse_run_timeout(value)
+    }
+
+    fn configured_compile_timeout() -> Result<Option<Duration>, ()> {
+        match std::env::var("ANU_COMPILE_TIMEOUT_MS") {
+            Ok(value) => parse_compile_timeout(Some(&value)),
+            Err(std::env::VarError::NotPresent) => parse_compile_timeout(None),
             Err(std::env::VarError::NotUnicode(_)) => Err(()),
         }
     }
@@ -95,6 +107,13 @@ pub mod cli_system {
 
     #[cfg(anu_native_selfhosted)]
     pub fn compile_stdin() -> i32 {
+        let timeout = match configured_compile_timeout() {
+            Ok(timeout) => timeout,
+            Err(()) => {
+                eprintln!("ANU_COMPILE_TIMEOUT_MS must be a positive integer number of milliseconds");
+                return 1;
+            }
+        };
         let executable = match write_temporary_executable(crate::SELF_HOSTED_COMPILER) {
             Ok(path) => path,
             Err(error) => {
@@ -102,10 +121,27 @@ pub mod cli_system {
                 return 1;
             }
         };
-        let result = Command::new(&executable).status();
+        if timeout.is_some() && !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+            eprintln!("ANU_COMPILE_TIMEOUT_MS is supported only on native Linux x86-64");
+            let _ = fs::remove_file(&executable);
+            return 1;
+        }
+        let result = match timeout {
+            Some(timeout) => Command::new(&executable)
+                .spawn()
+                .and_then(|child| wait_child_with_timeout(child, timeout)),
+            None => Command::new(&executable).status().map(ChildOutcome::Exited),
+        };
         let _ = fs::remove_file(&executable);
         match result {
-            Ok(status) => status.code().unwrap_or(1),
+            Ok(ChildOutcome::Exited(status)) => status.code().unwrap_or(1),
+            Ok(ChildOutcome::TimedOut) => {
+                eprintln!(
+                    "compilation timed out after {} ms",
+                    timeout.expect("timed-out compilation has a configured limit").as_millis()
+                );
+                124
+            }
             Err(error) => {
                 eprintln!("cannot start self-hosted compiler: {error}");
                 1
@@ -208,6 +244,17 @@ pub mod cli_system {
     }
 
     fn compile_path(source_path: &[u8; 4096], source_length: usize) -> Option<CompiledOutput> {
+        let timeout = match configured_compile_timeout() {
+            Ok(timeout) => timeout,
+            Err(()) => {
+                eprintln!("ANU_COMPILE_TIMEOUT_MS must be a positive integer number of milliseconds");
+                return None;
+            }
+        };
+        if timeout.is_some() && !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+            eprintln!("ANU_COMPILE_TIMEOUT_MS is supported only on native Linux x86-64");
+            return None;
+        }
         let Ok(path) = std::str::from_utf8(&source_path[..source_length]) else {
             eprintln!("source path is not valid UTF-8");
             return None;
@@ -325,15 +372,15 @@ pub mod cli_system {
             return -1;
         }
 
-        let result: io::Result<RunOutcome> = if cfg!(target_os = "linux") {
+        let result: io::Result<ChildOutcome> = if cfg!(target_os = "linux") {
             match timeout {
                 Some(timeout) => run_with_timeout(&executable, timeout),
                 None => Command::new(&executable)
                     .status()
-                    .map(RunOutcome::Exited),
+                    .map(ChildOutcome::Exited),
             }
         } else if cfg!(target_os = "windows") {
-            run_with_wsl(&executable).map(RunOutcome::Exited)
+            run_with_wsl(&executable).map(ChildOutcome::Exited)
         } else {
             Err(io::Error::new(
                 io::ErrorKind::Unsupported,
@@ -342,8 +389,8 @@ pub mod cli_system {
         };
 
         let status = match result {
-            Ok(RunOutcome::Exited(status)) => status.code().unwrap_or(-1),
-            Ok(RunOutcome::TimedOut) => {
+            Ok(ChildOutcome::Exited(status)) => status.code().unwrap_or(-1),
+            Ok(ChildOutcome::TimedOut) => {
                 eprintln!(
                     "execution timed out after {} ms",
                     timeout.expect("timed-out run has a configured limit").as_millis()
@@ -359,23 +406,30 @@ pub mod cli_system {
         status
     }
 
-    fn run_with_timeout(executable: &Path, timeout: Duration) -> io::Result<RunOutcome> {
-        let mut child = Command::new(executable).spawn()?;
+    fn run_with_timeout(executable: &Path, timeout: Duration) -> io::Result<ChildOutcome> {
+        let child = Command::new(executable).spawn()?;
+        wait_child_with_timeout(child, timeout)
+    }
+
+    fn wait_child_with_timeout(
+        mut child: process::Child,
+        timeout: Duration,
+    ) -> io::Result<ChildOutcome> {
         let started = Instant::now();
         loop {
             if let Some(status) = child.try_wait()? {
-                return Ok(RunOutcome::Exited(status));
+                return Ok(ChildOutcome::Exited(status));
             }
             let elapsed = started.elapsed();
             if elapsed >= timeout {
                 match child.kill() {
                     Ok(()) => {
                         child.wait()?;
-                        return Ok(RunOutcome::TimedOut);
+                        return Ok(ChildOutcome::TimedOut);
                     }
                     Err(error) => {
                         if let Some(status) = child.try_wait()? {
-                            return Ok(RunOutcome::Exited(status));
+                            return Ok(ChildOutcome::Exited(status));
                         }
                         return Err(error);
                     }
