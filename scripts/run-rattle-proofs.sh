@@ -42,7 +42,27 @@ for build_file in "${build_files[@]}"; do
       printf 'Rattle did not report the expected counterexample: %s\n' "$case_name" >&2
       exit 1
     fi
+    function_name=$(printf '%s\n' "$log" | sed -n 's/^error: `\([^`]*\)` has goals.*/\1/p' | head -n 1)
+    goal_record=$(printf '%s\n' "$log" | sed -n 's/.*goal \([^,]*\), line \([0-9][0-9]*\) :.*/\1|\2/p' | head -n 1)
+    counterexample_values=$(printf '%s\n' "$log" | sed -n \
+      -e 's/.*The hypotheses hold, and the goal fails, where it asks for.* at //p' \
+      -e 's/^[[:space:]]*-- at //p' | sed 's/`//g' | head -n 1)
+    if [[ -z $function_name || -z $goal_record || -z $counterexample_values ]]; then
+      printf '%s\n' "$log" >&2
+      printf 'Rattle rejection lacks a printable counterexample: %s\n' "$case_name" >&2
+      exit 1
+    fi
+    goal_name=${goal_record%|*}
+    goal_line=${goal_record#*|}
+    condition=$(sed -n "${goal_line}p" "$case_name/src/lib.rt" 2>/dev/null | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+    if [[ -z $condition ]]; then
+      printf '%s\n' "$log" >&2
+      printf 'Could not read the rejected condition for counterexample: %s\n' "$case_name" >&2
+      exit 1
+    fi
     ((rejected += 1))
+    printf 'RATTLE-COUNTEREXAMPLE case=%s function=%s condition=%s goal=%s values=%s\n' \
+      "$case_name" "$function_name" "$condition" "$goal_name" "$counterexample_values"
     printf 'RATTLE-PROOF PASS case=%s expected=reject observed=counterexample\n' "$case_name"
   else
     printf 'Unsupported Rattle proof expectation %s in %s\n' "$expected" "$expected_file" >&2
