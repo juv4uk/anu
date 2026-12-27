@@ -575,6 +575,11 @@ fn self_hosted_compiler_generations_are_byte_identical() {
         String::from_utf8_lossy(&bootstrap.stdout),
         String::from_utf8_lossy(&bootstrap.stderr)
     );
+    assert!(
+        String::from_utf8_lossy(&bootstrap.stdout).contains("self-hosted program output: 120 5"),
+        "seeded bootstrap did not report its compiled program output\nstdout: {}",
+        String::from_utf8_lossy(&bootstrap.stdout)
+    );
     let generation_one = bootstrap_directory.join("generation-one");
     let generation_one_bytes = fs::read(&generation_one).expect("read first compiler generation");
     let generation_two_path = bootstrap_directory.join("generation-two");

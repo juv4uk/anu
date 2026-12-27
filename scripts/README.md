@@ -7,7 +7,7 @@ These scripts support the standalone self-hosting check, optional Rattle experim
 - `rattle.sh` builds and runs one Rattle source file without proof checking.
 - `checked.sh` builds and runs a source file with the experimental checked dialect.
 - `verify-rattle.sh` runs the focused memory-safety and runtime-behavior validation suite.
-- `bootstrap-self-hosted.sh` rebuilds and compares two Anu compiler generations from the checked-in Linux x86-64 seed, without invoking Rust or Cargo.
+- `bootstrap-self-hosted.sh` rebuilds three Anu compiler generations from the checked-in Linux x86-64 seed, checks byte-for-byte equality, and verifies that the final generation compiles and runs a core program without Rust or Cargo.
 - `clean-commit-message.sh` removes known AI-tool co-author trailers and unmistakable promotional bylines. It preserves human co-authors, review/sign-off trailers, change IDs, and ordinary message text.
 - `install-hooks.sh` enables the `.githooks/commit-msg` hook for the current clone. Run `sh scripts/install-hooks.sh` once after cloning. It does not replace a different custom `core.hooksPath`.
 - `test-clean-commit-message.sh` checks that promotional lines and machine co-author trailers are removed while human attribution and unrelated metadata remain unchanged.

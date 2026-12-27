@@ -57,10 +57,12 @@ bash scripts/bootstrap-self-hosted.sh target/anu-bootstrap
 The output directory must not already exist. The script appends the same default
 fraction module as the standard CLI, builds three native generations from the checked-in
 seed, checks their ELF headers, and requires byte-for-byte equality. `generation-three` is
-the resulting standalone compiler. This path needs the repository seed and standard
-Linux shell utilities, but no Rust compiler or Cargo. To refresh the seed after a compiler
-change, first run this check successfully, copy `generation-three` over
-`generated/anu-seed-linux-x86_64`, then run the check again with a new output directory.
+the resulting standalone compiler. It also uses generation three to compile and run
+`tests/core/03-control.anu`, requiring the exact output `120 5\n`. This path needs the
+repository seed and standard Linux shell utilities, but no Rust compiler or Cargo. To
+refresh the seed after a compiler change, first run this check successfully, copy
+`generation-three` over `generated/anu-seed-linux-x86_64`, then run the check again with a
+new output directory.
 
 Run the integration and compiler-comparison tests from the repository root:
 
