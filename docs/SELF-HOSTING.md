@@ -23,9 +23,10 @@ For a native Linux x86-64 Cargo build, `build.rs` now performs and verifies the 
 2. Stage 0 compiles `language/compiler.anu` into stage 1.
 3. Stage 1 compiles the same source into stage 2.
 4. Stage 2 compiles the same source into stage 3.
-5. The build fails unless stages 1, 2, and 3 are byte-for-byte identical Linux ELF files.
+5. Stage 3 compiles the same source into stage 4.
+6. The build fails unless stages 1, 2, 3, and 4 are byte-for-byte identical Linux ELF files.
 
-The Cargo CLI embeds stage 3 and uses it to compile user programs. This path
+The Cargo CLI embeds stage 4 and uses it to compile user programs. This path
 still needs Rust to build the CLI and system adapter. The checked-in seed is a bootstrap
 artifact, not a proof of compiler correctness.
 
@@ -40,7 +41,7 @@ cargo run -- run tests/core/03-control.anu
 ```
 
 The command policy lives in `language/cli.anu`, while the Rust host supplies filesystem
-and process operations. On native Linux x86-64, Cargo builds three self-hosted compiler
+and process operations. On native Linux x86-64, Cargo builds four self-hosted compiler
 generations and uses the resulting compiler for user programs. The CLI does not use a
 Bash wrapper. The separate seeded-rebuild check below remains a Bash-based development
 tool, not a way to invoke the CLI.
@@ -71,7 +72,7 @@ cargo test
 ```
 
 On Linux x86-64, `cargo test` runs the shared program corpus through the checked-in seed,
-self-hosted generations 1–3, `rustc`, and pinned Rattle. Anu checks expected output, exit
+self-hosted generations 1–4, `rustc`, and pinned Rattle. Anu checks expected output, exit
 status, and stderr. These checks cover reproducibility and representative execution paths,
 not full compiler correctness. The former Python differential tests and proof tools have
 been removed.

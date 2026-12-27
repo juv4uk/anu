@@ -29,6 +29,7 @@ fn main() {
             "cargo:rustc-env=ANU_SELF_HOSTED_COMPILER={}",
             self_hosted.display()
         );
+        println!("cargo:rustc-env=ANU_SELF_HOSTED_GENERATION=4");
         println!("cargo:rustc-cfg=anu_native_selfhosted");
     }
 
@@ -88,10 +89,23 @@ fn build_self_hosted_compiler(source: &str, out_dir: &Path) -> PathBuf {
         "Anu self-hosting failed: stage 2 and stage 3 outputs differ"
     );
 
-    let self_hosted = out_dir.join("anu-self-hosted");
-    write_executable(&self_hosted, &generation_three);
+    let generation_three_path = out_dir.join("anu-generation-three");
+    write_executable(&generation_three_path, &generation_three);
     println!(
         "cargo:rustc-env=ANU_BENCH_STAGE3_COMPILER={}",
+        generation_three_path.display()
+    );
+
+    let generation_four = compile_generation(&generation_three_path, source.as_bytes(), "stage 3");
+    assert_eq!(
+        generation_three, generation_four,
+        "Anu self-hosting failed: stage 3 and stage 4 outputs differ"
+    );
+
+    let self_hosted = out_dir.join("anu-self-hosted");
+    write_executable(&self_hosted, &generation_four);
+    println!(
+        "cargo:rustc-env=ANU_BENCH_STAGE4_COMPILER={}",
         self_hosted.display()
     );
     self_hosted

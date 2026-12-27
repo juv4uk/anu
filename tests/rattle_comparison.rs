@@ -232,6 +232,29 @@ fn self_hosted_compilers(directory: &Path) -> Vec<(String, PathBuf)> {
     compilers
 }
 
+#[test]
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn cargo_cli_embeds_the_fourth_self_hosted_generation() {
+    let directory = temporary_directory("cargo-self-hosted-generation");
+    let compilers = self_hosted_compilers(&directory);
+    assert_eq!(
+        option_env!("ANU_SELF_HOSTED_GENERATION"),
+        Some("4"),
+        "native Cargo build must verify four self-hosted compiler generations"
+    );
+    let embedded = fs::read(env!("ANU_SELF_HOSTED_COMPILER"))
+        .expect("read compiler embedded by the native Cargo build");
+    let fourth_generation = fs::read(&compilers.last().expect("fourth generation").1)
+        .expect("read fourth self-hosted compiler generation");
+
+    assert_eq!(
+        embedded, fourth_generation,
+        "native Cargo CLI must embed the fourth self-hosted compiler generation"
+    );
+
+    fs::remove_dir_all(directory).expect("remove Cargo self-hosting test directory");
+}
+
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn compile_and_run_anu(compiler: &Path, source: &str, executable: &Path, name: &str) -> Output {
     compile_anu(
