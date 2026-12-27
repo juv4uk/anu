@@ -1,0 +1,17 @@
+fn true_after_mark() -> bool {
+    println!("x");
+    return true;
+}
+
+fn false_after_mark() -> bool {
+    println!("x");
+    return false;
+}
+
+fn main() {
+    let skipped_and = false && true_after_mark();
+    let skipped_or = true || false_after_mark();
+    let evaluated_and = true && true_after_mark();
+    let evaluated_or = false || false_after_mark();
+    println!("{} {} {} {}", skipped_and, skipped_or, evaluated_and, evaluated_or);
+}

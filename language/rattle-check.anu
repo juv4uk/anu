@@ -43,6 +43,9 @@ fn comparison_expected_length(program: usize) -> usize {
     if program == 13 {
         return 7;
     }
+    if program == 14 {
+        return 26;
+    }
     return 0;
 }
 
@@ -246,6 +249,86 @@ fn comparison_expected_byte(program: usize, index: usize) -> u8 {
             return b'9';
         }
         if index == 6 {
+            return b'\n';
+        }
+    }
+    if program == 14 {
+        if index == 0 {
+            return b'x';
+        }
+        if index == 1 {
+            return b'\n';
+        }
+        if index == 2 {
+            return b'x';
+        }
+        if index == 3 {
+            return b'\n';
+        }
+        if index == 4 {
+            return b'f';
+        }
+        if index == 5 {
+            return b'a';
+        }
+        if index == 6 {
+            return b'l';
+        }
+        if index == 7 {
+            return b's';
+        }
+        if index == 8 {
+            return b'e';
+        }
+        if index == 9 {
+            return b' ';
+        }
+        if index == 10 {
+            return b't';
+        }
+        if index == 11 {
+            return b'r';
+        }
+        if index == 12 {
+            return b'u';
+        }
+        if index == 13 {
+            return b'e';
+        }
+        if index == 14 {
+            return b' ';
+        }
+        if index == 15 {
+            return b't';
+        }
+        if index == 16 {
+            return b'r';
+        }
+        if index == 17 {
+            return b'u';
+        }
+        if index == 18 {
+            return b'e';
+        }
+        if index == 19 {
+            return b' ';
+        }
+        if index == 20 {
+            return b'f';
+        }
+        if index == 21 {
+            return b'a';
+        }
+        if index == 22 {
+            return b'l';
+        }
+        if index == 23 {
+            return b's';
+        }
+        if index == 24 {
+            return b'e';
+        }
+        if index == 25 {
             return b'\n';
         }
     }

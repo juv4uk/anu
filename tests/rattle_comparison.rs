@@ -31,6 +31,7 @@ const PROGRAMS: &[(&str, &str)] = &[
         include_str!("rattle/array_of_structs.anu"),
     ),
     ("nested_arrays", include_str!("rattle/nested_arrays.anu")),
+    ("short_circuit", include_str!("rattle/short_circuit.anu")),
 ];
 
 #[cfg(target_os = "linux")]
