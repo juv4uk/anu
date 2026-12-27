@@ -1398,6 +1398,42 @@ fn number(c: &mut C) -> usize {
     return value;
 }
 
+fn power_of_two_literal(c: &C, k: usize) -> u32 {
+    if c.kind[k] != NUMBER {
+        return 0;
+    }
+    let mut value = 0usize;
+    let mut i = 0usize;
+    while i < c.span[k] {
+        let b = c.t[c.start[k] + i];
+        if is_digit(b) {
+            let digit = system::usize_from_u32(u32::from(b - b'0'));
+            if value > 1844674407370955161
+                || (value == 1844674407370955161 && digit > 5)
+            {
+                return 0;
+            }
+            value = value * 10 + digit;
+        } else if b != b'_' {
+            return 0;
+        }
+        i += 1;
+    }
+    if value == 0 {
+        return 0;
+    }
+    let mut power = 1usize;
+    let mut shift = 0u32;
+    while power < value && shift < 63 {
+        power = power * 2;
+        shift += 1;
+    }
+    if power == value {
+        return shift + 1;
+    }
+    return 0;
+}
+
 // ---- Memory places ----
 
 // Read instructions: address on the stack -> value on the stack.
@@ -2345,9 +2381,38 @@ fn narrow_result(c: &mut C, op: u8, kind: u32) {
 }
 
 // The two top stack values -> operation in rax and rcx -> back to the stack.
-fn arithmetic(c: &mut C, op: u8, kind: u32) {
+fn arithmetic(c: &mut C, op: u8, kind: u32, power_shift: u32) {
     let wide = bytes_of(kind) == 8;
     let signed = is_signed(kind);
+    if power_shift != 0 && !signed && bytes_of(kind) <= 8 && (op == b'/' || op == b'%') {
+        let shift = power_shift - 1;
+        put2(c, b'\x59', b'\x58'); // pop divisor; pop dividend
+        if op == b'/' {
+            if wide {
+                put(c, b'\x48');
+            }
+            put3(c, b'\xC1', b'\xE8', low(shift)); // shr eax/rax, shift
+        } else {
+            let mut mask = 1usize;
+            let mut i = 0u32;
+            while i < shift {
+                mask = mask * 2;
+                i += 1;
+            }
+            mask -= 1;
+            if wide {
+                put2(c, b'\x48', b'\xB9'); // mov rcx, mask
+                put_number(c, system::u32_from_usize(mask % 4294967296), 4);
+                put_number(c, system::u32_from_usize(mask / 4294967296), 4);
+                put3(c, b'\x48', b'\x21', b'\xC8'); // and rax, rcx
+            } else {
+                put(c, b'\x25'); // and eax, mask
+                put_number(c, system::u32_from_usize(mask), 4);
+            }
+        }
+        push(c);
+        return;
+    }
     put2(c, b'\x59', b'\x58'); // pop rcx; pop rax
     if op == b'+' || op == b'-' {
         if wide {
@@ -2420,6 +2485,7 @@ fn product(c: &mut C) -> u32 {
     while sign(c, b'*') || sign(c, b'/') || sign(c, b'%') {
         let op = c.t[c.start[c.at]];
         advance(c);
+        let power_shift = power_of_two_literal(c, c.at);
         let left_fraction = is_fraction_value(c, kind);
         let previous_expected = c.expected_kind;
         if left_fraction {
@@ -2440,7 +2506,7 @@ fn product(c: &mut C) -> u32 {
         } else {
             kind = unite(c, kind, right);
             need_number(c, kind);
-            arithmetic(c, op, kind);
+            arithmetic(c, op, kind, power_shift);
         }
     }
     return kind;
@@ -2469,7 +2535,7 @@ fn sum(c: &mut C) -> u32 {
         } else {
             kind = unite(c, kind, right);
             need_number(c, kind);
-            arithmetic(c, op, kind);
+            arithmetic(c, op, kind, 0);
         }
     }
     return kind;
@@ -3439,7 +3505,7 @@ fn assignment(c: &mut C, k: usize) {
         push(c);
         load(c, kind);
         put(c, b'\x51'); // push rcx
-        arithmetic(c, op, kind);
+        arithmetic(c, op, kind, 0);
         store(c, kind);
     }
 }

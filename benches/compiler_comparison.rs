@@ -12,6 +12,18 @@ const FIXTURES: &[(&str, &str, bool, &str)] = &[
         "660\n",
     ),
     (
+        "power_of_two_remainder",
+        include_str!("fixtures/power_of_two_remainder.anu"),
+        true,
+        "32\n",
+    ),
+    (
+        "runtime_remainder",
+        include_str!("fixtures/runtime_remainder.anu"),
+        true,
+        "32\n",
+    ),
+    (
         "array_walk",
         include_str!("fixtures/array_walk.anu"),
         true,

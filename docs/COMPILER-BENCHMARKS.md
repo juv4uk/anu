@@ -18,6 +18,8 @@ The benchmark needs `RATTLE_COMPILER` and `RATTLE_LIBRARY`. It finds the release
 ## Workloads and measurements
 
 - `integer_loop` runs 500,000 typed integer arithmetic iterations.
+- `power_of_two_remainder` runs 500,000 typed iterations with remainder by 256.
+- `runtime_remainder` uses the same loop and divisor value through a variable, providing a control for the literal-divisor optimization.
 - `array_walk` traverses a fixed 16-element array 500,000 times.
 - `function_calls` performs 500,000 typed function calls with arithmetic and a branch.
 - `many_functions` generates and compiles a program containing 128 functions. The harness runs each output once to validate it, but does not time this workload's runtime; its runtime columns are empty.

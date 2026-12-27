@@ -559,6 +559,40 @@ fn run_executes_a_compiled_program() {
     fs::remove_dir_all(directory).expect("remove test output directory");
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn unsigned_power_of_two_division_and_remainder_keep_exact_results() {
+    let directory = test_directory("power-of-two-arithmetic");
+    let source = directory.join("program.anu");
+    fs::write(
+        &source,
+        r#"fn main() {
+    let value: u32 = 4294967295u32;
+    let narrow: u16 = 65535u16;
+    let wide: usize = 18446744073709551615usize;
+    println!("{} {} {} {}", value / 256, value % 256, value / 8, value % 8);
+    println!("{} {}", narrow / 16, narrow % 16);
+    println!("{} {}", value / 1, value % 1);
+    println!("{} {}", wide / 4294967296, wide % 4294967296);
+    println!("{} {}", wide / 9223372036854775808, wide % 9223372036854775808);
+}
+"#,
+    )
+    .expect("write power-of-two arithmetic fixture");
+    let output = anu(&["run", source.to_str().expect("UTF-8 test path")]);
+    assert!(
+        output.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "16777215 255 536870911 7\n4095 15\n4294967295 0\n4294967295 4294967295\n1 9223372036854775807\n"
+    );
+    fs::remove_dir_all(directory).expect("remove power-of-two arithmetic directory");
+}
+
 #[test]
 fn default_rational_programs_are_accepted_by_the_compiler() {
     let directory = test_directory("rational");
