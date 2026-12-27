@@ -33,6 +33,17 @@ Check a program without running it with \`anu check program.anu\`. A rejection s
 
 The Rust compiler reports diagnostics in English. The former Python reference tools have been removed; the compiler and \`cargo test\` use the Rust toolchain.
 
+## Supported host platforms and CLI commands
+
+The host is where the `anu` CLI runs. The generated program target is Linux x86-64 ELF on both listed hosts; Windows builds do not emit Windows executables.
+
+| Host | `check` | `build` | `run` | Backend and prerequisites |
+|---|---|---|---|---|
+| Native Linux x86-64 | Covered by Linux CI tests. | Covered by Linux CI; emits a Linux x86-64 ELF. | Covered by Linux integration tests; executes the ELF natively. | Rust and Cargo are required for the standard CLI. The native build uses the checked-in Linux seed, builds self-hosted generations 1–4, and embeds generation 4. |
+| Windows x86-64 | Covered by Windows CI tests. | Covered by Windows CI; emits a Linux x86-64 ELF, not a Windows executable. | Implemented through `wsl.exe`, but not exercised by Windows CI; requires WSL with a Linux x86-64 environment and access to the Windows drive under `/mnt/<drive>`. | Rust and Cargo are required. The self-hosted build is limited to native Linux x86-64, so Windows uses the Rust compiler fallback. |
+
+The CI matrix covers Linux x86-64 and Windows; other host platforms, architectures, and cross-target outputs are not claimed as supported. See the [CI workflow](../.github/workflows/rattle-core.yml) and the [production-readiness roadmap (#772)](https://github.com/juv4uk/anu/issues/772).
+
 ### Token cost of diagnostic language
 
 Measured on 2026-12-24 with the Qwen2.5-Coder tokenizer. Claude uses a different tokenizer, so its counts may differ.
