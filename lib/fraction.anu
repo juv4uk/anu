@@ -1,6 +1,7 @@
-// Fractions store magnitudes in dynamically allocated base-4096 limbs.
+// Fractions store magnitudes in inline or dynamically growing base-4096 limbs.
 
 const BASE: u16 = 4096;
+const INLINE_LIMBS: usize = 4usize;
 use crate::system::write_stdout_byte;
 
 #[derive(Clone, Copy)]
@@ -37,6 +38,10 @@ struct Big {
     pointer: usize,
     len: usize,
     capacity: usize,
+    inline0: u16,
+    inline1: u16,
+    inline2: u16,
+    inline3: u16,
 }
 
 #[derive(Clone, Copy)]
@@ -61,8 +66,19 @@ struct SmallDivision {
 
 fn big_new(capacity: usize) -> Big {
     let mut actual = capacity;
-    if actual == 0 {
-        actual = 1;
+    if actual < INLINE_LIMBS {
+        actual = INLINE_LIMBS;
+    }
+    if actual == INLINE_LIMBS {
+        return Big {
+            pointer: 0usize,
+            len: 1usize,
+            capacity: INLINE_LIMBS,
+            inline0: 0u16,
+            inline1: 0u16,
+            inline2: 0u16,
+            inline3: 0u16,
+        };
     }
     let pointer = system::heap_alloc(actual);
     let mut i = 0usize;
@@ -70,12 +86,33 @@ fn big_new(capacity: usize) -> Big {
         system::heap_write(pointer, i, 0u16);
         i += 1usize;
     }
-    return Big { pointer: pointer, len: 1usize, capacity: actual };
+    return Big {
+        pointer: pointer,
+        len: 1usize,
+        capacity: actual,
+        inline0: 0u16,
+        inline1: 0u16,
+        inline2: 0u16,
+        inline3: 0u16,
+    };
 }
 
 fn big_limb(value: Big, index: usize) -> u16 {
     if index >= value.len {
         return 0u16;
+    }
+    if value.pointer == 0usize {
+        if index == 0usize {
+            return value.inline0;
+        }
+        if index == 1usize {
+            return value.inline1;
+        }
+        if index == 2usize {
+            return value.inline2;
+        }
+        assert!(index == 3usize);
+        return value.inline3;
     }
     return system::heap_read(value.pointer, index);
 }
@@ -83,8 +120,21 @@ fn big_limb(value: Big, index: usize) -> u16 {
 fn big_set(value: Big, index: usize, limb: u16) -> Big {
     assert!(index < value.capacity);
     assert!(limb < BASE);
-    system::heap_write(value.pointer, index, limb);
     let mut result = value;
+    if result.pointer == 0usize {
+        if index == 0usize {
+            result.inline0 = limb;
+        } else if index == 1usize {
+            result.inline1 = limb;
+        } else if index == 2usize {
+            result.inline2 = limb;
+        } else {
+            assert!(index == 3usize);
+            result.inline3 = limb;
+        }
+    } else {
+        system::heap_write(result.pointer, index, limb);
+    }
     if index >= result.len {
         result.len = index + 1usize;
     }
@@ -105,7 +155,15 @@ fn big_ensure_capacity(value: Big, needed: usize) -> Big {
         system::heap_write(pointer, i, big_limb(value, i));
         i += 1usize;
     }
-    return Big { pointer: pointer, len: value.len, capacity: capacity };
+    return Big {
+        pointer: pointer,
+        len: value.len,
+        capacity: capacity,
+        inline0: 0u16,
+        inline1: 0u16,
+        inline2: 0u16,
+        inline3: 0u16,
+    };
 }
 
 fn big_normalize(value: Big) -> Big {

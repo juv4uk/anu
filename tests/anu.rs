@@ -589,7 +589,7 @@ fn rational_heap_allocation_failure_has_a_stable_result() {
     let executable = directory.join("rational");
     fs::write(
         &source,
-        "fn main() { let value = 1; println!(\"{}\", value); }\n",
+        "fn main() { let value = 18446744073709551616; println!(\"{}\", value); }\n",
     )
     .expect("write rational heap fixture");
 
@@ -632,7 +632,10 @@ fn rational_heap_allocation_failure_has_a_stable_result() {
         String::from_utf8_lossy(&normal.stdout),
         String::from_utf8_lossy(&normal.stderr)
     );
-    assert_eq!(String::from_utf8_lossy(&normal.stdout), "1\n");
+    assert_eq!(
+        String::from_utf8_lossy(&normal.stdout),
+        "18446744073709551616\n"
+    );
     assert!(normal.stderr.is_empty());
 
     let output = Command::new(env!("CARGO_BIN_EXE_anu"))
@@ -663,7 +666,10 @@ fn rational_heap_allocation_failure_has_a_stable_result() {
         String::from_utf8_lossy(&timed.stdout),
         String::from_utf8_lossy(&timed.stderr)
     );
-    assert_eq!(String::from_utf8_lossy(&timed.stdout), "1\n");
+    assert_eq!(
+        String::from_utf8_lossy(&timed.stdout),
+        "18446744073709551616\n"
+    );
     assert!(timed.stderr.is_empty());
 
     let timed_failure = Command::new(env!("CARGO_BIN_EXE_anu"))
@@ -726,7 +732,7 @@ fn many_exact_rational_additions_fit_in_256_kib() {
         .env("ANU_RUN_TIMEOUT_MS", "25000")
         .current_dir(root())
         .output()
-        .expect("run repeated rational operations with memory and time limits");
+        .expect("run repeated rational operations under the memory limit");
     assert_eq!(
         output.status.code(),
         Some(0),
