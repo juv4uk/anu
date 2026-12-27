@@ -64,6 +64,9 @@ Unsupported features are rejected with `not yet supported`.
 
 **Language reference:** [English description](docs/reference/language.md) · [Ukrainian description](docs/reference/language.uk.md).
 
+**For AI agents:** start with the [concise quickstart](docs/AI-QUICKSTART.md) and its
+[Ukrainian translation](docs/AI-QUICKSTART.uk.md), then use the reference for details.
+
 Anu uses a small Rust-like syntax designed on Wirth's principles. Unsuffixed
 numbers are exact rational values by default; the CLI connects them to the
 self-hosted Anu compiler through `lib/fraction.anu`. Computed values can grow
