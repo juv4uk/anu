@@ -38,6 +38,74 @@ const PROGRAMS: &[(&str, &str)] = &[
     ),
 ];
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+const GENERATED_PROGRAM_SEED: u64 = 0x6a09_e667_f3bc_c909;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+const GENERATED_OPERATION_COUNT: usize = 64;
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+struct FuzzRng(u64);
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+impl FuzzRng {
+    fn next(&mut self) -> u64 {
+        let mut value = self.0;
+        value ^= value << 13;
+        value ^= value >> 7;
+        value ^= value << 17;
+        self.0 = value;
+        value
+    }
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn generated_arithmetic_program(seed: u64, operation_count: usize) -> (String, String, u8) {
+    let mut random = FuzzRng(seed);
+    let mut source = String::from("fn main() {\n");
+    let mut expected_output = String::new();
+    let mut operation_mask = 0u8;
+
+    for index in 0..operation_count {
+        let operation = (random.next() % 5) as usize;
+        let mut left = (random.next() % 1000) as u32;
+        let mut right = (random.next() % 1000) as u32;
+        let operator = match operation {
+            0 => "+",
+            1 => {
+                if left < right {
+                    std::mem::swap(&mut left, &mut right);
+                }
+                "-"
+            }
+            2 => "*",
+            3 => {
+                right = right.max(1);
+                "/"
+            }
+            _ => {
+                right = right.max(1);
+                "%"
+            }
+        };
+        let expected = match operation {
+            0 => left + right,
+            1 => left - right,
+            2 => left * right,
+            3 => left / right,
+            _ => left % right,
+        };
+
+        operation_mask |= 1 << operation;
+        source.push_str(&format!(
+            "    let left_{index}: u32 = {left};\n    let right_{index}: u32 = {right};\n    let value_{index}: u32 = left_{index} {operator} right_{index};\n    println!(\"{{}}\", value_{index});\n"
+        ));
+        expected_output.push_str(&format!("{expected}\n"));
+    }
+
+    source.push_str("}\n");
+    (source, expected_output, operation_mask)
+}
+
 #[cfg(target_os = "linux")]
 struct ProgramResult {
     program: usize,
@@ -286,6 +354,32 @@ fn compile_and_run_anu(compiler: &Path, source: &str, executable: &Path, name: &
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn assert_generated_program_output(
+    compiler: &str,
+    output: &Output,
+    expected_output: &str,
+    source: &str,
+) {
+    assert!(
+        output.status.success(),
+        "generated program failed under {compiler} with {}\nstdout: {}\nstderr: {}\nsource:\n{source}",
+        output.status,
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        output.stdout,
+        expected_output.as_bytes(),
+        "generated program output differs under {compiler}\nsource:\n{source}"
+    );
+    assert!(
+        output.stderr.is_empty(),
+        "generated program wrote stderr under {compiler}: {}\nsource:\n{source}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn add_comparison(
     results: &mut Vec<ProgramResult>,
     program: usize,
@@ -454,7 +548,7 @@ fn run_result_checker(results: &[ProgramResult], directory: &Path) {
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn report_comparison_results(results: &[ProgramResult]) {
     println!(
-        "Shared compiler comparison report: {} programs, {} seed comparisons",
+        "Shared compiler comparison report: {} fixed programs, {} fixed-corpus comparisons",
         PROGRAMS.len(),
         results.len()
     );
@@ -468,7 +562,9 @@ fn report_comparison_results(results: &[ProgramResult]) {
             result.reference.stderr.len()
         );
     }
-    println!("Shared compiler comparison report: all outputs and statuses match Anu expectations");
+    println!(
+        "Shared compiler comparison report: all fixed-corpus outputs and statuses match Anu expectations"
+    );
 }
 
 #[test]
@@ -595,6 +691,75 @@ fn shared_core_programs_match_all_compilers_and_generations() {
             rattle_output,
         );
     }
+
+    let (generated_source, expected_output, operator_mask) =
+        generated_arithmetic_program(GENERATED_PROGRAM_SEED, GENERATED_OPERATION_COUNT);
+    let (repeat_source, repeat_output, repeat_operator_mask) =
+        generated_arithmetic_program(GENERATED_PROGRAM_SEED, GENERATED_OPERATION_COUNT);
+    assert_eq!(
+        generated_source, repeat_source,
+        "fuzz seed must be reproducible"
+    );
+    assert_eq!(
+        expected_output, repeat_output,
+        "fuzz oracle must be reproducible"
+    );
+    assert_eq!(operator_mask, repeat_operator_mask);
+    assert_eq!(
+        operator_mask, 0b1_1111,
+        "generated program must cover +, -, *, /, and %"
+    );
+
+    let generated_name = "generated_arithmetic";
+    let rustc_source = directory.join(format!("{generated_name}.rs"));
+    let rattle_source = directory.join(format!("{generated_name}.rt"));
+    fs::write(&rustc_source, &generated_source).expect("write generated rustc source");
+    fs::write(
+        &rattle_source,
+        format!("#![dialect(Rust)]\n{generated_source}"),
+    )
+    .expect("write generated Rattle source");
+
+    for (compiler_name, anu_compiler) in &anu_compilers {
+        let executable = directory.join(format!("{generated_name}-{compiler_name}"));
+        let output = compile_and_run_anu(
+            anu_compiler,
+            &generated_source,
+            &executable,
+            &format!("{generated_name} with {compiler_name}"),
+        );
+        assert_generated_program_output(
+            compiler_name,
+            &output,
+            &expected_output,
+            &generated_source,
+        );
+    }
+
+    let rustc_executable = directory.join(format!("{generated_name}-rustc"));
+    let rustc_output =
+        compile_and_run_rustc(&compiler, &rustc_source, &rustc_executable, generated_name);
+    assert_generated_program_output("rustc", &rustc_output, &expected_output, &generated_source);
+
+    let rattle_executable = directory.join(format!("{generated_name}-rattle"));
+    let rattle_output = compile_and_run_rattle(
+        &rattle_compiler,
+        &rattle_library,
+        &rattle_source,
+        &rattle_executable,
+        generated_name,
+    );
+    assert_generated_program_output(
+        "Rattle",
+        &rattle_output,
+        &expected_output,
+        &generated_source,
+    );
+
+    println!(
+        "  PASS generated differential program: seed={GENERATED_PROGRAM_SEED:#018x}, operations={GENERATED_OPERATION_COUNT}, compilers={}, operators=+ - * / %",
+        anu_compilers.len() + 2
+    );
 
     run_result_checker(&results, &directory);
     report_comparison_results(&results);

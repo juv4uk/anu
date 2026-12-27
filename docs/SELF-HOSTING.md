@@ -84,9 +84,10 @@ cargo test
 
 On Linux x86-64, `cargo test` runs the shared program corpus through the checked-in seed,
 self-hosted generations 1–4, `rustc`, and pinned Rattle. Anu checks expected output, exit
-status, and stderr. These checks cover reproducibility and representative execution paths,
-not full compiler correctness. The former Python differential tests and proof tools have
-been removed.
+status, and stderr for the fixed corpus. The differential harness also generates a
+reproducible 64-operation `u32` arithmetic program from a fixed seed and checks its exact
+output with all seven compiler builds. This restores a small part of the former Python
+differential testing; it is not broad fuzzing or proof of full compiler correctness.
 
 The seeded-bootstrap integration test also verifies that the checked-in seed matches
 generation one and that generation three produces an identical generation four, then
