@@ -1,0 +1,10 @@
+fn sum_to(value: u32) -> u32 {
+    if value == 0 {
+        return 0;
+    }
+    return value + sum_to(value - 1);
+}
+
+fn main() {
+    println!("{}", sum_to(6));
+}

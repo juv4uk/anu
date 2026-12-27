@@ -32,6 +32,10 @@ const PROGRAMS: &[(&str, &str)] = &[
     ),
     ("nested_arrays", include_str!("rattle/nested_arrays.anu")),
     ("short_circuit", include_str!("rattle/short_circuit.anu")),
+    (
+        "recursive_function",
+        include_str!("rattle/recursive_function.anu"),
+    ),
 ];
 
 #[cfg(target_os = "linux")]
