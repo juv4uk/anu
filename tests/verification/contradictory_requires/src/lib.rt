@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: LicenseRef-VOLNOSTI
+
+#[total]
+pub fn impossible(x: u32) -> u32
+    requires { x < 1 }
+    requires { 1 < x }
+{
+    x
+}
+
+#[total]
+pub fn witness_impossible() -> u32 {
+    impossible(0)
+}

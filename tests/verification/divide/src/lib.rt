@@ -6,3 +6,8 @@ pub fn divide(a: u32, b: u32) -> u32
 {
     return a / b;
 }
+
+#[total]
+pub fn witness_divide() -> u32 {
+    divide(1, 1)
+}

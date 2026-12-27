@@ -7,3 +7,8 @@ pub fn add_ten(x: u8) -> u8
 {
     return x + 10;
 }
+
+#[total]
+pub fn witness_add_ten() -> u8 {
+    add_ten(0)
+}

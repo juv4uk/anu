@@ -4,7 +4,7 @@
 
 [Ukrainian version](2026-12-24-agent-language-properties.uk.md)
 
-**Status:** Items 1 and 2 ACCEPTED. Item 1's counterexample extraction, CI-log output, and GitHub Actions step summary are implemented in the active shell-based Rattle proof runner; surfacing it beside a compiler hint remains open. Item 2's historical Python witness translator was removed; the current proof workflow still does not rule out vacuous preconditions. Items 3–6 are PROPOSED.
+**Status:** Items 1 and 2 ACCEPTED. Item 1's counterexample extraction, CI-log output, and GitHub Actions step summary are implemented in the active shell-based Rattle proof runner; surfacing it beside a compiler hint remains open. Item 2 is implemented in that runner: each `requires` function needs a direct-call witness that Rattle proves; missing or unproved evidence cannot be counted as `prove`. Items 3–6 are PROPOSED.
 **Date:** 2026-12-24
 **Author:** AHAPXICT
 **Scope:** Research in the Anu repository root; extends [ADR-007](2026-12-23-rattle-core-subset.md). It does not change SENS, CML IR, or the \`cml\` backend.
@@ -30,7 +30,7 @@ Measurements were made on 2026-12-24: the checker and \`rustc\` on the owner's W
 
 Adopt only changes that do not increase the language. Use the same measure as ADR-007: following Wirth, add only what a task requires.
 
-1. **First, item 2.** A green proof that says nothing is worse than no proof. For each function with \`requires\`, the translator must require a witness: values that satisfy all requirements (for example, a call in tests or a separate satisfiability check). Without a witness, the verdict is “not checked”, not “proved”.
+1. **First, item 2.** A green proof that says nothing is worse than no proof. For each function with \`requires\`, the active proof runner requires a \`witness_<function>\` whose body is one direct call with concrete values. Rattle must prove the call, which checks all requirements together. Missing, unsupported, or unproved evidence is “not checked”, not “proved”.
 2. **Next, item 1.** Show the counterexample from the Rattle log to the agent in one line beside the hint: the function, condition, and values that make it false.
 3. **Keep item 6 as is.** The checker stays immediate; use \`rustc\` daily and Rattle only when a proof is needed.
 4. **Defer item 4 until a task requires it.** \`mod\` and \`pub\` are enough for now.
@@ -39,12 +39,12 @@ Adopt only changes that do not increase the language. Use the same measure as AD
 
 ## Consequences
 
-- The language does not grow: items 1 and 2 change the translator and output, not the grammar.
-- Until item 2 is implemented, read the word “proved” together with the function requirements: contradictory requirements make the proof empty.
+- The language does not grow: items 1 and 2 change the proof runner and output, not the grammar.
+- A proved witness demonstrates one concrete call satisfying all requirements together; it is not a proof of all program behavior or of the Anu compiler.
 
 ## Verification
 
-Item 2 is implemented when \`contradiction\` receives “not checked”, while existing honest examples with requirements remain “proved”. The current runner prints counterexamples in the CI log and GitHub Actions step summary; displaying the result beside a compiler hint remains open.
+Item 2 is implemented when \`contradictory_requires\` receives “not checked”, while existing satisfiable examples with requirements remain “proved”; a missing witness must block a \`prove\` expectation. The current runner prints counterexamples in the CI log and GitHub Actions step summary; displaying the result beside a compiler hint remains open.
 
 ## Historical implementation (removed)
 
@@ -59,3 +59,5 @@ Limitations: witnesses are searched for numbers, \`bool\`, struct fields, compar
 Limitations: Rattle does not report values for loops, and the output says so. This line is not accompanied by a hint like rustc's compiler errors. The log format is based on the fork release; another release may use a different format.
 
 **Current implementation (2026-12-27).** \`scripts/run-rattle-proofs.sh\` extracts the failing function, source condition, proof goal, and values for each expected rejection. It prints one \`RATTLE-COUNTEREXAMPLE\` line in the CI log and writes source-linked proof counts and counterexample details to the GitHub Actions step summary. If Rattle reports no values, the summary marks them unavailable; it does not invent a witness. A regression script checks links, Markdown escaping, and missing values.
+
+**Current item 2 implementation (2026-12-27).** Each function with \`requires\` needs a direct-call \`witness_<function>\` in its source. The runner accepts only a witness body containing that one call, then requires Rattle to prove it. The \`contradictory_requires\` case is explicitly \`not_checked\` because Rattle cannot prove its witness call against both requirements; \`unsupported_witness\` is \`not_checked\` because no witness is supplied. The regression script also blocks a missing witness and a named function that does not call its target.

@@ -59,7 +59,7 @@ jobs:
           disk-cache: rattle-proofs
           module-root: tests/verification
           repository-cache: true
-      - name: Test Rattle proof summary formatting
+      - name: Test Rattle proof reporting and witnesses
         run: bash scripts/test-rattle-proof-summary.sh
       - name: Prove Rattle contract cases
         run: bash scripts/run-rattle-proofs.sh

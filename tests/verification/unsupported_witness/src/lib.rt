@@ -1,0 +1,8 @@
+// SPDX-License-Identifier: LicenseRef-VOLNOSTI
+
+#[total]
+pub fn needs_witness(x: u32) -> u32
+    requires { x < 10 }
+{
+    x
+}
