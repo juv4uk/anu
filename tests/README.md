@@ -4,6 +4,7 @@
 
 This directory holds Anu's language test material.
 
+- `../scripts/test-rust-free-cli.sh` runs the self-hosted CLI smoke test with `cargo` and `rustc` absent from `PATH`; it checks exact rational output through `check`, `build`, and `run`.
 - `anu.rs` is Cargo's standard Rust integration-test entry point. It exercises the Rust CLI and self-hosted compiler directly.
 - `rattle_comparison.rs` uses Rust to launch Anu, `rustc`, and the pinned Rattle compiler, then passes their process results to the Anu checker in `language/rattle-check.anu`. Anu owns the expected outputs and pass/fail rules. On Linux x86-64, `cargo test` runs both the `rustc` and Rattle comparisons; the Rattle compiler and library must be configured through `RATTLE_COMPILER` and `RATTLE_LIBRARY`. CI supplies the pinned toolchain. Windows runs the `rustc` comparison but not the Linux-only Rattle comparison.
 - `core/` contains the supported-core examples, error cases, and deliberately forbidden-language fixtures.

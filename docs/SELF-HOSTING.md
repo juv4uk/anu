@@ -15,7 +15,7 @@ The recorded source commit was `4b852cad47e8f424e364a31af853868117e1f0b8`. The s
 
 The run was reproduced on Windows 11 with WSL (Kali Linux), using `rustc 1.101.0`. The same commit also passed the self-build step on GitHub Actions, with both the Rust and Rattle bootstrap routes.
 
-## Current native Linux build
+## Rust-backed Cargo build
 
 For a native Linux x86-64 Cargo build, `build.rs` now performs and verifies the bootstrap:
 
@@ -24,12 +24,27 @@ For a native Linux x86-64 Cargo build, `build.rs` now performs and verifies the 
 3. Stage 1 compiles the same source into stage 2.
 4. The build fails unless stages 1 and 2 are byte-for-byte identical Linux ELF files.
 
-The Cargo-built Linux CLI embeds stage 2 and uses it to compile user programs. The Rust
-toolchain is still needed to build the CLI and system adapter, but `build.rs` no longer
-invokes Rust to create the Anu compiler seed or generations. On Windows and
-cross-compilation targets, the CLI keeps the Rust-compiled compiler fallback because the
-Anu compiler currently emits Linux x86-64 ELF executables. The checked-in seed is a
-bootstrap artifact, not a proof of compiler correctness or a fully Rust-free Anu toolchain.
+The optional Cargo CLI embeds stage 2 and uses it to compile user programs. This path
+still needs Rust to build the CLI and system adapter. The checked-in seed is a bootstrap
+artifact, not a proof of compiler correctness.
+
+## Rust-free user CLI
+
+On Linux x86-64, use the self-hosted CLI directly from the repository:
+
+```sh
+bash scripts/anu.sh help
+bash scripts/anu.sh check tests/core/03-control.anu
+bash scripts/anu.sh run tests/core/03-control.anu
+```
+
+On its first invocation, the script builds two compiler generations from the checked-in
+seed and verifies that they match. It then uses the second generation for `check`,
+`build`, and `run`, adding `lib/fraction.anu` just like the former standard CLI. These
+commands do not invoke Rust or Cargo. They use Bash and standard Linux utilities for the
+filesystem and process operations that Anu does not yet provide. The build directory
+defaults to `target/anu-self-hosted-cli`; set `ANU_BUILD_DIR` to use another path.
+This CLI currently supports Linux x86-64 only.
 
 ## Rust-free seeded rebuild
 
@@ -48,18 +63,15 @@ Linux shell utilities, but no Rust compiler or Cargo. To refresh the seed after 
 change, first run this check successfully, copy `generation-two` over
 `generated/anu-seed-linux-x86_64`, then run the check again with a new output directory.
 
-Run the current Rust checks from the repository root with:
+Run the optional Rust integration and compiler-comparison tests from the repository root:
 
 ```powershell
 cargo test
 ```
 
-On native Linux x86-64, `cargo test` also exercises the embedded self-hosted compiler
-through the CLI. The integration suite runs the checked-in-seed bootstrap script, checks
-byte-for-byte parity across additional native compiler generations, then checks
-that the last generation compiles and runs control-flow and array examples. Other
-platforms check that the compiler source builds into a Linux ELF executable, which they
-cannot run locally. These checks cover reproducibility and representative execution
-paths, not full compiler correctness. The former Python differential tests and proof
-tools have been removed.
+The Rust-free CLI smoke test is `bash scripts/test-rust-free-cli.sh`; it hides Cargo and
+`rustc` from `PATH` and exercises `check`, `build`, and `run`. `cargo test` remains a
+separate optional suite for compiler comparisons and Rust-host compatibility. These
+checks cover reproducibility and representative execution paths, not full compiler
+correctness. The former Python differential tests and proof tools have been removed.
 See [Anu guarantees](GUARANTEES.md).
