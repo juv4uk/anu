@@ -53,7 +53,7 @@ Packed-array cost was measured on 2026-12-25 on one machine (median of five runs
 
 ## Default rational arithmetic
 
-The language specification and standard CLI define unsuffixed numbers as exact rational values. Before compilation, the Rust CLI appends `lib/fraction.anu` as the internal `__anu_default_fraction` module; the Anu compiler lowers literals, arithmetic, comparisons, and printing to that module. Explicitly typed and suffixed integers retain fixed-width integer behavior. The fraction representation uses 64 checked base-4096 `u12` limbs, so magnitudes are limited to 768 bits; arithmetic uses no floating point and stops on division by zero or capacity overflow. This is bounded precision, not arbitrary precision. A standalone bootstrap compiler does not inject the module by itself.
+The language specification and standard CLI define unsuffixed numbers as exact rational values. Before compilation, the Rust CLI appends `lib/fraction.anu` as the internal `__anu_default_fraction` module; the Anu compiler lowers literals, arithmetic, comparisons, and printing to that module. Explicitly typed and suffixed integers retain fixed-width integer behavior. Fraction magnitudes use dynamically growing base-4096 `u12` limbs with no fixed bit-width ceiling. Exact arithmetic uses no floating point and stops on division by zero or when the process cannot obtain more heap memory. The CLI still limits each source file to 262144 bytes; this limits literal input length, not the size of values computed at run time. A standalone bootstrap compiler does not inject the module by itself.
 
 ## Admission rule (W0 profile, `3)
 
@@ -115,7 +115,7 @@ On native Linux x86-64, `build.rs` uses a Rust stage-0 bootstrap to build the An
 
 The standard CLI provides these numeric forms by adding the fraction module before compilation:
 
-- Unsuffixed integers and decimals are exact rational values. They support \`+ - * /\`, comparisons, and \`println!\`; denominator normalization is exact. Magnitudes are limited to 768 bits.
+- Unsuffixed integers and decimals are exact rational values. They support \`+ - * /\`, comparisons, and \`println!\`; denominator normalization is exact. Magnitudes grow dynamically until available process memory is exhausted.
 - Explicit integer types and suffixes select fixed-width integer operations. Integer overflow and division by zero stop the program. Negation is supported for signed numbers. \`T::from\` only converts to a wider type.
 - \`const\`, \`let\` with an explicit type or a type inferred from a constant or variable, \`while\`, \`if\` / \`else if\`, \`assert!\`, \`println!\`, and the \`system\` module.
 - \`struct\` values (with \`derive(Clone, Copy)\` for copying), value parameters and return values, arrays with bounds checks and array literals \`[a, b, c]\`. Local arrays are copied when their elements implement \`Copy\`; an array held in a variable can be moved even without \`Copy\`. Copies also work for nested arrays. Supported results include returned arrays (\`return [v; N]\`, \`return [a, b]\`, \`return place\`, nested array literals, and \`let a = function();\`), nested structs (struct fields, \`b.a.x\`, and nested literals), arrays of structs (\`[S { .. }, S { .. }]\`), and arrays of arrays (\`[[T; M]; N]\`).

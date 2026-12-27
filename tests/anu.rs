@@ -477,6 +477,33 @@ fn main() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn default_rational_numbers_grow_beyond_the_old_capacity() {
+    const LARGE: &str = "179769313486231590772930519078902473361797697894230657273430081157732675805500963132708477322407536021120113879871393357658789768814416622492847430639474124377767893424865485276302219601246094119453082952085005768838150682342462881473913110540827237163350510684586298239947245938479716304835356329624224137216";
+    let directory = test_directory("rational-unbounded");
+    let source = directory.join("rational.anu");
+    fs::write(
+        &source,
+        format!(
+            "fn main() {{ let value = {LARGE}; let doubled = value + value; let recovered = doubled / 2; if recovered == value {{ println!(\"unbounded-ok\"); }} println!(\"{{}}\", value); }}\n"
+        ),
+    )
+    .expect("write unbounded rational fixture");
+    let output = anu(&["run", source.to_str().expect("UTF-8 test path")]);
+    assert!(
+        output.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        format!("unbounded-ok\n{LARGE}\n")
+    );
+    fs::remove_dir_all(directory).expect("remove unbounded rational directory");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn default_rational_division_by_zero_stops() {
     let directory = test_directory("rational-zero-denominator");
     let source = directory.join("rational.anu");

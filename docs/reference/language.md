@@ -41,8 +41,9 @@ memory, and each operation costs more than with an ordinary array.
 An unsuffixed number is an exact rational value by default. `1` is `1/1`,
 `1/3` is one third, and `0.125` is exactly `1/8`; no floating-point rounding
 is used. No `mod fraction;` import is needed for these values. The current
-implementation has a fixed 768-bit magnitude limit; an operation beyond it
-stops the program.
+implementation grows magnitudes dynamically and is limited by available process
+memory. It has no fixed bit-width ceiling; failure to obtain more memory stops
+the program.
 
 Use a suffix or an explicit type when an operation must use a fixed-width
 integer: `5u32`, `let x: u64 = 5;`. Integer-only operations keep their declared
@@ -83,19 +84,20 @@ does not truncate: `1 / 2 == 1/2`. `%` is available only for explicitly typed
 integers. Integer division drops the fraction toward zero:
 `-7i32 / 2i32 == -3i32`, `-7i32 % 2i32 == -1i32`.
 
-Under the specified rational semantics, division by zero and magnitudes beyond
-768 bits are errors. Integer overflow and an index out of bounds **stop the
-program** with an explanation. Nothing is silently replaced. The same holds
+Under the specified rational semantics, division by zero is an error. Rational
+magnitudes grow dynamically and are limited by available process memory; failure
+to obtain more memory stops the program. Integer overflow and an index out of
+bounds **stop the program** with an explanation. Nothing is silently replaced. The same holds
 for `-x` and `x / -1` on the smallest signed integer. An integer that does not
 fit its type, and overflow in a `const`, do not compile.
 
 The standard `anu` CLI appends `lib/fraction.anu` as an internal module before
 compiling a program. Unsuffixed integer and decimal literals, arithmetic,
 comparisons, and `println!` use exact rational values; explicitly typed or
-suffixed integers keep fixed-width integer behavior. The implementation uses
-64 base-4096 `u12` limbs and therefore has a fixed 768-bit magnitude limit. It
-does not use floating-point arithmetic or provide unbounded precision. Division
-by zero and values beyond that capacity stop the program. The self-hosted
+suffixed integers keep fixed-width integer behavior. Magnitudes use dynamically
+growing base-4096 `u12` limbs, with no fixed bit-width limit. They do not use
+floating-point arithmetic. The CLI limits source files to 262144 bytes, but
+computed values may grow beyond that input size until memory is exhausted. The self-hosted
 compiler receives this module through the standard CLI; a standalone bootstrap
 compiler does not inject it by itself.
 
@@ -180,7 +182,7 @@ default; it can name the root system module with `use crate::system::write_stdou
 
 ## 8. Input and output
 
-`use system::read_stdin;` - `read_stdin(&mut buf)`, where `buf: [u8; 262144]`,
+`use system::read_stdin;` - `read_stdin(&mut buf)`, where `buf: [u8; 524288]`,
 reads all input and returns the number of bytes (`usize`). Bigger input stops the
 program. The module is added automatically; do not declare it. There are no
 characters or strings as values: compare bytes with `b'x'` or take a byte string

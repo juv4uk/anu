@@ -1726,6 +1726,75 @@ fn builtin(c: &mut C, k: usize) -> u32 {
         put_number(c, 262144, 4);
         jump_if(c, b'\x87', c.bounds_stop); // ja
         write_all(c);
+    } else if length == 17 && first == b'w' {
+        let byte = expression(c);
+        need(c, U8, byte);
+        put(c, b'\x58'); // pop rax
+        put(c, b'\x50'); // push rax as the one-byte write buffer
+        put3(c, b'\x48', b'\x89', b'\xE6'); // mov rsi, rsp
+        set_edx(c, 1);
+        set_eax(c, 1);
+        set_edi(c, 1);
+        write_all(c);
+        put(c, b'\x58'); // discard the temporary byte
+    } else if length == 10 && first == b'h' && c.t[c.start[k] + 5] == b'a' {
+        let size = expression(c);
+        need(c, USIZE, size);
+        put(c, b'\x5E'); // pop rsi: limb count
+        put3(c, b'\x48', b'\x85', b'\xF6'); // test rsi, rsi
+        jump_if(c, b'\x88', c.assert_stop); // js: byte-size overflow
+        put3(c, b'\x48', b'\xC1', b'\xE6'); // shl rsi, 1: bytes
+        put(c, 1);
+        set_eax(c, 12); // brk(0): get the current end of the data segment
+        put2(c, b'\x31', b'\xFF');
+        syscall(c);
+        put3(c, b'\x49', b'\x89', b'\xC0'); // mov r8, rax: save the allocation start
+        put3(c, b'\x48', b'\x89', b'\xC7'); // mov rdi, rax: requested new break
+        put3(c, b'\x48', b'\x01', b'\xF7'); // add rdi, rsi
+        jump_if(c, b'\x82', c.assert_stop); // jc: address overflow
+        set_eax(c, 12); // brk(new_break)
+        syscall(c);
+        put3(c, b'\x48', b'\x39', b'\xF8'); // cmp rax, rdi
+        jump_if(c, b'\x85', c.assert_stop); // jne: allocation failed
+        put3(c, b'\x4C', b'\x89', b'\xC0'); // mov rax, r8
+        push(c);
+        result = USIZE;
+    } else if length == 9 && first == b'h' {
+        let pointer = expression(c);
+        need(c, USIZE, pointer);
+        expect(c, b',');
+        let index = expression(c);
+        need(c, USIZE, index);
+        put2(c, b'\x59', b'\x58'); // pop rcx (index); pop rax (pointer)
+        put4(c, b'\x48', b'\xC1', b'\xE1', b'\x01'); // shl rcx, 1
+        put3(c, b'\x48', b'\x01', b'\xC8'); // add rax, rcx
+        put3(c, b'\x0F', b'\xB7', b'\x00'); // movzx eax, word [rax]
+        push(c);
+        result = U16;
+    } else if length == 10 && first == b'h' && c.t[c.start[k] + 5] == b'w' {
+        let pointer = expression(c);
+        need(c, USIZE, pointer);
+        expect(c, b',');
+        let index = expression(c);
+        need(c, USIZE, index);
+        expect(c, b',');
+        let value = expression(c);
+        need(c, U16, value);
+        put(c, b'\x5A'); // pop rdx (value)
+        put2(c, b'\x59', b'\x58'); // pop rcx (index); pop rax (pointer)
+        put4(c, b'\x48', b'\xC1', b'\xE1', b'\x01'); // shl rcx, 1
+        put3(c, b'\x48', b'\x01', b'\xC8'); // add rax, rcx
+        put3(c, b'\x66', b'\x89', b'\x10'); // mov word [rax], dx
+    } else if length == 12 && first == b'u'
+        && c.t[c.start[k] + 1] == b'1' && c.t[c.start[k] + 2] == b'6'
+    {
+        let value = expression(c);
+        need(c, U32, value);
+        put4(c, b'\x48', b'\x8B', b'\x04', b'\x24'); // mov rax, [rsp]
+        put2(c, b'\x48', b'\x3D'); // cmp rax, 65535
+        put_number(c, 65535, 4);
+        jump_if(c, b'\x87', c.assert_stop); // ja
+        result = U16;
     } else if length == 14 && first == b'u' && c.t[c.start[k] + 1] == b'3' {
         let wide = expression(c);
         need(c, USIZE, wide);

@@ -55,7 +55,7 @@ cargo build --release
 cargo test
 ```
 
-The public test entry point is `cargo test`; `tests/anu.rs` exercises the Rust CLI and self-hosted compiler without Python. The package uses Cargo's default target paths: `src/main.rs`, root `build.rs`, and `tests/anu.rs`. The standard CLI injects `lib/fraction.anu` for exact default rational arithmetic; its current magnitude limit is 768 bits. Explicit integer types retain fixed-width behavior.
+The public test entry point is `cargo test`; `tests/anu.rs` exercises the Rust CLI and self-hosted compiler without Python. The package uses Cargo's default target paths: `src/main.rs`, root `build.rs`, and `tests/anu.rs`. The standard CLI injects `lib/fraction.anu` for exact default rational arithmetic; magnitudes grow dynamically and are limited by available process memory, not a fixed bit width. Explicit integer types retain fixed-width behavior.
 
 Never report a test as passed unless it was actually run and its result was observed. State clearly when a required tool or environment is unavailable.
 

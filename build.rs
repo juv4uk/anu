@@ -13,10 +13,13 @@ fn main() {
         fs::read_to_string("language/cli-system.anu").expect("language/cli-system.anu");
     let system = fs::read_to_string("language/system.anu").expect("language/system.anu");
     let cli_system = cli_system.replace("    #![dialect(Rust)]", "");
-    let system = system.replace("    #![dialect(Rust)]", "");
+    let system_rust = system.replace("    #![dialect(Rust)]", "").replace(
+        "    pub fn write_stdout_byte(byte: u8) {",
+        "    #[allow(dead_code)]\n    pub fn write_stdout_byte(byte: u8) {",
+    );
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
     let out = out_dir.join("compiler.rs");
-    let generated = format!("{source}\npub mod cli {{\n{cli}\n{cli_system}\n}}\n{system}");
+    let generated = format!("{source}\npub mod cli {{\n{cli}\n{cli_system}\n}}\n{system_rust}");
     fs::write(out, generated).expect("compiler.rs");
 
     println!("cargo:rustc-check-cfg=cfg(anu_native_selfhosted)");

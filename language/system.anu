@@ -39,4 +39,10 @@ mod system {
         output.write_all(&buf[..n]).expect("failed to write standard output");
         output.flush().expect("failed to write standard output");
     }
+
+    /// Write one byte to standard output.
+    pub fn write_stdout_byte(byte: u8) {
+        let mut output = std::io::stdout();
+        output.write_all(&[byte]).expect("failed to write standard output");
+    }
 }

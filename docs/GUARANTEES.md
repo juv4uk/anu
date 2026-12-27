@@ -6,7 +6,7 @@ This page separates behavior that is enforced by the current Anu toolchain from 
 
 ## Enforced behavior
 
-The standard CLI injects `lib/fraction.anu` and compiles unsuffixed numbers as exact rational values up to the library's 768-bit magnitude limit. Explicit integer types keep fixed-width behavior. Rational division by zero and capacity overflow, integer overflow, out-of-bounds array access, and a failed `assert!` stop the program. Plain optimized `rustc` builds need overflow checks enabled explicitly.
+The standard CLI injects `lib/fraction.anu` and compiles unsuffixed numbers as exact rational values with dynamically growing magnitudes. There is no fixed bit-width limit; values are limited by available process memory. Explicit integer types keep fixed-width behavior. Rational division by zero or failure to obtain more heap memory, integer overflow, out-of-bounds array access, and a failed `assert!` stop the program. Plain optimized `rustc` builds need overflow checks enabled explicitly.
 
 Integer conversions do not silently narrow. The [verification corpus](../tests/verification/README.md) records selected Rattle procedure contracts; the Python proof helper and its CI workflow have been removed, so these proofs are not currently run from this repository.
 
