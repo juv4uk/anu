@@ -23,7 +23,7 @@ Status: draft.
 
 ## Self-description
 
-The Rust command-line program provides \`help\`, \`check\`, \`build\`, and \`run\`. The grammar and language reference are maintained in separate files.
+The Anu CLI's `anu help` gives a compact language overview, a runnable exact-rational example, and the CLI commands. The grammar and language reference define the full syntax and behavior in separate files.
 
 \`\`\`powershell
 anu help

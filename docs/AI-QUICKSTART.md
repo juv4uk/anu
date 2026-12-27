@@ -12,8 +12,8 @@ From the repository root:
 
 ```sh
 cargo run -- help
-cargo run -- check tests/core/03-control.ану
-cargo run -- run tests/core/03-control.ану
+cargo run -- check tests/core/03-control.anu
+cargo run -- run tests/core/03-control.anu
 ```
 
 The checked example prints `120 5`. Read its source before writing a new program.

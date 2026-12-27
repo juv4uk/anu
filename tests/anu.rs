@@ -302,6 +302,12 @@ fn help_is_available_without_python() {
     let text = String::from_utf8_lossy(&output.stdout);
     assert!(text.contains("anu check <source.anu>"));
     assert!(text.contains("anu build <source.anu> <output>"));
+    assert!(text.contains("Language at a glance:"));
+    assert!(text.contains("Unsuffixed numbers are exact rationals: 0.1 + 0.2 = 3/10."));
+    assert!(text.contains("Use an explicit type such as u32 for fixed-width integer behavior."));
+    assert!(text.contains("for, break, and continue are not supported."));
+    assert!(text.contains("println!(\"{}\", value);"));
+    assert!(text.contains("Output: 3/10"));
     assert!(text.contains("ANU_COMPILE_TIMEOUT_MS=<positive milliseconds>"));
     assert!(text.contains("ANU_COMPILE_MEMORY_LIMIT_BYTES=<positive bytes>"));
     assert!(text.contains("ANU_RUN_TIMEOUT_MS=<positive milliseconds>"));
