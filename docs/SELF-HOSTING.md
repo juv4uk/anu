@@ -20,11 +20,13 @@ The run was reproduced on Windows 11 with WSL (Kali Linux), using `rustc 1.101.0
 For a native Linux x86-64 Cargo build, `build.rs` now performs and verifies the bootstrap:
 
 1. The build copies the checked-in `generated/anu-seed-linux-x86_64` executable as stage 0.
-2. Stage 0 compiles `language/compiler.anu` into stage 1.
+2. Stage 0 compiles `language/compiler.anu` with `lib/fraction.anu` as the
+   `__anu_default_fraction` module into stage 1.
 3. Stage 1 compiles the same source into stage 2.
 4. Stage 2 compiles the same source into stage 3.
 5. Stage 3 compiles the same source into stage 4.
-6. The build fails unless stages 1, 2, 3, and 4 are byte-for-byte identical Linux ELF files.
+6. The build fails unless the checked-in seed and stages 1, 2, 3, and 4 are byte-for-byte
+   identical Linux ELF files.
 7. Stage 4 compiles and runs `tests/core/03-control.anu`. The build requires a successful
    exit, empty stderr, and exact output `120 5\n`.
 
@@ -60,9 +62,10 @@ bash scripts/bootstrap-self-hosted.sh target/anu-bootstrap
 
 The output directory must not already exist. The script appends the same default
 fraction module as the standard CLI, builds four native generations from the checked-in
-seed, checks their ELF headers, and requires byte-for-byte equality. `generation-four` is
-the resulting standalone compiler. It also uses generation four to compile and run
-`tests/core/03-control.anu`, requiring the exact output `120 5\n`. This path needs the
+seed, checks their ELF headers, and requires the seed and all generations to be
+byte-for-byte identical. `generation-four` is the resulting standalone compiler. It also
+uses generation four to compile and run `tests/core/03-control.anu`, requiring the exact
+output `120 5\n`. This path needs the
 repository seed and standard Linux shell utilities, but no Rust compiler or Cargo. To
 refresh the seed after a compiler change, first run this check successfully, copy
 `generation-four` over `generated/anu-seed-linux-x86_64`, then run the check again with a
@@ -80,9 +83,10 @@ status, and stderr. These checks cover reproducibility and representative execut
 not full compiler correctness. The former Python differential tests and proof tools have
 been removed.
 
-The seeded-bootstrap integration test also verifies that generation three produces an
-identical generation four, then compiles and runs control-flow, array, and exact-rational
-programs with generation four. For the rational case, it supplies the same default
+The seeded-bootstrap integration test also verifies that the checked-in seed matches
+generation one and that generation three produces an identical generation four, then
+compiles and runs control-flow, array, and exact-rational programs with generation four.
+For the rational case, it supplies the same default
 `Fraction` module as the standard CLI and checks that `0.1 + 0.2` prints `3/10` and
 `1 / 3 + 1 / 6` prints `1/2`.
 See [Anu guarantees](GUARANTEES.md).

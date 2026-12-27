@@ -39,6 +39,7 @@ fn main() {
     }
 
     println!("cargo:rerun-if-changed=language/compiler.anu");
+    println!("cargo:rerun-if-changed=lib/fraction.anu");
     println!("cargo:rerun-if-changed=language/cli.anu");
     println!("cargo:rerun-if-changed=language/cli-system.anu");
     println!("cargo:rerun-if-changed=language/system.anu");
@@ -53,6 +54,10 @@ fn is_native_linux_x86_64() -> bool {
 }
 
 fn build_self_hosted_compiler(source: &str, out_dir: &Path) -> PathBuf {
+    let fraction = fs::read_to_string("lib/fraction.anu").expect("lib/fraction.anu");
+    let source = format!(
+        "{source}\nmod __anu_default_fraction {{\n{fraction}\n}}\nuse __anu_default_fraction::Fraction;\n"
+    );
     let seed_source = Path::new("generated/anu-seed-linux-x86_64");
     let seed_bytes = fs::read(seed_source).expect("generated/anu-seed-linux-x86_64");
     assert!(
@@ -65,6 +70,18 @@ fn build_self_hosted_compiler(source: &str, out_dir: &Path) -> PathBuf {
     println!("cargo:rustc-env=ANU_BENCH_SEED_COMPILER={}", seed.display());
 
     let generation_one = compile_generation(&seed, source.as_bytes(), "seed");
+    if seed_bytes != generation_one {
+        let first_difference = seed_bytes
+            .iter()
+            .zip(&generation_one)
+            .position(|(seed, output)| seed != output)
+            .unwrap_or(seed_bytes.len().min(generation_one.len()));
+        panic!(
+            "Anu self-hosting failed: checked-in seed and stage 1 differ (seed: {} bytes, stage 1: {} bytes, first difference: byte {first_difference})",
+            seed_bytes.len(),
+            generation_one.len()
+        );
+    }
     let generation_one_path = out_dir.join("anu-generation-one");
     write_executable(&generation_one_path, &generation_one);
     println!(

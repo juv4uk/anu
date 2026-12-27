@@ -1040,6 +1040,13 @@ fn self_hosted_compiler_generations_are_byte_identical() {
     );
     let generation_one = bootstrap_directory.join("generation-one");
     let generation_one_bytes = fs::read(&generation_one).expect("read first compiler generation");
+    assert_eq!(
+        generation_one_bytes,
+        seed_bytes,
+        "checked-in compiler seed differs from generation one: seed is {} bytes, generation one is {} bytes",
+        seed_bytes.len(),
+        generation_one_bytes.len()
+    );
     let generation_two_path = bootstrap_directory.join("generation-two");
     let generation_two_bytes =
         fs::read(&generation_two_path).expect("read second compiler generation");

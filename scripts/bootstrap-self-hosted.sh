@@ -56,6 +56,10 @@ compile_generation() {
 }
 
 compile_generation "$SEED" "$OUTPUT_DIR/generation-one" 'generation one'
+if ! cmp -s "$SEED" "$OUTPUT_DIR/generation-one"; then
+  printf 'checked-in compiler seed differs from generation one\n' >&2
+  exit 1
+fi
 compile_generation "$OUTPUT_DIR/generation-one" "$OUTPUT_DIR/generation-two" 'generation two'
 compile_generation "$OUTPUT_DIR/generation-two" "$OUTPUT_DIR/generation-three" 'generation three'
 compile_generation "$OUTPUT_DIR/generation-three" "$OUTPUT_DIR/generation-four" 'generation four'
