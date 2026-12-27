@@ -4035,6 +4035,7 @@ fn program(c: &mut C) {
     }
     link(c);
     if main_at == 0 {
+        c.at = 0;
         refuse(c);
     } else {
         patch(c, start, main_at);

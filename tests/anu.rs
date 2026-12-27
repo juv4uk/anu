@@ -1,7 +1,7 @@
 use std::fs;
 #[cfg(target_os = "linux")]
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 #[cfg(target_os = "linux")]
 use std::process::Stdio;
@@ -23,12 +23,176 @@ fn test_directory(name: &str) -> PathBuf {
     path
 }
 
+fn source_fixtures(directory: &str) -> Vec<PathBuf> {
+    let path = root().join(directory);
+    let mut fixtures: Vec<PathBuf> = fs::read_dir(&path)
+        .expect("read compiler fixture directory")
+        .map(|entry| entry.expect("read compiler fixture entry").path())
+        .filter(|entry| entry.extension().and_then(|extension| extension.to_str()) == Some("anu"))
+        .collect();
+    fixtures.sort();
+    assert!(
+        !fixtures.is_empty(),
+        "no Anu fixtures in {}",
+        path.display()
+    );
+    fixtures
+}
+
+fn assert_accepted(source: &Path) {
+    let path = source.to_str().expect("UTF-8 invalid fixture path");
+    let output = anu(&["check", path]);
+    assert!(
+        output.status.success(),
+        "compiler rejected accepted fixture {}\nstdout: {}\nstderr: {}",
+        source.display(),
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "ok\n",
+        "unexpected check result for {}",
+        source.display()
+    );
+    assert!(
+        output.stderr.is_empty(),
+        "unexpected compiler stderr for {}: {}",
+        source.display(),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+fn assert_rejected_with_source_line(source: &Path) {
+    let path = source.to_str().expect("UTF-8 invalid fixture path");
+    let output = anu(&["check", path]);
+    assert!(
+        !output.status.success(),
+        "compiler accepted rejected fixture {}",
+        source.display()
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let diagnostic = if stdout.starts_with("not yet supported, line ") {
+        &stdout
+    } else {
+        &stderr
+    };
+    let line = diagnostic
+        .strip_prefix("not yet supported, line ")
+        .and_then(|line| line.strip_suffix('\n'))
+        .and_then(|line| line.parse::<usize>().ok())
+        .unwrap_or_else(|| {
+            panic!(
+                "compiler did not report a source line for {}\nstdout: {}\nstderr: {}",
+                source.display(),
+                stdout,
+                stderr
+            )
+        });
+    let source_text = fs::read_to_string(source).expect("read invalid fixture source");
+    assert!(
+        line > 0 && line <= source_text.split('\n').count(),
+        "compiler reported invalid line {line} for {}",
+        source.display()
+    );
+    assert!(
+        (diagnostic == &stdout && stderr.is_empty())
+            || (diagnostic == &stderr && stdout.is_empty()),
+        "expected one source-line diagnostic for {}\nstdout: {}\nstderr: {}",
+        source.display(),
+        stdout,
+        stderr
+    );
+}
+
 fn anu(args: &[&str]) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_anu"))
         .args(args)
         .current_dir(root())
         .output()
         .expect("start Rust Anu executable")
+}
+
+fn assert_fixture_matrix(directory: &str, expected: &[(&str, bool)]) {
+    let fixtures = source_fixtures(directory);
+    assert_eq!(
+        fixtures.len(),
+        expected.len(),
+        "update the expected compiler outcomes for {directory}"
+    );
+    for source in fixtures {
+        let name = source
+            .file_name()
+            .and_then(|name| name.to_str())
+            .expect("UTF-8 compiler fixture name");
+        let accepted = expected
+            .iter()
+            .find_map(|(expected_name, accepted)| (*expected_name == name).then_some(*accepted))
+            .unwrap_or_else(|| panic!("missing expected compiler outcome for {directory}/{name}"));
+        if accepted {
+            assert_accepted(&source);
+        } else {
+            assert_rejected_with_source_line(&source);
+        }
+    }
+}
+
+#[test]
+fn compiler_matches_core_fixture_expectations() {
+    const EXPECTED: &[(&str, bool)] = &[
+        ("01-variables.anu", true),
+        ("02-procedures.anu", true),
+        ("03-control.anu", true),
+        ("04-structs.anu", true),
+        ("05-arrays.anu", false),
+        ("06-modules.anu", true),
+        ("07-fn-parameter.anu", true),
+        ("08-reader.anu", true),
+        ("09-checker.anu", true),
+        ("10-stack-and-numbers.anu", true),
+        ("11-counter.anu", true),
+        ("12-module-state.anu", true),
+        ("13-narrow-types.anu", false),
+        ("14-packed-array.anu", false),
+        ("15-fraction.anu", false),
+        ("16-fraction-decimal.anu", false),
+        ("17-rational-default.anu", false),
+        ("18-fraction-type.anu", true),
+    ];
+    assert_fixture_matrix("tests/core", EXPECTED);
+}
+
+#[test]
+fn compiler_matches_partial_type_checker_fixture_expectations() {
+    const EXPECTED: &[(&str, bool)] = &[
+        ("borrow-and-read.anu", true),
+        ("borrow-without-mut.anu", false),
+        ("immutable-arg.anu", false),
+        ("literal.anu", true),
+        ("missing-field.anu", false),
+        ("missing-mut.anu", false),
+        ("missing-return.anu", true),
+        ("mixed-types.anu", false),
+        ("moved-value.anu", false),
+        ("narrowing.anu", false),
+        ("private.anu", false),
+        ("private-field.anu", false),
+        ("two-borrows.anu", false),
+        ("unknown-field.anu", false),
+        ("usize-from.anu", false),
+        ("wrong-arguments.anu", false),
+        ("wrong-index.anu", false),
+        ("wrong-type.anu", false),
+    ];
+    assert_fixture_matrix("tests/core/errors", EXPECTED);
+}
+
+#[test]
+fn compiler_rejects_every_forbidden_fixture_with_source_lines() {
+    for source in source_fixtures("tests/core/forbidden") {
+        assert_rejected_with_source_line(&source);
+    }
 }
 
 #[test]
