@@ -24,6 +24,18 @@ const FIXTURES: &[(&str, &str, bool, &str)] = &[
         "32\n",
     ),
     (
+        "wide_power_of_two_remainder",
+        include_str!("fixtures/wide_power_of_two_remainder.anu"),
+        true,
+        "32\n",
+    ),
+    (
+        "wide_runtime_remainder",
+        include_str!("fixtures/wide_runtime_remainder.anu"),
+        true,
+        "32\n",
+    ),
+    (
         "array_walk",
         include_str!("fixtures/array_walk.anu"),
         true,

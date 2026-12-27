@@ -575,6 +575,7 @@ fn unsigned_power_of_two_division_and_remainder_keep_exact_results() {
     println!("{} {}", value / 1, value % 1);
     println!("{} {}", wide / 4294967296, wide % 4294967296);
     println!("{} {}", wide / 9223372036854775808, wide % 9223372036854775808);
+    println!("{}", wide % 256);
 }
 "#,
     )
@@ -588,7 +589,7 @@ fn unsigned_power_of_two_division_and_remainder_keep_exact_results() {
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "16777215 255 536870911 7\n4095 15\n4294967295 0\n4294967295 4294967295\n1 9223372036854775807\n"
+        "16777215 255 536870911 7\n4095 15\n4294967295 0\n4294967295 4294967295\n1 9223372036854775807\n255\n"
     );
     fs::remove_dir_all(directory).expect("remove power-of-two arithmetic directory");
 }

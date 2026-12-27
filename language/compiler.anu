@@ -2401,10 +2401,15 @@ fn arithmetic(c: &mut C, op: u8, kind: u32, power_shift: u32) {
             }
             mask -= 1;
             if wide {
-                put2(c, b'\x48', b'\xB9'); // mov rcx, mask
-                put_number(c, system::u32_from_usize(mask % 4294967296), 4);
-                put_number(c, system::u32_from_usize(mask / 4294967296), 4);
-                put3(c, b'\x48', b'\x21', b'\xC8'); // and rax, rcx
+                if mask <= 4294967295 {
+                    put(c, b'\x25'); // and eax, mask; zero-extends into rax
+                    put_number(c, system::u32_from_usize(mask), 4);
+                } else {
+                    put2(c, b'\x48', b'\xB9'); // mov rcx, mask
+                    put_number(c, system::u32_from_usize(mask % 4294967296), 4);
+                    put_number(c, system::u32_from_usize(mask / 4294967296), 4);
+                    put3(c, b'\x48', b'\x21', b'\xC8'); // and rax, rcx
+                }
             } else {
                 put(c, b'\x25'); // and eax, mask
                 put_number(c, system::u32_from_usize(mask), 4);

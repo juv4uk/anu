@@ -1,0 +1,10 @@
+fn main() {
+    let mut i: usize = 0;
+    let mut value: usize = 0;
+    let divisor: usize = 256;
+    while i < 500000 {
+        value = (value + 1) % divisor;
+        i += 1;
+    }
+    println!("{}", value);
+}
