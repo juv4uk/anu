@@ -63,7 +63,6 @@ struct C {
     // Output program: it is assembled here; forward jumps are patched later.
     out: [u8; 262144],
     length: usize,
-    chunk: [u8; 262144],
     // Visible variables: name (token index), type, array length (0 means not an array),
     // whether it is a reference, and the start offset from rbp.
     locals: [usize; 256],
@@ -4211,18 +4210,9 @@ fn program(c: &mut C) {
     c.length = end;
 }
 
-// write_stdout writes 262144 bytes at a time, so the program runs in chunks.
+// Write the assembled executable.
 fn emit(c: &mut C) {
-    let mut at = 0usize;
-    while at < c.length {
-        let mut i = 0usize;
-        while i < 262144 && at < c.length {
-            c.chunk[i] = c.out[at];
-            i += 1;
-            at += 1;
-        }
-        write_stdout(&c.chunk, i);
-    }
+    write_stdout(&c.out, c.length);
 }
 
 pub fn compile_stdin() {
@@ -4239,7 +4229,6 @@ pub fn compile_stdin() {
         depth: 0,
         out: [0u8; 262144],
         length: 0,
-        chunk: [0u8; 262144],
         locals: [0usize; 256],
         local_types: [0u32; 256],
         local_lengths: [0u32; 256],
