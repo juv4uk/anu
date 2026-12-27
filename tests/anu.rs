@@ -648,6 +648,38 @@ fn rational_heap_allocation_failure_has_a_stable_result() {
         String::from_utf8_lossy(&output.stderr),
         "panicked: assertion failed\n"
     );
+
+    let timed = Command::new(env!("CARGO_BIN_EXE_anu"))
+        .arg("run")
+        .arg(&source)
+        .env("ANU_RUN_MEMORY_LIMIT_BYTES", "16777216")
+        .env("ANU_RUN_TIMEOUT_MS", "30000")
+        .current_dir(root())
+        .output()
+        .expect("run a memory-limited rational program with a timeout");
+    assert!(
+        timed.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&timed.stdout),
+        String::from_utf8_lossy(&timed.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&timed.stdout), "1\n");
+    assert!(timed.stderr.is_empty());
+
+    let timed_failure = Command::new(env!("CARGO_BIN_EXE_anu"))
+        .arg("run")
+        .arg(&source)
+        .env("ANU_RUN_MEMORY_LIMIT_BYTES", "1")
+        .env("ANU_RUN_TIMEOUT_MS", "30000")
+        .current_dir(root())
+        .output()
+        .expect("enforce the memory limit when a timeout is configured");
+    assert_eq!(timed_failure.status.code(), Some(101));
+    assert!(timed_failure.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8_lossy(&timed_failure.stderr),
+        "panicked: assertion failed\n"
+    );
     fs::remove_dir_all(directory).expect("remove rational heap directory");
 }
 
