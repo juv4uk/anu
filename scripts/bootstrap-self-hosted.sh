@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [ "$#" -ne 2 ]; then
-  printf 'Usage: %s <anu-compiler-seed> <new-output-directory>\n' "$0" >&2
+if [ "$#" -ne 1 ]; then
+  printf 'Usage: %s <new-output-directory>\n' "$0" >&2
   exit 2
 fi
 
@@ -12,15 +12,15 @@ case "$(uname -s):$(uname -m)" in
 esac
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-SEED=$(realpath -- "$1")
+SEED=$ROOT/generated/anu-seed-linux-x86_64
 if [ ! -f "$SEED" ] || [ ! -x "$SEED" ]; then
-  printf 'compiler seed must be an executable file: %s\n' "$1" >&2
+  printf 'repository compiler seed is missing or not executable: %s\n' "$SEED" >&2
   exit 2
 fi
 
-case "$2" in
-  /*) OUTPUT_DIR=$2 ;;
-  *) OUTPUT_DIR=$PWD/$2 ;;
+case "$1" in
+  /*) OUTPUT_DIR=$1 ;;
+  *) OUTPUT_DIR=$PWD/$1 ;;
 esac
 if [ -e "$OUTPUT_DIR" ]; then
   printf 'output directory already exists: %s\n' "$OUTPUT_DIR" >&2

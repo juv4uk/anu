@@ -19,34 +19,34 @@ The run was reproduced on Windows 11 with WSL (Kali Linux), using `rustc 1.101.0
 
 For a native Linux x86-64 Cargo build, `build.rs` now performs and verifies the bootstrap:
 
-1. `rustc` builds a stage-0 compiler from `language/compiler.anu` and `language/system.anu`.
+1. The build copies the checked-in `generated/anu-seed-linux-x86_64` executable as stage 0.
 2. Stage 0 compiles `language/compiler.anu` into stage 1.
 3. Stage 1 compiles the same source into stage 2.
 4. The build fails unless stages 1 and 2 are byte-for-byte identical Linux ELF files.
 
 The Cargo-built Linux CLI embeds stage 2 and uses it to compile user programs. The Rust
-stage-0 compiler is still needed to start a clean bootstrap, and Rust still provides
-the CLI/system adapter. On Windows and cross-compilation targets, the CLI keeps the
-Rust-compiled compiler fallback because the Anu compiler currently emits Linux x86-64
-ELF executables. This is a verified self-hosted compiler build, not a fully Rust-free
-toolchain or a proof of compiler correctness.
+toolchain is still needed to build the CLI and system adapter, but `build.rs` no longer
+invokes Rust to create the Anu compiler seed or generations. On Windows and
+cross-compilation targets, the CLI keeps the Rust-compiled compiler fallback because the
+Anu compiler currently emits Linux x86-64 ELF executables. The checked-in seed is a
+bootstrap artifact, not a proof of compiler correctness or a fully Rust-free Anu toolchain.
 
 ## Rust-free seeded rebuild
 
-On Linux x86-64, an existing standalone Anu compiler can rebuild the compiler without
+On Linux x86-64, the checked-in standalone Anu seed can rebuild the compiler without
 invoking Cargo or Rust:
 
 ```sh
-anu build language/compiler.anu target/anu-seed
-bash scripts/bootstrap-self-hosted.sh target/anu-seed target/anu-bootstrap
+bash scripts/bootstrap-self-hosted.sh target/anu-bootstrap
 ```
 
 The output directory must not already exist. The script appends the same default
-fraction module as the standard CLI, builds two native generations from the seed, checks
-their ELF headers, and requires byte-for-byte equality. `generation-two` is the resulting
-standalone compiler. After the seed exists, this rebuild uses the Anu executable and
-standard Linux shell utilities only; the seed command above still requires an existing
-CLI build.
+fraction module as the standard CLI, builds two native generations from the checked-in
+seed, checks their ELF headers, and requires byte-for-byte equality. `generation-two` is
+the resulting standalone compiler. This path needs the repository seed and standard
+Linux shell utilities, but no Rust compiler or Cargo. To refresh the seed after a compiler
+change, first run this check successfully, copy `generation-two` over
+`generated/anu-seed-linux-x86_64`, then run the check again with a new output directory.
 
 Run the current Rust checks from the repository root with:
 
@@ -55,8 +55,8 @@ cargo test
 ```
 
 On native Linux x86-64, `cargo test` also exercises the embedded self-hosted compiler
-through the CLI. The integration suite runs the seeded, Rust-free bootstrap script,
-checks byte-for-byte parity across additional native compiler generations, then checks
+through the CLI. The integration suite runs the checked-in-seed bootstrap script, checks
+byte-for-byte parity across additional native compiler generations, then checks
 that the last generation compiles and runs control-flow and array examples. Other
 platforms check that the compiler source builds into a Linux ELF executable, which they
 cannot run locally. These checks cover reproducibility and representative execution

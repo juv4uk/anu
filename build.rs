@@ -24,7 +24,7 @@ fn main() {
 
     println!("cargo:rustc-check-cfg=cfg(anu_native_selfhosted)");
     if is_native_linux_x86_64() {
-        let self_hosted = build_self_hosted_compiler(&source, &system, &out_dir);
+        let self_hosted = build_self_hosted_compiler(&source, &out_dir);
         println!(
             "cargo:rustc-env=ANU_SELF_HOSTED_COMPILER={}",
             self_hosted.display()
@@ -41,7 +41,7 @@ fn main() {
     println!("cargo:rerun-if-changed=language/cli.anu");
     println!("cargo:rerun-if-changed=language/cli-system.anu");
     println!("cargo:rerun-if-changed=language/system.anu");
-    println!("cargo:rerun-if-env-changed=RUSTC");
+    println!("cargo:rerun-if-changed=generated/anu-seed-linux-x86_64");
 }
 
 fn is_native_linux_x86_64() -> bool {
@@ -50,26 +50,18 @@ fn is_native_linux_x86_64() -> bool {
         && env::var("HOST").ok() == env::var("TARGET").ok()
 }
 
-fn build_self_hosted_compiler(source: &str, system: &str, out_dir: &Path) -> PathBuf {
-    let bootstrap_source = out_dir.join("anu-bootstrap.rs");
-    let bootstrap_source_text =
-        format!("{source}\n{}", system.replace("    #![dialect(Rust)]", ""));
-    fs::write(&bootstrap_source, bootstrap_source_text).expect("write Rust bootstrap source");
+fn build_self_hosted_compiler(source: &str, out_dir: &Path) -> PathBuf {
+    let seed_source = Path::new("generated/anu-seed-linux-x86_64");
+    let seed_bytes = fs::read(seed_source).expect("generated/anu-seed-linux-x86_64");
+    assert!(
+        seed_bytes.starts_with(b"\x7fELF"),
+        "Anu compiler seed is not a Linux ELF executable"
+    );
 
-    let bootstrap = out_dir.join("anu-bootstrap");
-    let rustc = env::var_os("RUSTC").expect("Cargo did not provide RUSTC");
-    let status = Command::new(rustc)
-        .arg("--edition=2024")
-        .arg("--crate-name")
-        .arg("anu_bootstrap")
-        .arg("-o")
-        .arg(&bootstrap)
-        .arg(&bootstrap_source)
-        .status()
-        .expect("start Rust stage-0 compiler");
-    assert!(status.success(), "Rust stage-0 compiler build failed");
+    let seed = out_dir.join("anu-seed");
+    write_executable(&seed, &seed_bytes);
 
-    let generation_one = compile_generation(&bootstrap, source.as_bytes(), "stage 0");
+    let generation_one = compile_generation(&seed, source.as_bytes(), "seed");
     let generation_one_path = out_dir.join("anu-generation-one");
     write_executable(&generation_one_path, &generation_one);
 

@@ -496,25 +496,13 @@ fn self_hosted_compiler_generations_are_byte_identical() {
     source.extend_from_slice(b"\nmod __anu_default_fraction {\n");
     source.extend_from_slice(include_str!("../lib/fraction.anu").as_bytes());
     source.extend_from_slice(b"\n}\nuse __anu_default_fraction::Fraction;\n");
-    let compiler_seed = directory.join("compiler-seed");
-    let output = anu(&[
-        "build",
-        source_path.to_str().expect("UTF-8 compiler source path"),
-        compiler_seed.to_str().expect("UTF-8 compiler output path"),
-    ]);
-    assert!(
-        output.status.success(),
-        "compiler seed build failed\nstdout: {}\nstderr: {}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let seed_bytes = fs::read(&compiler_seed).expect("read compiler seed");
+    let compiler_seed = root().join("generated").join("anu-seed-linux-x86_64");
+    let seed_bytes = fs::read(&compiler_seed).expect("read checked-in compiler seed");
     assert!(seed_bytes.starts_with(b"\x7fELF"));
 
     let bootstrap_directory = directory.join("seed-bootstrap");
     let bootstrap = Command::new("bash")
         .arg(root().join("scripts").join("bootstrap-self-hosted.sh"))
-        .arg(&compiler_seed)
         .arg(&bootstrap_directory)
         .output()
         .expect("run Rust-free seeded bootstrap");
@@ -530,10 +518,6 @@ fn self_hosted_compiler_generations_are_byte_identical() {
     let generation_two_bytes =
         fs::read(&generation_two_path).expect("read second compiler generation");
     assert_eq!(
-        generation_one_bytes, seed_bytes,
-        "seed and first native generation differ"
-    );
-    assert_eq!(
         generation_two_bytes,
         generation_one_bytes,
         "compiler generations differ: generation one is {} bytes, generation two is {} bytes",
@@ -542,7 +526,6 @@ fn self_hosted_compiler_generations_are_byte_identical() {
     );
     let rerun = Command::new("bash")
         .arg(root().join("scripts").join("bootstrap-self-hosted.sh"))
-        .arg(&compiler_seed)
         .arg(&bootstrap_directory)
         .output()
         .expect("rerun seeded bootstrap without overwriting output");
