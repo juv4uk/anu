@@ -69,26 +69,33 @@ numbers are exact rational values by default; the CLI connects them to the
 self-hosted Anu compiler through `lib/fraction.anu`. Computed values can grow
 beyond 768 bits until the process cannot obtain more memory. One thing has one
 way to be written, nothing happens silently, and the language describes itself
-with `bash scripts/anu.sh help`.
+with `cargo run -- help`.
 
-From the repository root, run the Rust-free self-hosted CLI on Linux x86-64 with
-`bash scripts/anu.sh help`. Its first command builds the compiler from the checked-in
-Anu seed; `check`, `build`, and `run` do not invoke Rust or Cargo. The CLI currently
-needs Bash and standard Linux utilities, and it emits Linux x86-64 executables.
-`cargo test` remains an optional Rust-based test harness, including comparisons with
-`rustc` and Rattle.
+Run the CLI from the repository root:
 
-## Optional Rust verification package
+```sh
+cargo run -- help
+cargo run -- check path/to/program.anu
+cargo run -- build path/to/program.anu output
+cargo run -- run path/to/program.anu
+```
 
-The repository retains a Cargo package for integration and compiler-comparison tests:
+Command routing is implemented in Anu in `language/cli.anu`; the Rust host in
+`src/main.rs` provides filesystem and process operations. Native Linux x86-64
+builds use the self-hosted Anu compiler for user programs. The CLI no longer
+depends on a Bash wrapper. The standalone seeded self-hosting check remains an
+optional Bash script.
+
+## Cargo CLI and verification package
+
+The Cargo package builds the CLI and runs integration and compiler-comparison tests:
 
 - `Cargo.toml` and `Cargo.lock` — package manifest and lockfile.
 - `build.rs` — the default Cargo build script.
 - `src/main.rs` — the default binary target, named `anu`.
 - `tests/anu.rs` — an automatically discovered Rust integration test.
 
-Cargo discovers these targets from their conventional paths. This optional verification
-package is not needed to build or run the self-hosted Linux CLI. Release test builds keep
+Cargo discovers these targets from their conventional paths. Release builds keep
 overflow checks enabled as an explicit safety setting.
 
 A refusal names the line and column, shows the line and says what to write
@@ -114,11 +121,11 @@ This repository was previously named `juv4uk/cml`.
 
 ## Repository map
 
-- `src/` — the optional Rust CLI and test entry point.
+- `src/` — the Rust host for the CLI and the integration-test entry point.
 - `tests/` — the language-core examples, semantic regression cases, and proof corpus; see [tests/README.md](tests/README.md).
 - `experiments/` — research records and preserved studies of agents, small models, exhaustive checking, and SENS workloads; see [experiments/README.md](experiments/README.md).
 - `language/` — the compiler source, built-in system module, and formal grammar.
-- `scripts/` — the Rust-free self-hosted CLI and shell helpers for Rattle experiments.
+- `scripts/` — the standalone self-hosting bootstrap and shell helpers for Rattle experiments.
 - `examples/` — small standalone Rattle examples.
 - `lib/` — Anu modules used by programs.
 - `docs/` — maintained project documentation, decisions, and language policy.

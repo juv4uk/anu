@@ -2,12 +2,7 @@
 
 [Ukrainian version](README.uk.md)
 
-These scripts support optional Rattle experiments and local Git commit hygiene on Linux x86-64, macOS, and Windows with Git Bash.
-
-The Anu CLI script is currently supported on Linux x86-64:
-
-- `anu.sh` builds the compiler from the checked-in seed on first use, then runs `help`, `check`, `build`, or `run` without Rust or Cargo. It uses Bash and standard Linux utilities as its system adapter.
-- `test-rust-free-cli.sh` verifies the CLI with `cargo` and `rustc` removed from `PATH`.
+These scripts support the standalone self-hosting check, optional Rattle experiments, and local Git commit hygiene on Linux x86-64, macOS, and Windows with Git Bash. The Anu CLI is provided by the Cargo binary; no Bash CLI wrapper is used.
 
 - `rattle.sh` builds and runs one Rattle source file without proof checking.
 - `checked.sh` builds and runs a source file with the experimental checked dialect.

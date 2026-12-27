@@ -24,27 +24,25 @@ For a native Linux x86-64 Cargo build, `build.rs` now performs and verifies the 
 3. Stage 1 compiles the same source into stage 2.
 4. The build fails unless stages 1 and 2 are byte-for-byte identical Linux ELF files.
 
-The optional Cargo CLI embeds stage 2 and uses it to compile user programs. This path
+The Cargo CLI embeds stage 2 and uses it to compile user programs. This path
 still needs Rust to build the CLI and system adapter. The checked-in seed is a bootstrap
 artifact, not a proof of compiler correctness.
 
-## Rust-free user CLI
+## Standard CLI
 
-On Linux x86-64, use the self-hosted CLI directly from the repository:
+Run the CLI from the repository root through Cargo:
 
 ```sh
-bash scripts/anu.sh help
-bash scripts/anu.sh check tests/core/03-control.anu
-bash scripts/anu.sh run tests/core/03-control.anu
+cargo run -- help
+cargo run -- check tests/core/03-control.anu
+cargo run -- run tests/core/03-control.anu
 ```
 
-On its first invocation, the script builds two compiler generations from the checked-in
-seed and verifies that they match. It then uses the second generation for `check`,
-`build`, and `run`, adding `lib/fraction.anu` just like the former standard CLI. These
-commands do not invoke Rust or Cargo. They use Bash and standard Linux utilities for the
-filesystem and process operations that Anu does not yet provide. The build directory
-defaults to `target/anu-self-hosted-cli`; set `ANU_BUILD_DIR` to use another path.
-This CLI currently supports Linux x86-64 only.
+The command policy lives in `language/cli.anu`, while the Rust host supplies filesystem
+and process operations. On native Linux x86-64, Cargo builds two self-hosted compiler
+generations and uses the resulting compiler for user programs. The CLI does not use a
+Bash wrapper. The separate seeded-rebuild check below remains a Bash-based development
+tool, not a way to invoke the CLI.
 
 ## Rust-free seeded rebuild
 
@@ -63,15 +61,13 @@ Linux shell utilities, but no Rust compiler or Cargo. To refresh the seed after 
 change, first run this check successfully, copy `generation-two` over
 `generated/anu-seed-linux-x86_64`, then run the check again with a new output directory.
 
-Run the optional Rust integration and compiler-comparison tests from the repository root:
+Run the integration and compiler-comparison tests from the repository root:
 
 ```powershell
 cargo test
 ```
 
-The Rust-free CLI smoke test is `bash scripts/test-rust-free-cli.sh`; it hides Cargo and
-`rustc` from `PATH` and exercises `check`, `build`, and `run`. `cargo test` remains a
-separate optional suite for compiler comparisons and Rust-host compatibility. These
-checks cover reproducibility and representative execution paths, not full compiler
-correctness. The former Python differential tests and proof tools have been removed.
+`cargo test` exercises the CLI, compiler, and compiler comparisons. These checks cover
+reproducibility and representative execution paths, not full compiler correctness. The
+former Python differential tests and proof tools have been removed.
 See [Anu guarantees](GUARANTEES.md).

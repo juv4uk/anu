@@ -4,8 +4,7 @@
 
 У цій теці зібрано матеріали для перевірки мови Anu.
 
-- `../scripts/test-rust-free-cli.sh` запускає smoke-тест self-hosted CLI без `cargo` і `rustc` у `PATH`; він перевіряє точний раціональний результат через `check`, `build` і `run`.
-- `anu.rs` — стандартний інтеграційний тест Cargo мовою Rust. Він напряму перевіряє Rust CLI та self-hosted compiler.
+- `anu.rs` — стандартний інтеграційний тест Cargo мовою Rust. Він напряму перевіряє CLI та self-hosted compiler, зокрема поведінку `check`, `build` і `run`.
 - `rattle_comparison.rs` використовує Rust для запуску Anu, `rustc` і pinned-компілятора Rattle, а потім передає результати процесів перевірнику Anu у `language/rattle-check.anu`. Очікувані результати й правила PASS/FAIL визначає Anu. У Linux x86-64 команда `cargo test` запускає порівняння і з `rustc`, і з Rattle; шлях до pinned-компілятора та бібліотеки Rattle треба вказати через `RATTLE_COMPILER` і `RATTLE_LIBRARY`. CI передає pinned toolchain. У Windows запускається порівняння з `rustc`, а Linux-only порівняння з Rattle — ні.
 - `core/` — приклади підтримуваного ядра, випадки помилок і приклади заборонених конструкцій.
 - `cargo test` перевіряє кожен верхньорівневий fixture `core/*.anu` і `core/errors/*.anu` за явними очікуваннями прийняття у `anu.rs`, зокрема з урахуванням відомих меж часткової перевірки типів. Усі fixtures з `core/forbidden/` мають відхилятися з діагностикою номера рядка. Оновлюй очікування під час додавання fixture або розширення підтримки компілятора; ця матриця фіксує поточну поведінку, а не доводить усю поведінку мови.
