@@ -1,0 +1,7 @@
+fn main() {
+    let mut matrix: [[u32; 3]; 2] = [[0u32; 3]; 2];
+    matrix[0][1] = 4;
+    matrix[1][2] = 9;
+    matrix[1][0] = matrix[0][1] + matrix[1][2];
+    println!("{} {} {}", matrix[0][1], matrix[1][0], matrix[1][2]);
+}

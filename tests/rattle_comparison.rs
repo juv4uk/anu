@@ -30,6 +30,7 @@ const PROGRAMS: &[(&str, &str)] = &[
         "array_of_structs",
         include_str!("rattle/array_of_structs.anu"),
     ),
+    ("nested_arrays", include_str!("rattle/nested_arrays.anu")),
 ];
 
 #[cfg(target_os = "linux")]
