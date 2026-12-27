@@ -306,7 +306,7 @@ fn shared_core_programs_are_accepted_by_anu() {
 }
 
 #[test]
-#[ignore = "requires the pinned Rattle toolchain; run in the rattle-comparison CI job"]
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn shared_core_programs_match_rattle() {
     assert!(
         cfg!(target_os = "linux"),

@@ -23,7 +23,7 @@ jobs:
       - run: cargo test --test anu
 
   rattle-comparison:
-    name: Compare shared core programs with Rattle
+    name: Linux build and tests with Rattle
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -41,11 +41,13 @@ jobs:
           gh release download rattle-c735baaf8 -R juv4uk/rattle -p rattle -D rattle-source/build
           echo 'f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0  rattle-source/build/rattle' | sha256sum --check --strict
           chmod +x rattle-source/build/rattle
-      - name: Compare program results
+      - name: Build release binary
+        run: cargo build --release
+      - name: Run full test suite with Rattle comparison
         env:
           RATTLE_COMPILER: ${{ github.workspace }}/rattle-source/build/rattle
           RATTLE_LIBRARY: ${{ github.workspace }}/rattle-source/rattle/library
-        run: cargo test --test rattle_comparison -- --ignored --nocapture
+        run: cargo test
 
   rustc:
     name: Rust build and integration tests
@@ -53,7 +55,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2025]
+        os: [windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
