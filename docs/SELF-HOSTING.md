@@ -25,10 +25,13 @@ For a native Linux x86-64 Cargo build, `build.rs` now performs and verifies the 
 4. Stage 2 compiles the same source into stage 3.
 5. Stage 3 compiles the same source into stage 4.
 6. The build fails unless stages 1, 2, 3, and 4 are byte-for-byte identical Linux ELF files.
+7. Stage 4 compiles and runs `tests/core/03-control.anu`. The build requires a successful
+   exit, empty stderr, and exact output `120 5\n`.
 
-The Cargo CLI embeds stage 4 and uses it to compile user programs. This path
-still needs Rust to build the CLI and system adapter. The checked-in seed is a bootstrap
-artifact, not a proof of compiler correctness.
+The Cargo CLI embeds stage 4 and uses it to compile user programs. The native build also
+checks that this embedded compiler can compile and run a representative Anu program. This
+path still needs Rust to build the CLI and system adapter. The checked-in seed is a
+bootstrap artifact, not a proof of compiler correctness.
 
 ## Standard CLI
 

@@ -42,6 +42,7 @@ fn main() {
     println!("cargo:rerun-if-changed=language/cli.anu");
     println!("cargo:rerun-if-changed=language/cli-system.anu");
     println!("cargo:rerun-if-changed=language/system.anu");
+    println!("cargo:rerun-if-changed=tests/core/03-control.anu");
     println!("cargo:rerun-if-changed=generated/anu-seed-linux-x86_64");
 }
 
@@ -104,6 +105,29 @@ fn build_self_hosted_compiler(source: &str, out_dir: &Path) -> PathBuf {
 
     let self_hosted = out_dir.join("anu-self-hosted");
     write_executable(&self_hosted, &generation_four);
+    let smoke_source = fs::read("tests/core/03-control.anu").expect("tests/core/03-control.anu");
+    let smoke_program =
+        compile_generation(&self_hosted, &smoke_source, "generation 4 smoke program");
+    let smoke_executable = out_dir.join("anu-self-hosted-smoke");
+    write_executable(&smoke_executable, &smoke_program);
+    let smoke_output = Command::new(&smoke_executable)
+        .output()
+        .expect("run generation 4 smoke program");
+    assert!(
+        smoke_output.status.success(),
+        "Anu self-hosting failed: generation 4 smoke program exited unsuccessfully:\n{}",
+        String::from_utf8_lossy(&smoke_output.stderr)
+    );
+    assert!(
+        smoke_output.stderr.is_empty(),
+        "Anu self-hosting failed: generation 4 smoke program wrote to stderr:\n{}",
+        String::from_utf8_lossy(&smoke_output.stderr)
+    );
+    assert_eq!(
+        smoke_output.stdout, b"120 5\n",
+        "Anu self-hosting failed: generation 4 smoke program returned unexpected output"
+    );
+    fs::remove_file(smoke_executable).expect("remove self-hosted smoke executable");
     println!(
         "cargo:rustc-env=ANU_BENCH_STAGE4_COMPILER={}",
         self_hosted.display()
