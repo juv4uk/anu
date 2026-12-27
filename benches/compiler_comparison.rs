@@ -121,11 +121,15 @@ fn run_benchmarks() -> Result<(), Box<dyn std::error::Error>> {
     let options = parse_options()?;
     let compilers = compilers()?;
     let workloads = workloads();
+    let workload_count = workloads.len();
     let directory = temporary_directory();
     let _temporary_directory = TemporaryDirectory(directory.clone());
     fs::create_dir_all(&directory)?;
 
     print_metadata(&compilers, options.samples);
+    eprintln!(
+        "benchmark report: medians and min/max ranges in milliseconds; every compiler output is validated"
+    );
     let mut csv = String::from(
         "workload,compiler,samples,source_bytes,compile_min_ms,compile_median_ms,compile_max_ms,run_min_ms,run_median_ms,run_max_ms,executable_bytes\n",
     );
@@ -231,6 +235,26 @@ fn run_benchmarks() -> Result<(), Box<dyn std::error::Error>> {
         for (compiler, measurement) in compilers.iter().zip(measurements) {
             let compile_stats = summarize(&measurement.compile).expect("compile samples exist");
             let run_stats = summarize(&measurement.run);
+            let run_report = run_stats
+                .map(|stats| {
+                    format!(
+                        "{:.3} ms (min {:.3}, max {:.3})",
+                        millis(stats.1),
+                        millis(stats.0),
+                        millis(stats.2)
+                    )
+                })
+                .unwrap_or_else(|| "not measured".to_owned());
+            eprintln!(
+                "[PASS] {} / {}: compile {:.3} ms (min {:.3}, max {:.3}); runtime {}; executable {} bytes; stdout verified",
+                workload.name,
+                compiler.name,
+                millis(compile_stats.1),
+                millis(compile_stats.0),
+                millis(compile_stats.2),
+                run_report,
+                measurement.executable_bytes
+            );
             csv.push_str(&format!(
                 "{},{},{},{},{:.3},{:.3},{:.3},{},{},{},{}\n",
                 workload.name,
@@ -259,6 +283,10 @@ fn run_benchmarks() -> Result<(), Box<dyn std::error::Error>> {
         fs::write(&path, csv)?;
         eprintln!("CSV written to {}", path.display());
     }
+    eprintln!(
+        "benchmark complete: {workload_count} workloads x {} compiler configurations; CSV is on stdout",
+        compilers.len()
+    );
     Ok(())
 }
 

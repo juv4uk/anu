@@ -27,7 +27,7 @@ jobs:
       - name: Lint Rust test targets
         run: cargo clippy --locked --test anu --test rattle_comparison -- -D warnings
       - name: Run compiler fixture tests
-        run: cargo test --locked --test anu
+        run: cargo test --locked --test anu -- --nocapture
 
   rattle-comparison:
     name: Linux build, tests, and benchmarks with Rattle
@@ -56,7 +56,7 @@ jobs:
         env:
           RATTLE_COMPILER: ${{ github.workspace }}/rattle-source/build/rattle
           RATTLE_LIBRARY: ${{ github.workspace }}/rattle-source/rattle/library
-        run: cargo test --locked
+        run: cargo test --locked -- --nocapture
       - name: Run compiler comparison benchmark
         env:
           RATTLE_COMPILER: ${{ github.workspace }}/rattle-source/build/rattle
@@ -86,4 +86,4 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustc --version
       - run: cargo build --release --locked
-      - run: cargo test --locked
+      - run: cargo test --locked -- --nocapture

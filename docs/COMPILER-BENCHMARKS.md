@@ -13,7 +13,7 @@ cargo build --release --locked --bin anu
 RATTLE_COMPILER="$HOME/.local/bin/rattle" RATTLE_LIBRARY="$HOME/.local/share/rattle/source-c735baaf/rattle/library" cargo bench --locked --bench compiler_comparison -- --samples 5 --output target/compiler-benchmark.csv
 ```
 
-The benchmark needs `RATTLE_COMPILER` and `RATTLE_LIBRARY`. It finds the release `anu` binary at `target/release/anu` (or `CARGO_TARGET_DIR/release/anu`); set `ANU_BENCH_COMPILER` to override that path. `RUSTC` selects the Rust compiler and defaults to Cargo's compiler setting. The default sample count is 5; `--samples` accepts 1 through 100. `--output` writes a CSV file and the same CSV is also printed to stdout.
+The benchmark needs `RATTLE_COMPILER` and `RATTLE_LIBRARY`. It finds the release `anu` binary at `target/release/anu` (or `CARGO_TARGET_DIR/release/anu`); set `ANU_BENCH_COMPILER` to override that path. `RUSTC` selects the Rust compiler and defaults to Cargo's compiler setting. The default sample count is 5; `--samples` accepts 1 through 100. `--output` writes a CSV file and the same CSV is also printed to stdout. A human-readable PASS line for each workload/compiler pair, with median and min/max times, executable size, and output-validation status, is printed to stderr; the CSV stays machine-readable on stdout.
 
 ## Workloads and measurements
 
@@ -32,4 +32,4 @@ Before timing, the harness builds and runs each compiler's output and requires s
 
 `rustc-o0` uses `-C opt-level=0` as the closest baseline to the current Anu code generator. `rustc-o3` is an optimized reference point. Rattle uses the same invocation as the existing comparison test, with its normal defaults. These configurations are not identical; compare trends within a compiler first, and treat cross-compiler timings as diagnostic rather than definitive.
 
-The Linux CI job runs this benchmark as a diagnostic, not as a performance gate, because shared-runner timing is too noisy for reliable thresholds. CI uploads the CSV as a workflow artifact for 14 days. Keep the CSV with the tested commit, Rust/Rattle revisions, and host details when investigating a compiler change.
+The Linux CI job runs this benchmark as a diagnostic, not as a performance gate, because shared-runner timing is too noisy for reliable thresholds. CI logs include the human-readable summary and uploads the CSV as a workflow artifact for 14 days. Keep the CSV with the tested commit, Rust/Rattle revisions, and host details when investigating a compiler change.

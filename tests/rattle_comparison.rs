@@ -406,6 +406,26 @@ fn run_result_checker(results: &[ProgramResult], directory: &Path) {
     }
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn report_comparison_results(results: &[ProgramResult]) {
+    println!(
+        "Shared compiler comparison report: {} programs, {} seed comparisons",
+        PROGRAMS.len(),
+        results.len()
+    );
+    for result in results {
+        println!(
+            "  PASS {}: seed exit={}, reference exit={}, stdout={:?}, stderr={} bytes",
+            result.name,
+            exit_code(&result.anu),
+            exit_code(&result.reference),
+            String::from_utf8_lossy(&result.reference.stdout),
+            result.reference.stderr.len()
+        );
+    }
+    println!("Shared compiler comparison report: all outputs and statuses match Anu expectations");
+}
+
 #[test]
 #[cfg(target_os = "linux")]
 fn shared_core_result_checker_contract_runs_without_reference_compiler() {
@@ -444,8 +464,13 @@ fn shared_core_programs_are_accepted_by_anu() {
             output.stderr.is_empty(),
             "Anu check wrote stderr for {name}"
         );
+        println!("  PASS Anu accepts {name}");
     }
 
+    println!(
+        "Anu acceptance report: all {} shared fixtures accepted",
+        PROGRAMS.len()
+    );
     fs::remove_dir_all(directory).expect("remove Anu fixture check directory");
 }
 
@@ -527,6 +552,7 @@ fn shared_core_programs_match_all_compilers_and_generations() {
     }
 
     run_result_checker(&results, &directory);
+    report_comparison_results(&results);
 
     fs::remove_dir_all(directory).expect("remove shared compiler corpus directory");
 }

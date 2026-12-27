@@ -39,4 +39,4 @@ jobs:
       - name: Anu tests
         run: |
           cargo build --release --locked
-          cargo test --locked
+          cargo test --locked -- --nocapture
