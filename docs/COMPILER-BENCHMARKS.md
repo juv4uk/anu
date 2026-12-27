@@ -2,7 +2,7 @@
 
 [Ukrainian version](COMPILER-BENCHMARKS.uk.md)
 
-The compiler comparison benchmark measures Anu, `rustc`, and Rattle on the same small programs. It is a local investigation tool, not a correctness proof or a CI performance gate. Timing results are noisy and are useful only when runs use the same host, toolchain revisions, and conditions.
+The compiler comparison benchmark measures the Anu CLI, the Anu seed and self-hosted generations, `rustc`, and Rattle on the same small programs. It is a local investigation tool, not a correctness proof or a CI performance gate. Timing results are noisy and are useful only when runs use the same host, toolchain revisions, and conditions.
 
 ## Run
 
@@ -10,10 +10,10 @@ Run on Linux x86-64 with the pinned Rattle compiler and library configured:
 
 ```sh
 cargo build --release --locked --bin anu
-RATTLE_COMPILER="$HOME/.local/bin/rattle" RATTLE_LIBRARY="$HOME/.local/share/rattle/source-c735baaf/rattle/library" cargo bench --locked --bench compiler_comparison -- --samples 5 --output target/compiler-benchmark.csv
+RATTLE_COMPILER="$HOME/.local/bin/rattle" RATTLE_LIBRARY="$HOME/.local/share/rattle/source-c735baaf/rattle/library" cargo bench --locked --bench compiler_comparison -- --samples 5 --warmups 1 --output target/compiler-benchmark.csv
 ```
 
-The benchmark needs `RATTLE_COMPILER` and `RATTLE_LIBRARY`. It finds the release `anu` binary at `target/release/anu` (or `CARGO_TARGET_DIR/release/anu`); set `ANU_BENCH_COMPILER` to override that path. `RUSTC` selects the Rust compiler and defaults to Cargo's compiler setting. The default sample count is 5; `--samples` accepts 1 through 100. `--output` writes a CSV file and the same CSV is also printed to stdout. A human-readable PASS line for each workload/compiler pair, with median and min/max times, executable size, and output-validation status, is printed to stderr; the CSV stays machine-readable on stdout.
+The benchmark needs `RATTLE_COMPILER` and `RATTLE_LIBRARY`. It finds the release `anu` binary at `target/release/anu` (or `CARGO_TARGET_DIR/release/anu`); set `ANU_BENCH_COMPILER` to override that path. `build.rs` supplies the seed and generation 1–3 compiler paths during a native Linux x86-64 Cargo build. `RUSTC` selects the Rust compiler and defaults to Cargo's compiler setting. The default is 5 measured samples and 1 warmup; `--samples` accepts 1 through 100 and `--warmups` accepts 0 through 20. `--output` writes a CSV file and the same CSV is also printed to stdout. Human-readable PASS lines include compiler speedups against `rustc -O0`, `rustc -O3`, and Rattle, runtime speedups, and binary-size ratios; the CSV contains the underlying medians, min/max ranges, configuration, and ratios.
 
 ## Workloads and measurements
 
@@ -24,12 +24,14 @@ The benchmark needs `RATTLE_COMPILER` and `RATTLE_LIBRARY`. It finds the release
 - `wide_power_of_two_remainder` and `wide_runtime_remainder` repeat that comparison with 64-bit `usize` values to measure wide remainder code generation.
 - `array_walk` traverses a fixed 16-element array 500,000 times.
 - `function_calls` performs 500,000 typed function calls with arithmetic and a branch.
-- `many_functions` generates and compiles a program containing 128 functions. The harness runs each output once to validate it, but does not time this workload's runtime; its runtime columns are empty.
+- `nested_loop` runs two nested loops with 160,000 inner iterations.
+- `struct_array_walk` traverses an array of four structures 500,000 times.
+- `many_functions_32`, `many_functions_64`, and `many_functions_128` generate and compile programs of increasing function count. The harness validates every output, but does not time these workloads' runtime; their runtime columns are empty.
 
-All three compilers receive the same Anu/Rust-compatible program text, except for file extensions and Rattle's required dialect declaration. The workloads use explicit `u32` or `usize` values, so these numbers measure the shared fixed-width integer subset, not Anu's default rational arithmetic.
+All compilers receive the same Anu/Rust-compatible program text, except for file extensions and Rattle's required dialect declaration. The workloads use explicit `u32` or `usize` values, so these numbers measure the shared fixed-width integer subset, not Anu's default rational arithmetic. The raw Anu seed and generation compilers read source on stdin and emit ELF bytes on stdout; the CLI configuration additionally measures CLI and file-handling overhead.
 
-Before timing, the harness builds and runs each compiler's output and requires successful exits, empty runtime stderr, and identical stdout. Timed compilation uses a fresh output path for every sample. Compilation time includes process startup and file I/O. Runtime time includes executable startup and captured output; it is not an isolated instruction-throughput measurement. Results report min, median, and max for each phase plus executable size.
+The harness performs configurable warmups, rotates compiler order across warmups and samples, and validates every output by running it outside the timed interval. A successful exit, empty runtime stderr, and the exact expected stdout are required. Timed compilation uses a fresh output path for every sample. Compilation time includes process startup and file I/O. Runtime time includes executable startup and captured output; it is not an isolated instruction-throughput measurement. Results report min, median, and max for each phase plus executable size. Speedup is baseline median divided by the measured median, so values above 1 mean the measured compiler is faster; binary-size ratios use the same orientation, so values above 1 mean the measured executable is smaller.
 
-`rustc-o0` uses `-C opt-level=0` as the closest baseline to the current Anu code generator. `rustc-o3` is an optimized reference point. Rattle uses the same invocation as the existing comparison test, with its normal defaults. These configurations are not identical; compare trends within a compiler first, and treat cross-compiler timings as diagnostic rather than definitive.
+The eight configurations are `anu-cli`, `anu-seed`, `anu-stage1`, `anu-stage2`, `anu-stage3`, `rustc-o0`, `rustc-o3`, and `rattle`. `rustc-o0` uses `-C opt-level=0` as the closest baseline to the current Anu code generator. `rustc-o3` is an optimized reference point. Rattle uses the same invocation as the existing comparison test, with proof checking disabled and its normal defaults. These configurations are not identical; compare trends within a compiler first, and treat cross-compiler timings as diagnostic rather than definitive. In particular, compare raw Anu generations to external compilers for compiler timing, and read `anu-cli` as an end-to-end CLI measurement.
 
 The Linux CI job runs this benchmark as a diagnostic, not as a performance gate, because shared-runner timing is too noisy for reliable thresholds. CI logs include the human-readable summary and uploads the CSV as a workflow artifact for 14 days. Keep the CSV with the tested commit, Rust/Rattle revisions, and host details when investigating a compiler change.

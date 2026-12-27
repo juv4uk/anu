@@ -1,0 +1,25 @@
+#[derive(Clone, Copy)]
+struct Cell {
+    value: u32,
+}
+
+fn main() {
+    let mut cells: [Cell; 4] = [Cell { value: 0 }; 4];
+    cells[0].value = 1;
+    cells[1].value = 2;
+    cells[2].value = 3;
+    cells[3].value = 4;
+
+    let mut i: u32 = 0;
+    let mut slot: usize = 0;
+    let mut total: u32 = 0;
+    while i < 500000 {
+        total = (total + cells[slot].value) % 1009;
+        slot += 1;
+        if slot == 4 {
+            slot = 0;
+        }
+        i += 1;
+    }
+    println!("{}", total);
+}

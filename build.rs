@@ -60,10 +60,15 @@ fn build_self_hosted_compiler(source: &str, out_dir: &Path) -> PathBuf {
 
     let seed = out_dir.join("anu-seed");
     write_executable(&seed, &seed_bytes);
+    println!("cargo:rustc-env=ANU_BENCH_SEED_COMPILER={}", seed.display());
 
     let generation_one = compile_generation(&seed, source.as_bytes(), "seed");
     let generation_one_path = out_dir.join("anu-generation-one");
     write_executable(&generation_one_path, &generation_one);
+    println!(
+        "cargo:rustc-env=ANU_BENCH_STAGE1_COMPILER={}",
+        generation_one_path.display()
+    );
 
     let generation_two = compile_generation(&generation_one_path, source.as_bytes(), "stage 1");
     assert_eq!(
@@ -73,6 +78,10 @@ fn build_self_hosted_compiler(source: &str, out_dir: &Path) -> PathBuf {
 
     let generation_two_path = out_dir.join("anu-generation-two");
     write_executable(&generation_two_path, &generation_two);
+    println!(
+        "cargo:rustc-env=ANU_BENCH_STAGE2_COMPILER={}",
+        generation_two_path.display()
+    );
     let generation_three = compile_generation(&generation_two_path, source.as_bytes(), "stage 2");
     assert_eq!(
         generation_two, generation_three,
@@ -81,6 +90,10 @@ fn build_self_hosted_compiler(source: &str, out_dir: &Path) -> PathBuf {
 
     let self_hosted = out_dir.join("anu-self-hosted");
     write_executable(&self_hosted, &generation_three);
+    println!(
+        "cargo:rustc-env=ANU_BENCH_STAGE3_COMPILER={}",
+        self_hosted.display()
+    );
     self_hosted
 }
 

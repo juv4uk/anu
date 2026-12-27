@@ -1,0 +1,13 @@
+fn main() {
+    let mut outer: u32 = 0;
+    let mut total: u32 = 0;
+    while outer < 400 {
+        let mut inner: u32 = 0;
+        while inner < 400 {
+            total += 1;
+            inner += 1;
+        }
+        outer += 1;
+    }
+    println!("{}", total);
+}

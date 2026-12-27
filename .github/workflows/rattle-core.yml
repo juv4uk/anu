@@ -61,7 +61,7 @@ jobs:
         env:
           RATTLE_COMPILER: ${{ github.workspace }}/rattle-source/build/rattle
           RATTLE_LIBRARY: ${{ github.workspace }}/rattle-source/rattle/library
-        run: cargo bench --locked --bench compiler_comparison -- --samples 5 --output target/compiler-benchmark.csv
+        run: cargo bench --locked --bench compiler_comparison -- --samples 5 --warmups 1 --output target/compiler-benchmark.csv
       - name: Upload compiler benchmark results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
