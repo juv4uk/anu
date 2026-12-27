@@ -100,8 +100,10 @@ floating-point arithmetic. The CLI limits source files to 262144 bytes, but
 computed values may grow beyond that input size. On Linux x86-64, the allocator
 checks whether the kernel granted a requested `brk` increase and stops if it did
 not; memory limits, overcommit, and OOM termination remain operating-system
-behavior. The self-hosted compiler receives this module through the standard
-CLI; a standalone bootstrap compiler does not inject it by itself.
+behavior. On Linux x86-64, a regression test sets the data-segment limit to zero
+and checks exit status 101 with `panicked: assertion failed` when the allocator
+cannot grow the heap. The self-hosted compiler receives this module through the
+standard CLI; a standalone bootstrap compiler does not inject it by itself.
 
 The operating system sets the process stack limit; Anu does not define its size
 or detect exhaustion. The operating system may terminate a program that exceeds

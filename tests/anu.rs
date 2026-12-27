@@ -512,6 +512,46 @@ fn recursion_with_a_bounded_linux_stack_does_not_succeed() {
     fs::remove_dir_all(directory).expect("remove stack exhaustion directory");
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn rational_heap_allocation_failure_has_a_stable_result() {
+    let directory = test_directory("rational-heap-exhaustion");
+    let source = directory.join("rational.anu");
+    let executable = directory.join("rational");
+    fs::write(
+        &source,
+        "fn main() { let value = 1; println!(\"{}\", value); }\n",
+    )
+    .expect("write rational heap fixture");
+
+    let build = anu(&[
+        "build",
+        source.to_str().expect("UTF-8 source path"),
+        executable.to_str().expect("UTF-8 executable path"),
+    ]);
+    assert!(
+        build.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&build.stdout),
+        String::from_utf8_lossy(&build.stderr)
+    );
+
+    let output = Command::new("bash")
+        .arg("-c")
+        .arg("ulimit -d 0 && ulimit -c 0 && exec \"$1\"")
+        .arg("anu-rational-heap-exhaustion")
+        .arg(&executable)
+        .output()
+        .expect("start program with no data-segment growth");
+    assert_eq!(output.status.code(), Some(101));
+    assert!(output.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        "panicked: assertion failed\n"
+    );
+    fs::remove_dir_all(directory).expect("remove rational heap directory");
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn self_hosted_program_reads_process_arguments() {
