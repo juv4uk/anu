@@ -163,7 +163,7 @@ pub fn cli_compiler_status(status: i32) -> i32 {
 }
 
 pub fn cli_usage() {
-    println!("Anu self-hosted compiler\n\nUsage:\n  anu help\n  anu check <source.anu>\n  anu build <source.anu> <output>\n  anu run <source.anu>\n  anu <source.anu>\n\nThe compiler currently supports its documented integer core. Unsupported forms, including default rational values, are refused.");
+    println!("Anu self-hosted compiler\n\nUsage:\n  anu help\n  anu check <source.anu>\n  anu build <source.anu> <output>\n  anu run <source.anu>\n  anu <source.anu>\n\nWarning: anu run executes generated native code with the caller's operating-system permissions. It does not sandbox programs or isolate resources. Do not treat untrusted programs as isolated.\n\nThe compiler currently supports its documented integer core. Unsupported forms, including default rational values, are refused.");
 }
 
 fn cli_write_help_suffix(write_stderr_byte: fn(u8) -> i32) {

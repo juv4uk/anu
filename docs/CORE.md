@@ -91,6 +91,8 @@ Run a supported program (Linux or WSL):
 anu run tests/core/03-control.anu
 \`\`\`
 
+Warning: `anu run` executes generated native code with the caller's operating-system permissions. It does not sandbox programs or isolate resources. Do not treat untrusted programs as isolated.
+
 The Rust integration tests cover the CLI, a supported integer program, the
 documented stdin buffer, and default rational values. On Linux they execute
 exact arithmetic, values wider than 64 bits, comparisons, function arguments,

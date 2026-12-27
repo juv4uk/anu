@@ -302,6 +302,9 @@ fn help_is_available_without_python() {
     let text = String::from_utf8_lossy(&output.stdout);
     assert!(text.contains("anu check <source.anu>"));
     assert!(text.contains("anu build <source.anu> <output>"));
+    assert!(text.contains("Warning: anu run executes generated native code with the caller's operating-system permissions."));
+    assert!(text.contains("It does not sandbox programs or isolate resources."));
+    assert!(text.contains("Do not treat untrusted programs as isolated."));
 }
 
 #[test]
