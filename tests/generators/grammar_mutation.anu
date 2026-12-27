@@ -1,0 +1,138 @@
+const SEED: u32 = 2026;
+const CASE_KINDS: u32 = 8;
+
+fn next_random(state: u32) -> u32 {
+    return (state * 251 + 13849) % 65521;
+}
+
+fn expected_line(kind: u32) -> u32 {
+    if kind == 0 {
+        return 3;
+    } else if kind == 1 {
+        return 3;
+    } else if kind == 2 {
+        return 4;
+    } else if kind == 3 || kind == 5 || kind == 6 {
+        return 2;
+    } else if kind == 4 {
+        return 1;
+    }
+    return 3;
+}
+
+fn emit_case(case_id: u32, kind: u32, first: u32, second: u32, mutated: bool) {
+    println!("--CASE--");
+    println!("{}", case_id);
+    if mutated {
+        println!("reject");
+        println!("{}", expected_line(kind));
+    } else {
+        println!("accept");
+        println!("0");
+    }
+    println!("--SOURCE--");
+
+    if kind == 0 {
+        println!("fn main() {{");
+        if mutated {
+            println!("    let value: u32 = {}", first);
+        } else {
+            println!("    let value: u32 = {};", first);
+        }
+        println!("}}");
+    } else if kind == 1 {
+        println!("fn main() {{");
+        println!("    let mut value: u32 = {};", first);
+        if mutated {
+            println!("    value + {};", second);
+        } else {
+            println!("    value += {};", second);
+        }
+        println!("}}");
+    } else if kind == 2 {
+        println!("fn main() {{");
+        println!("    let left: u32 = {};", first);
+        println!("    let right: u32 = {};", second);
+        if mutated {
+            println!("    let value: u32 = left * right + ;");
+        } else {
+            println!("    let value: u32 = left * right + 2;");
+        }
+        println!("}}");
+    } else if kind == 3 {
+        println!("fn main() {{");
+        if mutated {
+            println!("    if true {{ }} else else {{ }}");
+        } else {
+            println!("    if true {{");
+            println!("        let left: u32 = {};", first);
+            println!("    }} else {{");
+            println!("        let right: u32 = {};", second);
+            println!("    }}");
+        }
+        println!("}}");
+    } else if kind == 4 {
+        if mutated {
+            println!("fn identity(value: u32 -> u32 {{");
+        } else {
+            println!("fn identity(value: u32) -> u32 {{");
+        }
+        println!("    return value;");
+        println!("}}");
+        println!("fn main() {{");
+        println!("    let result: u32 = identity({});", first);
+        println!("}}");
+    } else if kind == 5 {
+        println!("struct Pair {{");
+        if mutated {
+            println!("    left u32,");
+        } else {
+            println!("    left: u32,");
+        }
+        println!("    right: u32,");
+        println!("}}");
+        println!("fn main() {{");
+        println!("    let pair = Pair {{ left: {}, right: {} }};", first, second);
+        println!("}}");
+    } else if kind == 6 {
+        println!("fn main() {{");
+        if mutated {
+            println!("    let values: [u32; 2 = [{}, {}];", first, second);
+        } else {
+            println!("    let values: [u32; 2] = [{}, {}];", first, second);
+        }
+        println!("    println!(\"{{}}\", values[0]);");
+        println!("}}");
+    } else {
+        println!("fn main() {{");
+        println!("    let mut value: u32 = 0;");
+        if mutated {
+            println!("    while value = {} {{", first);
+        } else {
+            println!("    while value < {} {{", first);
+        }
+        println!("        value += 1;");
+        println!("    }}");
+        println!("}}");
+    }
+
+    println!("--END-CASE--");
+}
+
+fn main() {
+    println!("ANU-GRAMMAR-MUTATION-V1");
+    println!("{}", SEED);
+    println!("{}", CASE_KINDS * 2);
+
+    let mut state: u32 = SEED;
+    let mut kind: u32 = 0;
+    while kind < CASE_KINDS {
+        state = next_random(state);
+        let first: u32 = state % 19 + 1;
+        state = next_random(state);
+        let second: u32 = state % 19 + 1;
+        emit_case(kind * 2, kind, first, second, false);
+        emit_case(kind * 2 + 1, kind, first, second, true);
+        kind += 1;
+    }
+}

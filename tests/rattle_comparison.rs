@@ -57,6 +57,14 @@ struct EvaluatorFuzzCase {
     source: String,
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+struct GrammarMutationCase {
+    id: u32,
+    should_accept: bool,
+    expected_line: u32,
+    source: String,
+}
+
 fn temporary_directory(prefix: &str) -> PathBuf {
     let ticks = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -178,7 +186,7 @@ fn write_executable(path: &Path, bytes: &[u8]) {
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-fn compile_anu(compiler: &Path, source: &[u8], executable: &Path, description: &str) {
+fn run_anu_compiler(compiler: &Path, source: &[u8], description: &str) -> Output {
     let mut child = Command::new(compiler)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
@@ -191,9 +199,14 @@ fn compile_anu(compiler: &Path, source: &[u8], executable: &Path, description: &
         .expect("Anu compiler stdin is piped")
         .write_all(source)
         .unwrap_or_else(|error| panic!("send source to {description}: {error}"));
-    let output = child
+    child
         .wait_with_output()
-        .unwrap_or_else(|error| panic!("wait for {description}: {error}"));
+        .unwrap_or_else(|error| panic!("wait for {description}: {error}"))
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn compile_anu(compiler: &Path, source: &[u8], executable: &Path, description: &str) {
+    let output = run_anu_compiler(compiler, source, description);
     assert!(
         output.status.success(),
         "{description} failed with {}\nstdout: {}\nstderr: {}",
@@ -704,6 +717,196 @@ fn result_checker_source(results: &[ProgramResult]) -> String {
     source
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn parse_grammar_mutation_report(output: &[u8]) -> Vec<GrammarMutationCase> {
+    let report = String::from_utf8(output.to_vec()).expect("Anu grammar mutation report is UTF-8");
+    let mut lines = report.lines();
+    assert_eq!(lines.next(), Some("ANU-GRAMMAR-MUTATION-V1"));
+    assert_eq!(
+        lines.next(),
+        Some("2026"),
+        "unexpected grammar mutation seed"
+    );
+    let case_count = lines
+        .next()
+        .expect("Anu grammar mutation report omits its case count")
+        .parse::<usize>()
+        .expect("Anu grammar mutation case count is an integer");
+    let expected_lines: [u32; 16] = [0, 3, 0, 3, 0, 4, 0, 2, 0, 1, 0, 2, 0, 2, 0, 3];
+    assert_eq!(case_count, expected_lines.len());
+    let mut cases = Vec::with_capacity(case_count);
+
+    for (expected_id, expected_line) in expected_lines.iter().enumerate() {
+        assert_eq!(lines.next(), Some("--CASE--"));
+        let id = lines
+            .next()
+            .expect("Anu grammar mutation report omits a case id")
+            .parse::<usize>()
+            .expect("Anu grammar mutation case id is an integer");
+        assert_eq!(id, expected_id, "grammar mutation cases are out of order");
+        let disposition = lines
+            .next()
+            .expect("Anu grammar mutation report omits a disposition");
+        let should_accept = disposition == "accept";
+        assert!(should_accept || disposition == "reject");
+        assert_eq!(should_accept, expected_id % 2 == 0);
+        let expected_line_from_report = lines
+            .next()
+            .expect("Anu grammar mutation report omits an expected line")
+            .parse::<u32>()
+            .expect("Anu grammar mutation expected line is an integer");
+        assert_eq!(expected_line_from_report, *expected_line);
+        assert_eq!(lines.next(), Some("--SOURCE--"));
+
+        let mut source_lines = Vec::new();
+        let mut found_end = false;
+        for line in lines.by_ref() {
+            if line == "--END-CASE--" {
+                found_end = true;
+                break;
+            }
+            source_lines.push(line);
+        }
+        assert!(
+            found_end,
+            "Anu grammar mutation report omitted its end marker"
+        );
+        let source = format!("{}\n", source_lines.join("\n"));
+        assert!(source.contains("fn main() {\n"));
+        assert!(source.ends_with("}\n"));
+        cases.push(GrammarMutationCase {
+            id: id as u32,
+            should_accept,
+            expected_line: expected_line_from_report,
+            source,
+        });
+    }
+
+    assert!(
+        lines.next().is_none(),
+        "unexpected data after grammar mutation cases"
+    );
+    cases
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn run_grammar_mutation_checker(anu_compilers: &[(String, PathBuf)], directory: &Path) {
+    let generator_source = include_str!("generators/grammar_mutation.anu");
+    let mut reference_report = None;
+
+    for (compiler_name, compiler) in anu_compilers {
+        let executable = directory.join(format!("grammar-mutation-generator-{compiler_name}"));
+        compile_anu(
+            compiler,
+            generator_source.as_bytes(),
+            &executable,
+            &format!("Anu grammar mutation generator with {compiler_name}"),
+        );
+        let mut generator = Command::new(&executable);
+        let output = run_output(
+            &mut generator,
+            &format!("Anu grammar mutation generator with {compiler_name}"),
+        );
+        assert!(
+            output.status.success(),
+            "Anu grammar mutation generator failed under {compiler_name}: {}\nstdout: {}\nstderr: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(
+            output.stderr.is_empty(),
+            "Anu grammar mutation generator wrote stderr under {compiler_name}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let mut repeated_generator = Command::new(&executable);
+        let repeated_output = run_output(
+            &mut repeated_generator,
+            &format!("repeat Anu grammar mutation generator with {compiler_name}"),
+        );
+        assert!(repeated_output.status.success());
+        assert_eq!(
+            output.stdout, repeated_output.stdout,
+            "Anu grammar mutation generator must reproduce its report under {compiler_name}"
+        );
+        if let Some(reference) = &reference_report {
+            assert_eq!(
+                &output.stdout, reference,
+                "Anu grammar mutation reports differ under {compiler_name}"
+            );
+        } else {
+            reference_report = Some(output.stdout);
+        }
+    }
+
+    let report = reference_report.expect("Anu grammar mutation generator ran");
+    let cases = parse_grammar_mutation_report(&report);
+    let mut discrepancies = Vec::new();
+    for case in &cases {
+        let mut reference_rejection = None;
+        for (compiler_name, compiler) in anu_compilers {
+            let output = run_anu_compiler(
+                compiler,
+                case.source.as_bytes(),
+                &format!("grammar mutation case {} with {compiler_name}", case.id),
+            );
+            let emitted_elf = output.stdout.starts_with(b"\x7fELF");
+            let accepted = output.status.success() && emitted_elf && output.stderr.is_empty();
+            if accepted != case.should_accept {
+                discrepancies.push(format!(
+                    "case {} classified as {} under {compiler_name}, expected {}\nstatus: {}\nstdout: {}\nstderr: {}\nsource:\n{}",
+                    case.id,
+                    if accepted { "accept" } else { "reject" },
+                    if case.should_accept { "accept" } else { "reject" },
+                    output.status,
+                    String::from_utf8_lossy(&output.stdout),
+                    String::from_utf8_lossy(&output.stderr),
+                    case.source
+                ));
+            }
+
+            if !case.should_accept {
+                let diagnostic = format!(
+                    "{}{}",
+                    String::from_utf8_lossy(&output.stdout),
+                    String::from_utf8_lossy(&output.stderr)
+                );
+                if !diagnostic.contains(&format!("line {}", case.expected_line)) {
+                    discrepancies.push(format!(
+                        "case {} omitted expected source line {} under {compiler_name}: {}\nsource:\n{}",
+                        case.id, case.expected_line, diagnostic, case.source
+                    ));
+                }
+                let rejection = (output.status.code(), output.stdout, output.stderr);
+                if let Some(reference) = &reference_rejection {
+                    if &rejection != reference {
+                        discrepancies.push(format!(
+                            "case {} diagnostics differ under {compiler_name}\nsource:\n{}",
+                            case.id, case.source
+                        ));
+                    }
+                } else {
+                    reference_rejection = Some(rejection);
+                }
+            }
+        }
+    }
+    assert!(
+        discrepancies.is_empty(),
+        "Anu grammar mutation mismatches:\n{}",
+        discrepancies.join("\n")
+    );
+
+    let accepted = cases.iter().filter(|case| case.should_accept).count();
+    println!(
+        "  PASS Anu grammar mutation checker: seed=2026, {} cases ({} accepted, {} rejected), {} self-hosted compilers",
+        cases.len(),
+        accepted,
+        cases.len() - accepted,
+        anu_compilers.len()
+    );
+}
+
 #[cfg(target_os = "linux")]
 fn run_result_checker(results: &[ProgramResult], directory: &Path) {
     let mut start = 0;
@@ -981,6 +1184,7 @@ fn shared_core_programs_match_all_compilers_and_generations() {
         &rattle_library,
         &directory,
     );
+    run_grammar_mutation_checker(&anu_compilers, &directory);
 
     run_result_checker(&results, &directory);
     report_comparison_results(&results);
