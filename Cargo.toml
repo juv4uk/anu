@@ -9,3 +9,7 @@ license-file = "LICENSE"
 # Keep overflow checks enabled in optimized builds.
 [profile.release]
 overflow-checks = true
+
+[[bench]]
+name = "compiler_comparison"
+harness = false

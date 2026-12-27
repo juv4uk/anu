@@ -1,0 +1,31 @@
+fn main() {
+    let mut values = [0u32; 16];
+    values[0] = 3;
+    values[1] = 7;
+    values[2] = 11;
+    values[3] = 13;
+    values[4] = 17;
+    values[5] = 19;
+    values[6] = 23;
+    values[7] = 29;
+    values[8] = 31;
+    values[9] = 37;
+    values[10] = 41;
+    values[11] = 43;
+    values[12] = 47;
+    values[13] = 53;
+    values[14] = 59;
+    values[15] = 61;
+    let mut i: usize = 0;
+    let mut slot: usize = 0;
+    let mut total: u32 = 0;
+    while i < 500000 {
+        total = (total + values[slot]) % 1009;
+        slot += 1;
+        if slot == 16 {
+            slot = 0;
+        }
+        i += 1;
+    }
+    println!("{}", total);
+}

@@ -9,6 +9,7 @@ This directory holds Anu's language test material.
 - `core/` contains the supported-core examples, error cases, and deliberately forbidden-language fixtures.
 - `cargo test` checks every top-level `core/*.anu` and `core/errors/*.anu` fixture against explicit acceptance expectations in `anu.rs`, including known limits of partial type checking. Every fixture in `core/forbidden/` must be rejected with a source-line diagnostic. Update the expectations when adding a fixture or expanding compiler support; this matrix records current compiler behavior, not a proof of all language behavior.
 - `rattle/` contains source programs shared by Anu, `rustc`, and the Rattle comparison tests, including signed division and remainder. The Rattle test adds its required Rust dialect declaration to the same source text.
+- `benches/compiler_comparison.rs` is a standalone Linux x86-64 benchmark, not part of `cargo test`. It measures compile latency, executable process runtime, and output size for shared workloads; see [compiler benchmarks](../docs/COMPILER-BENCHMARKS.md).
 - `semantics/` contains executable cases for the language behavior documented in the [language reference](../docs/reference/language.md).
 - `verification/` contains proof-oriented examples and inputs for Rattle. These are proof cases, not Rust crates, and they do not prove the Anu compiler itself.
 

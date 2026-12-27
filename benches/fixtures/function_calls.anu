@@ -1,0 +1,17 @@
+fn transform(value: u32) -> u32 {
+    let scaled = (value * 17 + 23) % 1009;
+    if scaled < 500 {
+        return scaled + 1;
+    }
+    return scaled - 1;
+}
+
+fn main() {
+    let mut i: u32 = 0;
+    let mut value: u32 = 1;
+    while i < 500000 {
+        value = transform(value);
+        i += 1;
+    }
+    println!("{}", value);
+}
