@@ -9,6 +9,7 @@ These scripts support the standalone self-hosting check, optional Rattle experim
 - `verify-rattle.sh` runs the focused memory-safety and runtime-behavior validation suite.
 - `run-rattle-proofs.sh` checks expected Rattle proofs, counterexamples, and `not_checked` witness outcomes. Each `requires` function needs a direct-call `witness_<function>` that Rattle can prove; missing evidence blocks a `prove` expectation. Results go to the GitHub Actions step summary when available.
 - `test-rattle-proof-summary.sh` checks proof-summary source links, Markdown escaping, missing and non-calling witnesses, and `not_checked` outcomes.
+- `check-module-boundaries.sh` enforces `architecture/module-dependencies.policy` for direct imports in first-party Anu source files; `test-module-boundaries.sh` checks the policy and its fixtures.
 - `bootstrap-self-hosted.sh` rebuilds four Anu compiler generations from the checked-in Linux x86-64 seed, checks byte-for-byte equality, and verifies that the final generation compiles and runs a core program without Rust or Cargo.
 - `clean-commit-message.sh` removes known AI-tool co-author trailers and unmistakable promotional bylines. It preserves human co-authors, review/sign-off trailers, change IDs, and ordinary message text.
 - `install-hooks.sh` enables the `.githooks/commit-msg` hook for the current clone. Run `sh scripts/install-hooks.sh` once after cloning. It does not replace a different custom `core.hooksPath`.

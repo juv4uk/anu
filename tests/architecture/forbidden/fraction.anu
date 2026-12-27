@@ -1,0 +1,2 @@
+// This library module must not depend on the compiler.
+use compiler::compile;

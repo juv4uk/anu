@@ -4,7 +4,7 @@
 
 [Ukrainian version](2026-12-24-agent-language-properties.uk.md)
 
-**Status:** Items 1 and 2 ACCEPTED. Item 1's counterexample extraction, CI-log output, and GitHub Actions step summary are implemented in the active shell-based Rattle proof runner; surfacing it beside a compiler hint remains open. Item 2 is implemented in that runner: each `requires` function needs a direct-call witness that Rattle proves; missing or unproved evidence cannot be counted as `prove`. Items 3–6 are PROPOSED.
+**Status:** Items 1, 2, and 4 ACCEPTED. Item 1's counterexample extraction, CI-log output, and GitHub Actions step summary are implemented in the active shell-based Rattle proof runner; surfacing it beside a compiler hint remains open. Item 2 is implemented in that runner: each `requires` function needs a direct-call witness that Rattle proves; missing or unproved evidence cannot be counted as `prove`. Item 4 is implemented as a repository-side check of direct module dependencies, not as a compiler guarantee. Items 3, 5, and 6 are PROPOSED.
 **Date:** 2026-12-24
 **Author:** AHAPXICT
 **Scope:** Research in the Anu repository root; extends [ADR-007](2026-12-23-rattle-core-subset.md). It does not change SENS, CML IR, or the \`cml\` backend.
@@ -33,13 +33,13 @@ Adopt only changes that do not increase the language. Use the same measure as AD
 1. **First, item 2.** A green proof that says nothing is worse than no proof. For each function with \`requires\`, the active proof runner requires a \`witness_<function>\` whose body is one direct call with concrete values. Rattle must prove the call, which checks all requirements together. Missing, unsupported, or unproved evidence is “not checked”, not “proved”.
 2. **Next, item 1.** Show the counterexample from the Rattle log to the agent in one line beside the hint: the function, condition, and values that make it false.
 3. **Keep item 6 as is.** The checker stays immediate; use \`rustc\` daily and Rattle only when a proof is needed.
-4. **Defer item 4 until a task requires it.** \`mod\` and \`pub\` are enough for now.
+4. **Implemented item 4 at repository level.** Direct module dependency boundaries are declared in a small policy, and CI fails on forbidden or unclassified imports. This does not add Anu syntax or claim function-level analysis.
 5. **Defer item 3 until a task requires it.** Do not introduce syntax for resources.
 6. **Reject item 5.** Parallelism conflicts with the small core. If needed, it requires a separate owner decision.
 
 ## Consequences
 
-- The language does not grow: items 1 and 2 change the proof runner and output, not the grammar.
+- The language does not grow: items 1, 2, and 4 change repository checks and output, not the grammar.
 - A proved witness demonstrates one concrete call satisfying all requirements together; it is not a proof of all program behavior or of the Anu compiler.
 
 ## Verification
@@ -61,3 +61,5 @@ Limitations: Rattle does not report values for loops, and the output says so. Th
 **Current implementation (2026-12-27).** \`scripts/run-rattle-proofs.sh\` extracts the failing function, source condition, proof goal, and values for each expected rejection. It prints one \`RATTLE-COUNTEREXAMPLE\` line in the CI log and writes source-linked proof counts and counterexample details to the GitHub Actions step summary. If Rattle reports no values, the summary marks them unavailable; it does not invent a witness. A regression script checks links, Markdown escaping, and missing values.
 
 **Current item 2 implementation (2026-12-27).** Each function with \`requires\` needs a direct-call \`witness_<function>\` in its source. The runner accepts only a witness body containing that one call, then requires Rattle to prove it. The \`contradictory_requires\` case is explicitly \`not_checked\` because Rattle cannot prove its witness call against both requirements; \`unsupported_witness\` is \`not_checked\` because no witness is supplied. The regression script also blocks a missing witness and a named function that does not call its target.
+
+**Item 4 implementation (2026-12-27).** The previous deferral is superseded for direct module dependencies: \`architecture/module-dependencies.policy\` classifies allowed and forbidden module edges, and \`scripts/check-module-boundaries.sh\` rejects denied or unclassified imports in first-party Anu files. Fixtures and CI cover allowed, forbidden, and unclassified cases. The checker recognizes only the documented one-line import and external module declarations; it does not inspect function calls or provide a compiler-enforced or whole-program guarantee.

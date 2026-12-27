@@ -1,0 +1,2 @@
+// New dependencies need an explicit policy decision.
+use experimental::feature;
