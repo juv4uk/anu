@@ -113,7 +113,7 @@ anu build tests/core/03-control.anu control
 
 [../language/compiler.anu](../language/compiler.anu) is the Anu compiler written in Anu. It reads a program and emits a complete Linux x86-64 executable: an ELF header and machine instructions, without C, assembly source, or a linker.
 
-On native Linux x86-64, `build.rs` uses a Rust stage-0 bootstrap to build the Anu compiler, then requires the Anu-built stage 1 and stage 2 executables to match byte for byte. The Linux CLI embeds stage 2 and uses it to compile programs. Rust still builds the CLI/system adapter and is needed for the initial bootstrap; Windows and cross-compilation use the Rust compiler fallback because Anu emits Linux ELF executables. This verifies reproducible self-hosting, not full compiler correctness.
+On native Linux x86-64, `build.rs` starts from the checked-in `generated/anu-seed-linux-x86_64` executable and builds the Anu compiler through generations 1–4. The build requires generations 1–4 to be byte-for-byte identical, then requires generation 4 to compile and run a representative Anu program with the expected output. The Linux CLI embeds generation 4 and uses it to compile programs. Rust still builds the CLI/system adapter; Windows and cross-compilation use the Rust compiler fallback because Anu emits Linux ELF executables. These checks verify reproducible self-hosting and a representative execution path, not full compiler correctness.
 
 The standard CLI provides these numeric forms by adding the fraction module before compilation:
 
