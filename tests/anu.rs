@@ -666,6 +666,62 @@ fn unsigned_power_of_two_division_and_remainder_keep_exact_results() {
     fs::remove_dir_all(directory).expect("remove power-of-two arithmetic directory");
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn unsigned_power_of_two_multiplication_keeps_exact_results_and_overflow_checks() {
+    let directory = test_directory("power-of-two-multiplication");
+    let source = directory.join("program.anu");
+    fs::write(
+        &source,
+        r#"fn main() {
+    let small: u8 = 3;
+    let narrow: u16 = 4095;
+    let medium: u32 = 12345;
+    let high: u32 = 1;
+    let wide: u64 = 9223372036854775807u64;
+    let wide_high: u64 = 1;
+    println!("{} {} {} {} {} {}", small * 64, narrow * 16, medium * 256, high * 2147483648, wide * 2, wide_high * 9223372036854775808);
+}
+"#,
+    )
+    .expect("write power-of-two multiplication fixture");
+    let output = anu(&["run", source.to_str().expect("UTF-8 test path")]);
+    assert!(
+        output.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "192 65520 3160320 2147483648 18446744073709551614 9223372036854775808\n"
+    );
+
+    for (name, body) in [
+        (
+            "u16",
+            "let value: u16 = 4096; println!(\"{}\", value * 16);",
+        ),
+        (
+            "u32",
+            "let value: u32 = 2; println!(\"{}\", value * 2147483648);",
+        ),
+        (
+            "u64",
+            "let value: u64 = 2; println!(\"{}\", value * 9223372036854775808);",
+        ),
+    ] {
+        fs::write(&source, format!("fn main() {{ {body} }}\n"))
+            .expect("write overflowing multiplication fixture");
+        let output = anu(&["run", source.to_str().expect("UTF-8 test path")]);
+        assert!(
+            !output.status.success(),
+            "{name} multiplication should have stopped on overflow"
+        );
+    }
+    fs::remove_dir_all(directory).expect("remove power-of-two multiplication directory");
+}
+
 #[test]
 fn default_rational_programs_are_accepted_by_the_compiler() {
     let directory = test_directory("rational");

@@ -1,0 +1,10 @@
+fn main() {
+    let mut i: u32 = 0;
+    let mut value: u32 = 0;
+    let factor: u32 = 256;
+    while i < 500000 {
+        value = (i % 256) * factor;
+        i += 1;
+    }
+    println!("{}", value);
+}

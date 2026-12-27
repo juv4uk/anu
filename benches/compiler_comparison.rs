@@ -24,6 +24,18 @@ const FIXTURES: &[(&str, &str, bool, &str)] = &[
         "32\n",
     ),
     (
+        "power_of_two_multiply",
+        include_str!("fixtures/power_of_two_multiply.anu"),
+        true,
+        "7936\n",
+    ),
+    (
+        "runtime_multiply",
+        include_str!("fixtures/runtime_multiply.anu"),
+        true,
+        "7936\n",
+    ),
+    (
         "wide_power_of_two_remainder",
         include_str!("fixtures/wide_power_of_two_remainder.anu"),
         true,

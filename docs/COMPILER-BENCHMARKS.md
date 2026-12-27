@@ -20,6 +20,7 @@ The benchmark needs `RATTLE_COMPILER` and `RATTLE_LIBRARY`. It finds the release
 - `integer_loop` runs 500,000 typed integer arithmetic iterations.
 - `power_of_two_remainder` runs 500,000 typed iterations with remainder by 256.
 - `runtime_remainder` uses the same loop and divisor value through a variable, providing a control for the literal-divisor optimization.
+- `power_of_two_multiply` and `runtime_multiply` compare multiplication by literal 256 with the same factor held in a variable.
 - `wide_power_of_two_remainder` and `wide_runtime_remainder` repeat that comparison with 64-bit `usize` values to measure wide remainder code generation.
 - `array_walk` traverses a fixed 16-element array 500,000 times.
 - `function_calls` performs 500,000 typed function calls with arithmetic and a branch.
