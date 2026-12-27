@@ -63,9 +63,11 @@ fi
 compile_generation "$OUTPUT_DIR/generation-one" "$OUTPUT_DIR/generation-two" 'generation two'
 compile_generation "$OUTPUT_DIR/generation-two" "$OUTPUT_DIR/generation-three" 'generation three'
 compile_generation "$OUTPUT_DIR/generation-three" "$OUTPUT_DIR/generation-four" 'generation four'
+compile_generation "$OUTPUT_DIR/generation-four" "$OUTPUT_DIR/generation-five" 'generation five'
 if ! cmp -s "$OUTPUT_DIR/generation-one" "$OUTPUT_DIR/generation-two" \
   || ! cmp -s "$OUTPUT_DIR/generation-two" "$OUTPUT_DIR/generation-three" \
-  || ! cmp -s "$OUTPUT_DIR/generation-three" "$OUTPUT_DIR/generation-four"; then
+  || ! cmp -s "$OUTPUT_DIR/generation-three" "$OUTPUT_DIR/generation-four" \
+  || ! cmp -s "$OUTPUT_DIR/generation-four" "$OUTPUT_DIR/generation-five"; then
   printf 'self-hosted compiler generations differ\n' >&2
   exit 1
 fi
@@ -78,8 +80,8 @@ run_smoke() {
   local output=$OUTPUT_DIR/$name.output
   local expected=$OUTPUT_DIR/$name.expected
 
-  if ! "$OUTPUT_DIR/generation-four" < "$source" > "$binary"; then
-    printf 'generation four failed to compile the %s smoke program\n' "$name" >&2
+  if ! "$OUTPUT_DIR/generation-five" < "$source" > "$binary"; then
+    printf 'generation five failed to compile the %s smoke program\n' "$name" >&2
     exit 1
   fi
   if ! is_elf "$binary"; then
@@ -112,5 +114,5 @@ run_smoke rational "$RATIONAL_SOURCE" $'3/10 1/2\n18446744073709551616\n'
 printf 'self-hosted rational program output verified\n'
 
 printf 'Verified self-hosted compiler generations: %s\n' "$OUTPUT_DIR"
-printf 'generation-four SHA-256: '
-sha256sum "$OUTPUT_DIR/generation-four"
+printf 'generation-five SHA-256: '
+sha256sum "$OUTPUT_DIR/generation-five"

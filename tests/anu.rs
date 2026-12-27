@@ -1115,7 +1115,7 @@ fn self_hosted_compiler_generations_are_byte_identical() {
         String::from_utf8_lossy(&bootstrap.stdout)
     );
     assert!(
-        String::from_utf8_lossy(&bootstrap.stdout).contains("generation-four SHA-256:"),
+        String::from_utf8_lossy(&bootstrap.stdout).contains("generation-five SHA-256:"),
         "seeded bootstrap did not report the final compiler generation\nstdout: {}",
         String::from_utf8_lossy(&bootstrap.stdout)
     );
@@ -1158,6 +1158,16 @@ fn self_hosted_compiler_generations_are_byte_identical() {
         bootstrap_generation_three_bytes.len(),
         bootstrap_generation_four_bytes.len()
     );
+    let bootstrap_generation_five_path = bootstrap_directory.join("generation-five");
+    let bootstrap_generation_five_bytes =
+        fs::read(&bootstrap_generation_five_path).expect("read fifth compiler generation");
+    assert_eq!(
+        bootstrap_generation_five_bytes,
+        bootstrap_generation_four_bytes,
+        "compiler generations differ: generation four is {} bytes, generation five is {} bytes",
+        bootstrap_generation_four_bytes.len(),
+        bootstrap_generation_five_bytes.len()
+    );
     let rerun = Command::new("bash")
         .arg(root().join("scripts").join("bootstrap-self-hosted.sh"))
         .arg(&bootstrap_directory)
@@ -1178,6 +1188,11 @@ fn self_hosted_compiler_generations_are_byte_identical() {
     assert_eq!(
         fs::read(&bootstrap_generation_four_path).expect("re-read fourth compiler generation"),
         bootstrap_generation_four_bytes,
+        "rejected bootstrap rerun changed generation four"
+    );
+    assert_eq!(
+        fs::read(&bootstrap_generation_five_path).expect("re-read fifth compiler generation"),
+        bootstrap_generation_five_bytes,
         "rejected bootstrap rerun changed the final compiler"
     );
 
@@ -1221,6 +1236,45 @@ fn self_hosted_compiler_generations_are_byte_identical() {
     fs::set_permissions(&generation_four_path, permissions)
         .expect("make fourth compiler generation executable");
 
+    let mut compiler = Command::new(&generation_four_path)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("start fourth compiler generation");
+    compiler
+        .stdin
+        .take()
+        .expect("compiler stdin is piped")
+        .write_all(&source)
+        .expect("send source to fourth compiler generation");
+    let generation_five = compiler
+        .wait_with_output()
+        .expect("wait for fifth compiler generation");
+    assert!(
+        generation_five.status.success(),
+        "generation four failed\nstdout length: {}\nstderr: {}",
+        generation_five.stdout.len(),
+        String::from_utf8_lossy(&generation_five.stderr)
+    );
+    assert_eq!(
+        generation_five.stdout,
+        bootstrap_generation_five_bytes,
+        "compiler generations differ: bootstrap generation five is {} bytes, regenerated generation five is {} bytes",
+        bootstrap_generation_five_bytes.len(),
+        generation_five.stdout.len()
+    );
+
+    let generation_five_path = directory.join("compiler-generation-five");
+    fs::write(&generation_five_path, &generation_five.stdout)
+        .expect("write fifth compiler generation");
+    let mut permissions = fs::metadata(&generation_five_path)
+        .expect("read fifth compiler generation metadata")
+        .permissions();
+    permissions.set_mode(0o755);
+    fs::set_permissions(&generation_five_path, permissions)
+        .expect("make fifth compiler generation executable");
+
     let programs: [(&str, &str, &[u8], bool); 3] = [
         (
             "control",
@@ -1242,12 +1296,12 @@ fn self_hosted_compiler_generations_are_byte_identical() {
         ),
     ];
     for (name, program, expected_stdout, uses_default_fraction) in programs {
-        let mut compiler = Command::new(&generation_four_path)
+        let mut compiler = Command::new(&generation_five_path)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .expect("start fourth compiler generation");
+            .expect("start fifth compiler generation");
         let source = if uses_default_fraction {
             [
                 program.as_bytes(),
@@ -1264,13 +1318,13 @@ fn self_hosted_compiler_generations_are_byte_identical() {
             .take()
             .expect("compiler stdin is piped")
             .write_all(&source)
-            .expect("send program to fourth compiler generation");
+            .expect("send program to fifth compiler generation");
         let compiled_program = compiler
             .wait_with_output()
             .expect("wait for compiled program");
         assert!(
             compiled_program.status.success(),
-            "generation three failed to compile {name}\nstdout length: {}\nstderr: {}",
+            "generation five failed to compile {name}\nstdout length: {}\nstderr: {}",
             compiled_program.stdout.len(),
             String::from_utf8_lossy(&compiled_program.stderr)
         );

@@ -119,6 +119,14 @@ fn build_self_hosted_compiler(source: &str, out_dir: &Path) -> PathBuf {
         "Anu self-hosting failed: stage 3 and stage 4 outputs differ"
     );
 
+    let generation_four_path = out_dir.join("anu-generation-four");
+    write_executable(&generation_four_path, &generation_four);
+    let generation_five = compile_generation(&generation_four_path, source.as_bytes(), "stage 5");
+    assert_eq!(
+        generation_four, generation_five,
+        "Anu self-hosting failed: stage 4 and stage 5 outputs differ"
+    );
+
     let self_hosted = out_dir.join("anu-self-hosted");
     write_executable(&self_hosted, &generation_four);
     let smoke_source = fs::read("tests/core/03-control.anu").expect("tests/core/03-control.anu");

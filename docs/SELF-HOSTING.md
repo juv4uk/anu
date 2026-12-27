@@ -25,11 +25,12 @@ For a native Linux x86-64 Cargo build, `build.rs` now performs and verifies the 
 3. Stage 1 compiles the same source into stage 2.
 4. Stage 2 compiles the same source into stage 3.
 5. Stage 3 compiles the same source into stage 4.
-6. The build fails unless the checked-in seed and stages 1, 2, 3, and 4 are byte-for-byte
+6. Stage 4 compiles the same source into stage 5.
+7. The build fails unless the checked-in seed and stages 1, 2, 3, 4, and 5 are byte-for-byte
    identical Linux ELF files.
-7. Stage 4 compiles and runs `tests/core/03-control.anu`. The build requires a successful
+8. Stage 4 compiles and runs `tests/core/03-control.anu`. The build requires a successful
    exit, empty stderr, and exact output `120 5\n`.
-8. Stage 4 compiles `tests/self-hosting/rational.anu` with the same default `Fraction`
+9. Stage 4 compiles `tests/self-hosting/rational.anu` with the same default `Fraction`
    module injected by the CLI. The build requires a successful exit, empty stderr, and the
    fixture's exact output, including `0.1 + 0.2` as `3/10` and values larger than `u64`.
 
@@ -49,7 +50,7 @@ cargo run -- run tests/core/03-control.anu
 ```
 
 The command policy lives in `language/cli.anu`, while the Rust host supplies filesystem
-and process operations. On native Linux x86-64, Cargo builds four self-hosted compiler
+and process operations. On native Linux x86-64, Cargo builds five self-hosted compiler
 generations and uses the resulting compiler for user programs. The CLI does not use a
 Bash wrapper. The separate seeded-rebuild check below remains a Bash-based development
 tool, not a way to invoke the CLI.
@@ -64,16 +65,16 @@ bash scripts/bootstrap-self-hosted.sh target/anu-bootstrap
 ```
 
 The output directory must not already exist. The script appends the same default
-fraction module as the standard CLI, builds four native generations from the checked-in
+fraction module as the standard CLI, builds five native generations from the checked-in
 seed, checks their ELF headers, and requires the seed and all generations to be
-byte-for-byte identical. `generation-four` is the resulting standalone compiler. It uses
-generation four to compile and run `tests/core/03-control.anu` and
+byte-for-byte identical. `generation-five` is the resulting standalone compiler. It uses
+generation five to compile and run `tests/core/03-control.anu` and
 `tests/self-hosting/rational.anu` with the injected `Fraction` module, checking `0.1 + 0.2`
 as `3/10` and a value larger than `u64`. Both programs must produce their exact expected
 output. This path needs
 the repository seed and standard Linux shell utilities, but no Rust compiler or Cargo. To
 refresh the seed after a compiler change, first run this check successfully, copy
-`generation-four` over `generated/anu-seed-linux-x86_64`, then run the check again with a
+`generation-five` over `generated/anu-seed-linux-x86_64`, then run the check again with a
 new output directory.
 
 Run the integration and compiler-comparison tests from the repository root:
@@ -103,8 +104,9 @@ See the [Python tooling migration inventory](PYTHON-TO-ANU.md) for the status of
 former tools.
 
 The seeded-bootstrap integration test also verifies that the checked-in seed matches
-generation one and that generation three produces an identical generation four, then
-compiles and runs control-flow, array, and exact-rational programs with generation four.
+generation one, and that generation three produces generation four and generation four
+produces an identical generation five. It then compiles and runs control-flow, array, and
+exact-rational programs with generation five.
 For the rational case, it supplies the same default
 `Fraction` module as the standard CLI and checks that `0.1 + 0.2` prints `3/10` and
 `1 / 3 + 1 / 6` prints `1/2`.
