@@ -23,6 +23,7 @@ jobs:
     env:
       # This setting overrides any rust-toolchain file in the repository.
       RUSTUP_TOOLCHAIN: ${{ matrix.toolchain }}
+      RUSTFLAGS: -D warnings
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -37,5 +38,5 @@ jobs:
 
       - name: Anu tests
         run: |
-          cargo build --release
-          cargo test
+          cargo build --release --locked
+          cargo test --locked

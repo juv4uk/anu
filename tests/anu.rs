@@ -93,19 +93,18 @@ fn anu_source_files_use_only_the_anu_extension() {
             let file_type = entry.file_type().expect("read test entry type");
             if file_type.is_dir() {
                 pending.push(path);
-            } else if file_type.is_file() {
-                if path
+            } else if file_type.is_file()
+                && path
                     .extension()
                     .and_then(|extension| extension.to_str())
                     .is_some_and(|extension| extension.eq_ignore_ascii_case("anu"))
-                {
-                    assert_eq!(
-                        path.extension().and_then(|extension| extension.to_str()),
-                        Some("anu"),
-                        "Anu source files must use the exact .anu extension: {}",
-                        path.display()
-                    );
-                }
+            {
+                assert_eq!(
+                    path.extension().and_then(|extension| extension.to_str()),
+                    Some("anu"),
+                    "Anu source files must use the exact .anu extension: {}",
+                    path.display()
+                );
             }
         }
     }

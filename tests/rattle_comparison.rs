@@ -1,4 +1,6 @@
 use std::fs;
+#[cfg(target_os = "linux")]
+use std::path::Path;
 use std::path::PathBuf;
 use std::process::{Command, Output};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -63,8 +65,8 @@ fn run(command: &mut Command, description: &str) -> Output {
 fn compile_and_run_rattle(
     compiler: &str,
     library: &str,
-    source: &PathBuf,
-    executable: &PathBuf,
+    source: &Path,
+    executable: &Path,
     name: &str,
 ) -> Output {
     let library = PathBuf::from(library);
@@ -252,7 +254,7 @@ fn result_checker_source(results: &[ProgramResult]) -> String {
 }
 
 #[cfg(target_os = "linux")]
-fn run_result_checker(results: &[ProgramResult], directory: &PathBuf) {
+fn run_result_checker(results: &[ProgramResult], directory: &Path) {
     let checker_path = directory.join("comparison-checker.anu");
     fs::write(&checker_path, result_checker_source(results)).expect("write Anu result checker");
     let mut checker = Command::new(env!("CARGO_BIN_EXE_anu"));
@@ -316,10 +318,6 @@ fn shared_core_programs_are_accepted_by_anu() {
 #[test]
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn shared_core_programs_match_rattle() {
-    assert!(
-        cfg!(target_os = "linux"),
-        "Rattle comparison tests require Linux x86-64"
-    );
     let compiler = std::env::var("RATTLE_COMPILER").expect("set RATTLE_COMPILER");
     let library = std::env::var("RATTLE_LIBRARY").expect("set RATTLE_LIBRARY");
     let directory = temporary_directory("comparison-rattle");
@@ -346,7 +344,7 @@ fn shared_core_programs_match_rattle() {
         );
 
         results.push(ProgramResult {
-            name: *name,
+            name,
             anu: anu_output,
             reference: rattle_output,
         });
@@ -377,7 +375,7 @@ fn shared_core_programs_match_rustc() {
         let rustc_output = compile_and_run_rustc(&compiler, &rustc_source, &rustc_executable, name);
 
         results.push(ProgramResult {
-            name: *name,
+            name,
             anu: anu_output,
             reference: rustc_output,
         });

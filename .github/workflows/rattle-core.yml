@@ -14,20 +14,27 @@ permissions:
   contents: read
 
 jobs:
-  forma:
-    name: Form - grammar and refusals (no compiler)
+  quality:
+    name: Format, Clippy, and compiler fixture checks
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    env:
+      RUSTFLAGS: -D warnings
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Enforce the .anu source extension
-        run: cargo test --test anu anu_source_files_use_only_the_anu_extension
-      - run: cargo test --test anu
+      - name: Check Rust formatting
+        run: cargo fmt --all -- --check
+      - name: Lint Rust test targets
+        run: cargo clippy --locked --test anu --test rattle_comparison -- -D warnings
+      - name: Run compiler fixture tests
+        run: cargo test --locked --test anu
 
   rattle-comparison:
     name: Linux build, tests, and benchmarks with Rattle
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      RUSTFLAGS: -D warnings
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -44,12 +51,12 @@ jobs:
           echo 'f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0  rattle-source/build/rattle' | sha256sum --check --strict
           chmod +x rattle-source/build/rattle
       - name: Build release binary
-        run: cargo build --release
+        run: cargo build --release --locked
       - name: Run full test suite with Rattle comparison
         env:
           RATTLE_COMPILER: ${{ github.workspace }}/rattle-source/build/rattle
           RATTLE_LIBRARY: ${{ github.workspace }}/rattle-source/rattle/library
-        run: cargo test
+        run: cargo test --locked
       - name: Run compiler comparison benchmark
         env:
           RATTLE_COMPILER: ${{ github.workspace }}/rattle-source/build/rattle
@@ -66,15 +73,17 @@ jobs:
 
   rustc:
     name: Rust build and integration tests
-    needs: forma
+    needs: quality
     strategy:
       fail-fast: false
       matrix:
         os: [windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    env:
+      RUSTFLAGS: -D warnings
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustc --version
-      - run: cargo build --release
-      - run: cargo test
+      - run: cargo build --release --locked
+      - run: cargo test --locked
