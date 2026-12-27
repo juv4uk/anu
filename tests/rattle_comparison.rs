@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use std::process::{Command, Output};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[cfg(target_os = "linux")]
 const COMPARISON_OUTPUT_CAPACITY: usize = 256;
 
 const PROGRAMS: &[(&str, &str)] = &[
@@ -21,6 +22,7 @@ const PROGRAMS: &[(&str, &str)] = &[
     ("structs", include_str!("rattle/structs.anu")),
 ];
 
+#[cfg(target_os = "linux")]
 struct ProgramResult {
     name: &'static str,
     anu: Output,
@@ -57,6 +59,7 @@ fn run(command: &mut Command, description: &str) -> Output {
     output
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn compile_and_run_rattle(
     compiler: &str,
     library: &str,
@@ -131,10 +134,12 @@ fn compile_and_run_rustc(
     run_output(&mut program, &format!("rustc program {name}"))
 }
 
+#[cfg(target_os = "linux")]
 fn exit_code(output: &Output) -> i32 {
     output.status.code().unwrap_or(-1)
 }
 
+#[cfg(target_os = "linux")]
 fn byte_array(output: &[u8]) -> String {
     let values = (0..COMPARISON_OUTPUT_CAPACITY)
         .map(|index| output.get(index).copied().unwrap_or(0))
@@ -144,6 +149,7 @@ fn byte_array(output: &[u8]) -> String {
     format!("[{values}]")
 }
 
+#[cfg(target_os = "linux")]
 fn result_check_call(
     case_index: usize,
     program: usize,
@@ -161,6 +167,7 @@ fn result_check_call(
     )
 }
 
+#[cfg(target_os = "linux")]
 fn result_checker_source(results: &[ProgramResult]) -> String {
     let mut source = include_str!("../language/rattle-check.anu").to_owned();
     source.push_str("\nfn main() {\n");
@@ -244,6 +251,7 @@ fn result_checker_source(results: &[ProgramResult]) -> String {
     source
 }
 
+#[cfg(target_os = "linux")]
 fn run_result_checker(results: &[ProgramResult], directory: &PathBuf) {
     let checker_path = directory.join("comparison-checker.anu");
     fs::write(&checker_path, result_checker_source(results)).expect("write Anu result checker");
