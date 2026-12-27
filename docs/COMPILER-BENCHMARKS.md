@@ -28,4 +28,4 @@ Before timing, the harness builds and runs each compiler's output and requires s
 
 `rustc-o0` uses `-C opt-level=0` as the closest baseline to the current Anu code generator. `rustc-o3` is an optimized reference point. Rattle uses the same invocation as the existing comparison test, with its normal defaults. These configurations are not identical; compare trends within a compiler first, and treat cross-compiler timings as diagnostic rather than definitive.
 
-The benchmark is excluded from CI because shared-runner timing is too noisy for a reliable performance gate. Keep the CSV with the tested commit, Rust/Rattle revisions, and host details when investigating a compiler change.
+The Linux CI job runs this benchmark as a diagnostic, not as a performance gate, because shared-runner timing is too noisy for reliable thresholds. CI uploads the CSV as a workflow artifact for 14 days. Keep the CSV with the tested commit, Rust/Rattle revisions, and host details when investigating a compiler change.
