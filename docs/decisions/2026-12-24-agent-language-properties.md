@@ -4,7 +4,7 @@
 
 [Ukrainian version](2026-12-24-agent-language-properties.uk.md)
 
-**Status:** Items 1 and 2 ACCEPTED. Item 1's counterexample extraction and CI-log output are implemented in the active shell-based Rattle proof runner; surfacing it beside a compiler hint remains open. Item 2's historical Python witness translator was removed; the current proof workflow still does not rule out vacuous preconditions. Items 3–6 are PROPOSED.
+**Status:** Items 1 and 2 ACCEPTED. Item 1's counterexample extraction, CI-log output, and GitHub Actions step summary are implemented in the active shell-based Rattle proof runner; surfacing it beside a compiler hint remains open. Item 2's historical Python witness translator was removed; the current proof workflow still does not rule out vacuous preconditions. Items 3–6 are PROPOSED.
 **Date:** 2026-12-24
 **Author:** AHAPXICT
 **Scope:** Research in the Anu repository root; extends [ADR-007](2026-12-23-rattle-core-subset.md). It does not change SENS, CML IR, or the \`cml\` backend.
@@ -44,7 +44,7 @@ Adopt only changes that do not increase the language. Use the same measure as AD
 
 ## Verification
 
-Item 2 is implemented when \`contradiction\` receives “not checked”, while existing honest examples with requirements remain “proved”. The current runner implements counterexample extraction and CI-log output for its Rattle proof cases; displaying the result beside a compiler hint remains open.
+Item 2 is implemented when \`contradiction\` receives “not checked”, while existing honest examples with requirements remain “proved”. The current runner prints counterexamples in the CI log and GitHub Actions step summary; displaying the result beside a compiler hint remains open.
 
 ## Historical implementation (removed)
 
@@ -58,4 +58,4 @@ Limitations: witnesses are searched for numbers, \`bool\`, struct fields, compar
 
 Limitations: Rattle does not report values for loops, and the output says so. This line is not accompanied by a hint like rustc's compiler errors. The log format is based on the fork release; another release may use a different format.
 
-**Current implementation (2026-12-27).** \`scripts/run-rattle-proofs.sh\` extracts the failing function, source condition, proof goal, and values for each expected rejection and prints one \`RATTLE-COUNTEREXAMPLE\` line in the CI log. It fails rather than reporting a passing rejection when the pinned Rattle output does not contain the expected diagnostic fields.
+**Current implementation (2026-12-27).** \`scripts/run-rattle-proofs.sh\` extracts the failing function, source condition, proof goal, and values for each expected rejection. It prints one \`RATTLE-COUNTEREXAMPLE\` line in the CI log and writes source-linked proof counts and counterexample details to the GitHub Actions step summary. If Rattle reports no values, the summary marks them unavailable; it does not invent a witness. A regression script checks links, Markdown escaping, and missing values.
