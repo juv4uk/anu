@@ -29,11 +29,14 @@ For a native Linux x86-64 Cargo build, `build.rs` now performs and verifies the 
    identical Linux ELF files.
 7. Stage 4 compiles and runs `tests/core/03-control.anu`. The build requires a successful
    exit, empty stderr, and exact output `120 5\n`.
+8. Stage 4 compiles `tests/self-hosting/rational.anu` with the same default `Fraction`
+   module injected by the CLI. The build requires a successful exit, empty stderr, and the
+   fixture's exact output, including `0.1 + 0.2` as `3/10` and values larger than `u64`.
 
 The Cargo CLI embeds stage 4 and uses it to compile user programs. The native build also
-checks that this embedded compiler can compile and run a representative Anu program. This
-path still needs Rust to build the CLI and system adapter. The checked-in seed is a
-bootstrap artifact, not a proof of compiler correctness.
+checks that this embedded compiler can compile and run a control-flow program and a program
+with exact rational arithmetic. This path still needs Rust to build the CLI and system
+adapter. The checked-in seed is a bootstrap artifact, not a proof of compiler correctness.
 
 ## Standard CLI
 
@@ -63,10 +66,12 @@ bash scripts/bootstrap-self-hosted.sh target/anu-bootstrap
 The output directory must not already exist. The script appends the same default
 fraction module as the standard CLI, builds four native generations from the checked-in
 seed, checks their ELF headers, and requires the seed and all generations to be
-byte-for-byte identical. `generation-four` is the resulting standalone compiler. It also
-uses generation four to compile and run `tests/core/03-control.anu`, requiring the exact
-output `120 5\n`. This path needs the
-repository seed and standard Linux shell utilities, but no Rust compiler or Cargo. To
+byte-for-byte identical. `generation-four` is the resulting standalone compiler. It uses
+generation four to compile and run `tests/core/03-control.anu` and
+`tests/self-hosting/rational.anu` with the injected `Fraction` module, checking `0.1 + 0.2`
+as `3/10` and a value larger than `u64`. Both programs must produce their exact expected
+output. This path needs
+the repository seed and standard Linux shell utilities, but no Rust compiler or Cargo. To
 refresh the seed after a compiler change, first run this check successfully, copy
 `generation-four` over `generated/anu-seed-linux-x86_64`, then run the check again with a
 new output directory.

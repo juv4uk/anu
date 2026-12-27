@@ -44,6 +44,7 @@ fn main() {
     println!("cargo:rerun-if-changed=language/cli-system.anu");
     println!("cargo:rerun-if-changed=language/system.anu");
     println!("cargo:rerun-if-changed=tests/core/03-control.anu");
+    println!("cargo:rerun-if-changed=tests/self-hosting/rational.anu");
     println!("cargo:rerun-if-changed=generated/anu-seed-linux-x86_64");
 }
 
@@ -55,9 +56,7 @@ fn is_native_linux_x86_64() -> bool {
 
 fn build_self_hosted_compiler(source: &str, out_dir: &Path) -> PathBuf {
     let fraction = fs::read_to_string("lib/fraction.anu").expect("lib/fraction.anu");
-    let source = format!(
-        "{source}\nmod __anu_default_fraction {{\n{fraction}\n}}\nuse __anu_default_fraction::Fraction;\n"
-    );
+    let source = with_default_fraction(source, &fraction);
     let seed_source = Path::new("generated/anu-seed-linux-x86_64");
     let seed_bytes = fs::read(seed_source).expect("generated/anu-seed-linux-x86_64");
     assert!(
@@ -145,11 +144,46 @@ fn build_self_hosted_compiler(source: &str, out_dir: &Path) -> PathBuf {
         "Anu self-hosting failed: generation 4 smoke program returned unexpected output"
     );
     fs::remove_file(smoke_executable).expect("remove self-hosted smoke executable");
+
+    let rational_source = fs::read_to_string("tests/self-hosting/rational.anu")
+        .expect("read self-hosting rational smoke fixture");
+    let rational_source = with_default_fraction(&rational_source, &fraction);
+    let rational_program = compile_generation(
+        &self_hosted,
+        rational_source.as_bytes(),
+        "generation 4 rational smoke program",
+    );
+    let rational_executable = out_dir.join("anu-self-hosted-rational-smoke");
+    write_executable(&rational_executable, &rational_program);
+    let rational_output = Command::new(&rational_executable)
+        .output()
+        .expect("run generation 4 rational smoke program");
+    assert!(
+        rational_output.status.success(),
+        "Anu self-hosting failed: generation 4 rational smoke program exited unsuccessfully:\n{}",
+        String::from_utf8_lossy(&rational_output.stderr)
+    );
+    assert!(
+        rational_output.stderr.is_empty(),
+        "Anu self-hosting failed: generation 4 rational smoke program wrote to stderr:\n{}",
+        String::from_utf8_lossy(&rational_output.stderr)
+    );
+    assert_eq!(
+        rational_output.stdout, b"3/10 1/2\n18446744073709551616\n",
+        "Anu self-hosting failed: generation 4 rational smoke program returned unexpected output"
+    );
+    fs::remove_file(rational_executable).expect("remove self-hosted rational smoke executable");
     println!(
         "cargo:rustc-env=ANU_BENCH_STAGE4_COMPILER={}",
         self_hosted.display()
     );
     self_hosted
+}
+
+fn with_default_fraction(source: &str, fraction: &str) -> String {
+    format!(
+        "{source}\nmod __anu_default_fraction {{\n{fraction}\n}}\nuse __anu_default_fraction::Fraction;\n"
+    )
 }
 
 fn compile_generation(compiler: &Path, source: &[u8], stage: &str) -> Vec<u8> {

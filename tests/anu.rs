@@ -1034,6 +1034,12 @@ fn self_hosted_compiler_generations_are_byte_identical() {
         String::from_utf8_lossy(&bootstrap.stdout)
     );
     assert!(
+        String::from_utf8_lossy(&bootstrap.stdout)
+            .contains("self-hosted rational program output verified"),
+        "seeded bootstrap did not report its rational program output\nstdout: {}",
+        String::from_utf8_lossy(&bootstrap.stdout)
+    );
+    assert!(
         String::from_utf8_lossy(&bootstrap.stdout).contains("generation-four SHA-256:"),
         "seeded bootstrap did not report the final compiler generation\nstdout: {}",
         String::from_utf8_lossy(&bootstrap.stdout)

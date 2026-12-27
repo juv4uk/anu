@@ -70,29 +70,47 @@ if ! cmp -s "$OUTPUT_DIR/generation-one" "$OUTPUT_DIR/generation-two" \
   exit 1
 fi
 
-SMOKE_BINARY=$OUTPUT_DIR/self-hosted-smoke
-SMOKE_OUTPUT=$OUTPUT_DIR/self-hosted-smoke.output
-SMOKE_EXPECTED=$OUTPUT_DIR/self-hosted-smoke.expected
-if ! "$OUTPUT_DIR/generation-four" < "$ROOT/tests/core/03-control.anu" > "$SMOKE_BINARY"; then
-  printf 'generation four failed to compile the self-hosted smoke program\n' >&2
-  exit 1
-fi
-if ! is_elf "$SMOKE_BINARY"; then
-  printf 'self-hosted smoke program is not a Linux ELF executable\n' >&2
-  exit 1
-fi
-chmod u+x "$SMOKE_BINARY"
-if ! "$SMOKE_BINARY" > "$SMOKE_OUTPUT"; then
-  printf 'self-hosted smoke program failed to run\n' >&2
-  exit 1
-fi
-printf '120 5\n' > "$SMOKE_EXPECTED"
-if ! cmp -s "$SMOKE_EXPECTED" "$SMOKE_OUTPUT"; then
-  printf 'self-hosted smoke program returned unexpected output\n' >&2
-  exit 1
-fi
+run_smoke() {
+  local name=$1
+  local source=$2
+  local expected_output=$3
+  local binary=$OUTPUT_DIR/$name
+  local output=$OUTPUT_DIR/$name.output
+  local expected=$OUTPUT_DIR/$name.expected
 
+  if ! "$OUTPUT_DIR/generation-four" < "$source" > "$binary"; then
+    printf 'generation four failed to compile the %s smoke program\n' "$name" >&2
+    exit 1
+  fi
+  if ! is_elf "$binary"; then
+    printf 'self-hosted %s smoke program is not a Linux ELF executable\n' "$name" >&2
+    exit 1
+  fi
+  chmod u+x "$binary"
+  if ! "$binary" > "$output"; then
+    printf 'self-hosted %s smoke program failed to run\n' "$name" >&2
+    exit 1
+  fi
+  printf '%s' "$expected_output" > "$expected"
+  if ! cmp -s "$expected" "$output"; then
+    printf 'self-hosted %s smoke program returned unexpected output\n' "$name" >&2
+    exit 1
+  fi
+}
+
+run_smoke control "$ROOT/tests/core/03-control.anu" $'120 5\n'
 printf 'self-hosted program output: 120 5\n'
+
+RATIONAL_SOURCE=$OUTPUT_DIR/default-rational.anu
+{
+  cat "$ROOT/tests/self-hosting/rational.anu"
+  printf '\nmod __anu_default_fraction {\n'
+  cat "$ROOT/lib/fraction.anu"
+  printf '\n}\nuse __anu_default_fraction::Fraction;\n'
+} > "$RATIONAL_SOURCE"
+run_smoke rational "$RATIONAL_SOURCE" $'3/10 1/2\n18446744073709551616\n'
+printf 'self-hosted rational program output verified\n'
+
 printf 'Verified self-hosted compiler generations: %s\n' "$OUTPUT_DIR"
 printf 'generation-four SHA-256: '
 sha256sum "$OUTPUT_DIR/generation-four"
