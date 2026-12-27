@@ -1,0 +1,19 @@
+fn main() {
+    let byte: u8 = 255;
+    let halfword: u16 = 65535;
+    let word: u32 = 4294967295;
+    let doubleword: usize = 18446744073709551615;
+
+    let byte_ok = byte / 16 == 15 && byte % 16 == 15 && 17u8 * 8u8 == 136u8;
+    let halfword_ok = halfword / 256 == 255
+        && halfword % 256 == 255
+        && 511u16 * 128u16 == 65408u16;
+    let word_ok = word / 65536 == 65535
+        && word % 65536 == 65535
+        && 16777215u32 * 256u32 == 4294967040u32;
+    let doubleword_ok = doubleword / 4294967296 == 4294967295
+        && doubleword % 4294967296 == 4294967295
+        && 4294967295usize * 4294967296usize == 18446744069414584320usize;
+
+    println!("{}", byte_ok && halfword_ok && word_ok && doubleword_ok);
+}

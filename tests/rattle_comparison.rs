@@ -24,6 +24,7 @@ const PROGRAMS: &[(&str, &str)] = &[
         include_str!("rattle/division_remainder.anu"),
     ),
     ("structs", include_str!("rattle/structs.anu")),
+    ("power_of_two", include_str!("rattle/power_of_two.anu")),
 ];
 
 #[cfg(target_os = "linux")]
