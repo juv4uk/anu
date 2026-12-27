@@ -552,6 +552,62 @@ fn rational_heap_allocation_failure_has_a_stable_result() {
     fs::remove_dir_all(directory).expect("remove rational heap directory");
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn configured_run_timeout_allows_fast_programs_and_stops_long_programs() {
+    let directory = test_directory("run-timeout");
+    let quick_source = directory.join("quick.anu");
+    let long_source = directory.join("long.anu");
+    fs::write(&quick_source, "fn main() { println!(\"time-ok\"); }\n")
+        .expect("write quick run-timeout fixture");
+    fs::write(
+        &long_source,
+        "fn main() { let mut value: u64 = 0; while true { value = value + 1; } }\n",
+    )
+    .expect("write long run-timeout fixture");
+
+    let quick = Command::new(env!("CARGO_BIN_EXE_anu"))
+        .args([
+            "run",
+            quick_source.to_str().expect("UTF-8 quick source path"),
+        ])
+        .env("ANU_RUN_TIMEOUT_MS", "1000")
+        .current_dir(root())
+        .output()
+        .expect("start quick program with a run timeout");
+    assert!(
+        quick.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&quick.stdout),
+        String::from_utf8_lossy(&quick.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&quick.stdout), "time-ok\n");
+    assert!(quick.stderr.is_empty());
+
+    let long = Command::new("timeout")
+        .args(["--preserve-status", "--signal=KILL", "5s"])
+        .arg(env!("CARGO_BIN_EXE_anu"))
+        .arg("run")
+        .arg(&long_source)
+        .env("ANU_RUN_TIMEOUT_MS", "100")
+        .current_dir(root())
+        .output()
+        .expect("start long program with an outer test watchdog");
+    assert_eq!(
+        long.status.code(),
+        Some(124),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&long.stdout),
+        String::from_utf8_lossy(&long.stderr)
+    );
+    assert!(long.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8_lossy(&long.stderr),
+        "execution timed out after 100 ms\n"
+    );
+    fs::remove_dir_all(directory).expect("remove run-timeout directory");
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn self_hosted_program_reads_process_arguments() {

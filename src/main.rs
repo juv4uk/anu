@@ -148,6 +148,22 @@ mod tests {
     }
 
     #[test]
+    fn run_timeout_requires_a_positive_integer_millisecond_value() {
+        use std::time::Duration;
+
+        assert_eq!(compiler::cli::cli_system::parse_run_timeout(None), Ok(None));
+        assert_eq!(
+            compiler::cli::cli_system::parse_run_timeout(Some("25")),
+            Ok(Some(Duration::from_millis(25)))
+        );
+        assert!(compiler::cli::cli_system::parse_run_timeout(Some("0")).is_err());
+        assert!(compiler::cli::cli_system::parse_run_timeout(Some("1.5")).is_err());
+        assert!(
+            compiler::cli::cli_system::parse_run_timeout(Some("999999999999999999999999")).is_err()
+        );
+    }
+
+    #[test]
     fn anu_cli_converts_windows_paths_for_wsl() {
         let mut windows_path = [0u8; 4096];
         let input = br"C:\Users\runner\AppData\Local\Temp\anu.exe";

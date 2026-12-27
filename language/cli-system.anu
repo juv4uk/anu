@@ -5,7 +5,7 @@ pub mod cli_system {
     use std::path::Path;
     use std::process::{self, Command, Stdio};
     use std::sync::Mutex;
-    use std::time::{SystemTime, UNIX_EPOCH};
+    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
     const DEFAULT_FRACTION_MODULE: &str =
         include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/lib/fraction.anu"));
@@ -15,6 +15,11 @@ pub mod cli_system {
         status: i32,
     }
 
+    enum RunOutcome {
+        Exited(process::ExitStatus),
+        TimedOut,
+    }
+
     static COMPILED_OUTPUT: Mutex<Option<CompiledOutput>> = Mutex::new(None);
 
     pub fn read_limited_source<R: Read>(reader: R) -> io::Result<Vec<u8>> {
@@ -22,6 +27,25 @@ pub mod cli_system {
         let mut limited = reader.take((super::CLI_MAX_SOURCE_BYTES + 1) as u64);
         limited.read_to_end(&mut source)?;
         Ok(source)
+    }
+
+    pub fn parse_run_timeout(value: Option<&str>) -> Result<Option<Duration>, ()> {
+        let Some(value) = value else {
+            return Ok(None);
+        };
+        let milliseconds = value.parse::<u64>().map_err(|_| ())?;
+        if milliseconds == 0 {
+            return Err(());
+        }
+        Ok(Some(Duration::from_millis(milliseconds)))
+    }
+
+    fn configured_run_timeout() -> Result<Option<Duration>, ()> {
+        match std::env::var("ANU_RUN_TIMEOUT_MS") {
+            Ok(value) => parse_run_timeout(Some(&value)),
+            Err(std::env::VarError::NotPresent) => parse_run_timeout(None),
+            Err(std::env::VarError::NotUnicode(_)) => Err(()),
+        }
     }
 
     pub fn argument(index: usize, output: &mut [u8; 4096]) -> usize {
@@ -277,6 +301,17 @@ pub mod cli_system {
     }
 
     fn run_compiled_output(output: &[u8]) -> i32 {
+        let timeout = match configured_run_timeout() {
+            Ok(timeout) => timeout,
+            Err(()) => {
+                eprintln!("ANU_RUN_TIMEOUT_MS must be a positive integer number of milliseconds");
+                return -1;
+            }
+        };
+        if timeout.is_some() && !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+            eprintln!("ANU_RUN_TIMEOUT_MS is supported only on native Linux x86-64");
+            return -1;
+        }
         let executable = match temporary_executable() {
             Ok(path) => path,
             Err(error) => {
@@ -290,10 +325,15 @@ pub mod cli_system {
             return -1;
         }
 
-        let result: io::Result<process::ExitStatus> = if cfg!(target_os = "linux") {
-            Command::new(&executable).status()
+        let result: io::Result<RunOutcome> = if cfg!(target_os = "linux") {
+            match timeout {
+                Some(timeout) => run_with_timeout(&executable, timeout),
+                None => Command::new(&executable)
+                    .status()
+                    .map(RunOutcome::Exited),
+            }
         } else if cfg!(target_os = "windows") {
-            run_with_wsl(&executable)
+            run_with_wsl(&executable).map(RunOutcome::Exited)
         } else {
             Err(io::Error::new(
                 io::ErrorKind::Unsupported,
@@ -302,7 +342,14 @@ pub mod cli_system {
         };
 
         let status = match result {
-            Ok(status) => status.code().unwrap_or(-1),
+            Ok(RunOutcome::Exited(status)) => status.code().unwrap_or(-1),
+            Ok(RunOutcome::TimedOut) => {
+                eprintln!(
+                    "execution timed out after {} ms",
+                    timeout.expect("timed-out run has a configured limit").as_millis()
+                );
+                124
+            }
             Err(error) => {
                 eprintln!("cannot run Linux executable: {error}");
                 -1
@@ -310,6 +357,32 @@ pub mod cli_system {
         };
         let _ = fs::remove_file(executable);
         status
+    }
+
+    fn run_with_timeout(executable: &Path, timeout: Duration) -> io::Result<RunOutcome> {
+        let mut child = Command::new(executable).spawn()?;
+        let started = Instant::now();
+        loop {
+            if let Some(status) = child.try_wait()? {
+                return Ok(RunOutcome::Exited(status));
+            }
+            let elapsed = started.elapsed();
+            if elapsed >= timeout {
+                match child.kill() {
+                    Ok(()) => {
+                        child.wait()?;
+                        return Ok(RunOutcome::TimedOut);
+                    }
+                    Err(error) => {
+                        if let Some(status) = child.try_wait()? {
+                            return Ok(RunOutcome::Exited(status));
+                        }
+                        return Err(error);
+                    }
+                }
+            }
+            std::thread::sleep((timeout - elapsed).min(Duration::from_millis(10)));
+        }
     }
 
     fn write_executable(path: &Path, contents: &[u8]) -> io::Result<()> {
