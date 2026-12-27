@@ -27,8 +27,10 @@ pub mod cli_system {
         rlim_max: u64,
     }
 
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     const LINUX_RLIMIT_DATA: i32 = 2;
+
+    #[cfg(anu_native_selfhosted)]
+    const LINUX_RLIMIT_AS: i32 = 9;
 
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     unsafe extern "C" {
@@ -89,6 +91,10 @@ pub mod cli_system {
 
     fn configured_run_memory_limit() -> Result<Option<u64>, ()> {
         configured_memory_limit("ANU_RUN_MEMORY_LIMIT_BYTES")
+    }
+
+    fn configured_compile_memory_limit() -> Result<Option<u64>, ()> {
+        configured_memory_limit("ANU_COMPILE_MEMORY_LIMIT_BYTES")
     }
 
     fn configured_compile_timeout() -> Result<Option<Duration>, ()> {
@@ -153,6 +159,13 @@ pub mod cli_system {
                 return 1;
             }
         };
+        let memory_limit = match configured_compile_memory_limit() {
+            Ok(memory_limit) => memory_limit,
+            Err(()) => {
+                eprintln!("ANU_COMPILE_MEMORY_LIMIT_BYTES must be a positive integer number of bytes");
+                return 1;
+            }
+        };
         let executable = match write_temporary_executable(crate::SELF_HOSTED_COMPILER) {
             Ok(path) => path,
             Err(error) => {
@@ -165,7 +178,15 @@ pub mod cli_system {
             let _ = fs::remove_file(&executable);
             return 1;
         }
+        if memory_limit.is_some() && !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+            eprintln!("ANU_COMPILE_MEMORY_LIMIT_BYTES is supported only on native Linux x86-64");
+            let _ = fs::remove_file(&executable);
+            return 1;
+        }
         let mut command = Command::new(&executable);
+        if let Some(limit) = memory_limit {
+            apply_address_space_limit(&mut command, limit);
+        }
         let result = match timeout {
             Some(timeout) => command
                 .spawn()
@@ -291,8 +312,19 @@ pub mod cli_system {
                 return None;
             }
         };
+        let memory_limit = match configured_compile_memory_limit() {
+            Ok(memory_limit) => memory_limit,
+            Err(()) => {
+                eprintln!("ANU_COMPILE_MEMORY_LIMIT_BYTES must be a positive integer number of bytes");
+                return None;
+            }
+        };
         if timeout.is_some() && !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
             eprintln!("ANU_COMPILE_TIMEOUT_MS is supported only on native Linux x86-64");
+            return None;
+        }
+        if memory_limit.is_some() && !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+            eprintln!("ANU_COMPILE_MEMORY_LIMIT_BYTES is supported only on native Linux x86-64");
             return None;
         }
         let Ok(path) = std::str::from_utf8(&source_path[..source_length]) else {
@@ -475,6 +507,15 @@ pub mod cli_system {
     }
 
     fn apply_data_limit(command: &mut Command, bytes: u64) {
+        apply_resource_limit(command, LINUX_RLIMIT_DATA, bytes);
+    }
+
+    #[cfg(anu_native_selfhosted)]
+    fn apply_address_space_limit(command: &mut Command, bytes: u64) {
+        apply_resource_limit(command, LINUX_RLIMIT_AS, bytes);
+    }
+
+    fn apply_resource_limit(command: &mut Command, resource: i32, bytes: u64) {
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
         {
             use std::os::unix::process::CommandExt;
@@ -484,11 +525,11 @@ pub mod cli_system {
                         rlim_cur: 0,
                         rlim_max: 0,
                     };
-                    if getrlimit(LINUX_RLIMIT_DATA, &mut limit) != 0 {
+                    if getrlimit(resource, &mut limit) != 0 {
                         return Err(io::Error::last_os_error());
                     }
                     limit.rlim_cur = limit.rlim_cur.min(bytes);
-                    if setrlimit(LINUX_RLIMIT_DATA, &limit) != 0 {
+                    if setrlimit(resource, &limit) != 0 {
                         return Err(io::Error::last_os_error());
                     }
                     Ok(())
@@ -497,7 +538,7 @@ pub mod cli_system {
         }
         #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
         {
-            let _ = (command, bytes);
+            let _ = (command, resource, bytes);
         }
     }
 

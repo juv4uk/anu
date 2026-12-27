@@ -303,6 +303,7 @@ fn help_is_available_without_python() {
     assert!(text.contains("anu check <source.anu>"));
     assert!(text.contains("anu build <source.anu> <output>"));
     assert!(text.contains("ANU_COMPILE_TIMEOUT_MS=<positive milliseconds>"));
+    assert!(text.contains("ANU_COMPILE_MEMORY_LIMIT_BYTES=<positive bytes>"));
     assert!(text.contains("ANU_RUN_TIMEOUT_MS=<positive milliseconds>"));
     assert!(text.contains("ANU_RUN_MEMORY_LIMIT_BYTES=<positive bytes>"));
     assert!(text.contains("Warning: anu run executes generated native code with the caller's operating-system permissions."));
@@ -583,6 +584,69 @@ fn rational_heap_allocation_failure_has_a_stable_result() {
         "panicked: assertion failed\n"
     );
     fs::remove_dir_all(directory).expect("remove rational heap directory");
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn compile_memory_limit_bounds_self_hosted_compiler() {
+    let directory = test_directory("compile-memory-limit");
+    let source = directory.join("program.anu");
+    fs::write(&source, "fn main() { println!(\"ok\"); }\n")
+        .expect("write compiler memory-limit program");
+
+    let allowed = Command::new(env!("CARGO_BIN_EXE_anu"))
+        .arg("check")
+        .arg(&source)
+        .env("ANU_COMPILE_MEMORY_LIMIT_BYTES", "268435456")
+        .current_dir(root())
+        .output()
+        .expect("start compiler within a data-segment limit");
+    assert!(
+        allowed.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&allowed.stdout),
+        String::from_utf8_lossy(&allowed.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&allowed.stdout), "ok\n");
+    assert!(allowed.stderr.is_empty());
+
+    let invalid = Command::new(env!("CARGO_BIN_EXE_anu"))
+        .arg("check")
+        .arg(&source)
+        .env("ANU_COMPILE_MEMORY_LIMIT_BYTES", "0")
+        .current_dir(root())
+        .output()
+        .expect("reject a zero compiler memory limit");
+    assert_eq!(
+        invalid.status.code(),
+        Some(1),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&invalid.stdout),
+        String::from_utf8_lossy(&invalid.stderr)
+    );
+    assert!(invalid.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8_lossy(&invalid.stderr),
+        "ANU_COMPILE_MEMORY_LIMIT_BYTES must be a positive integer number of bytes\n"
+    );
+
+    let denied = Command::new(env!("CARGO_BIN_EXE_anu"))
+        .arg("check")
+        .arg(&source)
+        .env("ANU_COMPILE_MEMORY_LIMIT_BYTES", "1")
+        .current_dir(root())
+        .output()
+        .expect("start compiler with a bounded address space");
+    assert_eq!(
+        denied.status.code(),
+        Some(1),
+        "compiler unexpectedly succeeded under a 1-byte address-space limit; stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&denied.stdout),
+        String::from_utf8_lossy(&denied.stderr)
+    );
+    assert!(denied.stdout.is_empty());
+    assert!(!denied.stderr.is_empty());
+    fs::remove_dir_all(directory).expect("remove compiler memory-limit directory");
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
