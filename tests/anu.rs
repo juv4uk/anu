@@ -685,6 +685,65 @@ fn rational_heap_allocation_failure_has_a_stable_result() {
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
+fn many_exact_rational_additions_fit_in_256_kib() {
+    let directory = test_directory("rational-repeated-small-operations");
+    let quick_source = directory.join("quick.anu");
+    let source = directory.join("rational.anu");
+    fs::write(
+        &quick_source,
+        "fn main() { let value = 0.1; println!(\"{}\", value); }\n",
+    )
+    .expect("write bounded-memory baseline fixture");
+    fs::write(
+        &source,
+        "fn main() { let mut value = 0.1; let mut i: u32 = 0; while i < 200000u32 { value = value + 0.1; i += 1u32; } println!(\"{} {}\", value, i); }\n",
+    )
+    .expect("write repeated rational-operation fixture");
+
+    let quick = Command::new(env!("CARGO_BIN_EXE_anu"))
+        .arg("run")
+        .arg(&quick_source)
+        .env("ANU_RUN_MEMORY_LIMIT_BYTES", "262144")
+        .env("ANU_RUN_TIMEOUT_MS", "25000")
+        .current_dir(root())
+        .output()
+        .expect("run bounded-memory baseline program");
+    assert!(
+        quick.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&quick.stdout),
+        String::from_utf8_lossy(&quick.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&quick.stdout), "1/10\n");
+    assert!(quick.stderr.is_empty());
+
+    let output = Command::new("timeout")
+        .args(["--preserve-status", "--signal=KILL", "30s"])
+        .arg(env!("CARGO_BIN_EXE_anu"))
+        .arg("run")
+        .arg(&source)
+        .env("ANU_RUN_MEMORY_LIMIT_BYTES", "262144")
+        .env("ANU_RUN_TIMEOUT_MS", "25000")
+        .current_dir(root())
+        .output()
+        .expect("run repeated rational operations with memory and time limits");
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "200001/10 200000\n"
+    );
+    assert!(output.stderr.is_empty());
+    fs::remove_dir_all(directory).expect("remove repeated rational-operation directory");
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
 fn compile_memory_limit_bounds_self_hosted_compiler() {
     let directory = test_directory("compile-memory-limit");
     let source = directory.join("program.anu");
