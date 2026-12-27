@@ -468,6 +468,50 @@ fn build_emits_a_linux_executable() {
     fs::remove_dir_all(directory).expect("remove test output directory");
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn recursion_with_a_bounded_linux_stack_does_not_succeed() {
+    let directory = test_directory("stack-exhaustion");
+    let source = directory.join("recursive.anu");
+    let executable = directory.join("recursive");
+    fs::write(
+        &source,
+        "fn recurse() { recurse(); }\nfn main() { recurse(); }\n",
+    )
+    .expect("write recursive stack fixture");
+
+    let build = anu(&[
+        "build",
+        source.to_str().expect("UTF-8 source path"),
+        executable.to_str().expect("UTF-8 executable path"),
+    ]);
+    assert!(
+        build.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&build.stdout),
+        String::from_utf8_lossy(&build.stderr)
+    );
+
+    let output = Command::new("bash")
+        .arg("-c")
+        .arg("ulimit -s 256 && ulimit -c 0 && exec \"$1\"")
+        .arg("anu-stack-exhaustion")
+        .arg(&executable)
+        .output()
+        .expect("start program with a bounded stack");
+    assert!(
+        !output.status.success(),
+        "recursive program unexpectedly succeeded with a 256 KiB stack"
+    );
+    assert!(output.stdout.is_empty());
+    assert!(
+        output.stderr.is_empty(),
+        "stack exhaustion diagnostic is controlled by the operating system: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    fs::remove_dir_all(directory).expect("remove stack exhaustion directory");
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn self_hosted_program_reads_process_arguments() {

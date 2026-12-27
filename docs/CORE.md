@@ -64,7 +64,7 @@ Packed-array cost was measured on 2026-12-25 on one machine (median of five runs
 
 ## Default rational arithmetic
 
-The language specification and standard CLI define unsuffixed numbers as exact rational values. Before compilation, the Rust CLI appends `lib/fraction.anu` as the internal `__anu_default_fraction` module; the Anu compiler lowers literals, arithmetic, comparisons, and printing to that module. Explicitly typed and suffixed integers retain fixed-width integer behavior. Fraction magnitudes use dynamically growing base-4096 `u12` limbs with no fixed bit-width ceiling. Exact arithmetic uses no floating point and stops on division by zero or when the process cannot obtain more heap memory. The CLI still limits each source file to 262144 bytes; this limits literal input length, not the size of values computed at run time. A standalone bootstrap compiler does not inject the module by itself.
+The language specification and standard CLI define unsuffixed numbers as exact rational values. Before compilation, the Rust CLI appends `lib/fraction.anu` as the internal `__anu_default_fraction` module; the Anu compiler lowers literals, arithmetic, comparisons, and printing to that module. Explicitly typed and suffixed integers retain fixed-width integer behavior. Fraction magnitudes use dynamically growing base-4096 `u12` limbs with no fixed bit-width ceiling. Exact arithmetic uses no floating point and stops on division by zero. On Linux x86-64, the allocator checks whether the kernel granted a requested `brk` increase and stops if it did not; available memory, overcommit, and OOM termination remain operating-system behavior. The CLI still limits each source file to 262144 bytes; this limits literal input length, not the size of values computed at run time. A standalone bootstrap compiler does not inject the module by itself.
 
 ## Admission rule (W0 profile, `3)
 
@@ -140,7 +140,7 @@ The standard CLI provides these numeric forms by adding the fraction module befo
 The current compiler and test suite do not include the former Python-based
 differential and fuzz tools.
 
-Type checking is partial. For struct literals, the compiler checks each field's type and visibility and detects missing or duplicate fields. The program does not detect stack overflow from excessive recursion; the Linux kernel stops it.
+Type checking is partial. For struct literals, the compiler checks each field's type and visibility and detects missing or duplicate fields. Anu does not detect stack exhaustion or define its diagnostic; the operating system controls the process stack limit and termination. A Linux x86-64 integration test checks that recursion with a 256 KiB stack does not succeed, without requiring a particular signal or message.
 
 A concise list of guarantees and limits is in [GUARANTEES.md](GUARANTEES.md).
 

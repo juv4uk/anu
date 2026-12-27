@@ -97,12 +97,18 @@ comparisons, and `println!` use exact rational values; explicitly typed or
 suffixed integers keep fixed-width integer behavior. Magnitudes use dynamically
 growing base-4096 `u12` limbs, with no fixed bit-width limit. They do not use
 floating-point arithmetic. The CLI limits source files to 262144 bytes, but
-computed values may grow beyond that input size until memory is exhausted. The self-hosted
-compiler receives this module through the standard CLI; a standalone bootstrap
-compiler does not inject it by itself.
+computed values may grow beyond that input size. On Linux x86-64, the allocator
+checks whether the kernel granted a requested `brk` increase and stops if it did
+not; memory limits, overcommit, and OOM termination remain operating-system
+behavior. The self-hosted compiler receives this module through the standard
+CLI; a standalone bootstrap compiler does not inject it by itself.
 
-The stack is limited (`ulimit -s`, usually 8 MiB). Too deep recursion or too big
-a local array stops the program ("stack exhausted"); it does not corrupt memory.
+The operating system sets the process stack limit; Anu does not define its size
+or detect exhaustion. The operating system may terminate a program that exceeds
+the limit, but Anu does not promise a signal or a diagnostic. On Linux x86-64,
+`anu run` returns exit status 1 when the child terminates by signal. A regression
+test checks unsuccessful termination with a 256 KiB stack; it does not prescribe
+the operating system's signal or message.
 
 ## 5. Converting numbers
 
