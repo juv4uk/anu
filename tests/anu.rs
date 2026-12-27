@@ -39,6 +39,78 @@ fn source_fixtures(directory: &str) -> Vec<PathBuf> {
     fixtures
 }
 
+fn extension_is_allowed(path: &Path, allowed: &[&str]) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| allowed.contains(&extension))
+}
+
+fn assert_directory_extensions(directory: &str, allowed: &[&str]) {
+    let root = root().join(directory);
+    let mut pending = vec![root.clone()];
+    while let Some(directory) = pending.pop() {
+        for entry in fs::read_dir(&directory).expect("read source directory") {
+            let entry = entry.expect("read source directory entry");
+            let path = entry.path();
+            let file_type = entry.file_type().expect("read source entry type");
+            if file_type.is_dir() {
+                pending.push(path);
+            } else if file_type.is_file() {
+                assert!(
+                    extension_is_allowed(&path, allowed),
+                    "unexpected extension for language source file {} (allowed: {})",
+                    path.display(),
+                    allowed.join(", ")
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn anu_source_files_use_only_the_anu_extension() {
+    assert!(extension_is_allowed(Path::new("program.anu"), &["anu"]));
+    assert!(!extension_is_allowed(Path::new("program.ANU"), &["anu"]));
+    assert!(!extension_is_allowed(Path::new("program.rs"), &["anu"]));
+    assert!(!extension_is_allowed(Path::new("program.ану"), &["anu"]));
+
+    for (directory, allowed) in [
+        ("language", &["anu", "ebnf", "md"][..]),
+        ("lib", &["anu"][..]),
+        ("tests/core", &["anu"][..]),
+        ("tests/semantics", &["anu"][..]),
+        ("tests/rattle", &["anu"][..]),
+        ("benches/fixtures", &["anu"][..]),
+    ] {
+        assert_directory_extensions(directory, allowed);
+    }
+
+    let mut pending = vec![root().join("tests")];
+    while let Some(directory) = pending.pop() {
+        for entry in fs::read_dir(&directory).expect("read test directory") {
+            let entry = entry.expect("read test directory entry");
+            let path = entry.path();
+            let file_type = entry.file_type().expect("read test entry type");
+            if file_type.is_dir() {
+                pending.push(path);
+            } else if file_type.is_file() {
+                if path
+                    .extension()
+                    .and_then(|extension| extension.to_str())
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case("anu"))
+                {
+                    assert_eq!(
+                        path.extension().and_then(|extension| extension.to_str()),
+                        Some("anu"),
+                        "Anu source files must use the exact .anu extension: {}",
+                        path.display()
+                    );
+                }
+            }
+        }
+    }
+}
+
 fn assert_accepted(source: &Path) {
     let path = source.to_str().expect("UTF-8 invalid fixture path");
     let output = anu(&["check", path]);
