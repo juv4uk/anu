@@ -1,5 +1,7 @@
 use std::fs;
 #[cfg(target_os = "linux")]
+use std::io::Write;
+#[cfg(target_os = "linux")]
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::{Command, Output};
@@ -26,7 +28,8 @@ const PROGRAMS: &[(&str, &str)] = &[
 
 #[cfg(target_os = "linux")]
 struct ProgramResult {
-    name: &'static str,
+    program: usize,
+    name: String,
     anu: Output,
     reference: Output,
 }
@@ -116,12 +119,7 @@ fn compile_and_run_rattle(
 }
 
 #[cfg(target_os = "linux")]
-fn compile_and_run_rustc(
-    compiler: &str,
-    source: &PathBuf,
-    executable: &PathBuf,
-    name: &str,
-) -> Output {
+fn compile_and_run_rustc(compiler: &str, source: &Path, executable: &Path, name: &str) -> Output {
     let mut build = Command::new(compiler);
     build
         .arg("--edition=2021")
@@ -134,6 +132,122 @@ fn compile_and_run_rustc(
 
     let mut program = Command::new(executable);
     run_output(&mut program, &format!("rustc program {name}"))
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn write_executable(path: &Path, bytes: &[u8]) {
+    fs::write(path, bytes).unwrap_or_else(|error| panic!("write {}: {error}", path.display()));
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755))
+        .unwrap_or_else(|error| panic!("make {} executable: {error}", path.display()));
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn compile_anu(compiler: &Path, source: &[u8], executable: &Path, description: &str) {
+    let mut child = Command::new(compiler)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap_or_else(|error| panic!("cannot start {description}: {error}"));
+    child
+        .stdin
+        .take()
+        .expect("Anu compiler stdin is piped")
+        .write_all(source)
+        .unwrap_or_else(|error| panic!("send source to {description}: {error}"));
+    let output = child
+        .wait_with_output()
+        .unwrap_or_else(|error| panic!("wait for {description}: {error}"));
+    assert!(
+        output.status.success(),
+        "{description} failed with {}\nstdout: {}\nstderr: {}",
+        output.status,
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        output.stdout.starts_with(b"\x7fELF"),
+        "{description} did not emit a Linux ELF executable"
+    );
+    assert!(
+        output.stderr.is_empty(),
+        "{description} emitted diagnostics: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    write_executable(executable, &output.stdout);
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn self_hosted_compilers(directory: &Path) -> Vec<(String, PathBuf)> {
+    let seed = directory.join("anu-seed");
+    let seed_bytes = include_bytes!("../generated/anu-seed-linux-x86_64");
+    assert!(
+        seed_bytes.starts_with(b"\x7fELF"),
+        "Anu seed is not Linux ELF"
+    );
+    write_executable(&seed, seed_bytes);
+
+    let compiler_source =
+        fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("language/compiler.anu"))
+            .expect("read Anu compiler source");
+    let mut compilers = vec![("seed".to_owned(), seed)];
+    let mut previous = compilers[0].1.clone();
+    let mut first_generation = None;
+
+    for generation in 1..=3 {
+        let name = format!("generation-{generation}");
+        let executable = directory.join(&name);
+        compile_anu(
+            &previous,
+            &compiler_source,
+            &executable,
+            &format!("Anu {name} compiler"),
+        );
+        let bytes = fs::read(&executable).expect("read generated Anu compiler");
+        if let Some(first) = &first_generation {
+            assert_eq!(
+                &bytes, first,
+                "self-hosted Anu generations differ at {name}"
+            );
+        } else {
+            first_generation = Some(bytes);
+        }
+        compilers.push((name, executable.clone()));
+        previous = executable;
+    }
+
+    compilers
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn compile_and_run_anu(compiler: &Path, source: &str, executable: &Path, name: &str) -> Output {
+    compile_anu(
+        compiler,
+        source.as_bytes(),
+        executable,
+        &format!("Anu {name}"),
+    );
+    let mut program = Command::new(executable);
+    run_output(&mut program, &format!("Anu program {name}"))
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn add_comparison(
+    results: &mut Vec<ProgramResult>,
+    program: usize,
+    program_name: &str,
+    left_name: &str,
+    left: Output,
+    right_name: &str,
+    right: Output,
+) {
+    results.push(ProgramResult {
+        program,
+        name: format!("{program_name}: {left_name} vs {right_name}"),
+        anu: left,
+        reference: right,
+    });
 }
 
 #[cfg(target_os = "linux")]
@@ -154,14 +268,14 @@ fn byte_array(output: &[u8]) -> String {
 #[cfg(target_os = "linux")]
 fn result_check_call(
     case_index: usize,
-    program: usize,
     result: &ProgramResult,
     reference_output: &str,
     reference_status: i32,
     reference_stderr_length: usize,
 ) -> String {
     format!(
-        "comparison_results_match({program}, &anu_output_{case_index}, {}, {}, {}, &{reference_output}, {}, {reference_status}, {reference_stderr_length})",
+        "comparison_results_match({}, &anu_output_{case_index}, {}, {}, {}, &{reference_output}, {}, {reference_status}, {reference_stderr_length})",
+        result.program,
         result.anu.stdout.len(),
         exit_code(&result.anu),
         result.anu.stderr.len(),
@@ -185,14 +299,13 @@ fn result_checker_source(results: &[ProgramResult]) -> String {
         ));
         let call = result_check_call(
             program,
-            program,
             result,
             &format!("reference_output_{program}"),
             exit_code(&result.reference),
             result.reference.stderr.len(),
         );
         source.push_str(&format!(
-            "    if !{call} {{ println!(\"Anu/reference result mismatch: {}\"); return; }}\n",
+            "    if !{call} {{ println!(\"Shared compiler result mismatch: {}\"); return; }}\n",
             result.name
         ));
     }
@@ -201,7 +314,6 @@ fn result_checker_source(results: &[ProgramResult]) -> String {
         source.push_str("    let mut different_output = reference_output_0;\n");
         source.push_str("    different_output[0] = 0;\n");
         let output_mismatch = result_check_call(
-            0,
             0,
             result,
             "different_output",
@@ -214,7 +326,6 @@ fn result_checker_source(results: &[ProgramResult]) -> String {
 
         let status_mismatch = result_check_call(
             0,
-            0,
             result,
             "reference_output_0",
             exit_code(&result.reference) + 1,
@@ -225,7 +336,6 @@ fn result_checker_source(results: &[ProgramResult]) -> String {
         ));
 
         let stderr_mismatch = result_check_call(
-            0,
             0,
             result,
             "reference_output_0",
@@ -238,8 +348,12 @@ fn result_checker_source(results: &[ProgramResult]) -> String {
 
         let unknown_program = result_check_call(
             0,
-            99,
-            result,
+            &ProgramResult {
+                program: 99,
+                name: result.name.clone(),
+                anu: result.anu.clone(),
+                reference: result.reference.clone(),
+            },
             "reference_output_0",
             exit_code(&result.reference),
             result.reference.stderr.len(),
@@ -255,22 +369,33 @@ fn result_checker_source(results: &[ProgramResult]) -> String {
 
 #[cfg(target_os = "linux")]
 fn run_result_checker(results: &[ProgramResult], directory: &Path) {
-    let checker_path = directory.join("comparison-checker.anu");
-    fs::write(&checker_path, result_checker_source(results)).expect("write Anu result checker");
-    let mut checker = Command::new(env!("CARGO_BIN_EXE_anu"));
-    checker.arg("run").arg(&checker_path);
-    let output = run(&mut checker, "Anu shared-core result checker");
-    assert_eq!(
-        output.stdout,
-        b"Anu shared-core result checks passed\n",
-        "unexpected Anu checker output: {}",
-        String::from_utf8_lossy(&output.stdout)
-    );
-    assert!(
-        output.stderr.is_empty(),
-        "Anu result checker wrote stderr: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    let mut start = 0;
+    while start < results.len() {
+        let program = results[start].program;
+        let end = results[start..]
+            .iter()
+            .position(|result| result.program != program)
+            .map_or(results.len(), |offset| start + offset);
+        let checker_path = directory.join(format!("comparison-checker-{program}.anu"));
+        fs::write(&checker_path, result_checker_source(&results[start..end]))
+            .expect("write Anu result checker");
+        let description = format!("Anu shared-core result checker for program {program}");
+        let mut checker = Command::new(env!("CARGO_BIN_EXE_anu"));
+        checker.arg("run").arg(&checker_path);
+        let output = run(&mut checker, &description);
+        assert_eq!(
+            output.stdout,
+            b"Anu shared-core result checks passed\n",
+            "unexpected {description} output: {}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        assert!(
+            output.stderr.is_empty(),
+            "{description} wrote stderr: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        start = end;
+    }
 }
 
 #[test]
@@ -284,7 +409,8 @@ fn shared_core_result_checker_contract_runs_without_reference_compiler() {
     anu.arg("run").arg(&source_path);
     let output = run(&mut anu, "Anu checker input");
     let result = ProgramResult {
-        name: "arithmetic",
+        program: 0,
+        name: "arithmetic: CLI vs CLI".to_owned(),
         anu: output.clone(),
         reference: output,
     };
@@ -317,71 +443,82 @@ fn shared_core_programs_are_accepted_by_anu() {
 
 #[test]
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-fn shared_core_programs_match_rattle() {
-    let compiler = std::env::var("RATTLE_COMPILER").expect("set RATTLE_COMPILER");
-    let library = std::env::var("RATTLE_LIBRARY").expect("set RATTLE_LIBRARY");
-    let directory = temporary_directory("comparison-rattle");
+fn shared_core_programs_match_all_compilers_and_generations() {
+    let rattle_compiler = std::env::var("RATTLE_COMPILER").expect("set RATTLE_COMPILER");
+    let rattle_library = std::env::var("RATTLE_LIBRARY").expect("set RATTLE_LIBRARY");
+    let compiler = std::env::var("RUSTC").unwrap_or_else(|_| "rustc".to_owned());
+    let directory = temporary_directory("shared-compiler-corpus");
+    let anu_compilers = self_hosted_compilers(&directory);
 
     let mut results = Vec::new();
-    for (name, source) in PROGRAMS {
+    for (program_index, (name, source)) in PROGRAMS.iter().enumerate() {
         let anu_source = directory.join(format!("{name}.anu"));
+        let rustc_source = directory.join(format!("{name}.rs"));
         let rattle_source = directory.join(format!("{name}.rt"));
-        let rattle_executable = directory.join(name);
         fs::write(&anu_source, source).expect("write Anu comparison source");
+        fs::write(&rustc_source, source).expect("write rustc comparison source");
         fs::write(&rattle_source, format!("#![dialect(Rust)]\n{source}"))
             .expect("write Rattle comparison source");
 
-        let mut anu = Command::new(env!("CARGO_BIN_EXE_anu"));
-        anu.arg("run").arg(&anu_source);
-        let anu_output = run_output(&mut anu, &format!("Anu program {name}"));
+        let seed_executable = directory.join(format!("{name}-seed"));
+        let seed_output = compile_and_run_anu(
+            &anu_compilers[0].1,
+            source,
+            &seed_executable,
+            &format!("{name} with seed"),
+        );
 
+        for (compiler_name, anu_compiler) in anu_compilers.iter().skip(1) {
+            let executable = directory.join(format!("{name}-{compiler_name}"));
+            let output = compile_and_run_anu(
+                anu_compiler,
+                source,
+                &executable,
+                &format!("{name} with {compiler_name}"),
+            );
+            add_comparison(
+                &mut results,
+                program_index,
+                name,
+                "seed",
+                seed_output.clone(),
+                compiler_name,
+                output,
+            );
+        }
+
+        let rustc_executable = directory.join(format!("{name}-rustc"));
+        let rustc_output = compile_and_run_rustc(&compiler, &rustc_source, &rustc_executable, name);
+        add_comparison(
+            &mut results,
+            program_index,
+            name,
+            "seed",
+            seed_output.clone(),
+            "rustc",
+            rustc_output,
+        );
+
+        let rattle_executable = directory.join(format!("{name}-rattle"));
         let rattle_output = compile_and_run_rattle(
-            &compiler,
-            &library,
+            &rattle_compiler,
+            &rattle_library,
             &rattle_source,
             &rattle_executable,
             name,
         );
-
-        results.push(ProgramResult {
+        add_comparison(
+            &mut results,
+            program_index,
             name,
-            anu: anu_output,
-            reference: rattle_output,
-        });
+            "seed",
+            seed_output,
+            "Rattle",
+            rattle_output,
+        );
     }
 
     run_result_checker(&results, &directory);
 
-    fs::remove_dir_all(directory).expect("remove Rattle comparison directory");
-}
-
-#[test]
-#[cfg(target_os = "linux")]
-fn shared_core_programs_match_rustc() {
-    let compiler = std::env::var("RUSTC").unwrap_or_else(|_| "rustc".to_owned());
-    let directory = temporary_directory("comparison-rustc");
-
-    let mut results = Vec::new();
-    for (name, source) in PROGRAMS {
-        let anu_source = directory.join(format!("{name}.anu"));
-        let rustc_source = directory.join(format!("{name}.rs"));
-        let rustc_executable = directory.join(name);
-        fs::write(&anu_source, source).expect("write Anu comparison source");
-        fs::write(&rustc_source, source).expect("write rustc comparison source");
-
-        let mut anu = Command::new(env!("CARGO_BIN_EXE_anu"));
-        anu.arg("run").arg(&anu_source);
-        let anu_output = run_output(&mut anu, &format!("Anu program {name}"));
-        let rustc_output = compile_and_run_rustc(&compiler, &rustc_source, &rustc_executable, name);
-
-        results.push(ProgramResult {
-            name,
-            anu: anu_output,
-            reference: rustc_output,
-        });
-    }
-
-    run_result_checker(&results, &directory);
-
-    fs::remove_dir_all(directory).expect("remove rustc comparison directory");
+    fs::remove_dir_all(directory).expect("remove shared compiler corpus directory");
 }

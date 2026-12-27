@@ -68,7 +68,9 @@ Run the integration and compiler-comparison tests from the repository root:
 cargo test
 ```
 
-`cargo test` exercises the CLI, compiler, and compiler comparisons. These checks cover
-reproducibility and representative execution paths, not full compiler correctness. The
-former Python differential tests and proof tools have been removed.
+On Linux x86-64, `cargo test` runs the shared program corpus through the checked-in seed,
+self-hosted generations 1–3, `rustc`, and pinned Rattle. Anu checks expected output, exit
+status, and stderr. These checks cover reproducibility and representative execution paths,
+not full compiler correctness. The former Python differential tests and proof tools have
+been removed.
 See [Anu guarantees](GUARANTEES.md).
