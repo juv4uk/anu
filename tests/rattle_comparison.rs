@@ -46,6 +46,17 @@ struct ProgramResult {
     reference: Output,
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+struct EvaluatorFuzzCase {
+    id: u32,
+    seed: u32,
+    operation_count: u32,
+    output_count: u32,
+    error: u32,
+    expected_stdout: String,
+    source: String,
+}
+
 fn temporary_directory(prefix: &str) -> PathBuf {
     let ticks = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -308,6 +319,253 @@ fn assert_generated_program_output(
         output.stderr.is_empty(),
         "generated program wrote stderr under {compiler}: {}\nsource:\n{source}",
         String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn fuzz_number(lines: &mut std::str::Lines<'_>, description: &str) -> u32 {
+    lines
+        .next()
+        .unwrap_or_else(|| panic!("Anu evaluator fuzzer omitted {description}"))
+        .parse()
+        .unwrap_or_else(|error| {
+            panic!("Anu evaluator fuzzer returned invalid {description}: {error}")
+        })
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn parse_evaluator_fuzz_report(output: &[u8]) -> Vec<EvaluatorFuzzCase> {
+    let report = String::from_utf8(output.to_vec()).expect("Anu evaluator fuzzer output is UTF-8");
+    let mut lines = report.lines();
+    assert_eq!(lines.next(), Some("ANU-EVALUATOR-FUZZ-V1"));
+    let case_count = fuzz_number(&mut lines, "case count") as usize;
+    let mut cases = Vec::with_capacity(case_count);
+
+    for expected_id in 0..case_count {
+        assert_eq!(
+            lines.next(),
+            Some("--CASE--"),
+            "missing evaluator case marker"
+        );
+        let id = fuzz_number(&mut lines, "case id");
+        assert_eq!(id as usize, expected_id, "evaluator cases are out of order");
+        let seed = fuzz_number(&mut lines, "case seed");
+        let operation_count = fuzz_number(&mut lines, "operation count");
+        let output_count = fuzz_number(&mut lines, "expected output count");
+        let error = fuzz_number(&mut lines, "expected stop code");
+        assert!(
+            error <= 2,
+            "Anu evaluator fuzzer returned unknown stop code {error}"
+        );
+        assert!(output_count <= operation_count);
+        assert_eq!(error == 0, output_count == operation_count);
+
+        assert_eq!(lines.next(), Some("--EXPECTED--"));
+        let expected_lines = (0..output_count)
+            .map(|_| {
+                lines
+                    .next()
+                    .expect("Anu evaluator fuzzer omitted an expected value")
+            })
+            .collect::<Vec<_>>();
+        let expected_stdout = if expected_lines.is_empty() {
+            String::new()
+        } else {
+            format!("{}\n", expected_lines.join("\n"))
+        };
+
+        assert_eq!(lines.next(), Some("--SOURCE--"));
+        let mut source_lines = Vec::new();
+        let mut found_end = false;
+        for line in lines.by_ref() {
+            if line == "--END-CASE--" {
+                found_end = true;
+                break;
+            }
+            source_lines.push(line);
+        }
+        assert!(
+            found_end,
+            "Anu evaluator fuzzer omitted the end-case marker"
+        );
+        let source = format!("{}\n", source_lines.join("\n"));
+        assert!(source.contains("fn main() {\n"));
+        assert!(source.ends_with("}\n"));
+
+        cases.push(EvaluatorFuzzCase {
+            id,
+            seed,
+            operation_count,
+            output_count,
+            error,
+            expected_stdout,
+            source,
+        });
+    }
+
+    assert!(
+        lines.next().is_none(),
+        "unexpected data after evaluator cases"
+    );
+    cases
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn assert_evaluator_fuzz_result(compiler: &str, case: &EvaluatorFuzzCase, output: &Output) {
+    assert_eq!(
+        output.status.success(),
+        case.error == 0,
+        "evaluator case {} had unexpected termination under {compiler}: {}\nstdout: {}\nstderr: {}\nsource:\n{}",
+        case.id,
+        output.status,
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr),
+        case.source
+    );
+    assert_eq!(
+        output.stdout,
+        case.expected_stdout.as_bytes(),
+        "evaluator case {} had unexpected output under {compiler}\nsource:\n{}",
+        case.id,
+        case.source
+    );
+    if case.error == 0 {
+        assert!(
+            output.stderr.is_empty(),
+            "successful evaluator case {} wrote stderr under {compiler}: {}",
+            case.id,
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn run_evaluator_fuzzer(
+    anu_compilers: &[(String, PathBuf)],
+    rustc: &str,
+    rattle_compiler: &str,
+    rattle_library: &str,
+    directory: &Path,
+) {
+    let generator_source = include_str!("generators/evaluator_fuzz.anu");
+    let mut reference_report = None;
+
+    for (compiler_name, anu_compiler) in anu_compilers {
+        let generator_executable = directory.join(format!("evaluator-fuzzer-{compiler_name}"));
+        compile_anu(
+            anu_compiler,
+            generator_source.as_bytes(),
+            &generator_executable,
+            &format!("Anu evaluator fuzzer with {compiler_name}"),
+        );
+        let mut generator = Command::new(&generator_executable);
+        let output = run_output(
+            &mut generator,
+            &format!("Anu evaluator fuzzer with {compiler_name}"),
+        );
+        assert!(
+            output.status.success(),
+            "Anu evaluator fuzzer failed with {} under {compiler_name}\nstdout: {}\nstderr: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(
+            output.stderr.is_empty(),
+            "Anu evaluator fuzzer wrote stderr under {compiler_name}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        if let Some(reference) = &reference_report {
+            assert_eq!(
+                &output.stdout, reference,
+                "Anu evaluator output differs under {compiler_name}"
+            );
+        } else {
+            reference_report = Some(output.stdout);
+        }
+    }
+
+    let report = reference_report.expect("Anu evaluator fuzzer ran with a compiler");
+    let cases = parse_evaluator_fuzz_report(&report);
+    assert_eq!(cases.len(), 5, "unexpected evaluator case count");
+    let expected_errors = [0, 1, 2, 1, 1];
+    let expected_outputs = [48, 47, 47, 47, 47];
+    for (case, (&expected_error, &expected_output_count)) in cases
+        .iter()
+        .zip(expected_errors.iter().zip(expected_outputs.iter()))
+    {
+        assert_eq!(case.operation_count, 48, "unexpected case operation count");
+        assert_eq!(
+            case.seed,
+            44257 + case.id * 7001,
+            "unexpected fixed seed for case {}",
+            case.id
+        );
+        assert_eq!(
+            case.error, expected_error,
+            "unexpected oracle stop for case {}",
+            case.id
+        );
+        assert_eq!(
+            case.output_count, expected_output_count,
+            "unexpected oracle output count for case {}",
+            case.id
+        );
+    }
+
+    let mut runtime_stops = 0;
+    for case in &cases {
+        let generated_name = format!("evaluator_case_{}", case.id);
+        let rustc_source = directory.join(format!("{generated_name}.rs"));
+        let rattle_source = directory.join(format!("{generated_name}.rt"));
+        fs::write(&rustc_source, &case.source).expect("write evaluator case for rustc");
+        fs::write(
+            &rattle_source,
+            format!("#![dialect(Rust)]\n{}", case.source),
+        )
+        .expect("write evaluator case for Rattle");
+
+        for (compiler_name, anu_compiler) in anu_compilers {
+            let executable = directory.join(format!("{generated_name}-{compiler_name}"));
+            let output = compile_and_run_anu(
+                anu_compiler,
+                &case.source,
+                &executable,
+                &format!("{generated_name} with {compiler_name}"),
+            );
+            assert_evaluator_fuzz_result(compiler_name, case, &output);
+        }
+
+        let rustc_executable = directory.join(format!("{generated_name}-rustc"));
+        let rustc_output =
+            compile_and_run_rustc(rustc, &rustc_source, &rustc_executable, &generated_name);
+        assert_evaluator_fuzz_result("rustc", case, &rustc_output);
+
+        let rattle_executable = directory.join(format!("{generated_name}-rattle"));
+        let rattle_output = compile_and_run_rattle(
+            rattle_compiler,
+            rattle_library,
+            &rattle_source,
+            &rattle_executable,
+            &generated_name,
+        );
+        assert_evaluator_fuzz_result("Rattle", case, &rattle_output);
+
+        if case.error != 0 {
+            runtime_stops += 1;
+        }
+        println!(
+            "  PASS Anu evaluator case {}: seed={}, operations={}, outputs={}, expected_stop={}",
+            case.id, case.seed, case.operation_count, case.output_count, case.error
+        );
+    }
+
+    println!(
+        "Anu evaluator differential report: {} cases, {} operations, {} compiler builds, {} expected runtime stops",
+        cases.len(),
+        cases.iter().map(|case| case.operation_count).sum::<u32>(),
+        anu_compilers.len() + 2,
+        runtime_stops
     );
 }
 
@@ -693,12 +951,7 @@ fn shared_core_programs_match_all_compilers_and_generations() {
             &executable,
             &format!("{generated_name} with {compiler_name}"),
         );
-        assert_generated_program_output(
-            compiler_name,
-            &output,
-            expected_output,
-            generated_source,
-        );
+        assert_generated_program_output(compiler_name, &output, expected_output, generated_source);
     }
 
     let rustc_executable = directory.join(format!("{generated_name}-rustc"));
@@ -714,16 +967,19 @@ fn shared_core_programs_match_all_compilers_and_generations() {
         &rattle_executable,
         generated_name,
     );
-    assert_generated_program_output(
-        "Rattle",
-        &rattle_output,
-        expected_output,
-        generated_source,
-    );
+    assert_generated_program_output("Rattle", &rattle_output, expected_output, generated_source);
 
     println!(
         "  PASS Anu-generated differential program: seed={seed}, operations={operation_count}, compilers={}, operators=+ - * / %",
         anu_compilers.len() + 2
+    );
+
+    run_evaluator_fuzzer(
+        &anu_compilers,
+        &compiler,
+        &rattle_compiler,
+        &rattle_library,
+        &directory,
     );
 
     run_result_checker(&results, &directory);

@@ -1,0 +1,552 @@
+// Deterministic bounded evaluator fuzzing for fixed-width integer semantics.
+const CASE_COUNT: u32 = 5;
+const OPERATION_COUNT: u32 = 48;
+
+#[derive(Clone, Copy)]
+struct Evaluation {
+    signed_value: i64,
+    unsigned_value: u64,
+    boolean_value: bool,
+    value_kind: u32,
+    error: u32,
+}
+
+#[derive(Clone, Copy)]
+struct GeneratedOperation {
+    type_id: u32,
+    operation: u32,
+    signed_left: i64,
+    signed_right: i64,
+    unsigned_left: u64,
+    unsigned_right: u64,
+    next_state: u32,
+}
+
+#[derive(Clone, Copy)]
+struct Summary {
+    output_count: u32,
+    error: u32,
+}
+
+fn next_random(state: u32) -> u32 {
+    return (state * 251 + 13849) % 65521;
+}
+
+fn signed_min(type_id: u32) -> i64 {
+    if type_id == 1 {
+        return 0i64 - 128i64;
+    } else if type_id == 3 {
+        return 0i64 - 32768i64;
+    } else if type_id == 5 {
+        return 0i64 - 2147483648i64;
+    }
+    return 0i64 - 9223372036854775807i64 - 1i64;
+}
+
+fn signed_max(type_id: u32) -> i64 {
+    if type_id == 1 {
+        return 127i64;
+    } else if type_id == 3 {
+        return 32767i64;
+    } else if type_id == 5 {
+        return 2147483647i64;
+    }
+    return 9223372036854775807i64;
+}
+
+fn unsigned_max(type_id: u32) -> u64 {
+    if type_id == 0 {
+        return 255u64;
+    } else if type_id == 2 {
+        return 65535u64;
+    } else if type_id == 4 {
+        return 4294967295u64;
+    }
+    return 18446744073709551615u64;
+}
+
+fn evaluate_signed(operation: u32, left: i64, right: i64, type_id: u32) -> Evaluation {
+    let mut result = Evaluation {
+        signed_value: 0i64,
+        unsigned_value: 0u64,
+        boolean_value: false,
+        value_kind: 0,
+        error: 0,
+    };
+    let minimum = signed_min(type_id);
+    let maximum = signed_max(type_id);
+
+    if operation == 0 {
+        if right > 0i64 && left > maximum - right {
+            result.error = 1;
+        } else if right < 0i64 && left < minimum - right {
+            result.error = 1;
+        } else {
+            result.signed_value = left + right;
+        }
+    } else if operation == 1 {
+        if right < 0i64 && left > maximum + right {
+            result.error = 1;
+        } else if right > 0i64 && left < minimum + right {
+            result.error = 1;
+        } else {
+            result.signed_value = left - right;
+        }
+    } else if operation == 2 {
+        let mut overflow = false;
+        if left > 0i64 && right > 0i64 && left > maximum / right {
+            overflow = true;
+        } else if left > 0i64 && right < 0i64 && right < minimum / left {
+            overflow = true;
+        } else if left < 0i64 && right > 0i64 && left < minimum / right {
+            overflow = true;
+        } else if left < 0i64 && right < 0i64 && left < maximum / right {
+            overflow = true;
+        }
+        if overflow {
+            result.error = 1;
+        } else {
+            result.signed_value = left * right;
+        }
+    } else if operation == 3 || operation == 4 {
+        if right == 0i64 {
+            result.error = 2;
+        } else if left == minimum && right == (0i64 - 1i64) {
+            result.error = 1;
+        } else if operation == 3 {
+            result.signed_value = left / right;
+        } else {
+            result.signed_value = left % right;
+        }
+    } else if operation == 5 {
+        if left == minimum {
+            result.error = 1;
+        } else {
+            result.signed_value = 0i64 - left;
+        }
+    } else {
+        result.value_kind = 2;
+        if operation == 6 {
+            result.boolean_value = left == right;
+        } else if operation == 7 {
+            result.boolean_value = left != right;
+        } else if operation == 8 {
+            result.boolean_value = left < right;
+        } else if operation == 9 {
+            result.boolean_value = left > right;
+        } else if operation == 10 {
+            result.boolean_value = left <= right;
+        } else {
+            result.boolean_value = left >= right;
+        }
+    }
+    return result;
+}
+
+fn evaluate_unsigned(operation: u32, left: u64, right: u64, type_id: u32) -> Evaluation {
+    let mut result = Evaluation {
+        signed_value: 0i64,
+        unsigned_value: 0u64,
+        boolean_value: false,
+        value_kind: 1,
+        error: 0,
+    };
+    let maximum = unsigned_max(type_id);
+
+    if operation == 0 {
+        if left > maximum - right {
+            result.error = 1;
+        } else {
+            result.unsigned_value = left + right;
+        }
+    } else if operation == 1 {
+        if left < right {
+            result.error = 1;
+        } else {
+            result.unsigned_value = left - right;
+        }
+    } else if operation == 2 {
+        if right != 0u64 && left > maximum / right {
+            result.error = 1;
+        } else {
+            result.unsigned_value = left * right;
+        }
+    } else if operation == 3 || operation == 4 {
+        if right == 0u64 {
+            result.error = 2;
+        } else if operation == 3 {
+            result.unsigned_value = left / right;
+        } else {
+            result.unsigned_value = left % right;
+        }
+    } else {
+        result.value_kind = 2;
+        if operation == 6 {
+            result.boolean_value = left == right;
+        } else if operation == 7 {
+            result.boolean_value = left != right;
+        } else if operation == 8 {
+            result.boolean_value = left < right;
+        } else if operation == 9 {
+            result.boolean_value = left > right;
+        } else if operation == 10 {
+            result.boolean_value = left <= right;
+        } else {
+            result.boolean_value = left >= right;
+        }
+    }
+    return result;
+}
+
+fn evaluate(operation: GeneratedOperation) -> Evaluation {
+    if operation.type_id % 2 == 0 {
+        return evaluate_unsigned(
+            operation.operation,
+            operation.unsigned_left,
+            operation.unsigned_right,
+            operation.type_id,
+        );
+    }
+    return evaluate_signed(
+        operation.operation,
+        operation.signed_left,
+        operation.signed_right,
+        operation.type_id,
+    );
+}
+
+fn generate_operation(state: u32, case_id: u32, index: u32) -> GeneratedOperation {
+    let mut next = next_random(state);
+    let type_id = index % 8;
+    let mut operation = index % 12;
+    if type_id % 2 == 0 && operation == 5 {
+        operation = 0;
+    }
+
+    next = next_random(next);
+    let raw_left = next % 11;
+    next = next_random(next);
+    let raw_right = next % 11;
+    let mut signed_left = i64::from(raw_left) - 5i64;
+    let mut signed_right = i64::from(raw_right) - 5i64;
+    let mut unsigned_left = u64::from(raw_left);
+    let mut unsigned_right = u64::from(raw_right);
+
+    if operation == 3 || operation == 4 {
+        if signed_right == 0i64 {
+            signed_right = 1i64;
+        }
+        if unsigned_right == 0u64 {
+            unsigned_right = 1u64;
+        }
+    }
+
+    if index == OPERATION_COUNT - 1 {
+        if case_id == 1 {
+            return GeneratedOperation {
+                type_id: 0,
+                operation: 0,
+                signed_left: 0i64,
+                signed_right: 0i64,
+                unsigned_left: 255u64,
+                unsigned_right: 1u64,
+                next_state: next,
+            };
+        } else if case_id == 2 {
+            return GeneratedOperation {
+                type_id: 6,
+                operation: 3,
+                signed_left: 0i64,
+                signed_right: 0i64,
+                unsigned_left: 17u64,
+                unsigned_right: 0u64,
+                next_state: next,
+            };
+        } else if case_id == 3 {
+            return GeneratedOperation {
+                type_id: 7,
+                operation: 3,
+                signed_left: signed_min(7),
+                signed_right: 0i64 - 1i64,
+                unsigned_left: 0u64,
+                unsigned_right: 0u64,
+                next_state: next,
+            };
+        } else if case_id == 4 {
+            return GeneratedOperation {
+                type_id: 1,
+                operation: 5,
+                signed_left: signed_min(1),
+                signed_right: 0i64,
+                unsigned_left: 0u64,
+                unsigned_right: 0u64,
+                next_state: next,
+            };
+        }
+    }
+
+    return GeneratedOperation {
+        type_id: type_id,
+        operation: operation,
+        signed_left: signed_left,
+        signed_right: signed_right,
+        unsigned_left: unsigned_left,
+        unsigned_right: unsigned_right,
+        next_state: next,
+    };
+}
+
+fn summarize_case(case_id: u32, seed: u32) -> Summary {
+    let mut state = seed;
+    let mut index: u32 = 0;
+    let mut output_count: u32 = 0;
+    let mut error: u32 = 0;
+    while index < OPERATION_COUNT {
+        if error == 0 {
+            let generated = generate_operation(state, case_id, index);
+            state = generated.next_state;
+            let result = evaluate(generated);
+            if result.error == 0 {
+                output_count += 1;
+            } else {
+                error = result.error;
+            }
+        }
+        index += 1;
+    }
+    return Summary { output_count: output_count, error: error };
+}
+
+fn emit_signed_left(index: u32, type_id: u32, value: i64) {
+    if type_id == 1 {
+        if value == signed_min(1) {
+            println!("    let left_{}: i8 = (0i8 - 127i8 - 1i8);", index);
+        } else if value < 0i64 {
+            println!("    let left_{}: i8 = (0i8 - {}i8);", index, 0i64 - value);
+        } else {
+            println!("    let left_{}: i8 = {}i8;", index, value);
+        }
+    } else if type_id == 3 {
+        if value == signed_min(3) {
+            println!("    let left_{}: i16 = (0i16 - 32767i16 - 1i16);", index);
+        } else if value < 0i64 {
+            println!("    let left_{}: i16 = (0i16 - {}i16);", index, 0i64 - value);
+        } else {
+            println!("    let left_{}: i16 = {}i16;", index, value);
+        }
+    } else if type_id == 5 {
+        if value == signed_min(5) {
+            println!("    let left_{}: i32 = (0i32 - 2147483647i32 - 1i32);", index);
+        } else if value < 0i64 {
+            println!("    let left_{}: i32 = (0i32 - {}i32);", index, 0i64 - value);
+        } else {
+            println!("    let left_{}: i32 = {}i32;", index, value);
+        }
+    } else {
+        if value == signed_min(7) {
+            println!("    let left_{}: i64 = (0i64 - 9223372036854775807i64 - 1i64);", index);
+        } else if value < 0i64 {
+            println!("    let left_{}: i64 = (0i64 - {}i64);", index, 0i64 - value);
+        } else {
+            println!("    let left_{}: i64 = {}i64;", index, value);
+        }
+    }
+}
+
+fn emit_signed_right(index: u32, type_id: u32, value: i64) {
+    if type_id == 1 {
+        if value == signed_min(1) {
+            println!("    let right_{}: i8 = (0i8 - 127i8 - 1i8);", index);
+        } else if value < 0i64 {
+            println!("    let right_{}: i8 = (0i8 - {}i8);", index, 0i64 - value);
+        } else {
+            println!("    let right_{}: i8 = {}i8;", index, value);
+        }
+    } else if type_id == 3 {
+        if value == signed_min(3) {
+            println!("    let right_{}: i16 = (0i16 - 32767i16 - 1i16);", index);
+        } else if value < 0i64 {
+            println!("    let right_{}: i16 = (0i16 - {}i16);", index, 0i64 - value);
+        } else {
+            println!("    let right_{}: i16 = {}i16;", index, value);
+        }
+    } else if type_id == 5 {
+        if value == signed_min(5) {
+            println!("    let right_{}: i32 = (0i32 - 2147483647i32 - 1i32);", index);
+        } else if value < 0i64 {
+            println!("    let right_{}: i32 = (0i32 - {}i32);", index, 0i64 - value);
+        } else {
+            println!("    let right_{}: i32 = {}i32;", index, value);
+        }
+    } else {
+        if value == signed_min(7) {
+            println!("    let right_{}: i64 = (0i64 - 9223372036854775807i64 - 1i64);", index);
+        } else if value < 0i64 {
+            println!("    let right_{}: i64 = (0i64 - {}i64);", index, 0i64 - value);
+        } else {
+            println!("    let right_{}: i64 = {}i64;", index, value);
+        }
+    }
+}
+
+fn emit_unsigned_inputs(index: u32, type_id: u32, left: u64, right: u64) {
+    if type_id == 0 {
+        println!("    let left_{}: u8 = {}u8;", index, left);
+        println!("    let right_{}: u8 = {}u8;", index, right);
+    } else if type_id == 2 {
+        println!("    let left_{}: u16 = {}u16;", index, left);
+        println!("    let right_{}: u16 = {}u16;", index, right);
+    } else if type_id == 4 {
+        println!("    let left_{}: u32 = {}u32;", index, left);
+        println!("    let right_{}: u32 = {}u32;", index, right);
+    } else {
+        println!("    let left_{}: u64 = {}u64;", index, left);
+        println!("    let right_{}: u64 = {}u64;", index, right);
+    }
+}
+
+fn emit_value_prefix(index: u32, type_id: u32, operation: u32) {
+    if operation >= 6 {
+        println!("    let value_{}: bool = ", index);
+    } else if type_id == 0 {
+        println!("    let value_{}: u8 = ", index);
+    } else if type_id == 1 {
+        println!("    let value_{}: i8 = ", index);
+    } else if type_id == 2 {
+        println!("    let value_{}: u16 = ", index);
+    } else if type_id == 3 {
+        println!("    let value_{}: i16 = ", index);
+    } else if type_id == 4 {
+        println!("    let value_{}: u32 = ", index);
+    } else if type_id == 5 {
+        println!("    let value_{}: i32 = ", index);
+    } else if type_id == 6 {
+        println!("    let value_{}: u64 = ", index);
+    } else {
+        println!("    let value_{}: i64 = ", index);
+    }
+}
+
+fn emit_stop_helper(case_id: u32) {
+    if case_id == 1 {
+        println!("fn evaluator_stop(left: u8, right: u8) -> u8 {{");
+        println!("    return left + right;");
+        println!("}}");
+    } else if case_id == 2 {
+        println!("fn evaluator_stop(left: u64, right: u64) -> u64 {{");
+        println!("    return left / right;");
+        println!("}}");
+    } else if case_id == 3 {
+        println!("fn evaluator_stop(left: i64, right: i64) -> i64 {{");
+        println!("    return left / right;");
+        println!("}}");
+    } else if case_id == 4 {
+        println!("fn evaluator_stop(left: i8) -> i8 {{");
+        println!("    return 0i8 - left;");
+        println!("}}");
+    }
+}
+
+fn emit_expression(index: u32, case_id: u32, operation: u32) {
+    if index == OPERATION_COUNT - 1 && case_id == 4 {
+        println!("evaluator_stop(left_{})", index);
+    } else if index == OPERATION_COUNT - 1 && case_id > 0 {
+        println!("evaluator_stop(left_{}, right_{})", index, index);
+    } else if operation == 0 {
+        println!("        left_{} + right_{}", index, index);
+    } else if operation == 1 {
+        println!("        left_{} - right_{}", index, index);
+    } else if operation == 2 {
+        println!("        left_{} * right_{}", index, index);
+    } else if operation == 3 {
+        println!("        left_{} / right_{}", index, index);
+    } else if operation == 4 {
+        println!("        left_{} % right_{}", index, index);
+    } else if operation == 5 {
+        println!("        -left_{}", index);
+    } else if operation == 6 {
+        println!("        left_{} == right_{}", index, index);
+    } else if operation == 7 {
+        println!("        left_{} != right_{}", index, index);
+    } else if operation == 8 {
+        println!("        left_{} < right_{}", index, index);
+    } else if operation == 9 {
+        println!("        left_{} > right_{}", index, index);
+    } else if operation == 10 {
+        println!("        left_{} <= right_{}", index, index);
+    } else {
+        println!("        left_{} >= right_{}", index, index);
+    }
+}
+
+fn emit_source(case_id: u32, seed: u32) {
+    emit_stop_helper(case_id);
+    println!("fn main() {{");
+    let mut state = seed;
+    let mut index: u32 = 0;
+    while index < OPERATION_COUNT {
+        let generated = generate_operation(state, case_id, index);
+        state = generated.next_state;
+        if generated.type_id % 2 == 0 {
+            emit_unsigned_inputs(
+                index,
+                generated.type_id,
+                generated.unsigned_left,
+                generated.unsigned_right,
+            );
+        } else {
+            emit_signed_left(index, generated.type_id, generated.signed_left);
+            if generated.operation != 5 {
+                emit_signed_right(index, generated.type_id, generated.signed_right);
+            }
+        }
+        emit_value_prefix(index, generated.type_id, generated.operation);
+        emit_expression(index, case_id, generated.operation);
+        println!(";");
+        println!("    println!(\"{{}}\", value_{});", index);
+        index += 1;
+    }
+    println!("}}");
+}
+
+fn emit_expected(case_id: u32, seed: u32, count: u32) {
+    let mut state = seed;
+    let mut index: u32 = 0;
+    while index < count {
+        let generated = generate_operation(state, case_id, index);
+        state = generated.next_state;
+        let result = evaluate(generated);
+        if result.value_kind == 0 {
+            println!("{}", result.signed_value);
+        } else if result.value_kind == 1 {
+            println!("{}", result.unsigned_value);
+        } else if result.boolean_value {
+            println!("true");
+        } else {
+            println!("false");
+        }
+        index += 1;
+    }
+}
+
+fn main() {
+    println!("ANU-EVALUATOR-FUZZ-V1");
+    println!("{}", CASE_COUNT);
+    let mut case_id: u32 = 0;
+    while case_id < CASE_COUNT {
+        let seed: u32 = 44257 + case_id * 7001;
+        let summary = summarize_case(case_id, seed);
+        println!("--CASE--");
+        println!("{}", case_id);
+        println!("{}", seed);
+        println!("{}", OPERATION_COUNT);
+        println!("{}", summary.output_count);
+        println!("{}", summary.error);
+        println!("--EXPECTED--");
+        emit_expected(case_id, seed, summary.output_count);
+        println!("--SOURCE--");
+        emit_source(case_id, seed);
+        println!("--END-CASE--");
+        case_id += 1;
+    }
+}

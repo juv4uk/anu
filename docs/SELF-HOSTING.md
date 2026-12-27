@@ -88,9 +88,15 @@ status, and stderr for the fixed corpus. The test also builds and runs
 `tests/generators/arithmetic.anu`. This Anu program uses a fixed seed to emit a 64-operation
 `u32` arithmetic program and its expected output; the harness runs it twice to check
 reproducibility, then checks the generated program with all seven compiler builds. This is
-a small targeted differential regression, not broad fuzzing or proof of full compiler
-correctness. See the [Python tooling migration inventory](PYTHON-TO-ANU.md) for the status
-of other former tools.
+a small targeted differential regression. The suite also builds and runs
+`tests/generators/evaluator_fuzz.anu`, an independent evaluator written in Anu that emits
+five fixed-seed cases with 48 operations each, expected output, generated source, and
+expected normal or error termination. The harness requires matching evaluator reports
+from all Anu generations, then checks each generated program's exact output and termination
+status with the seed, generations 1–4, `rustc`, and pinned Rattle. This is a bounded,
+reproducible corpus, not unrestricted or command-line-configurable fuzzing and not proof of
+full compiler correctness. See the [Python tooling migration inventory](PYTHON-TO-ANU.md)
+for the status of other former tools.
 
 The seeded-bootstrap integration test also verifies that the checked-in seed matches
 generation one and that generation three produces an identical generation four, then
