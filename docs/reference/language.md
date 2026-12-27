@@ -198,6 +198,13 @@ the calls.
 `u32` and `usize`. The first always works; the second stops the program if the
 number does not fit. So big tables are kept in `u32` and indexed with `usize`.
 
+On the native Linux x86-64 self-hosted backend, `system::argument_count() -> usize`
+returns the number of arguments after the executable name.
+`system::argument_byte(i: usize, n: usize) -> u8` returns byte `n` of argument `i`,
+or zero when `i` is out of range or `n` reaches the end of the argument. Arguments
+are byte sequences; Anu does not decode them as UTF-8. Other compiler backends do
+not yet provide this interface.
+
 ## 9. Not yet defined
 
 The order in which arguments are evaluated, and the exact recursion depth the

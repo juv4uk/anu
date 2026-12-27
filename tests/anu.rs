@@ -466,6 +466,70 @@ fn build_emits_a_linux_executable() {
     fs::remove_dir_all(directory).expect("remove test output directory");
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn self_hosted_program_reads_process_arguments() {
+    let directory = test_directory("process-arguments");
+    let source = directory.join("arguments.anu");
+    let executable = directory.join("arguments");
+    fs::write(
+        &source,
+        r#"fn write_argument(index: usize) {
+    let mut offset = 0usize;
+    let mut byte = system::argument_byte(index, offset);
+    while byte != 0 {
+        system::write_stdout_byte(byte);
+        offset += 1;
+        byte = system::argument_byte(index, offset);
+    }
+    system::write_stdout_byte(b'\n');
+}
+
+fn main() {
+    println!("{}", system::argument_count());
+    write_argument(0);
+    write_argument(1);
+    assert!(system::argument_byte(2usize, 0usize) == 0u8);
+    assert!(system::argument_byte(1usize, 100usize) == 0u8);
+}
+"#,
+    )
+    .expect("write process argument fixture");
+    let build = anu(&[
+        "build",
+        source.to_str().expect("UTF-8 source path"),
+        executable.to_str().expect("UTF-8 executable path"),
+    ]);
+    assert!(
+        build.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&build.stdout),
+        String::from_utf8_lossy(&build.stderr)
+    );
+
+    let output = Command::new(&executable)
+        .args(["alpha", "beta gamma"])
+        .output()
+        .expect("run program with process arguments");
+    assert!(
+        output.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "2\nalpha\nbeta gamma\n"
+    );
+
+    let output = Command::new(&executable)
+        .output()
+        .expect("run program without process arguments");
+    assert!(output.status.success());
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "0\n\n\n");
+    fs::remove_dir_all(directory).expect("remove process argument directory");
+}
+
 #[test]
 fn self_hosted_compiler_builds_its_source() {
     let directory = test_directory("self-host");

@@ -1745,7 +1745,67 @@ fn builtin(c: &mut C, k: usize) -> u32 {
     let first = c.t[c.start[k]];
     expect(c, b'(');
     let mut result = ANY;
-    if length == 10 && first == b'r' {
+    if length == 14 && first == b'a'
+        && c.t[c.start[k] + 1] == b'r' && c.t[c.start[k] + 2] == b'g'
+        && c.t[c.start[k] + 3] == b'u' && c.t[c.start[k] + 4] == b'm'
+        && c.t[c.start[k] + 5] == b'e' && c.t[c.start[k] + 6] == b'n'
+        && c.t[c.start[k] + 7] == b't' && c.t[c.start[k] + 8] == b'_'
+        && c.t[c.start[k] + 9] == b'c' && c.t[c.start[k] + 10] == b'o'
+        && c.t[c.start[k] + 11] == b'u' && c.t[c.start[k] + 12] == b'n'
+        && c.t[c.start[k] + 13] == b't'
+    {
+        put3(c, b'\x49', b'\x8B', b'\x07'); // mov rax, [r15]: argc
+        put3(c, b'\x48', b'\xFF', b'\xC8'); // dec rax: exclude argv[0]
+        push(c);
+        result = USIZE;
+    } else if length == 13 && first == b'a'
+        && c.t[c.start[k] + 1] == b'r' && c.t[c.start[k] + 2] == b'g'
+        && c.t[c.start[k] + 3] == b'u' && c.t[c.start[k] + 4] == b'm'
+        && c.t[c.start[k] + 5] == b'e' && c.t[c.start[k] + 6] == b'n'
+        && c.t[c.start[k] + 7] == b't' && c.t[c.start[k] + 8] == b'_'
+        && c.t[c.start[k] + 9] == b'b' && c.t[c.start[k] + 10] == b'y'
+        && c.t[c.start[k] + 11] == b't' && c.t[c.start[k] + 12] == b'e'
+    {
+        let index = expression(c);
+        need(c, USIZE, index);
+        expect(c, b',');
+        let offset = expression(c);
+        need(c, USIZE, offset);
+        put2(c, b'\x59', b'\x5A'); // pop rcx (byte offset); pop rdx (argument index)
+        put3(c, b'\x49', b'\x8B', b'\x07'); // mov rax, [r15]: argc
+        put3(c, b'\x48', b'\xFF', b'\xC8'); // dec rax: user argument count
+        put3(c, b'\x48', b'\x39', b'\xC2'); // cmp rdx, rax
+        jump_if(c, b'\x83', c.length); // placeholder for an out-of-range index
+        let invalid_index = c.length - 4;
+        put4(c, b'\x49', b'\x8B', b'\x44', b'\xD7'); // mov rax, [r15+rdx*8+16]
+        put(c, 16);
+        put3(c, b'\x49', b'\x89', b'\xC0'); // mov r8, rax: argument pointer
+        let scan = c.length;
+        put4(c, b'\x41', b'\x0F', b'\xB6', b'\x00'); // movzx eax, byte [r8]
+        put3(c, b'\x48', b'\x85', b'\xC0'); // test rax, rax
+        jump_if(c, b'\x84', c.length); // placeholder for the end of the argument
+        let end_of_argument = c.length - 4;
+        put3(c, b'\x48', b'\x85', b'\xC9'); // test rcx, rcx
+        jump_if(c, b'\x84', c.length); // placeholder for the requested byte
+        let requested_byte = c.length - 4;
+        put3(c, b'\x49', b'\xFF', b'\xC0'); // inc r8
+        put3(c, b'\x48', b'\xFF', b'\xC9'); // dec rcx
+        put(c, b'\xE9');
+        let repeat_scan = hole(c);
+        patch(c, repeat_scan, scan);
+        let found = c.length;
+        patch(c, requested_byte, found);
+        push(c);
+        put(c, b'\xE9');
+        let finished = hole(c);
+        let zero = c.length;
+        patch(c, invalid_index, zero);
+        patch(c, end_of_argument, zero);
+        set_eax(c, 0);
+        push(c);
+        patch(c, finished, c.length);
+        result = U8;
+    } else if length == 10 && first == b'r' {
         buffer(c, 2);
         put(c, b'\x5E'); // pop rsi
         put(c, b'\xE8');
@@ -4101,6 +4161,8 @@ fn link(c: &mut C) {
 
 fn program(c: &mut C) {
     elf_header(c);
+    // Keep the process stack pointer for system::argument_count and system::argument_byte.
+    put3(c, b'\x49', b'\x89', b'\xE7'); // mov r15, rsp
     // Entry point: call main and exit with code 0.
     put(c, b'\xE8');
     let start = hole(c);
