@@ -1,0 +1,105 @@
+const SEED: u32 = 44257;
+const OPERATION_COUNT: u32 = 64;
+
+fn next_random(state: u32) -> u32 {
+    return (state * 251 + 13849) % 65521;
+}
+
+fn normalized_left(operation: u32, left: u32, right: u32) -> u32 {
+    if operation == 1 && left < right {
+        return right;
+    }
+    return left;
+}
+
+fn normalized_right(operation: u32, left: u32, right: u32) -> u32 {
+    if operation == 1 && left < right {
+        return left;
+    } else if operation >= 3 && right == 0 {
+        return 1;
+    }
+    return right;
+}
+
+fn arithmetic_result(operation: u32, left: u32, right: u32) -> u32 {
+    if operation == 0 {
+        return left + right;
+    } else if operation == 1 {
+        return left - right;
+    } else if operation == 2 {
+        return left * right;
+    } else if operation == 3 {
+        return left / right;
+    }
+    return left % right;
+}
+
+fn main() {
+    println!("ANU-DIFFERENTIAL-V1");
+    println!("{}", SEED);
+    println!("{}", OPERATION_COUNT);
+    println!("--SOURCE--");
+    println!("fn main() {{");
+
+    let mut state: u32 = SEED;
+    let mut index: u32 = 0;
+    let mut additions: u32 = 0;
+    let mut subtractions: u32 = 0;
+    let mut multiplications: u32 = 0;
+    let mut divisions: u32 = 0;
+    let mut remainders: u32 = 0;
+    while index < OPERATION_COUNT {
+        state = next_random(state);
+        let operation = state % 5;
+        state = next_random(state);
+        let raw_left = state % 1000;
+        state = next_random(state);
+        let raw_right = state % 1000;
+        let left = normalized_left(operation, raw_left, raw_right);
+        let right = normalized_right(operation, raw_left, raw_right);
+
+        println!("    let left_{}: u32 = {};", index, left);
+        println!("    let right_{}: u32 = {};", index, right);
+        if operation == 0 {
+            additions += 1;
+            println!("    let value_{}: u32 = left_{} + right_{};", index, index, index);
+        } else if operation == 1 {
+            subtractions += 1;
+            println!("    let value_{}: u32 = left_{} - right_{};", index, index, index);
+        } else if operation == 2 {
+            multiplications += 1;
+            println!("    let value_{}: u32 = left_{} * right_{};", index, index, index);
+        } else if operation == 3 {
+            divisions += 1;
+            println!("    let value_{}: u32 = left_{} / right_{};", index, index, index);
+        } else {
+            remainders += 1;
+            println!("    let value_{}: u32 = left_{} % right_{};", index, index, index);
+        }
+        println!("    println!(\"{{}}\", value_{});", index);
+        index += 1;
+    }
+
+    assert!(additions > 0);
+    assert!(subtractions > 0);
+    assert!(multiplications > 0);
+    assert!(divisions > 0);
+    assert!(remainders > 0);
+    println!("}}");
+    println!("--EXPECTED--");
+
+    state = SEED;
+    index = 0;
+    while index < OPERATION_COUNT {
+        state = next_random(state);
+        let operation = state % 5;
+        state = next_random(state);
+        let raw_left = state % 1000;
+        state = next_random(state);
+        let raw_right = state % 1000;
+        let left = normalized_left(operation, raw_left, raw_right);
+        let right = normalized_right(operation, raw_left, raw_right);
+        println!("{}", arithmetic_result(operation, left, right));
+        index += 1;
+    }
+}

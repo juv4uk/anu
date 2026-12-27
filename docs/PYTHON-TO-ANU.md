@@ -1,0 +1,41 @@
+# Python Tooling Migration Inventory
+
+[Ukrainian version](PYTHON-TO-ANU.uk.md)
+
+This inventory records useful first-party Anu tooling that was removed from the
+repository and the status of its replacement. It does not claim that every Python
+capability has been ported. The migration work is tracked by [issue #779](https://github.com/juv4uk/anu/issues/779).
+
+## Anu compiler and test tools
+
+| Former tool | Purpose | Current disposition |
+|---|---|---|
+| `anu.py` | Python command-line compiler driver | Replaced by the Rust CLI and Anu command routing in `language/cli.anu`. The native Anu compiler is in `language/compiler.anu`; Rust remains the system host. |
+| `run_tests.py`, `tools/test_runner.py`, `tools/testy.py` | Run compiler examples and report test results | Replaced by Cargo integration tests in `tests/anu.rs` and `tests/rattle_comparison.rs`. Process and filesystem orchestration remains in Rust; Anu owns the comparison expectations in `language/rattle-check.anu`. |
+| `tools/core.py` | Former Python compiler backend and execution support | Replaced for normal compilation by `language/compiler.anu` and the Rust system host. This does not replace the independent evaluator that `tools/fuzz.py` used. |
+| `tools/core_check.py` | Reference parser and checker for the old core | Partly replaced by the self-hosted compiler and the explicit acceptance/rejection matrix in `tests/anu.rs`. There is no independent Anu reference checker now. |
+| `tools/compiler_fuzz.py` | Generate programs and compare Anu output and behavior with `rustc` | Partly replaced by `tests/generators/arithmetic.anu`: it emits a reproducible 64-operation `u32` program and oracle, checked against the seed, generations 1–4, `rustc`, and Rattle. This is much narrower than the former generator. |
+| `tools/fuzz.py` | Generate core programs and compare them with an independent Python evaluator, including expected runtime stops | Not yet ported. The Anu arithmetic generator is not an independent evaluator and does not cover the former program generator or panic oracle. |
+| `tools/verify.py` | Generate grammar-valid and token-mutated inputs; compare the self-hosted checker with the reference checker | Not yet ported. Existing fixture matrices do not provide equivalent generated-input coverage. |
+| `tools/prove.py`, `tools/counterexample.py` | Prepare Rattle proof inputs and summarize counterexamples | Replaced in the maintained proof workflow by `scripts/run-rattle-proofs.sh`, checked-in Rattle cases, and the Anu-owned proof summary/reporting rules. |
+| `tools/tokens.py` | Measure source-token cost | One-off research measurement; no maintained test or CI contract currently depends on it. Excluded unless an active token-budget requirement is adopted. |
+| `tools/empty_program_size.py` | Measure the size of a minimal executable | Partly covered by `benches/compiler_comparison.rs`, which records executable sizes for maintained workloads. The old standalone measurement is not a compiler correctness check and is not currently required in CI. |
+
+## Excluded Python work
+
+- CML scripts and workflows belong to the separate CML project and are outside the
+  Anu compiler-tooling migration.
+- Frozen experiments and `research/prototypes/rattle_w0` are historical research
+  snapshots, not maintained Anu compiler tools.
+- The English-policy checker belongs to repository language-policy work tracked
+  separately by #759, not to the Anu compiler's test or runtime logic.
+- Vendored or external tools retain their own provenance and licenses; they are not
+  first-party porting targets.
+
+## Remaining work
+
+The Anu generator is a first, deterministic differential regression, not a port of
+the independent evaluator fuzzer or grammar-mutation checker. Expand coverage only
+with explicit seeds, expected behavior, and minimized reproducers. Coordinate compiler
+feature coverage with [issue #755](https://github.com/juv4uk/anu/issues/755) to avoid
+duplicating its planned probes.

@@ -38,74 +38,6 @@ const PROGRAMS: &[(&str, &str)] = &[
     ),
 ];
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-const GENERATED_PROGRAM_SEED: u64 = 0x6a09_e667_f3bc_c909;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-const GENERATED_OPERATION_COUNT: usize = 64;
-
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-struct FuzzRng(u64);
-
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-impl FuzzRng {
-    fn next(&mut self) -> u64 {
-        let mut value = self.0;
-        value ^= value << 13;
-        value ^= value >> 7;
-        value ^= value << 17;
-        self.0 = value;
-        value
-    }
-}
-
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-fn generated_arithmetic_program(seed: u64, operation_count: usize) -> (String, String, u8) {
-    let mut random = FuzzRng(seed);
-    let mut source = String::from("fn main() {\n");
-    let mut expected_output = String::new();
-    let mut operation_mask = 0u8;
-
-    for index in 0..operation_count {
-        let operation = (random.next() % 5) as usize;
-        let mut left = (random.next() % 1000) as u32;
-        let mut right = (random.next() % 1000) as u32;
-        let operator = match operation {
-            0 => "+",
-            1 => {
-                if left < right {
-                    std::mem::swap(&mut left, &mut right);
-                }
-                "-"
-            }
-            2 => "*",
-            3 => {
-                right = right.max(1);
-                "/"
-            }
-            _ => {
-                right = right.max(1);
-                "%"
-            }
-        };
-        let expected = match operation {
-            0 => left + right,
-            1 => left - right,
-            2 => left * right,
-            3 => left / right,
-            _ => left % right,
-        };
-
-        operation_mask |= 1 << operation;
-        source.push_str(&format!(
-            "    let left_{index}: u32 = {left};\n    let right_{index}: u32 = {right};\n    let value_{index}: u32 = left_{index} {operator} right_{index};\n    println!(\"{{}}\", value_{index});\n"
-        ));
-        expected_output.push_str(&format!("{expected}\n"));
-    }
-
-    source.push_str("}\n");
-    (source, expected_output, operation_mask)
-}
-
 #[cfg(target_os = "linux")]
 struct ProgramResult {
     program: usize,
@@ -692,28 +624,61 @@ fn shared_core_programs_match_all_compilers_and_generations() {
         );
     }
 
-    let (generated_source, expected_output, operator_mask) =
-        generated_arithmetic_program(GENERATED_PROGRAM_SEED, GENERATED_OPERATION_COUNT);
-    let (repeat_source, repeat_output, repeat_operator_mask) =
-        generated_arithmetic_program(GENERATED_PROGRAM_SEED, GENERATED_OPERATION_COUNT);
-    assert_eq!(
-        generated_source, repeat_source,
-        "fuzz seed must be reproducible"
+    let generator_source = include_str!("generators/arithmetic.anu");
+    let generator_executable = directory.join("arithmetic-generator");
+    compile_anu(
+        &anu_compilers[0].1,
+        generator_source.as_bytes(),
+        &generator_executable,
+        "Anu differential arithmetic generator",
     );
-    assert_eq!(
-        expected_output, repeat_output,
-        "fuzz oracle must be reproducible"
+    let mut generator = Command::new(&generator_executable);
+    let generator_output = run_output(&mut generator, "Anu differential arithmetic generator");
+    assert!(
+        generator_output.status.success(),
+        "Anu differential generator failed with {}\nstdout: {}\nstderr: {}",
+        generator_output.status,
+        String::from_utf8_lossy(&generator_output.stdout),
+        String::from_utf8_lossy(&generator_output.stderr)
     );
-    assert_eq!(operator_mask, repeat_operator_mask);
-    assert_eq!(
-        operator_mask, 0b1_1111,
-        "generated program must cover +, -, *, /, and %"
+    assert!(
+        generator_output.stderr.is_empty(),
+        "Anu differential generator wrote stderr: {}",
+        String::from_utf8_lossy(&generator_output.stderr)
     );
+    let mut repeated_generator = Command::new(&generator_executable);
+    let repeated_output = run_output(
+        &mut repeated_generator,
+        "repeat Anu differential arithmetic generator",
+    );
+    assert!(repeated_output.status.success());
+    assert_eq!(
+        generator_output.stdout, repeated_output.stdout,
+        "Anu differential generator must reproduce source and oracle exactly"
+    );
+    let generated = String::from_utf8(generator_output.stdout)
+        .expect("Anu differential generator output is UTF-8");
+    let (metadata, generated) = generated
+        .split_once("--SOURCE--\n")
+        .expect("Anu generator output has a source marker");
+    let mut metadata = metadata.lines();
+    assert_eq!(metadata.next(), Some("ANU-DIFFERENTIAL-V1"));
+    let seed = metadata.next().expect("Anu generator reports its seed");
+    let operation_count = metadata
+        .next()
+        .expect("Anu generator reports its operation count");
+    assert!(
+        metadata.next().is_none(),
+        "unexpected Anu generator metadata"
+    );
+    let (generated_source, expected_output) = generated
+        .split_once("--EXPECTED--\n")
+        .expect("Anu generator output has an expected-output marker");
 
     let generated_name = "generated_arithmetic";
     let rustc_source = directory.join(format!("{generated_name}.rs"));
     let rattle_source = directory.join(format!("{generated_name}.rt"));
-    fs::write(&rustc_source, &generated_source).expect("write generated rustc source");
+    fs::write(&rustc_source, generated_source).expect("write generated rustc source");
     fs::write(
         &rattle_source,
         format!("#![dialect(Rust)]\n{generated_source}"),
@@ -724,22 +689,22 @@ fn shared_core_programs_match_all_compilers_and_generations() {
         let executable = directory.join(format!("{generated_name}-{compiler_name}"));
         let output = compile_and_run_anu(
             anu_compiler,
-            &generated_source,
+            generated_source,
             &executable,
             &format!("{generated_name} with {compiler_name}"),
         );
         assert_generated_program_output(
             compiler_name,
             &output,
-            &expected_output,
-            &generated_source,
+            expected_output,
+            generated_source,
         );
     }
 
     let rustc_executable = directory.join(format!("{generated_name}-rustc"));
     let rustc_output =
         compile_and_run_rustc(&compiler, &rustc_source, &rustc_executable, generated_name);
-    assert_generated_program_output("rustc", &rustc_output, &expected_output, &generated_source);
+    assert_generated_program_output("rustc", &rustc_output, expected_output, generated_source);
 
     let rattle_executable = directory.join(format!("{generated_name}-rattle"));
     let rattle_output = compile_and_run_rattle(
@@ -752,12 +717,12 @@ fn shared_core_programs_match_all_compilers_and_generations() {
     assert_generated_program_output(
         "Rattle",
         &rattle_output,
-        &expected_output,
-        &generated_source,
+        expected_output,
+        generated_source,
     );
 
     println!(
-        "  PASS generated differential program: seed={GENERATED_PROGRAM_SEED:#018x}, operations={GENERATED_OPERATION_COUNT}, compilers={}, operators=+ - * / %",
+        "  PASS Anu-generated differential program: seed={seed}, operations={operation_count}, compilers={}, operators=+ - * / %",
         anu_compilers.len() + 2
     );
 
