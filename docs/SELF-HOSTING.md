@@ -98,8 +98,10 @@ status with the seed, generations 1–4, `rustc`, and pinned Rattle. This is a b
 reproducible corpus, not unrestricted or command-line-configurable fuzzing and not proof of
 full compiler correctness. The suite also runs `tests/generators/grammar_mutation.anu`:
 it emits twelve valid templates and twelve one-token mutations, then checks acceptance,
-rejection, and diagnostic lines across the seed and generations 1–4. This is a bounded
-template corpus, not an independent reference parser or unrestricted grammar generation.
+rejection, and diagnostic lines across the seed and generations 1–4; `rustc` and Rattle
+independently confirm acceptance or rejection for the shared Rust-like subset. This is a
+bounded template corpus, not an independent Anu reference parser or unrestricted grammar
+generation.
 See the [Python tooling migration inventory](PYTHON-TO-ANU.md) for the status of other
 former tools.
 

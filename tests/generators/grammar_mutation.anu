@@ -52,7 +52,7 @@ fn emit_case(case_id: u32, kind: u32, first: u32, second: u32, mutated: bool) {
         println!("fn main() {{");
         println!("    let mut value: u32 = {};", first);
         if mutated {
-            println!("    value + {};", second);
+            println!("    value += );");
         } else {
             println!("    value += {};", second);
         }

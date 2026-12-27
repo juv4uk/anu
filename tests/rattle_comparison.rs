@@ -96,13 +96,13 @@ fn run(command: &mut Command, description: &str) -> Output {
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-fn compile_and_run_rattle(
+fn rattle_build_command(
     compiler: &str,
     library: &str,
     source: &Path,
     executable: &Path,
     name: &str,
-) -> Output {
+) -> Command {
     let library = PathBuf::from(library);
     let mut build = Command::new(compiler);
     build
@@ -143,6 +143,18 @@ fn compile_and_run_rattle(
             library.join("std/src/lib.rt").display()
         ))
         .arg(format!("{name}={},core,std", source.display()));
+    build
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn compile_and_run_rattle(
+    compiler: &str,
+    library: &str,
+    source: &Path,
+    executable: &Path,
+    name: &str,
+) -> Output {
+    let mut build = rattle_build_command(compiler, library, source, executable, name);
     run(&mut build, &format!("Rattle build for {name}"));
 
     let mut program = Command::new(executable);
@@ -150,7 +162,7 @@ fn compile_and_run_rattle(
 }
 
 #[cfg(target_os = "linux")]
-fn compile_and_run_rustc(compiler: &str, source: &Path, executable: &Path, name: &str) -> Output {
+fn rustc_build_command(compiler: &str, source: &Path, executable: &Path, name: &str) -> Command {
     let mut build = Command::new(compiler);
     build
         .arg("--edition=2021")
@@ -159,6 +171,12 @@ fn compile_and_run_rustc(compiler: &str, source: &Path, executable: &Path, name:
         .arg(source)
         .arg("-o")
         .arg(executable);
+    build
+}
+
+#[cfg(target_os = "linux")]
+fn compile_and_run_rustc(compiler: &str, source: &Path, executable: &Path, name: &str) -> Output {
+    let mut build = rustc_build_command(compiler, source, executable, name);
     run(&mut build, &format!("rustc build for {name}"));
 
     let mut program = Command::new(executable);
@@ -792,7 +810,35 @@ fn parse_grammar_mutation_report(output: &[u8]) -> Vec<GrammarMutationCase> {
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-fn run_grammar_mutation_checker(anu_compilers: &[(String, PathBuf)], directory: &Path) {
+fn record_grammar_reference_result(
+    discrepancies: &mut Vec<String>,
+    compiler_name: &str,
+    case: &GrammarMutationCase,
+    output: &Output,
+) {
+    let accepted = output.status.success();
+    if accepted != case.should_accept {
+        discrepancies.push(format!(
+            "case {} classified as {} under {compiler_name}, expected {}\nstatus: {}\nstdout: {}\nstderr: {}\nsource:\n{}",
+            case.id,
+            if accepted { "accept" } else { "reject" },
+            if case.should_accept { "accept" } else { "reject" },
+            output.status,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr),
+            case.source
+        ));
+    }
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn run_grammar_mutation_checker(
+    anu_compilers: &[(String, PathBuf)],
+    rustc: &str,
+    rattle_compiler: &str,
+    rattle_library: &str,
+    directory: &Path,
+) {
     let generator_source = include_str!("generators/grammar_mutation.anu");
     let mut reference_report = None;
 
@@ -892,6 +938,41 @@ fn run_grammar_mutation_checker(anu_compilers: &[(String, PathBuf)], directory: 
                 }
             }
         }
+
+        let rustc_source = directory.join(format!("grammar-mutation-{}.rs", case.id));
+        let rustc_executable = directory.join(format!("grammar-mutation-{}-rustc", case.id));
+        fs::write(&rustc_source, &case.source).expect("write grammar mutation rustc source");
+        let mut rustc_build = rustc_build_command(
+            rustc,
+            &rustc_source,
+            &rustc_executable,
+            &format!("grammar_mutation_{}", case.id),
+        );
+        let rustc_output = run_output(
+            &mut rustc_build,
+            &format!("rustc grammar mutation case {}", case.id),
+        );
+        record_grammar_reference_result(&mut discrepancies, "rustc", case, &rustc_output);
+
+        let rattle_source = directory.join(format!("grammar-mutation-{}.rt", case.id));
+        let rattle_executable = directory.join(format!("grammar-mutation-{}-rattle", case.id));
+        fs::write(
+            &rattle_source,
+            format!("#![dialect(Rust)]\n{}", case.source),
+        )
+        .expect("write grammar mutation Rattle source");
+        let mut rattle_build = rattle_build_command(
+            rattle_compiler,
+            rattle_library,
+            &rattle_source,
+            &rattle_executable,
+            &format!("grammar_mutation_{}", case.id),
+        );
+        let rattle_output = run_output(
+            &mut rattle_build,
+            &format!("Rattle grammar mutation case {}", case.id),
+        );
+        record_grammar_reference_result(&mut discrepancies, "Rattle", case, &rattle_output);
     }
     assert!(
         discrepancies.is_empty(),
@@ -1186,7 +1267,13 @@ fn shared_core_programs_match_all_compilers_and_generations() {
         &rattle_library,
         &directory,
     );
-    run_grammar_mutation_checker(&anu_compilers, &directory);
+    run_grammar_mutation_checker(
+        &anu_compilers,
+        &compiler,
+        &rattle_compiler,
+        &rattle_library,
+        &directory,
+    );
 
     run_result_checker(&results, &directory);
     report_comparison_results(&results);
