@@ -89,11 +89,15 @@ program** with an explanation. Nothing is silently replaced. The same holds
 for `-x` and `x / -1` on the smallest signed integer. An integer that does not
 fit its type, and overflow in a `const`, do not compile.
 
-The current Rust CLI uses the self-hosted compiler and supports its documented
-integer core. It does not implement the exact rational semantics above and
-rejects rational expressions with `not yet supported`. The rational overflow
-rules describe the language contract but are not yet executable in the standard
-compiler.
+The standard `anu` CLI appends `lib/fraction.anu` as an internal module before
+compiling a program. Unsuffixed integer and decimal literals, arithmetic,
+comparisons, and `println!` use exact rational values; explicitly typed or
+suffixed integers keep fixed-width integer behavior. The implementation uses
+64 base-4096 `u12` limbs and therefore has a fixed 768-bit magnitude limit. It
+does not use floating-point arithmetic or provide unbounded precision. Division
+by zero and values beyond that capacity stop the program. The self-hosted
+compiler receives this module through the standard CLI; a standalone bootstrap
+compiler does not inject it by itself.
 
 The stack is limited (`ulimit -s`, usually 8 MiB). Too deep recursion or too big
 a local array stops the program ("stack exhausted"); it does not corrupt memory.

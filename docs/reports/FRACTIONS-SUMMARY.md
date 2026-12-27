@@ -1,14 +1,15 @@
 # Historical Fractions Implementation Summary for Anu
 
 [Ukrainian version](FRACTIONS-SUMMARY.uk.md)
-## Historical overview
+## Current status
 
-The former Python backend implemented exact rational semantics by default, but
-it has been removed. The current Rust compiler supports its documented integer
-subset and refuses default rational values. The fraction library described
-below stores each magnitude in 64 checked base-4096 `u12` limbs, with a fixed
-768-bit capacity. This is bounded precision, not arbitrary precision or the
-SENS domain-preserving numeric ladder.
+The standard CLI injects `lib/fraction.anu` as an internal module before
+compilation. Unsuffixed integers and decimals use exact rational semantics for
+arithmetic, comparisons, and printing; explicitly typed and suffixed integers
+keep fixed-width behavior. The library stores magnitudes in 64 checked
+base-4096 `u12` limbs, so the fixed capacity is 768 bits. This is bounded
+precision, not arbitrary precision or the SENS domain-preserving numeric ladder.
+The old Python backend and its 218-case differential checks have been removed.
 
 ## Files Changed in the Historical Python Implementation
 - `lib/fraction.anu` - 12-bit input type, 12-bit magnitude limbs, arithmetic, exact decimal parsing, and decimal output
@@ -18,7 +19,7 @@ SENS domain-preserving numeric ladder.
 - `tests/core/09-checker.anu`, `tests/core/15-fraction.anu`, `tests/core/16-fraction-decimal.anu`, `tests/core/17-rational-default.anu`, `tests/core/18-fraction-type.anu`, and fraction semantic tests - regression coverage
 - `docs/reports/FRACTIONS-SUMMARY.md` and `docs/reports/FRACTIONS-SUMMARY.uk.md` - this report
 
-## Historical Behavior
+## Library and default behavior
 - `mod fraction;` imports the fraction library
 - `fraction_new(i12_new(n), i12_new(d))` builds a reduced fraction; a zero denominator stops the program
 - Unsuffixed literals such as `1`, `1/3`, and `0.125` are exact rational values by default; no `mod fraction;` import is required
@@ -36,17 +37,18 @@ SENS domain-preserving numeric ladder.
 - Division by zero stops the program
 - Comparisons: `fraction_eq`, `fraction_lt`, `fraction_le`, `fraction_gt`, `fraction_ge`
 - `fraction_print(r)` outputs `n` (int) or `n/d` (fraction)
-- `println!` works via `fraction_print`
+- `println!` uses inline fraction printing; `fraction_print` adds a newline
 
 ## Historical Tests
 
 The former Python runner reported zero failures and Stage 1 checker parity on
-218 cases. Its test commands and backend have been removed; the current Rust
-integration suite does not reproduce those rational-arithmetic checks.
+218 cases. Its test commands and backend have been removed. Current Rust tests
+cover exact default arithmetic, values wider than 64 bits, comparisons, function
+arguments, and printing, but do not reproduce the historical 218-case parity.
 
 ## Historical Design
 - Library module pattern (like `mod bits_uN;`, `mod packed_u12x8;`)
-- The former Python backend treated decimal source literals as exact rational values; the current Rust compiler rejects default rational values.
+- The standard CLI injects the Anu fraction module so unsuffixed numeric literals use exact rational values.
 - Stores magnitudes in checked `u12` limbs; `i12` values are the input type and the sign is stored separately.
 - Promotes logical signed widths by doubling from 12 up to a fixed maximum of 768 bits.
 - Reduces fractions without floating-point rounding when operations fit; it does not preserve SENS domain identities or provide unbounded D12/D24/D48/... arithmetic.

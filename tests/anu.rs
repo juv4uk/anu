@@ -110,6 +110,46 @@ fn check_accepts_a_supported_integer_program() {
 }
 
 #[test]
+fn check_accepts_the_documented_stdin_buffer() {
+    let output = anu(&["check", "tests/core/08-reader.anu"]);
+    assert!(
+        output.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "ok");
+}
+
+#[test]
+fn check_accepts_repeated_copy_struct_array() {
+    let directory = test_directory("repeat-copy-struct");
+    let source = directory.join("program.anu");
+    fs::write(
+        &source,
+        r#"#[derive(Clone, Copy)]
+struct Bit {
+    value: u16,
+}
+fn main() {
+    let bit = Bit { value: 7u16 };
+    let values = [bit; 2];
+}
+"#,
+    )
+    .expect("write repeated struct array program");
+    let output = anu(&["check", source.to_str().expect("UTF-8 test path")]);
+    assert!(
+        output.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "ok\n");
+    fs::remove_dir_all(directory).expect("remove repeated struct array directory");
+}
+
+#[test]
 fn cli_module_is_accepted_by_the_self_hosted_compiler() {
     let directory = test_directory("cli-source");
     let module =
@@ -186,7 +226,10 @@ fn self_hosted_compiler_builds_its_source() {
 fn self_hosted_compiler_generations_are_byte_identical() {
     let directory = test_directory("self-host-parity");
     let source_path = root().join("language").join("compiler.anu");
-    let source = fs::read(&source_path).expect("read self-hosted compiler source");
+    let mut source = fs::read(&source_path).expect("read self-hosted compiler source");
+    source.extend_from_slice(b"\nmod __anu_default_fraction {\n");
+    source.extend_from_slice(include_str!("../lib/fraction.anu").as_bytes());
+    source.extend_from_slice(b"\n}\nuse __anu_default_fraction::Fraction;\n");
     let generation_one = directory.join("compiler-generation-one");
     let output = anu(&[
         "build",
@@ -353,12 +396,97 @@ fn run_executes_a_compiled_program() {
 }
 
 #[test]
-fn default_rational_programs_are_rejected_by_the_current_compiler() {
+fn default_rational_programs_are_accepted_by_the_compiler() {
     let directory = test_directory("rational");
     let source = directory.join("rational.anu");
-    fs::write(&source, "fn main() { let third = 1 / 3; }\n").expect("write rational fixture");
+    fs::write(
+        &source,
+        r#"fn integer_add(a: i32, b: i32) -> i32 { return a + b; }
+fn main() {
+    let third: Fraction = 1 / 3;
+    let exact = 0.1 + 0.2;
+    let negative = -0.5;
+    let less = third < 0.4;
+    let equal = exact == 0.3;
+    println!("{} {} {} {} {}", third, exact, negative, less, integer_add(7, 5));
+    if equal {
+        println!("equal");
+    }
+}
+"#,
+    )
+    .expect("write rational fixture");
     let output = anu(&["check", source.to_str().expect("UTF-8 test path")]);
-    assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("not yet supported"));
+    assert!(
+        output.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "ok\n");
     fs::remove_dir_all(directory).expect("remove test output directory");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn default_rational_programs_execute_exactly() {
+    let directory = test_directory("rational-run");
+    let source = directory.join("rational.anu");
+    fs::write(
+        &source,
+        r#"fn integer_add(a: i32, b: i32) -> i32 { return a + b; }
+fn fraction_identity(value: Fraction) -> Fraction { return value; }
+fn main() {
+    let third = 1 / 3;
+    let exact = 0.1 + 0.2;
+    let negative = -0.5;
+    let large = 18446744073709551616 / 3;
+    let negative_third = -third;
+    let difference = 0.3 - 0.1;
+    let product = (2 / 3) * (9 / 4);
+    let quotient = (1 / 2) / (3 / 4);
+    let forwarded = fraction_identity(third);
+    let less = third < 0.4;
+    let equal = exact == 0.3;
+    let not_equal = third != 0.4;
+    let less_equal = third <= 1 / 3;
+    let greater = 1 / 2 > 1 / 3;
+    let greater_equal = 2 / 3 >= 2 / 3;
+    println!("{} {} {} {} {} {} {} {}", third, exact, negative, large, difference, product, quotient, integer_add(7, 5));
+    println!("{} {}", forwarded, negative_third);
+    if less && equal && not_equal && less_equal && greater && greater_equal {
+        println!("comparisons-ok");
+    }
+}
+"#,
+    )
+    .expect("write rational fixture");
+    let output = anu(&["run", source.to_str().expect("UTF-8 test path")]);
+    assert!(
+        output.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "1/3 3/10 -1/2 18446744073709551616/3 1/5 3/2 2/3 12\n1/3 -1/3\ncomparisons-ok\n"
+    );
+    fs::remove_dir_all(directory).expect("remove rational run directory");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn default_rational_division_by_zero_stops() {
+    let directory = test_directory("rational-zero-denominator");
+    let source = directory.join("rational.anu");
+    fs::write(
+        &source,
+        "fn main() { let invalid = 1 / 0; println!(\"{}\", invalid); }\n",
+    )
+    .expect("write zero denominator fixture");
+    let output = anu(&["run", source.to_str().expect("UTF-8 test path")]);
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+    fs::remove_dir_all(directory).expect("remove zero denominator directory");
 }

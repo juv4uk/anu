@@ -56,16 +56,18 @@ See [the Ukrainian version](docs/LANGUAGE-POLICY.uk.md). Repository-wide cleanup
 > emits x86-64 machine code with no C, assembler or linker; the second generation
 > matched the first byte for byte. [self-hosting record](docs/SELF-HOSTING.md) and its [Ukrainian translation](docs/SELF-HOSTING.uk.md).
 
-The self-hosted compiler builds its supported integer programs; unsupported
-features are rejected with `not yet supported`.
+The standard CLI injects the Anu `lib/fraction.anu` module and compiles exact
+rational literals and arithmetic. Fractions use 64 base-4096 `u12` limbs, so
+their magnitude limit is 768 bits; explicitly typed integers keep fixed-width
+semantics. Unsupported features are rejected with `not yet supported`.
 
 **Language reference:** [English description](docs/reference/language.md) · [Ukrainian description](docs/reference/language.uk.md).
 
-Anu uses a small Rust-like syntax designed on Wirth's principles. The language
-specifies exact rational values by default, but the current self-hosted compiler
-supports its documented integer subset and refuses default rationals. One thing
-has one way to be written, nothing happens silently, and the language describes
-itself (`anu help`).
+Anu uses a small Rust-like syntax designed on Wirth's principles. Unsuffixed
+numbers are exact rational values by default; the CLI connects them to the
+self-hosted Anu compiler through `lib/fraction.anu`. Values beyond 768 bits stop
+the program, so this is not unbounded precision. One thing has one way to be
+written, nothing happens silently, and the language describes itself (`anu help`).
 
 From the repository root, `cargo build --release` builds the Rust Anu compiler
 and `cargo test` runs its Rust integration tests. Neither command needs Python.
@@ -86,8 +88,8 @@ override target paths or disable automatic target discovery. `language/compiler.
 overflow checks enabled as an explicit safety setting.
 
 A refusal names the line and column, shows the line and says what to write
-instead. The current compiler rejects default rational values; supported integer
-overflow, division by zero, and out-of-bounds access stop the program.
+instead. Rational division by zero and values beyond the 768-bit capacity stop
+the program; supported integer overflow and out-of-bounds access also stop it.
 Past experiments translated `assert!` contracts to Rattle (a separate language,
 Apache-2.0), but the Python proof tools and their workflow have been removed.
 Those proofs are not currently run from this repository; `language/compiler.anu`

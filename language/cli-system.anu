@@ -7,6 +7,9 @@ pub mod cli_system {
     use std::sync::Mutex;
     use std::time::{SystemTime, UNIX_EPOCH};
 
+    const DEFAULT_FRACTION_MODULE: &str =
+        include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/lib/fraction.anu"));
+
     struct CompiledOutput {
         bytes: Vec<u8>,
         status: i32,
@@ -196,6 +199,7 @@ pub mod cli_system {
             super::cli_write_source_size_error(write_stderr_byte);
             return None;
         }
+        let source = source_with_default_fraction(&source);
         let executable = match std::env::current_exe() {
             Ok(executable) => executable,
             Err(error) => {
@@ -243,6 +247,16 @@ pub mod cli_system {
             status: result.status.code().unwrap_or(-1),
         })
     }
+
+    fn source_with_default_fraction(source: &[u8]) -> Vec<u8> {
+        let mut expanded = Vec::with_capacity(source.len() + DEFAULT_FRACTION_MODULE.len() + 40);
+        expanded.extend_from_slice(source);
+        expanded.extend_from_slice(b"\nmod __anu_default_fraction {\n");
+        expanded.extend_from_slice(DEFAULT_FRACTION_MODULE.as_bytes());
+        expanded.extend_from_slice(b"\n}\nuse __anu_default_fraction::Fraction;\n");
+        expanded
+    }
+
 
     pub fn write_output(
         output_path: &[u8; 4096],

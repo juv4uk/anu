@@ -53,7 +53,7 @@ Packed-array cost was measured on 2026-12-25 on one machine (median of five runs
 
 ## Default rational arithmetic
 
-The language specification defines unsuffixed numbers as exact rational values. The current Rust compiler does not implement that behavior and refuses default rational values; it supports its documented integer subset. The former Python runtime has been removed. Rational arithmetic must not be described as supported until the Rust compiler and its tests implement it.
+The language specification and standard CLI define unsuffixed numbers as exact rational values. Before compilation, the Rust CLI appends `lib/fraction.anu` as the internal `__anu_default_fraction` module; the Anu compiler lowers literals, arithmetic, comparisons, and printing to that module. Explicitly typed and suffixed integers retain fixed-width integer behavior. The fraction representation uses 64 checked base-4096 `u12` limbs, so magnitudes are limited to 768 bits; arithmetic uses no floating point and stops on division by zero or capacity overflow. This is bounded precision, not arbitrary precision. A standalone bootstrap compiler does not inject the module by itself.
 
 ## Admission rule (W0 profile, `3)
 
@@ -91,10 +91,11 @@ Run a supported program (Linux or WSL):
 anu run tests/core/03-control.anu
 \`\`\`
 
-The Rust integration tests cover the CLI, a supported integer program,
-self-building the compiler source, and rejection of default rational values. A
-runtime smoke test runs on Linux. The repository no longer contains Python
-programs; the maintained build and test path uses Rust.
+The Rust integration tests cover the CLI, a supported integer program, the
+documented stdin buffer, and default rational values. On Linux they execute
+exact arithmetic, values wider than 64 bits, comparisons, function arguments,
+and printing. The self-hosting tests check reproducibility. The repository no
+longer contains Python programs; the maintained build and test path uses Rust.
 
 ## Compiler confidence
 
@@ -112,9 +113,10 @@ anu build tests/core/03-control.anu control
 
 On native Linux x86-64, `build.rs` uses a Rust stage-0 bootstrap to build the Anu compiler, then requires the Anu-built stage 1 and stage 2 executables to match byte for byte. The Linux CLI embeds stage 2 and uses it to compile programs. Rust still builds the CLI/system adapter and is needed for the initial bootstrap; Windows and cross-compilation use the Rust compiler fallback because Anu emits Linux ELF executables. This verifies reproducible self-hosting, not full compiler correctness.
 
-The self-hosted compiler builds its supported integer examples and programs in \`research/\`; it rejects default rational examples until its code generator supports them:
+The standard CLI provides these numeric forms by adding the fraction module before compilation:
 
-- Integer types \`u8\`, \`u16\`, \`u32\`, \`u64\`, \`usize\`, \`i8\`, \`i16\`, \`i32\`, \`i64\`, and \`bool\`. Overflow and division by zero stop the program. Negation is supported for signed numbers. \`T::from\` only converts to a wider type.
+- Unsuffixed integers and decimals are exact rational values. They support \`+ - * /\`, comparisons, and \`println!\`; denominator normalization is exact. Magnitudes are limited to 768 bits.
+- Explicit integer types and suffixes select fixed-width integer operations. Integer overflow and division by zero stop the program. Negation is supported for signed numbers. \`T::from\` only converts to a wider type.
 - \`const\`, \`let\` with an explicit type or a type inferred from a constant or variable, \`while\`, \`if\` / \`else if\`, \`assert!\`, \`println!\`, and the \`system\` module.
 - \`struct\` values (with \`derive(Clone, Copy)\` for copying), value parameters and return values, arrays with bounds checks and array literals \`[a, b, c]\`. Local arrays are copied when their elements implement \`Copy\`; an array held in a variable can be moved even without \`Copy\`. Copies also work for nested arrays. Supported results include returned arrays (\`return [v; N]\`, \`return [a, b]\`, \`return place\`, nested array literals, and \`let a = function();\`), nested structs (struct fields, \`b.a.x\`, and nested literals), arrays of structs (\`[S { .. }, S { .. }]\`), and arrays of arrays (\`[[T; M]; N]\`).
 - \`fn\` with \`&\` and \`&mut\`. Numeric references in parameters (\`&u32\`, \`&u8\`) can be read through \`*x\` and passed onward. An \`&mut\` reference can be passed as \`&\`; writes through \`&\` and passing \`&\` where \`&mut\` is required are rejected. Function parameters can themselves be functions: \`fn(..) -> ..\`.
@@ -143,4 +145,6 @@ differences in verdicts or line numbers. That result is historical evidence,
 not a proof; the Python checker and comparison helper have been removed, and the
 current Rust test suite does not reproduce that comparison.
 
-The Rust CLI uses the self-hosted compiler and rejects default rational values.
+The Rust CLI supplies the default fraction module and uses the self-hosted
+compiler on native Linux x86-64. The bootstrap compiler used directly does not
+add the module.

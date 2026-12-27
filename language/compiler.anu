@@ -1,14 +1,15 @@
 // compiler.anu - Anu compiler written in Anu. It builds itself.
 // It reads a program and writes a Linux x86-64 executable: an ELF header and instructions,
-// without C, assembly, or a linker. Type checking is partial:
-// the input must already be accepted by the checker and the Rust compiler.
+// without C, assembly, or a linker. Type checking is partial and is not a
+// substitute for the language's full type and borrow rules.
 //
 // It supports the features used by its own source: const (numbers and byte strings), struct (including nested fields),
 // fn with & and &mut references, let, arrays [v; N] with bounds checks and Copy-array copies,
 // including arrays of structs and nested arrays [[T; M]; N], = += -=, while, if, else, return, + - * / %,
 // overflow stops the program, comparisons, && || !, u32::from and usize::from,
 // assert!, println! with one {} and {name}, and the system module.
-// Literal types must be explicit: let x = 0u32 or let x: u32 = 0.
+// Without the standard CLI's injected Fraction module, numeric literal types
+// come from explicit suffixes or context.
 // Copy arrays are copied; arrays with other elements are moved byte by byte.
 // Numeric references in parameters (&u32, &u8) can be read through *x and passed on;
 // &mut can be passed as &, but cannot be written through & or passed where &mut is required.
@@ -27,7 +28,7 @@ const SIGN: u8 = 4;
 const BYTE: u8 = 5;
 const BYTES: u8 = 6;
 
-// Types. ANY is an unsuffixed literal whose type comes from context; I64 is a signed 64-bit integer.
+// Types. ANY is an untyped unsuffixed literal; I64 is a signed 64-bit integer.
 const ANY: u32 = 0;
 const U32: u32 = 1;
 const U8: u32 = 2;
@@ -49,7 +50,7 @@ const ARRAY: u32 = 200;
 const LOAD: u32 = 4194304;
 
 struct C {
-    t: [u8; 262144],
+    t: [u8; 524288],
     n: usize,
     kind: [u8; 65536],
     start: [usize; 65536],
@@ -77,35 +78,35 @@ struct C {
     used: u32,
     most_used: u32,
     // Constants: a number or the address of bytes in the program (then length is nonzero).
-    constants: [usize; 256],
-    values: [usize; 256],
-    constant_types: [u32; 256],
-    constant_lengths: [u32; 256],
+    constants: [usize; 264],
+    values: [usize; 264],
+    constant_types: [u32; 264],
+    constant_lengths: [u32; 264],
     constant_count: usize,
-    structs: [usize; 8],
-    struct_sizes: [u32; 8],
-    struct_copy: [bool; 8],
+    structs: [usize; 13],
+    struct_sizes: [u32; 13],
+    struct_copy: [bool; 13],
     copy_next: bool,
     struct_count: usize,
-    fields: [usize; 128],
-    owners: [u32; 128],
-    field_types: [u32; 128],
-    field_lengths: [u32; 128],
-    field_offsets: [u32; 128],
+    fields: [usize; 144],
+    owners: [u32; 144],
+    field_types: [u32; 144],
+    field_lengths: [u32; 144],
+    field_offsets: [u32; 144],
     field_count: usize,
-    functions: [usize; 256],
-    addresses: [usize; 256],
-    results: [u32; 256],
+    functions: [usize; 320],
+    addresses: [usize; 320],
+    results: [u32; 320],
     // Array length returned by a procedure; 0 means the result is not an array.
-    results_length: [u32; 256],
+    results_length: [u32; 320],
     // Number of parameters and result type of the procedure being compiled.
-    arity: [u32; 256],
+    arity: [u32; 320],
     // Parameters of all procedures, stored in sequence: type, array length, and passing mode:
     // 0 by value, 1 by &, 2 by &mut. first is the first parameter of the procedure.
-    first: [usize; 256],
-    parameter_kinds: [u32; 1024],
-    parameter_lengths: [u32; 1024],
-    parameter_modes: [u8; 1024],
+    first: [usize; 320],
+    parameter_kinds: [u32; 1280],
+    parameter_lengths: [u32; 1280],
+    parameter_modes: [u8; 1280],
     parameter_count: usize,
     function_type_first: [usize; 64],
     function_type_arity: [u32; 64],
@@ -119,18 +120,19 @@ struct C {
     address_mode: u8,
     // The number follows the minus sign: -128i8 fits, although 128i8 does not.
     negative: bool,
+    expected_kind: u32,
     // Modules: the module containing a token, whether pub precedes it,
     // and the written "module::" prefix. These words are removed from the token stream.
     module: [u8; 65536],
     exported: [bool; 65536],
     qualified: [u8; 65536],
-    module_start: [usize; 8],
-    module_span: [usize; 8],
+    module_start: [usize; 9],
+    module_span: [usize; 9],
     module_count: usize,
     // use module::name; at the top level: what is imported and from where.
-    import_start: [usize; 64],
-    import_span: [usize; 64],
-    import_from: [u8; 64],
+    import_start: [usize; 65],
+    import_span: [usize; 65],
+    import_from: [u8; 65],
     import_count: usize,
     result: u32,
     result_length: u32,
@@ -146,9 +148,9 @@ struct C {
     type_length: u32,
     // Nested arrays: ARRAY plus an index. The element type is
     // (array_elem_kinds[i], array_elem_lengths[i]); the number of elements is array_counts[i].
-    array_elem_kinds: [u32; 32],
-    array_elem_lengths: [u32; 32],
-    array_counts: [u32; 32],
+    array_elem_kinds: [u32; 40],
+    array_elem_lengths: [u32; 40],
+    array_counts: [u32; 40],
     array_type_count: usize,
     // Type of the value returned by an expression: kind and array length.
     value_kind: u32,
@@ -158,6 +160,7 @@ struct C {
     print_signed: usize,
     // How to print each argument of the current println!.
     printers: [usize; 8],
+    printer_fractions: [bool; 8],
     read: usize,
     add_stop: usize,
     sub_stop: usize,
@@ -236,11 +239,24 @@ fn tokenize(c: &mut C) {
                     i += 1;
                 }
                 i += 1;
-            } else if is_letter(b) || is_digit(b) {
-                kind = NAME;
-                if is_digit(b) {
-                    kind = NUMBER;
+            } else if is_digit(b) {
+                kind = NUMBER;
+                let mut decimal = false;
+                let mut scanning = true;
+                i += 1;
+                while i < c.n && scanning {
+                    if is_letter(c.t[i]) || is_digit(c.t[i]) || c.t[i] == b'_' {
+                        i += 1;
+                    } else if c.t[i] == b'.' && !decimal && i + 1 < c.n && is_digit(c.t[i + 1]) {
+                        decimal = true;
+                        i += 1;
+                    } else {
+                        scanning = false;
+                    }
                 }
+            } else if is_letter(b) {
+                kind = NAME;
+                i += 1;
                 while i < c.n && (is_letter(c.t[i]) || is_digit(c.t[i])) {
                     i += 1;
                 }
@@ -250,7 +266,7 @@ fn tokenize(c: &mut C) {
                 i += 1;
             }
             let k = c.count;
-            assert!(k < 32767);
+            assert!(k < 65535);
             c.kind[k] = kind;
             c.start[k] = first;
             c.span[k] = i - first;
@@ -348,7 +364,7 @@ fn modules(c: &mut C) {
     let mut r = 0usize;
     while r + 1 < c.count {
         if is_text(c, r, b"mod     ", 3) && c.kind[r + 1] == NAME {
-            assert!(c.module_count < 8);
+            assert!(c.module_count < 9);
             let i = c.module_count;
             c.module_start[i] = c.start[r + 1];
             c.module_span[i] = c.span[r + 1];
@@ -1043,7 +1059,7 @@ fn intern_array(c: &mut C, ek: u32, el: u32, count: u32) -> u32 {
         }
         i += 1;
     }
-    if c.array_type_count >= 32 {
+    if c.array_type_count >= 40 {
         refuse(c);
         return ARRAY;
     }
@@ -1479,7 +1495,10 @@ fn place(c: &mut C, k: usize) {
             if length == 0 {
                 refuse(c);
             }
+            let previous_expected = c.expected_kind;
+            c.expected_kind = USIZE;
             let index = expression(c);
+            c.expected_kind = previous_expected;
             need(c, USIZE, index);
             expect(c, b']');
             pop(c);
@@ -1506,8 +1525,8 @@ fn place(c: &mut C, k: usize) {
 
 // Copy the stack value (nothing else is below it) to each of length elements at the address on top.
 fn fill(c: &mut C, kind: u32, length: u32) {
-    if kind >= ARRAY {
-        // [[T; M]; N]: the element is an array; copy it length times.
+    if kind >= ARRAY || is_struct_kind(c, kind) {
+        // Copy an array or Copy struct value `length` times.
         put2(c, b'\x5F', b'\x5E'); // pop rdi; pop rsi
         put3(c, b'\x48', b'\x89', b'\xF2'); // mov rdx, rsi: source start
         let size = element_size(c, kind);
@@ -1622,10 +1641,13 @@ fn scalar_reference(c: &C, k: usize) -> bool {
     return slot < 256 && c.by_reference[slot] && c.local_lengths[slot] == 0 && c.local_types[slot] < STRUCT;
 }
 
-// Buffer for system: &[u8; 262144], or &mut for input.
+// System I/O uses 262144-byte buffers; the compiler source reader also accepts its 524288-byte input buffer.
 fn buffer(c: &mut C, mode: u8) {
     borrow(c);
-    if c.address_kind != U8 || c.address_length != 262144 || c.address_mode < mode {
+    let length = c.address_length;
+    let wrong_length = (mode == 1 && length != 262144)
+        || (mode == 2 && length != 262144 && length != 524288);
+    if c.address_kind != U8 || wrong_length || c.address_mode < mode {
         refuse(c);
     }
 }
@@ -1635,7 +1657,12 @@ fn buffer(c: &mut C, mode: u8) {
 fn argument(c: &mut C, i: usize, got: u32) {
     let kind = c.parameter_kinds[i];
     let mode = c.parameter_modes[i];
-    if mode == 0 && kind >= STRUCT && !is_function_kind(kind) {
+    let length = c.parameter_lengths[i];
+    if mode == 0 && length != 0 {
+        if got != ADDRESS || c.address_mode != 0 || c.address_kind != kind || c.address_length != length {
+            refuse(c);
+        }
+    } else if mode == 0 && kind >= STRUCT && !is_function_kind(kind) {
         // By-value argument: the value from a call or the value itself, not a reference to it.
         if got != kind && (got != ADDRESS || c.address_mode != 0 || c.address_kind != kind || c.address_length != 0) {
             refuse(c);
@@ -1729,16 +1756,22 @@ fn call(c: &mut C, k: usize) {
     expect(c, b'(');
     while !sign(c, b')') && c.at < c.count {
         c.address_mode = 0;
+        let previous_expected = c.expected_kind;
+        if f < c.function_count && count < c.arity[f] {
+            c.expected_kind = c.parameter_kinds[i];
+        }
         let got = expression(c);
+        c.expected_kind = previous_expected;
         if f < c.function_count && count < c.arity[f] {
             argument(c, i, got);
             let kind = c.parameter_kinds[i];
-            if c.parameter_modes[i] == 0 && kind >= STRUCT && !is_function_kind(kind) {
+            let length = c.parameter_lengths[i];
+            if c.parameter_modes[i] == 0 && (length != 0 || (kind >= STRUCT && !is_function_kind(kind))) {
                 // Copy now: the struct from the call is below the top of the stack and the next argument would overwrite it.
-                let copy = declare(c, k, kind, 0, false);
+                let copy = declare(c, k, kind, length, false);
                 c.local_count -= 1;
                 pop(c);
-                copy_from_rax(c, copy, kind, 0);
+                copy_from_rax(c, copy, kind, length);
                 put3(c, b'\x48', b'\x8D', b'\x85');
                 put_number(c, slot_offset(c, copy), 4);
                 push(c);
@@ -1772,7 +1805,12 @@ fn indirect_call(c: &mut C, slot: usize, kind: u32) -> u32 {
     expect(c, b'(');
     while !sign(c, b')') && c.at < c.count {
         c.address_mode = 0;
+        let previous_expected = c.expected_kind;
+        if count < arity {
+            c.expected_kind = c.function_type_parameters[c.function_type_first[index] + system::usize_from_u32(count)];
+        }
         let got = expression(c);
+        c.expected_kind = previous_expected;
         if count < arity {
             let expected = c.function_type_parameters[c.function_type_first[index] + system::usize_from_u32(count)];
             need(c, expected, got);
@@ -1850,8 +1888,154 @@ fn path(c: &C) -> bool {
     return sign(c, b':');
 }
 
+fn fraction_kind(c: &C) -> u32 {
+    let mut i = 0usize;
+    while i < c.struct_count {
+        if is_text(c, c.structs[i], b"Fraction", 8) {
+            return STRUCT + system::u32_from_usize(i);
+        }
+        i += 1;
+    }
+    return ANY;
+}
+
+fn token_part(c: &C, k: usize, offset: usize, word: &[u8; 8], length: usize) -> bool {
+    if c.span[k] < offset + length {
+        return false;
+    }
+    let mut i = 0usize;
+    while i < length && c.t[c.start[k] + offset + i] == word[i] {
+        i += 1;
+    }
+    return i == length;
+}
+
+fn is_fraction_function(c: &C, k: usize, operation: u8) -> bool {
+    if c.span[k] < 9 || !token_part(c, k, 0, b"fraction", 8) || c.t[c.start[k] + 8] != b'_' {
+        return false;
+    }
+    if operation == 1 {
+        return c.span[k] == 12 && token_part(c, k, 9, b"add     ", 3);
+    } else if operation == 2 {
+        return c.span[k] == 12 && token_part(c, k, 9, b"sub     ", 3);
+    } else if operation == 3 {
+        return c.span[k] == 12 && token_part(c, k, 9, b"mul     ", 3);
+    } else if operation == 4 {
+        return c.span[k] == 12 && token_part(c, k, 9, b"div     ", 3);
+    } else if operation == 5 {
+        return c.span[k] == 21 && token_part(c, k, 9, b"from_dec", 8)
+            && token_part(c, k, 17, b"imal    ", 4);
+    } else if operation == 6 {
+        return c.span[k] == 21 && token_part(c, k, 9, b"print_in", 8)
+            && token_part(c, k, 17, b"line    ", 4);
+    } else if operation == 7 {
+        return c.span[k] == 12 && token_part(c, k, 9, b"neg     ", 3);
+    } else if operation == 8 {
+        return c.span[k] == 11 && token_part(c, k, 9, b"eq      ", 2);
+    } else if operation == 9 {
+        return c.span[k] == 11 && token_part(c, k, 9, b"lt      ", 2);
+    } else if operation == 10 {
+        return c.span[k] == 11 && token_part(c, k, 9, b"le      ", 2);
+    } else if operation == 11 {
+        return c.span[k] == 11 && token_part(c, k, 9, b"gt      ", 2);
+    } else if operation == 12 {
+        return c.span[k] == 11 && token_part(c, k, 9, b"ge      ", 2);
+    }
+    return false;
+}
+
+fn fraction_function(c: &C, operation: u8) -> usize {
+    let mut i = 0usize;
+    while i < c.function_count {
+        if is_fraction_function(c, c.functions[i], operation) {
+            return i;
+        }
+        i += 1;
+    }
+    return c.function_count;
+}
+
+fn emit_linked_call(c: &mut C, token: usize, argument_count: u32) {
+    put(c, b'\xE8');
+    assert!(c.call_count < 4096);
+    let i = c.call_count;
+    c.calls[i] = hole(c);
+    c.called[i] = token;
+    c.call_count += 1;
+    if argument_count != 0 {
+        put3(c, b'\x48', b'\x81', b'\xC4');
+        put_number(c, 8 * argument_count, 4);
+    }
+}
+
+fn finish_fraction_call(c: &mut C, function: usize, argument_count: u32) -> u32 {
+    let token = c.functions[function];
+    let result = c.results[function];
+    emit_linked_call(c, token, argument_count);
+    if result >= STRUCT && result < ADDRESS {
+        let slot = declare(c, token, result, 0, false);
+        c.local_count -= 1;
+        copy_from_rax(c, slot, result, 0);
+        address_of(c, slot);
+        push(c);
+        c.address_kind = result;
+        c.address_length = 0;
+        c.address_mode = 0;
+        return ADDRESS;
+    }
+    push(c);
+    return result;
+}
+
+fn fraction_literal(c: &mut C, k: usize) -> u32 {
+    let function = fraction_function(c, 5);
+    if function == c.function_count {
+        refuse(c);
+        return U32;
+    }
+    put(c, b'\xE9');
+    let over = hole(c);
+    let at = c.length;
+    let mut length = 0usize;
+    if c.negative {
+        put(c, b'-');
+        length += 1;
+    }
+    let mut i = 0usize;
+    while i < c.span[k] {
+        let byte = c.t[c.start[k] + i];
+        if byte != b'_' {
+            put(c, byte);
+            length += 1;
+        }
+        i += 1;
+    }
+    here(c, over);
+    push_value(c, address(at));
+    push_value(c, system::u32_from_usize(length));
+    advance(c);
+    return finish_fraction_call(c, function, 2);
+}
+
+fn is_fraction_value(c: &C, kind: u32) -> bool {
+    return kind == ADDRESS && c.address_mode == 0 && c.address_length == 0
+        && c.address_kind == fraction_kind(c);
+}
+
+fn rational_number_here(c: &C) -> bool {
+    if c.kind[c.at] != NUMBER || suffix(c, c.at) != ANY {
+        return false;
+    }
+    let rational = fraction_kind(c);
+    return rational != ANY && (c.expected_kind == ANY || c.expected_kind == rational);
+}
+
 fn primary(c: &mut C) -> u32 {
     if c.kind[c.at] == NUMBER || c.kind[c.at] == BYTE {
+        if rational_number_here(c) {
+            let k = c.at;
+            return fraction_literal(c, k);
+        }
         let mut kind = U8;
         if c.kind[c.at] == NUMBER {
             kind = suffix(c, c.at);
@@ -1876,9 +2060,21 @@ fn primary(c: &mut C) -> u32 {
         return BOOL;
     } else if sign(c, b'-') {
         advance(c);
-        c.negative = c.kind[c.at] == NUMBER;
+        let literal = c.kind[c.at] == NUMBER;
+        c.negative = literal;
         let kind = primary(c);
         c.negative = false;
+        if is_fraction_value(c, kind) {
+            if literal {
+                return kind;
+            }
+            let function = fraction_function(c, 7);
+            if function == c.function_count {
+                refuse(c);
+                return U32;
+            }
+            return finish_fraction_call(c, function, 1);
+        }
         if !is_signed(kind) {
             refuse(c);
             return I64;
@@ -2155,10 +2351,28 @@ fn product(c: &mut C) -> u32 {
     while sign(c, b'*') || sign(c, b'/') || sign(c, b'%') {
         let op = c.t[c.start[c.at]];
         advance(c);
+        let left_fraction = is_fraction_value(c, kind);
+        let previous_expected = c.expected_kind;
+        if left_fraction {
+            c.expected_kind = fraction_kind(c);
+        } else if kind < STRUCT && kind != ANY {
+            c.expected_kind = kind;
+        }
         let right = primary(c);
-        kind = unite(c, kind, right);
-        need_number(c, kind);
-        arithmetic(c, op, kind);
+        c.expected_kind = previous_expected;
+        if left_fraction && is_fraction_value(c, right) {
+            if op == b'%' {
+                refuse(c);
+            } else if op == b'*' {
+                kind = finish_fraction_call(c, fraction_function(c, 3), 2);
+            } else {
+                kind = finish_fraction_call(c, fraction_function(c, 4), 2);
+            }
+        } else {
+            kind = unite(c, kind, right);
+            need_number(c, kind);
+            arithmetic(c, op, kind);
+        }
     }
     return kind;
 }
@@ -2168,10 +2382,26 @@ fn sum(c: &mut C) -> u32 {
     while sign(c, b'+') || sign(c, b'-') {
         let op = c.t[c.start[c.at]];
         advance(c);
+        let left_fraction = is_fraction_value(c, kind);
+        let previous_expected = c.expected_kind;
+        if left_fraction {
+            c.expected_kind = fraction_kind(c);
+        } else if kind < STRUCT && kind != ANY {
+            c.expected_kind = kind;
+        }
         let right = product(c);
-        kind = unite(c, kind, right);
-        need_number(c, kind);
-        arithmetic(c, op, kind);
+        c.expected_kind = previous_expected;
+        if left_fraction && is_fraction_value(c, right) {
+            if op == b'+' {
+                kind = finish_fraction_call(c, fraction_function(c, 1), 2);
+            } else {
+                kind = finish_fraction_call(c, fraction_function(c, 2), 2);
+            }
+        } else {
+            kind = unite(c, kind, right);
+            need_number(c, kind);
+            arithmetic(c, op, kind);
+        }
     }
     return kind;
 }
@@ -2211,11 +2441,45 @@ fn condition(c: &C, kind: u32) -> u8 {
 
 fn comparison(c: &mut C) -> u32 {
     let left = sum(c);
+    let left_fraction = is_fraction_value(c, left);
     let mut code = condition(c, left);
     if code != b'\x00' {
         let signed_code = condition(c, I64);
         advance(c);
+        let previous_expected = c.expected_kind;
+        if left_fraction {
+            c.expected_kind = fraction_kind(c);
+        } else if left < STRUCT && left != ANY {
+            c.expected_kind = left;
+        }
         let right = sum(c);
+        c.expected_kind = previous_expected;
+        if left_fraction && is_fraction_value(c, right) {
+            let mut operation = 0u8;
+            if code == b'\x94' || code == b'\x95' {
+                operation = 8;
+            } else if code == b'\x92' || code == b'\x9C' {
+                operation = 9;
+            } else if code == b'\x96' || code == b'\x9E' {
+                operation = 10;
+            } else if code == b'\x97' || code == b'\x9F' {
+                operation = 11;
+            } else if code == b'\x93' || code == b'\x9D' {
+                operation = 12;
+            }
+            let function = fraction_function(c, operation);
+            if operation == 0 || function == c.function_count {
+                refuse(c);
+                return BOOL;
+            }
+            finish_fraction_call(c, function, 2);
+            if code == b'\x95' {
+                pop(c);
+                put3(c, b'\x83', b'\xF0', b'\x01'); // xor eax, 1
+                push(c);
+            }
+            return BOOL;
+        }
         let kind = unite(c, left, right);
         if is_signed(kind) {
             code = signed_code;
@@ -2389,10 +2653,14 @@ fn print_statement(c: &mut C) {
         advance(c);
         if !sign(c, b')') {
             let kind = expression(c);
-            if kind == ANY || kind >= STRUCT {
+            let fraction = is_fraction_value(c, kind);
+            if kind == ANY || (kind >= STRUCT && !fraction) {
                 refuse(c);
             }
-            c.printers[count] = printer_of(c, kind);
+            c.printer_fractions[count] = fraction;
+            if !fraction {
+                c.printers[count] = printer_of(c, kind);
+            }
             count += 1;
         }
     }
@@ -2418,9 +2686,19 @@ fn print_statement(c: &mut C) {
             } else if next < count {
                 put4(c, b'\x48', b'\x8B', b'\x84', b'\x24'); // mov rax, [rsp+..]
                 put_number(c, 8 * system::u32_from_usize(count - 1 - next), 4);
-                let printer = c.printers[next];
-                put(c, b'\xE8');
-                jump_to(c, printer);
+                if c.printer_fractions[next] {
+                    let function = fraction_function(c, 6);
+                    if function == c.function_count {
+                        refuse(c);
+                    } else {
+                        push(c);
+                        emit_linked_call(c, c.functions[function], 1);
+                    }
+                } else {
+                    let printer = c.printers[next];
+                    put(c, b'\xE8');
+                    jump_to(c, printer);
+                }
                 next += 1;
             } else {
                 refuse(c);
@@ -2462,13 +2740,29 @@ fn define_struct(c: &mut C, k: usize, semicolon: bool) {
             assigned[i] = true;
             see_field(c, f, c.fields[i]);
             let array = sign(c, b'[');
+            let array_field = c.field_lengths[i] != 0;
             if array {
                 advance(c);
             }
+            let previous_expected = c.expected_kind;
+            c.expected_kind = c.field_types[i];
             let got = expression(c);
-            let nested = !array && is_struct_kind(c, c.field_types[i]) && c.field_lengths[i] == 0;
-            if nested {
+            c.expected_kind = previous_expected;
+            let nested = !array && !array_field && is_struct_kind(c, c.field_types[i]);
+            if array_field && !array {
+                if got != ADDRESS || c.address_mode != 0 || c.address_kind != c.field_types[i]
+                    || c.address_length != c.field_lengths[i]
+                {
+                    refuse(c);
+                }
+            } else if nested {
                 // Struct field: the stack contains the source address, not a number.
+                if got != c.field_types[i] && (got != ADDRESS || c.address_mode != 0 || c.address_kind != c.field_types[i] || c.address_length != 0) {
+                    refuse(c);
+                }
+            } else if !array_field {
+                need(c, c.field_types[i], got);
+            } else if is_struct_kind(c, c.field_types[i]) {
                 if got != c.field_types[i] && (got != ADDRESS || c.address_mode != 0 || c.address_kind != c.field_types[i] || c.address_length != 0) {
                     refuse(c);
                 }
@@ -2491,6 +2785,12 @@ fn define_struct(c: &mut C, k: usize, semicolon: bool) {
                 put3(c, b'\x48', b'\x89', b'\xC7'); // mov rdi, rax
                 put(c, b'\xB9'); // mov ecx, struct size
                 put_number(c, element_size(c, c.field_types[i]), 4);
+                put2(c, b'\xF3', b'\xA4'); // rep movsb
+            } else if array_field {
+                put(c, b'\x5E'); // pop rsi: source array address
+                put3(c, b'\x48', b'\x89', b'\xC7'); // mov rdi, rax
+                put(c, b'\xB9'); // mov ecx, array size
+                put_number(c, element_size(c, c.field_types[i]) * c.field_lengths[i], 4);
                 put2(c, b'\xF3', b'\xA4'); // rep movsb
             } else {
                 put(c, b'\x59'); // pop rcx: the value was pushed first
@@ -2603,7 +2903,8 @@ fn array_value(c: &mut C) -> u32 {
         }
         expect(c, b']');
     }
-    if ek == ANY || is_function_kind(ek) || ek == ADDRESS || (repeat && is_struct_kind(c, ek)) {
+    if ek == ANY || is_function_kind(ek) || ek == ADDRESS
+        || (repeat && is_struct_kind(c, ek) && !copyable(c, ek)) {
         refuse(c);
         return ARRAY;
     }
@@ -2892,7 +3193,12 @@ fn define(c: &mut C) {
         advance(c);
     }
     let value = c.at;
+    let previous_expected = c.expected_kind;
+    if kind != ANY {
+        c.expected_kind = kind;
+    }
     let mut found = expression(c);
+    c.expected_kind = previous_expected;
     // Struct or array in an expression: its address is on the stack; its kind is in address_kind/address_length.
     if found == ADDRESS && c.address_mode == 0 && c.address_length == 0 && is_struct_kind(c, c.address_kind) {
         found = c.address_kind;
@@ -2932,7 +3238,10 @@ fn define(c: &mut C) {
         define_list(c, k, kind, want);
         return;
     }
-    if kind == ANY || kind >= STRUCT {
+    if kind == ANY || is_function_kind(kind) || kind == ADDRESS
+        || (is_struct_kind(c, kind) && !copyable(c, kind))
+        || (kind >= STRUCT && !is_struct_kind(c, kind) && !array)
+    {
         refuse(c);
         kind = U32;
     }
@@ -2955,7 +3264,11 @@ fn define(c: &mut C) {
         fill(c, kind, length);
     } else {
         pop(c);
-        store_slot(c, slot_offset(c, slot));
+        if is_struct_kind(c, kind) {
+            copy_from_rax(c, slot, kind, 0);
+        } else {
+            store_slot(c, slot_offset(c, slot));
+        }
     }
 }
 
@@ -2987,7 +3300,13 @@ fn assignment(c: &mut C, k: usize) {
     let plain = sign(c, b'=');
     let op = c.t[c.start[c.at]];
     advance(c);
+    let target = find_local(c, c.start[k], c.span[k]);
+    let previous_expected = c.expected_kind;
+    if target < 256 {
+        c.expected_kind = c.local_types[target];
+    }
     let value = expression(c);
+    c.expected_kind = previous_expected;
     let mut value_kind = value;
     let mut value_length = 0u32;
     let value_mode = c.address_mode;
@@ -3172,7 +3491,10 @@ fn statement(c: &mut C) {
             return_struct(c);
         } else {
             if !sign(c, b';') {
+                let previous_expected = c.expected_kind;
+                c.expected_kind = c.result;
                 let kind = expression(c);
+                c.expected_kind = previous_expected;
                 need(c, c.result, kind);
                 pop(c);
             }
@@ -3300,7 +3622,10 @@ fn function(c: &mut C) {
         }
         read_parameter_type(c);
         // Pass by value only for numbers, functions, and structs with derive(Clone, Copy).
-        if !reference && (c.type_length != 0 || (c.type_kind >= STRUCT && !is_function_kind(c.type_kind) && !copyable(c, c.type_kind))) {
+        if !reference
+            && ((c.type_length != 0 && !copyable(c, c.type_kind))
+                || (c.type_kind >= STRUCT && !is_function_kind(c.type_kind) && !copyable(c, c.type_kind)))
+        {
             refuse(c);
         }
         if reference && is_function_kind(c.type_kind) {
@@ -3325,9 +3650,9 @@ fn function(c: &mut C) {
     while p < count {
         load_slot(c, 16 + 8 * system::u32_from_usize(count - 1 - p));
         let kind = c.local_types[p];
-        if !c.by_reference[p] && kind >= STRUCT && !is_function_kind(kind) {
+        if !c.by_reference[p] && (c.local_lengths[p] != 0 || (kind >= STRUCT && !is_function_kind(kind))) {
             // An address was passed: copy the struct into this frame.
-            copy_from_rax(c, p, kind, 0);
+            copy_from_rax(c, p, kind, c.local_lengths[p]);
         } else {
             store_slot(c, slot_offset(c, p));
         }
@@ -3377,7 +3702,7 @@ fn constant(c: &mut C) {
     if find_constant(c, k) < c.constant_count {
         refuse(c);
     }
-    assert!(c.constant_count < 256);
+    assert!(c.constant_count < 264);
     let i = c.constant_count;
     c.constants[i] = k;
     c.constant_types[i] = c.type_kind;
@@ -3413,7 +3738,7 @@ fn constant(c: &mut C) {
 fn structure(c: &mut C) {
     advance(c);
     let k = name(c);
-    assert!(c.struct_count < 8);
+    assert!(c.struct_count < 13);
     let s = c.struct_count;
     if find_struct(c, k) < s {
         refuse(c);
@@ -3429,11 +3754,13 @@ fn structure(c: &mut C) {
         let f = name(c);
         expect(c, b':');
         read_type(c);
-        // A field may be a struct, but not itself or an array of structs.
-        if c.type_kind >= STRUCT && !(c.type_length == 0 && is_struct_kind(c, c.type_kind) && c.type_kind != owner) {
+        // A field may be a non-recursive struct or an array of Copy structs.
+        let struct_field = is_struct_kind(c, c.type_kind) && c.type_kind != owner;
+        let array_of_copy_structs = c.type_length > 0 && struct_field && copyable(c, c.type_kind);
+        if c.type_kind >= STRUCT && !(c.type_length == 0 && struct_field) && !array_of_copy_structs {
             refuse(c);
         }
-        assert!(c.field_count < 128);
+        assert!(c.field_count < 144);
         let i = c.field_count;
         c.fields[i] = f;
         c.owners[i] = owner;
@@ -3496,7 +3823,7 @@ fn declarations(c: &mut C) {
             if c.copy_next {
                 refuse(c);
             } else {
-                assert!(c.function_count < 256);
+                assert!(c.function_count < 320);
                 let i = c.function_count;
                 if find_function(c, c.at + 1) < i {
                     refuse(c);
@@ -3553,7 +3880,7 @@ fn signatures(c: &mut C) {
                 }
             }
             read_parameter_type(c);
-            assert!(c.parameter_count < 1024);
+            assert!(c.parameter_count < 1280);
             let i = c.parameter_count;
             c.parameter_kinds[i] = c.type_kind;
             c.parameter_lengths[i] = c.type_length;
@@ -3668,7 +3995,7 @@ fn emit(c: &mut C) {
 
 pub fn compile_stdin() {
     let mut c = C {
-        t: [0u8; 262144],
+        t: [0u8; 524288],
         n: 0,
         kind: [0u8; 65536],
         start: [0usize; 65536],
@@ -3691,31 +4018,31 @@ pub fn compile_stdin() {
         local_count: 0,
         used: 0,
         most_used: 0,
-        constants: [0usize; 256],
-        values: [0usize; 256],
-        constant_types: [0u32; 256],
-        constant_lengths: [0u32; 256],
+        constants: [0usize; 264],
+        values: [0usize; 264],
+        constant_types: [0u32; 264],
+        constant_lengths: [0u32; 264],
         constant_count: 0,
-        structs: [0usize; 8],
-        struct_sizes: [0u32; 8],
-        struct_copy: [false; 8],
+        structs: [0usize; 13],
+        struct_sizes: [0u32; 13],
+        struct_copy: [false; 13],
         copy_next: false,
         struct_count: 0,
-        fields: [0usize; 128],
-        owners: [0u32; 128],
-        field_types: [0u32; 128],
-        field_lengths: [0u32; 128],
-        field_offsets: [0u32; 128],
+        fields: [0usize; 144],
+        owners: [0u32; 144],
+        field_types: [0u32; 144],
+        field_lengths: [0u32; 144],
+        field_offsets: [0u32; 144],
         field_count: 0,
-        functions: [0usize; 256],
-        addresses: [0usize; 256],
-        results: [0u32; 256],
-        results_length: [0u32; 256],
-        arity: [0u32; 256],
-        first: [0usize; 256],
-        parameter_kinds: [0u32; 1024],
-        parameter_lengths: [0u32; 1024],
-        parameter_modes: [0u8; 1024],
+        functions: [0usize; 320],
+        addresses: [0usize; 320],
+        results: [0u32; 320],
+        results_length: [0u32; 320],
+        arity: [0u32; 320],
+        first: [0usize; 320],
+        parameter_kinds: [0u32; 1280],
+        parameter_lengths: [0u32; 1280],
+        parameter_modes: [0u8; 1280],
         parameter_count: 0,
         function_type_first: [0usize; 64],
         function_type_arity: [0u32; 64],
@@ -3727,15 +4054,16 @@ pub fn compile_stdin() {
         address_length: 0,
         address_mode: 0,
         negative: false,
+        expected_kind: ANY,
         module: [0u8; 65536],
         exported: [false; 65536],
         qualified: [0u8; 65536],
-        module_start: [0usize; 8],
-        module_span: [0usize; 8],
+        module_start: [0usize; 9],
+        module_span: [0usize; 9],
         module_count: 0,
-        import_start: [0usize; 64],
-        import_span: [0usize; 64],
-        import_from: [0u8; 64],
+        import_start: [0usize; 65],
+        import_span: [0usize; 65],
+        import_from: [0u8; 65],
         import_count: 0,
         result: 0,
         result_length: 0,
@@ -3748,9 +4076,9 @@ pub fn compile_stdin() {
         function_value_count: 0,
         type_kind: 0,
         type_length: 0,
-        array_elem_kinds: [0u32; 32],
-        array_elem_lengths: [0u32; 32],
-        array_counts: [0u32; 32],
+        array_elem_kinds: [0u32; 40],
+        array_elem_lengths: [0u32; 40],
+        array_counts: [0u32; 40],
         array_type_count: 0,
         value_kind: 0,
         value_length: 0,
@@ -3758,6 +4086,7 @@ pub fn compile_stdin() {
         print_bool: 0,
         print_signed: 0,
         printers: [0usize; 8],
+        printer_fractions: [false; 8],
         read: 0,
         add_stop: 0,
         sub_stop: 0,

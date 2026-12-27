@@ -11,7 +11,8 @@ pub struct i12 {
 }
 
 pub fn i12_new(value: i16) -> i12 {
-    assert!(value >= -2048 && value <= 2047);
+    assert!(value >= (0i16 - 2048i16));
+    assert!(value <= 2047i16);
     return i12 { value: value };
 }
 
@@ -99,7 +100,7 @@ fn big_compare(a: [u12; 64], b: [u12; 64]) -> i8 {
     while i > 0 {
         i -= 1;
         if u12_get(a[i]) < u12_get(b[i]) {
-            return -1;
+            return 0i8 - 1i8;
         } else if u12_get(a[i]) > u12_get(b[i]) {
             return 1;
         }
@@ -370,7 +371,7 @@ pub fn fraction_new(num: i12, den: i12) -> Fraction {
     if numerator == 0 {
         sign = 0;
     } else if (numerator < 0 && denominator > 0) || (numerator > 0 && denominator < 0) {
-        sign = -1;
+        sign = 0i8 - 1i8;
     }
     return fraction_new_at_width(sign, big_from_u16(fraction_abs_i12(numerator)), big_from_u16(fraction_abs_i12(denominator)), 12usize);
 }
@@ -424,7 +425,7 @@ pub fn fraction_from_decimal(input: &[u8; 262144], length: usize) -> Fraction {
     let mut at = 0usize;
     let mut sign = 1i8;
     if input[at] == b'-' {
-        sign = -1;
+        sign = 0i8 - 1i8;
         at += 1usize;
     } else if input[at] == b'+' {
         at += 1usize;
@@ -614,11 +615,11 @@ fn fraction_compare_positive(a_num: [u12; 64], a_den: [u12; 64], b_num: [u12; 64
             if reversed {
                 return 1;
             }
-            return -1;
+            return 0i8 - 1i8;
         }
         if right_done {
             if reversed {
-                return -1;
+                return 0i8 - 1i8;
             }
             return 1;
         }
@@ -633,7 +634,7 @@ fn fraction_compare_positive(a_num: [u12; 64], a_den: [u12; 64], b_num: [u12; 64
 
 pub fn fraction_cmp(a: Fraction, b: Fraction) -> i8 {
     if a.sign < b.sign {
-        return -1;
+        return 0i8 - 1i8;
     }
     if a.sign > b.sign {
         return 1;
@@ -730,7 +731,7 @@ fn fraction_write_magnitude(output: &mut [u8; 262144], position: &mut usize, val
     }
 }
 
-pub fn fraction_print(r: Fraction) {
+fn fraction_write(r: Fraction, newline: bool) {
     let mut output = [0u8; 262144];
     let mut position = 0usize;
     fraction_write_magnitude(&mut output, &mut position, r.num, r.sign < 0);
@@ -739,7 +740,17 @@ pub fn fraction_print(r: Fraction) {
         position += 1;
         fraction_write_magnitude(&mut output, &mut position, r.den, false);
     }
-    output[position] = b'\n';
-    position += 1;
+    if newline {
+        output[position] = b'\n';
+        position += 1;
+    }
     write_stdout(&output, position);
+}
+
+pub fn fraction_print(r: Fraction) {
+    fraction_write(r, true);
+}
+
+pub fn fraction_print_inline(r: Fraction) {
+    fraction_write(r, false);
 }
