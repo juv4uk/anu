@@ -489,67 +489,70 @@ fn self_hosted_compiler_builds_its_source() {
 #[cfg(target_os = "linux")]
 #[test]
 fn self_hosted_compiler_generations_are_byte_identical() {
+    use std::os::unix::fs::PermissionsExt;
     let directory = test_directory("self-host-parity");
     let source_path = root().join("language").join("compiler.anu");
     let mut source = fs::read(&source_path).expect("read self-hosted compiler source");
     source.extend_from_slice(b"\nmod __anu_default_fraction {\n");
     source.extend_from_slice(include_str!("../lib/fraction.anu").as_bytes());
     source.extend_from_slice(b"\n}\nuse __anu_default_fraction::Fraction;\n");
-    let generation_one = directory.join("compiler-generation-one");
+    let compiler_seed = directory.join("compiler-seed");
     let output = anu(&[
         "build",
         source_path.to_str().expect("UTF-8 compiler source path"),
-        generation_one.to_str().expect("UTF-8 compiler output path"),
+        compiler_seed.to_str().expect("UTF-8 compiler output path"),
     ]);
     assert!(
         output.status.success(),
-        "generation one failed\nstdout: {}\nstderr: {}",
+        "compiler seed build failed\nstdout: {}\nstderr: {}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    let generation_one_bytes = fs::read(&generation_one).expect("read first compiler generation");
-    assert!(generation_one_bytes.starts_with(b"\x7fELF"));
+    let seed_bytes = fs::read(&compiler_seed).expect("read compiler seed");
+    assert!(seed_bytes.starts_with(b"\x7fELF"));
 
-    let mut compiler = Command::new(&generation_one)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("start first compiler generation");
-    compiler
-        .stdin
-        .take()
-        .expect("compiler stdin is piped")
-        .write_all(&source)
-        .expect("send source to first compiler generation");
-    let generation_two = compiler
-        .wait_with_output()
-        .expect("wait for second compiler generation");
+    let bootstrap_directory = directory.join("seed-bootstrap");
+    let bootstrap = Command::new("bash")
+        .arg(root().join("scripts").join("bootstrap-self-hosted.sh"))
+        .arg(&compiler_seed)
+        .arg(&bootstrap_directory)
+        .output()
+        .expect("run Rust-free seeded bootstrap");
     assert!(
-        generation_two.status.success(),
-        "generation two failed\nstdout length: {}\nstderr: {}",
-        generation_two.stdout.len(),
-        String::from_utf8_lossy(&generation_two.stderr)
+        bootstrap.status.success(),
+        "seeded bootstrap failed\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&bootstrap.stdout),
+        String::from_utf8_lossy(&bootstrap.stderr)
     );
-    assert!(generation_two.stdout.starts_with(b"\x7fELF"));
+    let generation_one = bootstrap_directory.join("generation-one");
+    let generation_one_bytes = fs::read(&generation_one).expect("read first compiler generation");
+    let generation_two_path = bootstrap_directory.join("generation-two");
+    let generation_two_bytes =
+        fs::read(&generation_two_path).expect("read second compiler generation");
     assert_eq!(
-        generation_two.stdout,
+        generation_one_bytes, seed_bytes,
+        "seed and first native generation differ"
+    );
+    assert_eq!(
+        generation_two_bytes,
         generation_one_bytes,
         "compiler generations differ: generation one is {} bytes, generation two is {} bytes",
         generation_one_bytes.len(),
-        generation_two.stdout.len()
+        generation_two_bytes.len()
     );
-
-    let generation_two_path = directory.join("compiler-generation-two");
-    fs::write(&generation_two_path, &generation_two.stdout)
-        .expect("write second compiler generation");
-    use std::os::unix::fs::PermissionsExt;
-    let mut permissions = fs::metadata(&generation_two_path)
-        .expect("read second compiler generation metadata")
-        .permissions();
-    permissions.set_mode(0o755);
-    fs::set_permissions(&generation_two_path, permissions)
-        .expect("make second compiler generation executable");
+    let rerun = Command::new("bash")
+        .arg(root().join("scripts").join("bootstrap-self-hosted.sh"))
+        .arg(&compiler_seed)
+        .arg(&bootstrap_directory)
+        .output()
+        .expect("rerun seeded bootstrap without overwriting output");
+    assert!(!rerun.status.success());
+    assert!(String::from_utf8_lossy(&rerun.stderr).contains("output directory already exists"));
+    assert_eq!(
+        fs::read(&generation_two_path).expect("re-read second compiler generation"),
+        generation_two_bytes,
+        "rejected bootstrap rerun changed the existing compiler"
+    );
 
     let mut compiler = Command::new(&generation_two_path)
         .stdin(Stdio::piped())
@@ -575,9 +578,9 @@ fn self_hosted_compiler_generations_are_byte_identical() {
     assert!(generation_three.stdout.starts_with(b"\x7fELF"));
     assert_eq!(
         generation_three.stdout,
-        generation_two.stdout,
+        generation_two_bytes,
         "compiler generations differ: generation two is {} bytes, generation three is {} bytes",
-        generation_two.stdout.len(),
+        generation_two_bytes.len(),
         generation_three.stdout.len()
     );
 

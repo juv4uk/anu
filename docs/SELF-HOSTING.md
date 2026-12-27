@@ -31,6 +31,23 @@ Rust-compiled compiler fallback because the Anu compiler currently emits Linux x
 ELF executables. This is a verified self-hosted compiler build, not a fully Rust-free
 toolchain or a proof of compiler correctness.
 
+## Rust-free seeded rebuild
+
+On Linux x86-64, an existing standalone Anu compiler can rebuild the compiler without
+invoking Cargo or Rust:
+
+```sh
+anu build language/compiler.anu target/anu-seed
+bash scripts/bootstrap-self-hosted.sh target/anu-seed target/anu-bootstrap
+```
+
+The output directory must not already exist. The script appends the same default
+fraction module as the standard CLI, builds two native generations from the seed, checks
+their ELF headers, and requires byte-for-byte equality. `generation-two` is the resulting
+standalone compiler. After the seed exists, this rebuild uses the Anu executable and
+standard Linux shell utilities only; the seed command above still requires an existing
+CLI build.
+
 Run the current Rust checks from the repository root with:
 
 ```powershell
@@ -38,10 +55,11 @@ cargo test
 ```
 
 On native Linux x86-64, `cargo test` also exercises the embedded self-hosted compiler
-through the CLI. The integration suite checks byte-for-byte parity across three
-additional native compiler generations, then checks that the last generation compiles
-and runs control-flow and array examples. Other platforms check that the compiler
-source builds into a Linux ELF executable, which they cannot run locally. These checks
-cover reproducibility and representative execution paths, not full compiler
-correctness. The former Python differential tests and proof tools have been removed.
+through the CLI. The integration suite runs the seeded, Rust-free bootstrap script,
+checks byte-for-byte parity across additional native compiler generations, then checks
+that the last generation compiles and runs control-flow and array examples. Other
+platforms check that the compiler source builds into a Linux ELF executable, which they
+cannot run locally. These checks cover reproducibility and representative execution
+paths, not full compiler correctness. The former Python differential tests and proof
+tools have been removed.
 See [Anu guarantees](GUARANTEES.md).
