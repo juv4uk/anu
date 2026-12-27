@@ -340,15 +340,25 @@ pub mod cli_system {
             eprintln!("ANU_COMPILE_MEMORY_LIMIT_BYTES is supported only on native Linux x86-64");
             return None;
         }
-        let Ok(path) = std::str::from_utf8(&source_path[..source_length]) else {
-            eprintln!("source path is not valid UTF-8");
-            return None;
-        };
-        let source = match fs::File::open(path).and_then(read_limited_source) {
-            Ok(source) => source,
-            Err(error) => {
-                eprintln!("cannot read {path}: {error}");
+        let source = if &source_path[..source_length] == b"-" {
+            match read_limited_source(io::stdin().lock()) {
+                Ok(source) => source,
+                Err(error) => {
+                    eprintln!("cannot read stdin: {error}");
+                    return None;
+                }
+            }
+        } else {
+            let Ok(path) = std::str::from_utf8(&source_path[..source_length]) else {
+                eprintln!("source path is not valid UTF-8");
                 return None;
+            };
+            match fs::File::open(path).and_then(read_limited_source) {
+                Ok(source) => source,
+                Err(error) => {
+                    eprintln!("cannot read {path}: {error}");
+                    return None;
+                }
             }
         };
         if !super::cli_source_is_supported(source.len()) {

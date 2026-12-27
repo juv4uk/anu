@@ -19,6 +19,27 @@ cargo run -- run tests/core/03-control.anu
 The checked example prints `120 5`. Read its source before writing a new program.
 Keep Anu source files named with the `.anu` extension.
 
+For a one-off program, pass `-` as the source and pipe the program through stdin:
+
+```sh
+cargo run -- check - <<'EOF'
+fn main() {
+    let value = 0.1 + 0.2;
+    println!("{}", value);
+}
+EOF
+cargo run -- run - <<'EOF'
+fn main() {
+    let value = 0.1 + 0.2;
+    println!("{}", value);
+}
+EOF
+```
+
+The first command prints `ok`; the second prints `3/10`. `run -` consumes stdin as
+source, so the generated program receives end-of-file on stdin. Use a `.anu` file
+when the program itself needs stdin or when you want to keep the source.
+
 ## Rules to remember
 
 - Start with `fn main() { ... }`. Statements end with `;`.
@@ -36,10 +57,12 @@ Keep Anu source files named with the `.anu` extension.
 ## Work loop
 
 1. Read the relevant section of the language reference and one nearby passing test.
-2. Write the smallest complete `.ану` program that meets the task.
-3. Run `cargo run -- check path/to/program.ану` before relying on the result.
-4. Run `cargo run -- run path/to/program.ану` and compare its output with an
-   independently stated expected result.
+2. Write the smallest complete `.anu` program that meets the task; use stdin with
+   `-` for a disposable one-off program.
+3. Run `cargo run -- check path/to/program.anu` or `cargo run -- check -` before
+   relying on the result.
+4. Run `cargo run -- run path/to/program.anu` or `cargo run -- run -` and compare
+   its output with an independently stated expected result.
 5. If a form is rejected, use the diagnostic and grammar to find a supported form;
    do not infer support from Rust or from the specification alone.
 

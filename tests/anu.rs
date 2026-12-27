@@ -1,10 +1,7 @@
 use std::fs;
-#[cfg(target_os = "linux")]
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::Command;
-#[cfg(target_os = "linux")]
-use std::process::Stdio;
+use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 fn root() -> PathBuf {
@@ -185,6 +182,24 @@ fn anu(args: &[&str]) -> std::process::Output {
         .expect("start Rust Anu executable")
 }
 
+fn anu_with_stdin(args: &[&str], input: &[u8]) -> std::process::Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_anu"))
+        .args(args)
+        .current_dir(root())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("start Rust Anu executable with stdin");
+    child
+        .stdin
+        .take()
+        .expect("Anu stdin is piped")
+        .write_all(input)
+        .expect("write Anu source to stdin");
+    child.wait_with_output().expect("wait for Anu executable")
+}
+
 fn compiler_backend() -> &'static str {
     if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
         "Anu self-hosted compiler"
@@ -300,8 +315,10 @@ fn help_is_available_without_python() {
     let output = anu(&["help"]);
     assert!(output.status.success());
     let text = String::from_utf8_lossy(&output.stdout);
-    assert!(text.contains("anu check <source.anu>"));
-    assert!(text.contains("anu build <source.anu> <output>"));
+    assert!(text.contains("anu check <source.anu|->"));
+    assert!(text.contains("anu build <source.anu|-> <output>"));
+    assert!(text.contains("anu run <source.anu|->"));
+    assert!(text.contains("Use - as the source path to read Anu code from stdin."));
     assert!(text.contains("Language at a glance:"));
     assert!(text.contains("Unsuffixed numbers are exact rationals: 0.1 + 0.2 = 3/10."));
     assert!(text.contains("Use an explicit type such as u32 for fixed-width integer behavior."));
@@ -385,6 +402,39 @@ fn check_accepts_a_supported_integer_program() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "ok");
+}
+
+#[test]
+fn check_accepts_source_from_stdin() {
+    let output = anu_with_stdin(
+        &["check", "-"],
+        b"fn main() { let value = 1 + 2; println!(\"{}\", value); }\n",
+    );
+    assert!(
+        output.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "ok\n");
+    assert!(output.stderr.is_empty());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn run_executes_source_from_stdin() {
+    let output = anu_with_stdin(
+        &["run", "-"],
+        b"fn main() { let value = 0.1 + 0.2; println!(\"{}\", value); }\n",
+    );
+    assert!(
+        output.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "3/10\n");
+    assert!(output.stderr.is_empty());
 }
 
 #[test]
@@ -477,6 +527,25 @@ fn build_emits_a_linux_executable() {
         );
     }
     fs::remove_dir_all(directory).expect("remove test output directory");
+}
+
+#[test]
+fn build_accepts_source_from_stdin() {
+    let directory = test_directory("build-stdin");
+    let executable = directory.join("program");
+    let output = anu_with_stdin(
+        &["build", "-", executable.to_str().expect("UTF-8 test path")],
+        b"fn main() {}\n",
+    );
+    assert!(
+        output.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let bytes = fs::read(&executable).expect("read compiled stdin executable");
+    assert!(bytes.starts_with(b"\x7fELF"));
+    fs::remove_dir_all(directory).expect("remove stdin build directory");
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]

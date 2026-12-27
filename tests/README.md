@@ -4,6 +4,11 @@
 
 This directory holds Anu's language test material.
 
+The CLI accepts `-` instead of a source path for `check`, `build`, and `run`, reading
+the source from stdin. `run -` consumes stdin as source, so the generated program sees
+end-of-file on stdin. Integration tests cover `check -` and `build -` on all hosts and
+`run -` on Linux.
+
 - `anu.rs` is Cargo's standard Rust integration-test entry point. It exercises the CLI and self-hosted compiler directly, including `check`, `build`, and `run` behavior. On Linux x86-64, it runs recursion under a 256 KiB stack limit and under `ANU_RUN_STACK_LIMIT_BYTES=65536`, checking failure without requiring a particular OS signal or diagnostic; a simple program must succeed with an 8 MiB configured stack. Memory-limit regressions verify that a small rational program succeeds with `ANU_RUN_MEMORY_LIMIT_BYTES=16777216`, that 200,000 exact additions of `0.1` produce `200001/10` under a 256 KiB runtime data limit, and that a 1-byte limit denies heap growth with exit status 101; they also verify that `ANU_COMPILE_MEMORY_LIMIT_BYTES=268435456` permits compilation and that zero or 1 byte is rejected. Timeout regressions verify that `ANU_COMPILE_TIMEOUT_MS` allows a quick compile and stops the self-hosted compiler, while `ANU_RUN_TIMEOUT_MS` allows a quick program and stops an infinite loop with status 124; both require stable diagnostics and use an outer watchdog.
 - `rattle_comparison.rs` runs the shared corpus through the checked-in Anu seed, self-hosted generations 1–4, `rustc`, and pinned Rattle on Linux x86-64. It checks generated arithmetic and evaluator programs, then runs `generators/grammar_mutation.anu`: eight valid templates and eight one-token mutations. The harness checks generator reproducibility, acceptance or rejection, and the reported source line across the seed and generations 1–4. This is a bounded template corpus, not unrestricted fuzzing or comparison with an independent reference parser. Configure the pinned Rattle compiler and library through `RATTLE_COMPILER` and `RATTLE_LIBRARY`; CI supplies them. Other platforms do not run the Linux ELF comparison.
 - `core/` contains the supported-core examples, error cases, and deliberately forbidden-language fixtures.
