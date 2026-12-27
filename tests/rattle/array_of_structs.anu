@@ -1,0 +1,12 @@
+#[derive(Clone, Copy)]
+struct Cell {
+    value: u32,
+}
+
+fn main() {
+    let mut cells: [Cell; 2] = [Cell { value: 0 }; 2];
+    cells[0].value = 4;
+    cells[1].value = 9;
+    cells[1].value += cells[0].value;
+    println!("{} {}", cells[1].value, cells[0].value);
+}

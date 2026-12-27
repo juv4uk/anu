@@ -26,6 +26,10 @@ const PROGRAMS: &[(&str, &str)] = &[
     ("structs", include_str!("rattle/structs.anu")),
     ("power_of_two", include_str!("rattle/power_of_two.anu")),
     ("nested_loop", include_str!("rattle/nested_loop.anu")),
+    (
+        "array_of_structs",
+        include_str!("rattle/array_of_structs.anu"),
+    ),
 ];
 
 #[cfg(target_os = "linux")]
