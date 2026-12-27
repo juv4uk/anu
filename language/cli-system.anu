@@ -28,6 +28,7 @@ pub mod cli_system {
     }
 
     const LINUX_RLIMIT_DATA: i32 = 2;
+    const LINUX_RLIMIT_STACK: i32 = 3;
 
     #[cfg(anu_native_selfhosted)]
     const LINUX_RLIMIT_AS: i32 = 9;
@@ -91,6 +92,18 @@ pub mod cli_system {
 
     fn configured_run_memory_limit() -> Result<Option<u64>, ()> {
         configured_memory_limit("ANU_RUN_MEMORY_LIMIT_BYTES")
+    }
+
+    pub fn parse_run_stack_limit(value: Option<&str>) -> Result<Option<u64>, ()> {
+        parse_memory_limit(value)
+    }
+
+    fn configured_run_stack_limit() -> Result<Option<u64>, ()> {
+        match std::env::var("ANU_RUN_STACK_LIMIT_BYTES") {
+            Ok(value) => parse_run_stack_limit(Some(&value)),
+            Err(std::env::VarError::NotPresent) => parse_run_stack_limit(None),
+            Err(std::env::VarError::NotUnicode(_)) => Err(()),
+        }
     }
 
     fn configured_compile_memory_limit() -> Result<Option<u64>, ()> {
@@ -434,12 +447,23 @@ pub mod cli_system {
                 return -1;
             }
         };
+        let stack_limit = match configured_run_stack_limit() {
+            Ok(stack_limit) => stack_limit,
+            Err(()) => {
+                eprintln!("ANU_RUN_STACK_LIMIT_BYTES must be a positive integer number of bytes");
+                return -1;
+            }
+        };
         if timeout.is_some() && !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
             eprintln!("ANU_RUN_TIMEOUT_MS is supported only on native Linux x86-64");
             return -1;
         }
         if memory_limit.is_some() && !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
             eprintln!("ANU_RUN_MEMORY_LIMIT_BYTES is supported only on native Linux x86-64");
+            return -1;
+        }
+        if stack_limit.is_some() && !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+            eprintln!("ANU_RUN_STACK_LIMIT_BYTES is supported only on native Linux x86-64");
             return -1;
         }
         let executable = match temporary_executable() {
@@ -457,11 +481,14 @@ pub mod cli_system {
 
         let result: io::Result<ChildOutcome> = if cfg!(target_os = "linux") {
             match timeout {
-                Some(timeout) => run_with_timeout(&executable, timeout, memory_limit),
+                Some(timeout) => run_with_timeout(&executable, timeout, memory_limit, stack_limit),
                 None => {
                     let mut command = Command::new(&executable);
                     if let Some(limit) = memory_limit {
                         apply_data_limit(&mut command, limit);
+                    }
+                    if let Some(limit) = stack_limit {
+                        apply_stack_limit(&mut command, limit);
                     }
                     command.status().map(ChildOutcome::Exited)
                 }
@@ -497,10 +524,14 @@ pub mod cli_system {
         executable: &Path,
         timeout: Duration,
         memory_limit: Option<u64>,
+        stack_limit: Option<u64>,
     ) -> io::Result<ChildOutcome> {
         let mut command = Command::new(executable);
         if let Some(limit) = memory_limit {
             apply_data_limit(&mut command, limit);
+        }
+        if let Some(limit) = stack_limit {
+            apply_stack_limit(&mut command, limit);
         }
         let child = command.spawn()?;
         wait_child_with_timeout(child, timeout)
@@ -508,6 +539,10 @@ pub mod cli_system {
 
     fn apply_data_limit(command: &mut Command, bytes: u64) {
         apply_resource_limit(command, LINUX_RLIMIT_DATA, bytes);
+    }
+
+    fn apply_stack_limit(command: &mut Command, bytes: u64) {
+        apply_resource_limit(command, LINUX_RLIMIT_STACK, bytes);
     }
 
     #[cfg(anu_native_selfhosted)]

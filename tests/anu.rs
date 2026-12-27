@@ -306,6 +306,7 @@ fn help_is_available_without_python() {
     assert!(text.contains("ANU_COMPILE_MEMORY_LIMIT_BYTES=<positive bytes>"));
     assert!(text.contains("ANU_RUN_TIMEOUT_MS=<positive milliseconds>"));
     assert!(text.contains("ANU_RUN_MEMORY_LIMIT_BYTES=<positive bytes>"));
+    assert!(text.contains("ANU_RUN_STACK_LIMIT_BYTES=<positive bytes>"));
     assert!(text.contains("Warning: anu run executes generated native code with the caller's operating-system permissions."));
     assert!(text.contains("It does not sandbox programs or isolate resources."));
     assert!(text.contains("Do not treat untrusted programs as isolated."));
@@ -514,6 +515,70 @@ fn recursion_with_a_bounded_linux_stack_does_not_succeed() {
         String::from_utf8_lossy(&output.stderr)
     );
     fs::remove_dir_all(directory).expect("remove stack exhaustion directory");
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn configured_run_stack_limit_bounds_the_child_stack() {
+    let directory = test_directory("run-stack-limit");
+    let quick_source = directory.join("quick.anu");
+    let recursive_source = directory.join("recursive.anu");
+    fs::write(&quick_source, "fn main() { println!(\"stack-ok\"); }\n")
+        .expect("write quick stack-limit fixture");
+    fs::write(
+        &recursive_source,
+        "fn recurse() { recurse(); }\nfn main() { recurse(); }\n",
+    )
+    .expect("write recursive stack-limit fixture");
+
+    let invalid = Command::new(env!("CARGO_BIN_EXE_anu"))
+        .arg("run")
+        .arg(&quick_source)
+        .env("ANU_RUN_STACK_LIMIT_BYTES", "0")
+        .current_dir(root())
+        .output()
+        .expect("reject a zero run-stack limit");
+    assert_eq!(invalid.status.code(), Some(1));
+    assert!(invalid.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8_lossy(&invalid.stderr),
+        "ANU_RUN_STACK_LIMIT_BYTES must be a positive integer number of bytes\n"
+    );
+
+    let quick = Command::new(env!("CARGO_BIN_EXE_anu"))
+        .arg("run")
+        .arg(&quick_source)
+        .env("ANU_RUN_STACK_LIMIT_BYTES", "8388608")
+        .env("ANU_RUN_MEMORY_LIMIT_BYTES", "16777216")
+        .current_dir(root())
+        .output()
+        .expect("run a quick program with a bounded stack");
+    assert!(
+        quick.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&quick.stdout),
+        String::from_utf8_lossy(&quick.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&quick.stdout), "stack-ok\n");
+    assert!(quick.stderr.is_empty());
+
+    let recursive = Command::new(env!("CARGO_BIN_EXE_anu"))
+        .arg("run")
+        .arg(&recursive_source)
+        .env("ANU_RUN_STACK_LIMIT_BYTES", "65536")
+        .env("ANU_RUN_TIMEOUT_MS", "5000")
+        .current_dir(root())
+        .output()
+        .expect("run recursive program with a small stack and watchdog");
+    assert_eq!(
+        recursive.status.code(),
+        Some(1),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&recursive.stdout),
+        String::from_utf8_lossy(&recursive.stderr)
+    );
+    assert!(recursive.stdout.is_empty());
+    fs::remove_dir_all(directory).expect("remove run-stack-limit directory");
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
