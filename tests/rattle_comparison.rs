@@ -36,6 +36,10 @@ const PROGRAMS: &[(&str, &str)] = &[
         "recursive_function",
         include_str!("rattle/recursive_function.anu"),
     ),
+    (
+        "avx2_fill",
+        include_str!(concat!("self-hosting/avx2-fill", ".", "anu")),
+    ),
 ];
 
 #[cfg(target_os = "linux")]
@@ -284,7 +288,7 @@ fn self_hosted_compilers(directory: &Path) -> Vec<(String, PathBuf)> {
     let mut previous = compilers[0].1.clone();
     let mut first_generation = None;
 
-    for generation in 1..=4 {
+    for generation in 1..=6 {
         let name = format!("generation-{generation}");
         let executable = directory.join(&name);
         compile_anu(
@@ -311,22 +315,22 @@ fn self_hosted_compilers(directory: &Path) -> Vec<(String, PathBuf)> {
 
 #[test]
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-fn cargo_cli_embeds_the_fourth_self_hosted_generation() {
+fn cargo_cli_embeds_the_sixth_self_hosted_generation() {
     let directory = temporary_directory("cargo-self-hosted-generation");
     let compilers = self_hosted_compilers(&directory);
     assert_eq!(
         option_env!("ANU_SELF_HOSTED_GENERATION"),
-        Some("4"),
-        "native Cargo build must verify four self-hosted compiler generations"
+        Some("6"),
+        "native Cargo build must verify six self-hosted compiler generations"
     );
     let embedded = fs::read(env!("ANU_SELF_HOSTED_COMPILER"))
         .expect("read compiler embedded by the native Cargo build");
-    let fourth_generation = fs::read(&compilers.last().expect("fourth generation").1)
-        .expect("read fourth self-hosted compiler generation");
+    let sixth_generation = fs::read(&compilers.last().expect("sixth generation").1)
+        .expect("read sixth self-hosted compiler generation");
 
     assert_eq!(
-        embedded, fourth_generation,
-        "native Cargo CLI must embed the fourth self-hosted compiler generation"
+        embedded, sixth_generation,
+        "native Cargo CLI must embed the sixth self-hosted compiler generation"
     );
 
     fs::remove_dir_all(directory).expect("remove Cargo self-hosting test directory");

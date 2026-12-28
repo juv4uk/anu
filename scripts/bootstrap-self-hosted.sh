@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [ "$#" -ne 1 ]; then
-  printf 'Usage: %s <new-output-directory>\n' "$0" >&2
+if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
+  printf 'Usage: %s <new-output-directory> [seed-compiler]\n' "$0" >&2
   exit 2
 fi
 
@@ -12,7 +12,16 @@ case "$(uname -s):$(uname -m)" in
 esac
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-SEED=$ROOT/generated/anu-seed-linux-x86_64
+USE_REPO_SEED=1
+if [ "$#" -eq 2 ]; then
+  USE_REPO_SEED=0
+  case "$2" in
+    /*) SEED=$2 ;;
+    *) SEED=$ROOT/$2 ;;
+  esac
+else
+  SEED=$ROOT/generated/anu-seed-linux-x86_64
+fi
 if [ ! -f "$SEED" ] || [ ! -x "$SEED" ]; then
   printf 'repository compiler seed is missing or not executable: %s\n' "$SEED" >&2
   exit 2
@@ -56,7 +65,7 @@ compile_generation() {
 }
 
 compile_generation "$SEED" "$OUTPUT_DIR/generation-one" 'generation one'
-if ! cmp -s "$SEED" "$OUTPUT_DIR/generation-one"; then
+if [ "$USE_REPO_SEED" -eq 1 ] && ! cmp -s "$SEED" "$OUTPUT_DIR/generation-one"; then
   printf 'checked-in compiler seed differs from generation one\n' >&2
   exit 1
 fi
@@ -64,10 +73,12 @@ compile_generation "$OUTPUT_DIR/generation-one" "$OUTPUT_DIR/generation-two" 'ge
 compile_generation "$OUTPUT_DIR/generation-two" "$OUTPUT_DIR/generation-three" 'generation three'
 compile_generation "$OUTPUT_DIR/generation-three" "$OUTPUT_DIR/generation-four" 'generation four'
 compile_generation "$OUTPUT_DIR/generation-four" "$OUTPUT_DIR/generation-five" 'generation five'
+compile_generation "$OUTPUT_DIR/generation-five" "$OUTPUT_DIR/generation-six" 'generation six'
 if ! cmp -s "$OUTPUT_DIR/generation-one" "$OUTPUT_DIR/generation-two" \
   || ! cmp -s "$OUTPUT_DIR/generation-two" "$OUTPUT_DIR/generation-three" \
   || ! cmp -s "$OUTPUT_DIR/generation-three" "$OUTPUT_DIR/generation-four" \
-  || ! cmp -s "$OUTPUT_DIR/generation-four" "$OUTPUT_DIR/generation-five"; then
+  || ! cmp -s "$OUTPUT_DIR/generation-four" "$OUTPUT_DIR/generation-five" \
+  || ! cmp -s "$OUTPUT_DIR/generation-five" "$OUTPUT_DIR/generation-six"; then
   printf 'self-hosted compiler generations differ\n' >&2
   exit 1
 fi
@@ -80,8 +91,8 @@ run_smoke() {
   local output=$OUTPUT_DIR/$name.output
   local expected=$OUTPUT_DIR/$name.expected
 
-  if ! "$OUTPUT_DIR/generation-five" < "$source" > "$binary"; then
-    printf 'generation five failed to compile the %s smoke program\n' "$name" >&2
+  if ! "$OUTPUT_DIR/generation-six" < "$source" > "$binary"; then
+    printf 'generation six failed to compile the %s smoke program\n' "$name" >&2
     exit 1
   fi
   if ! is_elf "$binary"; then
@@ -96,10 +107,29 @@ run_smoke() {
   printf '%s' "$expected_output" > "$expected"
   if ! cmp -s "$expected" "$output"; then
     printf 'self-hosted %s smoke program returned unexpected output\n' "$name" >&2
+    printf 'expected bytes:' >&2
+    printf '%s' "$expected_output" | od -An -tx1 >&2
+    printf 'actual bytes:' >&2
+    od -An -tx1 "$output" >&2
     exit 1
+  fi
+  if [ "$name" = avx2-fill ] && command -v qemu-x86_64 >/dev/null 2>&1; then
+    local scalar_output=$OUTPUT_DIR/$name.scalar.output
+    if ! qemu-x86_64 -cpu qemu64,-avx,-avx2,-xsave "$binary" > "$scalar_output"; then
+      printf 'self-hosted %s scalar-fallback smoke program failed to run\n' "$name" >&2
+      exit 1
+    fi
+    if ! cmp -s "$expected" "$scalar_output"; then
+      printf 'self-hosted %s scalar fallback returned unexpected output\n' "$name" >&2
+      exit 1
+    fi
+    rm -- "$scalar_output"
+    printf '%s scalar fallback output verified\n' "$name"
   fi
 }
 
+run_smoke signed-division "$ROOT/tests/rattle/division_remainder.anu" $'-3\n-2\n'
+run_smoke avx2-fill "$ROOT/tests/self-hosting/avx2-fill.anu" $'12345 12345 12345 12345 12345\n'
 run_smoke control "$ROOT/tests/core/03-control.anu" $'120 5\n'
 printf 'self-hosted program output: 120 5\n'
 
@@ -114,5 +144,5 @@ run_smoke rational "$RATIONAL_SOURCE" $'3/10 1/2\n18446744073709551616\n'
 printf 'self-hosted rational program output verified\n'
 
 printf 'Verified self-hosted compiler generations: %s\n' "$OUTPUT_DIR"
-printf 'generation-five SHA-256: '
-sha256sum "$OUTPUT_DIR/generation-five"
+printf 'generation-six SHA-256: '
+sha256sum "$OUTPUT_DIR/generation-six"

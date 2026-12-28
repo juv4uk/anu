@@ -22,6 +22,7 @@ fn main() {
     let generated = format!("{source}\npub mod cli {{\n{cli}\n{cli_system}\n}}\n{system_rust}");
     fs::write(out, generated).expect("compiler.rs");
 
+    println!("cargo:rerun-if-changed=tests/self-hosting");
     println!("cargo:rustc-check-cfg=cfg(anu_native_selfhosted)");
     if is_native_linux_x86_64() {
         let self_hosted = build_self_hosted_compiler(&source, &out_dir);
@@ -29,7 +30,7 @@ fn main() {
             "cargo:rustc-env=ANU_SELF_HOSTED_COMPILER={}",
             self_hosted.display()
         );
-        println!("cargo:rustc-env=ANU_SELF_HOSTED_GENERATION=4");
+        println!("cargo:rustc-env=ANU_SELF_HOSTED_GENERATION=6");
         println!("cargo:rustc-cfg=anu_native_selfhosted");
     }
 
@@ -121,35 +122,56 @@ fn build_self_hosted_compiler(source: &str, out_dir: &Path) -> PathBuf {
 
     let generation_four_path = out_dir.join("anu-generation-four");
     write_executable(&generation_four_path, &generation_four);
+    println!(
+        "cargo:rustc-env=ANU_BENCH_STAGE4_COMPILER={}",
+        generation_four_path.display()
+    );
     let generation_five = compile_generation(&generation_four_path, source.as_bytes(), "stage 5");
     assert_eq!(
         generation_four, generation_five,
         "Anu self-hosting failed: stage 4 and stage 5 outputs differ"
     );
+    let generation_five_path = out_dir.join("anu-generation-five");
+    write_executable(&generation_five_path, &generation_five);
+    println!(
+        "cargo:rustc-env=ANU_BENCH_STAGE5_COMPILER={}",
+        generation_five_path.display()
+    );
+    let generation_six = compile_generation(&generation_five_path, source.as_bytes(), "stage 6");
+    assert_eq!(
+        generation_five, generation_six,
+        "Anu self-hosting failed: stage 5 and stage 6 outputs differ"
+    );
+    let generation_six_path = out_dir.join("anu-generation-six");
+    write_executable(&generation_six_path, &generation_six);
+    println!(
+        "cargo:rustc-env=ANU_BENCH_STAGE6_COMPILER={}",
+        generation_six_path.display()
+    );
 
     let self_hosted = out_dir.join("anu-self-hosted");
-    write_executable(&self_hosted, &generation_four);
+    write_executable(&self_hosted, &generation_six);
     let smoke_source = fs::read("tests/core/03-control.anu").expect("tests/core/03-control.anu");
     let smoke_program =
-        compile_generation(&self_hosted, &smoke_source, "generation 4 smoke program");
+        compile_generation(&self_hosted, &smoke_source, "generation 6 smoke program");
     let smoke_executable = out_dir.join("anu-self-hosted-smoke");
     write_executable(&smoke_executable, &smoke_program);
     let smoke_output = Command::new(&smoke_executable)
         .output()
-        .expect("run generation 4 smoke program");
+        .expect("run generation 6 smoke program");
     assert!(
         smoke_output.status.success(),
-        "Anu self-hosting failed: generation 4 smoke program exited unsuccessfully:\n{}",
+        "Anu self-hosting failed: generation 6 smoke program exited unsuccessfully:\n{}",
         String::from_utf8_lossy(&smoke_output.stderr)
     );
     assert!(
         smoke_output.stderr.is_empty(),
-        "Anu self-hosting failed: generation 4 smoke program wrote to stderr:\n{}",
+        "Anu self-hosting failed: generation 6 smoke program wrote to stderr:\n{}",
         String::from_utf8_lossy(&smoke_output.stderr)
     );
     assert_eq!(
         smoke_output.stdout, b"120 5\n",
-        "Anu self-hosting failed: generation 4 smoke program returned unexpected output"
+        "Anu self-hosting failed: generation 6 smoke program returned unexpected output"
     );
     fs::remove_file(smoke_executable).expect("remove self-hosted smoke executable");
 
@@ -159,32 +181,52 @@ fn build_self_hosted_compiler(source: &str, out_dir: &Path) -> PathBuf {
     let rational_program = compile_generation(
         &self_hosted,
         rational_source.as_bytes(),
-        "generation 4 rational smoke program",
+        "generation 6 rational smoke program",
     );
     let rational_executable = out_dir.join("anu-self-hosted-rational-smoke");
     write_executable(&rational_executable, &rational_program);
     let rational_output = Command::new(&rational_executable)
         .output()
-        .expect("run generation 4 rational smoke program");
+        .expect("run generation 6 rational smoke program");
     assert!(
         rational_output.status.success(),
-        "Anu self-hosting failed: generation 4 rational smoke program exited unsuccessfully:\n{}",
+        "Anu self-hosting failed: generation 6 rational smoke program exited unsuccessfully:\n{}",
         String::from_utf8_lossy(&rational_output.stderr)
     );
     assert!(
         rational_output.stderr.is_empty(),
-        "Anu self-hosting failed: generation 4 rational smoke program wrote to stderr:\n{}",
+        "Anu self-hosting failed: generation 6 rational smoke program wrote to stderr:\n{}",
         String::from_utf8_lossy(&rational_output.stderr)
     );
     assert_eq!(
         rational_output.stdout, b"3/10 1/2\n18446744073709551616\n",
-        "Anu self-hosting failed: generation 4 rational smoke program returned unexpected output"
+        "Anu self-hosting failed: generation 6 rational smoke program returned unexpected output"
     );
     fs::remove_file(rational_executable).expect("remove self-hosted rational smoke executable");
-    println!(
-        "cargo:rustc-env=ANU_BENCH_STAGE4_COMPILER={}",
-        self_hosted.display()
+    let avx_fixture = format!("tests/self-hosting/avx2-fill.{}", "anu");
+    let avx_source = fs::read(avx_fixture).expect("read AVX2 fill smoke fixture");
+    let avx_program =
+        compile_generation(&self_hosted, &avx_source, "generation 6 AVX2 smoke program");
+    let avx_executable = out_dir.join("anu-self-hosted-avx2-smoke");
+    write_executable(&avx_executable, &avx_program);
+    let avx_output = Command::new(&avx_executable)
+        .output()
+        .expect("run generation 6 AVX2 smoke program");
+    assert!(
+        avx_output.status.success(),
+        "Anu self-hosting failed: generation 6 AVX2 smoke program exited unsuccessfully:\n{}",
+        String::from_utf8_lossy(&avx_output.stderr)
     );
+    assert!(
+        avx_output.stderr.is_empty(),
+        "Anu self-hosting failed: generation 6 AVX2 smoke program wrote to stderr:\n{}",
+        String::from_utf8_lossy(&avx_output.stderr)
+    );
+    assert_eq!(
+        avx_output.stdout, b"12345 12345 12345 12345 12345\n",
+        "Anu self-hosting failed: generation 6 AVX2 smoke program returned unexpected output"
+    );
+    fs::remove_file(avx_executable).expect("remove self-hosted AVX2 smoke executable");
     self_hosted
 }
 

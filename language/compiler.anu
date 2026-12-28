@@ -1560,6 +1560,81 @@ fn place(c: &mut C, k: usize) {
 
 // Copy the stack value (nothing else is below it) to each of length elements at the address on top.
 fn fill(c: &mut C, kind: u32, length: u32) {
+    if kind == I32 && length >= 8 {
+        // Require CPUID leaf 7, OSXSAVE, AVX, XCR0 XMM/YMM state, and AVX2.
+        set_eax(c, 0);
+        put2(c, b'\x31', b'\xC9');
+        put2(c, b'\x0F', b'\xA2');
+        put3(c, b'\x83', b'\xF8', b'\x07');
+        put2(c, b'\x0F', b'\x82');
+        let scalar0 = hole(c);
+
+        set_eax(c, 1);
+        put2(c, b'\x31', b'\xC9');
+        put2(c, b'\x0F', b'\xA2');
+        put2(c, b'\xF7', b'\xC1');
+        put_number(c, 134217728, 4);
+        put2(c, b'\x0F', b'\x84');
+        let scalar1 = hole(c);
+        put2(c, b'\xF7', b'\xC1');
+        put_number(c, 268435456, 4);
+        put2(c, b'\x0F', b'\x84');
+        let scalar2 = hole(c);
+
+        put2(c, b'\x31', b'\xC9');
+        put3(c, b'\x0F', b'\x01', b'\xD0');
+        put3(c, b'\x83', b'\xE0', b'\x07');
+        put3(c, b'\x83', b'\xF8', b'\x07');
+        put2(c, b'\x0F', b'\x85');
+        let scalar3 = hole(c);
+
+        set_eax(c, 7);
+        put2(c, b'\x31', b'\xC9');
+        put2(c, b'\x0F', b'\xA2');
+        put2(c, b'\xF7', b'\xC3');
+        put_number(c, 32, 4);
+        put2(c, b'\x0F', b'\x84');
+        let scalar4 = hole(c);
+
+        put2(c, b'\x5F', b'\x58');
+        put4(c, b'\xC5', b'\xF9', b'\x6E', b'\xC0');
+        put2(c, b'\xC4', b'\xE2');
+        put3(c, b'\x7D', b'\x58', b'\xC0');
+        put(c, b'\xB9');
+        put_number(c, length / 8, 4);
+        let vector_loop = c.length;
+        put4(c, b'\xC5', b'\xFE', b'\x7F', b'\x87');
+        put_number(c, 0, 4);
+        put4(c, b'\x48', b'\x83', b'\xC7', b'\x20');
+        put2(c, b'\xFF', b'\xC9');
+        put2(c, b'\x0F', b'\x85');
+        let repeat = hole(c);
+        patch(c, repeat, vector_loop);
+
+        let tail = length % 8;
+        let mut i = 0u32;
+        while i < tail {
+            put2(c, b'\x89', b'\x07');
+            put4(c, b'\x48', b'\x83', b'\xC7', b'\x04');
+            i += 1;
+        }
+        put3(c, b'\xC5', b'\xF8', b'\x77');
+        put(c, b'\xE9');
+        let done = hole(c);
+
+        let scalar_at = c.length;
+        patch(c, scalar0, scalar_at);
+        patch(c, scalar1, scalar_at);
+        patch(c, scalar2, scalar_at);
+        patch(c, scalar3, scalar_at);
+        patch(c, scalar4, scalar_at);
+        put2(c, b'\x5F', b'\x58');
+        put(c, b'\xB9');
+        put_number(c, length, 4);
+        put2(c, b'\xF3', b'\xAB');
+        here(c, done);
+        return;
+    }
     if kind >= ARRAY || is_struct_kind(c, kind) {
         // Copy an array or Copy struct value `length` times.
         put2(c, b'\x5F', b'\x5E'); // pop rdi; pop rsi

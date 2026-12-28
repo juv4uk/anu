@@ -39,7 +39,7 @@ The host is where the `anu` CLI runs. The generated program target is Linux x86-
 
 | Host | `check` | `build` | `run` | Backend and prerequisites |
 |---|---|---|---|---|
-| Native Linux x86-64 | Covered by Linux CI tests. | Covered by Linux CI; emits a Linux x86-64 ELF. | Covered by Linux integration tests; executes the ELF natively. | Rust and Cargo are required for the standard CLI. The native build uses the checked-in Linux seed, builds self-hosted generations 1–4, and embeds generation 4. |
+| Native Linux x86-64 | Covered by Linux CI tests. | Covered by Linux CI; emits a Linux x86-64 ELF. | Covered by Linux integration tests; executes the ELF natively. | Rust and Cargo are required for the standard CLI. The native build uses the checked-in Linux seed, builds self-hosted generations 1–6, and embeds generation 6. |
 | Windows x86-64 | Covered by Windows CI tests. | Covered by Windows CI; emits a Linux x86-64 ELF, not a Windows executable. | Implemented through `wsl.exe`, but not exercised by Windows CI; requires WSL with a Linux x86-64 environment and access to the Windows drive under `/mnt/<drive>`. | Rust and Cargo are required. The self-hosted build is limited to native Linux x86-64, so Windows uses the Rust compiler fallback. |
 
 The CI matrix covers Linux x86-64 and Windows; other host platforms, architectures, and cross-target outputs are not claimed as supported. See the [CI workflow](../.github/workflows/rattle-core.yml) and the [production-readiness roadmap (#772)](https://github.com/juv4uk/anu/issues/772).
@@ -114,8 +114,8 @@ longer contains Python programs; the maintained build and test path uses Rust.
 
 ## Compiler confidence
 
-The shared behavioral corpus compares 16 programs against `rustc`, pinned Rattle,
-and Anu seed/self-hosted generations 1–4. Linux CI also runs ten executable
+The shared behavioral corpus compares 17 programs against `rustc`, pinned Rattle,
+and Anu seed/self-hosted generations 1–6. Linux CI also runs ten executable
 Rattle proof contracts. These checks cover selected behavior; they do not prove
 the compiler. Python-based differential fuzzing and earlier test-runner
 measurements remain historical because their scripts were removed.
@@ -128,7 +128,7 @@ anu build tests/core/03-control.anu control
 
 [../language/compiler.anu](../language/compiler.anu) is the Anu compiler written in Anu. It reads a program and emits a complete Linux x86-64 executable: an ELF header and machine instructions, without C, assembly source, or a linker.
 
-On native Linux x86-64, `build.rs` starts from the checked-in `generated/anu-seed-linux-x86_64` executable and builds the Anu compiler through generations 1–4. The build requires generations 1–4 to be byte-for-byte identical, then requires generation 4 to compile and run a representative Anu program with the expected output. The Linux CLI embeds generation 4 and uses it to compile programs. Rust still builds the CLI/system adapter; Windows and cross-compilation use the Rust compiler fallback because Anu emits Linux ELF executables. These checks verify reproducible self-hosting and a representative execution path, not full compiler correctness.
+On native Linux x86-64, `build.rs` starts from the checked-in `generated/anu-seed-linux-x86_64` executable and builds the Anu compiler through generations 1–6. The build requires generations 1–6 to be byte-for-byte identical, then requires generation 6 to compile and run control-flow, rational-arithmetic, and AVX2 array-fill programs. For repeated `i32` array initialization with at least eight elements, generated programs check CPU and OS AVX2 state at runtime and use a scalar fallback when the checks fail. The Linux CLI embeds generation 6 and uses it to compile programs. Rust still builds the CLI/system adapter; Windows and cross-compilation use the Rust compiler fallback because Anu emits Linux ELF executables. These checks verify reproducible self-hosting and selected execution paths, not full compiler correctness. See [Generation 6](GENERATION-6.md) for the CPU gate and performance limits.
 
 The standard CLI provides these numeric forms by adding the fraction module before compilation:
 

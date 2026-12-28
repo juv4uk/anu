@@ -2,7 +2,7 @@ name: Anu core
 
 on:
   push:
-    paths: ['architecture/**', 'language/**', 'scripts/**', 'examples/**', 'benches/**', 'docs/COMPILER-BENCHMARKS.md', 'docs/COMPILER-BENCHMARKS.uk.md', 'Cargo.toml', 'Cargo.lock', 'build.rs', 'src/**', 'tests/**', 'lib/**', '.github/workflows/rattle-core.yml']
+    paths: ['architecture/**', 'language/**', 'scripts/**', 'examples/**', 'benches/**', 'docs/**', 'Cargo.toml', 'Cargo.lock', 'build.rs', 'src/**', 'tests/**', 'lib/**', '.github/workflows/rattle-core.yml']
   pull_request:
     paths: ['**', '.github/workflows/rattle-core.yml']
   workflow_dispatch:
@@ -22,6 +22,8 @@ jobs:
       RUSTFLAGS: -D warnings
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install CPU feature fallback emulator
+        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y qemu-user
       - name: Check Rust formatting
         run: cargo fmt --all -- --check
       - name: Check module dependency boundaries
@@ -39,6 +41,8 @@ jobs:
       RUSTFLAGS: -D warnings
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install CPU feature fallback emulator
+        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y qemu-user
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: juv4uk/rattle

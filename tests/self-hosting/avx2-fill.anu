@@ -1,0 +1,4 @@
+fn main() {
+    let values = [12345i32; 17];
+    println!("{} {} {} {} {}", values[0], values[7], values[8], values[15], values[16]);
+}

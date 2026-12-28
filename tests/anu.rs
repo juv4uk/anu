@@ -1115,7 +1115,13 @@ fn self_hosted_compiler_generations_are_byte_identical() {
         String::from_utf8_lossy(&bootstrap.stdout)
     );
     assert!(
-        String::from_utf8_lossy(&bootstrap.stdout).contains("generation-five SHA-256:"),
+        String::from_utf8_lossy(&bootstrap.stdout)
+            .contains("avx2-fill scalar fallback output verified"),
+        "seeded bootstrap did not verify the AVX2 scalar fallback\nstdout: {}",
+        String::from_utf8_lossy(&bootstrap.stdout)
+    );
+    assert!(
+        String::from_utf8_lossy(&bootstrap.stdout).contains("generation-six SHA-256:"),
         "seeded bootstrap did not report the final compiler generation\nstdout: {}",
         String::from_utf8_lossy(&bootstrap.stdout)
     );
@@ -1168,6 +1174,16 @@ fn self_hosted_compiler_generations_are_byte_identical() {
         bootstrap_generation_four_bytes.len(),
         bootstrap_generation_five_bytes.len()
     );
+    let bootstrap_generation_six_path = bootstrap_directory.join("generation-six");
+    let bootstrap_generation_six_bytes =
+        fs::read(&bootstrap_generation_six_path).expect("read sixth compiler generation");
+    assert_eq!(
+        bootstrap_generation_six_bytes,
+        bootstrap_generation_five_bytes,
+        "compiler generations differ: generation five is {} bytes, generation six is {} bytes",
+        bootstrap_generation_five_bytes.len(),
+        bootstrap_generation_six_bytes.len()
+    );
     let rerun = Command::new("bash")
         .arg(root().join("scripts").join("bootstrap-self-hosted.sh"))
         .arg(&bootstrap_directory)
@@ -1194,6 +1210,11 @@ fn self_hosted_compiler_generations_are_byte_identical() {
         fs::read(&bootstrap_generation_five_path).expect("re-read fifth compiler generation"),
         bootstrap_generation_five_bytes,
         "rejected bootstrap rerun changed the final compiler"
+    );
+    assert_eq!(
+        fs::read(&bootstrap_generation_six_path).expect("re-read sixth compiler generation"),
+        bootstrap_generation_six_bytes,
+        "rejected bootstrap rerun changed generation six"
     );
 
     let mut compiler = Command::new(&bootstrap_generation_three_path)
@@ -1275,7 +1296,46 @@ fn self_hosted_compiler_generations_are_byte_identical() {
     fs::set_permissions(&generation_five_path, permissions)
         .expect("make fifth compiler generation executable");
 
-    let programs: [(&str, &str, &[u8], bool); 3] = [
+    let mut compiler = Command::new(&generation_five_path)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("start fifth compiler generation");
+    compiler
+        .stdin
+        .take()
+        .expect("compiler stdin is piped")
+        .write_all(&source)
+        .expect("send source to fifth compiler generation");
+    let generation_six = compiler
+        .wait_with_output()
+        .expect("wait for sixth compiler generation");
+    assert!(
+        generation_six.status.success(),
+        "generation five failed\nstdout length: {}\nstderr: {}",
+        generation_six.stdout.len(),
+        String::from_utf8_lossy(&generation_six.stderr)
+    );
+    assert_eq!(
+        generation_six.stdout,
+        bootstrap_generation_six_bytes,
+        "compiler generations differ: bootstrap generation six is {} bytes, regenerated generation six is {} bytes",
+        bootstrap_generation_six_bytes.len(),
+        generation_six.stdout.len()
+    );
+
+    let generation_six_path = directory.join("compiler-generation-six");
+    fs::write(&generation_six_path, &generation_six.stdout)
+        .expect("write sixth compiler generation");
+    let mut permissions = fs::metadata(&generation_six_path)
+        .expect("read sixth compiler generation metadata")
+        .permissions();
+    permissions.set_mode(0o755);
+    fs::set_permissions(&generation_six_path, permissions)
+        .expect("make sixth compiler generation executable");
+
+    let programs: [(&str, &str, &[u8], bool); 4] = [
         (
             "control",
             include_str!("core/03-control.anu"),
@@ -1283,6 +1343,12 @@ fn self_hosted_compiler_generations_are_byte_identical() {
             false,
         ),
         ("arrays", include_str!("core/05-arrays.anu"), b"42\n", false),
+        (
+            "avx2-fill",
+            include_str!(concat!("self-hosting/avx2-fill", ".", "anu")),
+            b"12345 12345 12345 12345 12345\n",
+            false,
+        ),
         (
             "rational",
             r#"fn main() {
@@ -1296,12 +1362,12 @@ fn self_hosted_compiler_generations_are_byte_identical() {
         ),
     ];
     for (name, program, expected_stdout, uses_default_fraction) in programs {
-        let mut compiler = Command::new(&generation_five_path)
+        let mut compiler = Command::new(&generation_six_path)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .expect("start fifth compiler generation");
+            .expect("start sixth compiler generation");
         let source = if uses_default_fraction {
             [
                 program.as_bytes(),
@@ -1318,13 +1384,13 @@ fn self_hosted_compiler_generations_are_byte_identical() {
             .take()
             .expect("compiler stdin is piped")
             .write_all(&source)
-            .expect("send program to fifth compiler generation");
+            .expect("send program to sixth compiler generation");
         let compiled_program = compiler
             .wait_with_output()
             .expect("wait for compiled program");
         assert!(
             compiled_program.status.success(),
-            "generation five failed to compile {name}\nstdout length: {}\nstderr: {}",
+            "generation six failed to compile {name}\nstdout length: {}\nstderr: {}",
             compiled_program.stdout.len(),
             String::from_utf8_lossy(&compiled_program.stderr)
         );
@@ -1369,6 +1435,64 @@ fn run_executes_a_compiled_program() {
     );
     assert_eq!(String::from_utf8_lossy(&output.stdout), "native\n");
     fs::remove_dir_all(directory).expect("remove test output directory");
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn repeated_i32_array_fill_emits_guarded_avx2_and_keeps_scalar_fallback() {
+    let directory = test_directory("avx2-array-fill");
+    let source = directory.join("program.anu");
+    let executable = directory.join("program");
+    fs::write(
+        &source,
+        r#"fn main() {
+    let values = [12345i32; 17];
+    println!("{} {} {} {} {}", values[0], values[7], values[8], values[15], values[16]);
+}
+"#,
+    )
+    .expect("write AVX2 array-fill program");
+
+    let build = anu(&[
+        "build",
+        source.to_str().expect("UTF-8 source path"),
+        executable.to_str().expect("UTF-8 executable path"),
+    ]);
+    assert!(
+        build.status.success(),
+        "build failed\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&build.stdout),
+        String::from_utf8_lossy(&build.stderr)
+    );
+
+    let bytes = fs::read(&executable).expect("read AVX2 array-fill executable");
+    for (name, instruction) in [
+        ("CPUID", &[0x0f, 0xa2][..]),
+        ("XGETBV", &[0x0f, 0x01, 0xd0][..]),
+        ("AVX2 broadcast", &[0xc4, 0xe2, 0x7d, 0x58, 0xc0][..]),
+        ("AVX2 store", &[0xc5, 0xfe, 0x7f, 0x87][..]),
+        ("scalar REP STOSD", &[0xf3, 0xab][..]),
+    ] {
+        assert!(
+            bytes
+                .windows(instruction.len())
+                .any(|window| window == instruction),
+            "generated program does not contain {name}"
+        );
+    }
+
+    let output = Command::new(&executable)
+        .output()
+        .expect("run AVX2 array-fill program");
+    assert!(
+        output.status.success(),
+        "program failed\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.stdout, b"12345 12345 12345 12345 12345\n");
+    assert!(output.stderr.is_empty());
+    fs::remove_dir_all(directory).expect("remove AVX2 array-fill directory");
 }
 
 #[cfg(target_os = "linux")]

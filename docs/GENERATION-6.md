@@ -1,0 +1,52 @@
+# Anu generation 6: Skylake AVX2
+
+[Ukrainian version](GENERATION-6.uk.md)
+
+## Contract
+
+Generation 6 is the sixth reproducible output of the Anu self-hosting chain. It
+adds one x86-64 code-generation specialization; it does not change Anu syntax,
+numeric rules, array values, or program results.
+
+The named hardware profile is the owner's Intel Core i5-6400 (Skylake, family
+6/model 94/stepping 3, CPUID signature `0x506E3`). The compiler does not assume
+that every generated program runs on this CPU. It emits both an AVX2 path and a
+scalar fallback, then selects at runtime.
+
+## Specialized operation
+
+For repeated initialization of an `i32` array with at least eight elements, the
+generated Linux x86-64 program:
+
+1. Checks that CPUID leaf 7 exists.
+2. Checks the CPUID leaf 1 `OSXSAVE` and `AVX` bits before executing `XGETBV`.
+3. Checks that XCR0 enables both XMM and YMM state.
+4. Checks the CPUID leaf 7 `AVX2` bit.
+5. Broadcasts the value to a YMM register, writes eight elements per loop with
+   unaligned AVX2 stores, and writes any remaining elements with scalar stores.
+6. Executes `VZEROUPPER` before returning to ordinary generated code.
+
+If any check fails, the program uses the existing scalar `REP STOSD` path. The
+array is initialized identically on either path. Other element types and arrays
+shorter than one YMM vector keep their existing scalar implementation. This is
+ordinary Linux user-space code: it does not access physical memory, firmware,
+GPU registers, or privileged CPU state.
+
+## Build and verification
+
+On native Linux x86-64, `build.rs` builds generations 1 through 6 from the
+checked-in seed. The seed and all six generations must be byte-for-byte equal.
+The build then compiles and runs a 17-element `i32` fill fixture with generation
+6. `cargo test` also checks the generated instruction sequence and result, and
+the Rust-free bootstrap runs the same fixture. Linux CI installs `qemu-user` and
+runs that executable with AVX/AVX2 disabled to verify the scalar fallback.
+
+The 8-element guard means only that one 256-bit vector can be used; it is not a
+measured performance crossover. The current implementation checks CPU features
+for each qualifying initialization. No speedup is claimed. Repeated scalar vs
+AVX2 measurements on the physical i5-6400, with per-size results and provenance,
+remain part of [issue #69](https://github.com/juv4uk/anu/issues/69).
+
+This milestone does not add general vector arithmetic, GPU execution, bare-metal
+execution, or a Windows executable target. WSL results must be reported as WSL
+on the named host, not as native Linux measurements.
