@@ -301,7 +301,10 @@ fn compile_generation(compiler: &Path, source: &[u8], stage: &str) -> Vec<u8> {
         .unwrap_or_else(|error| panic!("wait for Anu compiler at {stage}: {error}"));
     assert!(
         output.status.success(),
-        "Anu compiler at {stage} failed:\n{}",
+        "Anu compiler at {stage} failed (status: {}, stdout: {} bytes, stdout prefix: {:?}):\n{}",
+        output.status,
+        output.stdout.len(),
+        &output.stdout[..output.stdout.len().min(16)],
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(
