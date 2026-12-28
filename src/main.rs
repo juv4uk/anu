@@ -1,4 +1,5 @@
 #[cfg_attr(anu_native_selfhosted, allow(dead_code))]
+#[allow(clippy::all)]
 mod compiler {
     include!(concat!(env!("OUT_DIR"), "/compiler.rs"));
 }

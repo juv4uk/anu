@@ -1,4 +1,5 @@
 use std::env;
+use std::ffi::c_void;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -37,6 +38,10 @@ struct Measurements {
     avx2_ns: Vec<f64>,
 }
 
+struct CpuPin {
+    logical_cpu: usize,
+}
+
 fn main() {
     if !cfg!(any(
         all(target_os = "linux", target_arch = "x86_64"),
@@ -53,12 +58,14 @@ fn main() {
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let options = parse_options()?;
+    let cpu_pin = pin_to_one_cpu()?;
     if !std::is_x86_feature_detected!("avx2") {
         return Err("this CPU or virtual CPU does not expose AVX2".into());
     }
     let (cpu, hypervisor, kernel, allowed_cpus) = host_details();
     eprintln!(
-        "host: {cpu}; AVX2: yes; hypervisor: {hypervisor}; OS: {kernel}; CPU availability: {allowed_cpus}"
+        "host: {cpu}; AVX2: yes; hypervisor: {hypervisor}; OS: {kernel}; CPU availability: {allowed_cpus}; pinned process to logical CPU {}",
+        cpu_pin.logical_cpu
     );
     eprintln!(
         "samples: {}; warmups: {}; each sample runs at least {ELEMENT_WRITES_PER_SAMPLE} element writes (or {MIN_FILLS_PER_SAMPLE} fills); runtime includes process start and is normalized per fill",
@@ -137,7 +144,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let mut csv = String::from(
-        "array_length,fills_per_sample,samples,warmups,scalar_min_ns_per_fill,scalar_median_ns_per_fill,scalar_max_ns_per_fill,avx2_min_ns_per_fill,avx2_median_ns_per_fill,avx2_max_ns_per_fill,scalar_over_avx2\n",
+        "array_length,fills_per_sample,samples,warmups,pinned_logical_cpu,scalar_min_ns_per_fill,scalar_median_ns_per_fill,scalar_max_ns_per_fill,avx2_min_ns_per_fill,avx2_median_ns_per_fill,avx2_max_ns_per_fill,scalar_over_avx2\n",
     );
     let mut ratios = Vec::with_capacity(measurements.len());
     for row in &measurements {
@@ -150,11 +157,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             row.length, row.fills, scalar.1, scalar.0, scalar.2, avx2.1, avx2.0, avx2.2, ratio
         );
         csv.push_str(&format!(
-            "{},{},{},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.5}\n",
+            "{},{},{},{},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.5}\n",
             row.length,
             row.fills,
             options.samples,
             options.warmups,
+            cpu_pin.logical_cpu,
             scalar.0,
             scalar.1,
             scalar.2,
@@ -164,21 +172,15 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             ratio
         ));
     }
-    let first_winning_window = ratios
-        .windows(3)
-        .position(|window| window.iter().all(|(_, ratio)| *ratio > 1.0));
-    match first_winning_window {
-        Some(0) => eprintln!(
-            "AVX2+dispatch is faster at the smallest measured size and the next two; the crossover is below or outside the measured range"
-        ),
-        Some(index) => eprintln!(
-            "observed crossover candidate: AVX2+dispatch is faster at n={} and the next two measured sizes",
-            ratios[index].0
-        ),
-        None => eprintln!(
-            "observed crossover: no three consecutive measured sizes favored AVX2+dispatch"
-        ),
-    }
+    let avx2_wins = ratios.iter().filter(|(_, ratio)| *ratio > 1.0).count();
+    let median_order_changes = ratios
+        .windows(2)
+        .filter(|pair| (pair[0].1 > 1.0) != (pair[1].1 > 1.0))
+        .count();
+    eprintln!(
+        "AVX2+dispatch had lower medians at {avx2_wins}/{} sizes; median ordering changed {median_order_changes} times. This run does not establish a stable crossover threshold.",
+        ratios.len()
+    );
     print!("{csv}");
     if let Some(path) = options.output {
         if let Some(parent) = path
@@ -191,6 +193,63 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         eprintln!("CSV written to {}", path.display());
     }
     Ok(())
+}
+
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+fn pin_to_one_cpu() -> Result<CpuPin, Box<dyn std::error::Error>> {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetCurrentProcess() -> *mut c_void;
+        fn GetProcessAffinityMask(
+            process: *mut c_void,
+            process_mask: *mut usize,
+            system_mask: *mut usize,
+        ) -> i32;
+        fn SetProcessAffinityMask(process: *mut c_void, process_mask: usize) -> i32;
+    }
+
+    let process = unsafe { GetCurrentProcess() };
+    let mut process_mask = 0usize;
+    let mut system_mask = 0usize;
+    if unsafe { GetProcessAffinityMask(process, &mut process_mask, &mut system_mask) } == 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    if process_mask == 0 {
+        return Err("Windows reported an empty process affinity mask".into());
+    }
+    let logical_cpu = process_mask.trailing_zeros() as usize;
+    let selected = 1usize << logical_cpu;
+    if unsafe { SetProcessAffinityMask(process, selected) } == 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    Ok(CpuPin { logical_cpu })
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn pin_to_one_cpu() -> Result<CpuPin, Box<dyn std::error::Error>> {
+    const CPU_SET_BYTES: usize = 128;
+    unsafe extern "C" {
+        fn sched_getaffinity(pid: i32, cpusetsize: usize, mask: *mut u8) -> i32;
+        fn sched_setaffinity(pid: i32, cpusetsize: usize, mask: *const u8) -> i32;
+    }
+
+    let mut allowed = [0u8; CPU_SET_BYTES];
+    if unsafe { sched_getaffinity(0, CPU_SET_BYTES, allowed.as_mut_ptr()) } != 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    let logical_cpu = allowed
+        .iter()
+        .enumerate()
+        .find_map(|(byte_index, byte)| {
+            (*byte != 0).then(|| byte_index * 8 + byte.trailing_zeros() as usize)
+        })
+        .ok_or("Linux reported an empty CPU affinity mask")?;
+    let mut selected = [0u8; CPU_SET_BYTES];
+    selected[logical_cpu / 8] = 1 << (logical_cpu % 8);
+    if unsafe { sched_setaffinity(0, CPU_SET_BYTES, selected.as_ptr()) } != 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    Ok(CpuPin { logical_cpu })
 }
 
 fn parse_options() -> Result<Options, Box<dyn std::error::Error>> {
@@ -461,7 +520,7 @@ fn host_details() -> (String, String, String, String) {
         cpu,
         "not queried by the benchmark; record Windows HypervisorPresent separately".to_owned(),
         "Windows".to_owned(),
-        format!("{logical_cpus} logical CPUs available; affinity not queried"),
+        format!("{logical_cpus} logical CPUs available; benchmark pins one CPU"),
     )
 }
 

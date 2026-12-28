@@ -246,6 +246,34 @@ fn build_self_hosted_compiler(source: &str, out_dir: &Path) -> PathBuf {
         "Anu self-hosting failed: generation 7 AVX2 smoke program returned unexpected output"
     );
     fs::remove_file(avx_executable).expect("remove self-hosted AVX2 smoke executable");
+
+    let copy_source = fs::read("tests/self-hosting/avx2-array-copy.anu")
+        .expect("read AVX2 array-copy smoke fixture");
+    let copy_program = compile_generation(
+        &self_hosted,
+        &copy_source,
+        "generation 7 AVX2 array-copy smoke program",
+    );
+    let copy_executable = out_dir.join("anu-self-hosted-avx2-array-copy-smoke");
+    write_executable(&copy_executable, &copy_program);
+    let copy_output = Command::new(&copy_executable)
+        .output()
+        .expect("run generation 7 AVX2 array-copy smoke program");
+    assert!(
+        copy_output.status.success(),
+        "Anu self-hosting failed: generation 7 AVX2 array-copy smoke program exited unsuccessfully:\n{}",
+        String::from_utf8_lossy(&copy_output.stderr)
+    );
+    assert!(
+        copy_output.stderr.is_empty(),
+        "Anu self-hosting failed: generation 7 AVX2 array-copy smoke program wrote to stderr:\n{}",
+        String::from_utf8_lossy(&copy_output.stderr)
+    );
+    assert_eq!(
+        copy_output.stdout, b"209865\n",
+        "Anu self-hosting failed: generation 7 AVX2 array-copy smoke program returned unexpected output"
+    );
+    fs::remove_file(copy_executable).expect("remove self-hosted AVX2 array-copy executable");
     self_hosted
 }
 

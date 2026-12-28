@@ -73,6 +73,10 @@ jobs:
         run: cargo build --release --locked
       - name: Run full test suite with Rattle comparison
         run: cargo test --locked -- --nocapture
+      - name: Verify AVX2 array-copy fallback without AVX2
+        env:
+          ANU_QEMU_X86_64: /usr/bin/qemu-x86_64
+        run: cargo test --locked --test anu i32_array_copy_emits_guarded_avx2_and_keeps_scalar_fallback -- --exact --nocapture
       - name: Run compiler comparison benchmark
         run: cargo bench --locked --bench compiler_comparison -- --samples 5 --warmups 1 --output target/compiler-benchmark.csv
       - name: Upload compiler benchmark results

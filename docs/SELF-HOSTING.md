@@ -134,8 +134,9 @@ former tools.
 
 The seeded-bootstrap integration test also verifies that the checked-in seed matches
 generation one, and that all seven generated generations are identical. It then compiles and
-runs control-flow, array, exact-rational, and AVX2-fill programs with generation seven. The
-AVX2-fill fixture must also produce the same result under QEMU with AVX/AVX2 disabled.
+runs control-flow, array, exact-rational, AVX2-fill, and AVX2 array-copy programs with
+generation seven. Both AVX2 fixtures must also produce the same result under QEMU with
+AVX/AVX2 disabled.
 For the rational case, it supplies the same default
 `Fraction` module as the standard CLI and checks that `0.1 + 0.2` prints `3/10` and
 `1 / 3 + 1 / 6` prints `1/2`.

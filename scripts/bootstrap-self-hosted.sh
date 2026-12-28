@@ -135,7 +135,8 @@ run_smoke() {
     od -An -tx1 "$output" >&2
     exit 1
   fi
-  if [ "$name" = avx2-fill ] && command -v qemu-x86_64 >/dev/null 2>&1; then
+  if { [ "$name" = avx2-fill ] || [ "$name" = avx2-array-copy ]; } \
+    && command -v qemu-x86_64 >/dev/null 2>&1; then
     local scalar_output=$OUTPUT_DIR/$name.scalar.output
     if ! qemu-x86_64 -cpu qemu64,-avx,-avx2,-xsave "$binary" > "$scalar_output"; then
       printf 'self-hosted %s scalar-fallback smoke program failed to run\n' "$name" >&2
@@ -152,6 +153,7 @@ run_smoke() {
 
 run_smoke signed-division "$ROOT/tests/rattle/division_remainder.anu" $'-3\n-2\n'
 run_smoke avx2-fill "$ROOT/tests/self-hosting/avx2-fill.anu" $'12345 12345 12345 12345 12345\n'
+run_smoke avx2-array-copy "$ROOT/tests/self-hosting/avx2-array-copy.anu" $'209865\n'
 run_smoke control "$ROOT/tests/core/03-control.anu" $'120 5\n'
 printf 'self-hosted program output: 120 5\n'
 

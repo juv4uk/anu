@@ -43,7 +43,9 @@ fn extension_is_allowed(path: &Path, allowed: &[&str]) -> bool {
 }
 
 fn assert_directory_extensions(directory: &str, allowed: &[&str]) {
+    let is_language_directory = directory == "language";
     let root = root().join(directory);
+    let known_gpu_ptx = root.join("gpu_xor_sm61.ptx");
     let mut pending = vec![root.clone()];
     while let Some(directory) = pending.pop() {
         for entry in fs::read_dir(&directory).expect("read source directory") {
@@ -54,7 +56,8 @@ fn assert_directory_extensions(directory: &str, allowed: &[&str]) {
                 pending.push(path);
             } else if file_type.is_file() {
                 assert!(
-                    extension_is_allowed(&path, allowed),
+                    extension_is_allowed(&path, allowed)
+                        || (is_language_directory && path == known_gpu_ptx),
                     "unexpected extension for language source file {} (allowed: {})",
                     path.display(),
                     allowed.join(", ")
@@ -1596,13 +1599,18 @@ fn windows_pe_self_hosted_generations_are_byte_identical() {
     rational_source.extend_from_slice(b"\nmod __anu_default_fraction {\n");
     rational_source.extend_from_slice(include_str!("../lib/fraction.anu").as_bytes());
     rational_source.extend_from_slice(b"\n}\nuse __anu_default_fraction::Fraction;\n");
-    let programs: [(&str, &[u8], &[u8]); 4] = [
+    let programs: [(&str, &[u8], &[u8]); 5] = [
         ("control", include_bytes!("core/03-control.anu"), b"120 5\n"),
         ("arrays", include_bytes!("core/05-arrays.anu"), b"42\n"),
         (
             "avx2-fill",
             include_bytes!("self-hosting/avx2-fill.anu"),
             b"12345 12345 12345 12345 12345\n",
+        ),
+        (
+            "avx2-array-copy",
+            include_bytes!("self-hosting/avx2-array-copy.anu"),
+            b"209865\n",
         ),
         (
             "rational",
@@ -2162,6 +2170,129 @@ fn check_repeated_i32_array_fill_backend() {
     assert_eq!(output.stdout, b"2\n");
     assert!(output.stderr.is_empty());
     fs::remove_dir_all(directory).expect("remove AVX2 array-fill directory");
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn i32_array_copy_emits_guarded_avx2_and_keeps_scalar_fallback() {
+    check_i32_array_copy_backend();
+}
+
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+#[test]
+fn windows_pe_i32_array_copy_emits_guarded_avx2_and_keeps_scalar_fallback() {
+    check_i32_array_copy_backend();
+}
+
+#[cfg(any(
+    all(target_os = "linux", target_arch = "x86_64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+fn check_i32_array_copy_backend() {
+    let directory = test_directory("avx2-array-copy");
+    let source = directory.join("program.anu");
+    let executable = directory.join(if cfg!(target_os = "windows") {
+        "program.exe"
+    } else {
+        "program"
+    });
+    fs::write(
+        &source,
+        r#"fn sum(values: [i32; 17]) -> i32 {
+    let mut index: usize = 0;
+    let mut total: i32 = 0;
+    while index < 17 {
+        total += values[index];
+        index += 1;
+    }
+    return total;
+}
+fn main() {
+    let values = [12345i32; 17];
+    println!("{}", sum(values));
+}
+"#,
+    )
+    .expect("write AVX2 array-copy program");
+
+    let build = anu(&[
+        "build",
+        source.to_str().expect("UTF-8 source path"),
+        executable.to_str().expect("UTF-8 executable path"),
+    ]);
+    assert!(
+        build.status.success(),
+        "build failed\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&build.stdout),
+        String::from_utf8_lossy(&build.stderr)
+    );
+
+    let bytes = fs::read(&executable).expect("read AVX2 array-copy executable");
+    #[cfg(target_os = "windows")]
+    assert_pe_executable(&bytes);
+    for (name, instruction) in [
+        ("CPUID", &[0x0f, 0xa2][..]),
+        ("XGETBV", &[0x0f, 0x01, 0xd0][..]),
+        ("AVX2 copy load", &[0xc5, 0xfe, 0x6f, 0x06][..]),
+        ("AVX2 copy store", &[0xc5, 0xfe, 0x7f, 0x07][..]),
+        ("VZEROUPPER", &[0xc5, 0xf8, 0x77][..]),
+        ("scalar REP MOVSB", &[0xf3, 0xa4][..]),
+    ] {
+        assert!(
+            bytes
+                .windows(instruction.len())
+                .any(|window| window == instruction),
+            "generated program does not contain {name}"
+        );
+    }
+    let cpuid_count = bytes
+        .windows(2)
+        .filter(|window| window[0] == 0x0F && window[1] == 0xA2)
+        .count();
+    let xgetbv_count = bytes
+        .windows(3)
+        .filter(|window| window[0] == 0x0F && window[1] == 0x01 && window[2] == 0xD0)
+        .count();
+    assert_eq!(
+        cpuid_count, 3,
+        "AVX2 detection must be emitted once per program"
+    );
+    assert_eq!(xgetbv_count, 1, "XGETBV must be emitted once per program");
+    assert!(
+        bytes.windows(3).any(|window| window == [0x45, 0x85, 0xF6]),
+        "AVX2 copy must dispatch using the cached feature flag"
+    );
+
+    let output = Command::new(&executable)
+        .output()
+        .expect("run AVX2 array-copy program");
+    assert!(
+        output.status.success(),
+        "program failed\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.stdout, b"209865\n");
+    assert!(output.stderr.is_empty());
+
+    #[cfg(target_os = "linux")]
+    if let Some(qemu) = std::env::var_os("ANU_QEMU_X86_64") {
+        let output = Command::new(qemu)
+            .args(["-cpu", "max,-avx,-avx2"])
+            .arg(&executable)
+            .output()
+            .expect("run AVX2 array-copy program without AVX2 under QEMU");
+        assert!(
+            output.status.success(),
+            "QEMU scalar fallback failed\nstdout: {}\nstderr: {}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(output.stdout, b"209865\n");
+        assert!(output.stderr.is_empty());
+    }
+
+    fs::remove_dir_all(directory).expect("remove AVX2 array-copy directory");
 }
 
 #[cfg(target_os = "linux")]

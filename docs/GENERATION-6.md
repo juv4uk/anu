@@ -35,6 +35,12 @@ Other element types and arrays shorter than one YMM vector keep their existing
 scalar implementation. This is ordinary x86-64 user-space code: it does not
 access physical memory, firmware, GPU registers, or privileged CPU state.
 
+The compiler also specializes its existing by-value copy of fixed-size `i32`
+arrays when they have at least eight elements. It copies eight elements per YMM
+iteration with `VMOVDQU`, copies remaining bytes with scalar `REP MOVSB`, and
+executes `VZEROUPPER`. This path uses the same cached AVX2 flag; the scalar
+fallback copies the same bytes and does not change Anu value semantics.
+
 ## Build and verification
 
 On native Linux x86-64, `build.rs` builds generations 1 through 7 from the
@@ -48,27 +54,49 @@ with AVX/AVX2 disabled to verify the scalar fallback.
 On Windows x86-64, a separate regression uses the Cargo-built Rust host as the PE
 bootstrap compiler, then requires self-hosted PE generations 1 through 7 to be
 byte-for-byte identical. Generation seven must compile and run control-flow, array,
-AVX2-fill, and exact-rational smoke programs. This validates the PE self-hosting chain
-after its Rust bootstrap; it does not provide a Rust-free Windows seed.
+AVX2-fill, AVX2 array-copy, and exact-rational smoke programs. This validates the PE
+self-hosting chain after its Rust bootstrap; it does not provide a Rust-free Windows seed.
 
 The 8-element guard means only that one 256-bit vector can be used; it is not a
-measured performance crossover. The first native Windows 11 Anu benchmark on the
-physical i5-6400 is recorded in
-[`docs/reports/AVX2-FILL-CROSSOVER-WINDOWS-2026-12-28.md`](reports/AVX2-FILL-CROSSOVER-WINDOWS-2026-12-28.md)
-with raw results in `benches/results/`. Windows reported no hypervisor, and AVX2
-had lower medians for 19 of 23 sizes, but individual scalar wins and scheduling
-outliers mean this single run does not establish a stable threshold or portable
-speedup. This Windows PE run uses the Rust-hosted adapter, not the Linux
+measured performance crossover. The original and three affinity-pinned native
+Windows 11 Anu runs on the physical i5-6400 are reported in
+[`docs/reports/AVX2-FILL-CROSSOVER-PINNED-2026-12-28.md`](reports/AVX2-FILL-CROSSOVER-PINNED-2026-12-28.md)
+with raw results in `benches/results/`. Windows reported no hypervisor. In the three
+pinned runs AVX2 had lower medians for 15/23, 14/23, and 17/23 sizes. The winner
+changed for 11/23, 11/23, and 6/23 sizes in pairwise run comparisons; only 7 sizes
+consistently favored AVX2, 2 consistently favored scalar, and 14 were mixed.
+Affinity prevents CPU migration but does not reserve a core from other Windows
+work. These results do not establish a stable threshold or portable speedup, so the
+8-element vector-width guard is unchanged.
+This Windows PE run uses the Rust-hosted adapter, not the Linux
 self-hosted generation-6 executable. It is separate from the CML target-profile
 evidence in [issue #69](https://github.com/juv4uk/anu/issues/69); the remaining
 Anu generation-6 evidence and follow-up are tracked in
 [issue #780](https://github.com/juv4uk/anu/issues/780).
 
-The AVX2 crossover harness also runs natively on Windows x86-64 and validates
-the PE image and runtime output.
+The AVX2 crossover harness pins its process to the first CPU in its allowed mask,
+records that logical CPU in its CSV, and validates the PE image and runtime output.
 
-This milestone does not add general vector arithmetic, GPU execution, or
-bare-metal execution. Windows PE builds still use the Rust-hosted compiler
+## Isolated sm_61 GPU experiment
+
+`src/gpu_sm61.rs` is a standalone host-side experiment for element-wise `u32`
+XOR. It dynamically loads the CUDA driver (`nvcuda.dll` from System32 on Windows
+or `libcuda.so.1` on Linux) and does not link to the CUDA Toolkit. The embedded
+PTX source in `language/gpu_xor_sm61.ptx` targets `.target sm_61` and checks each
+thread's bounds. The dispatcher uses a compatible device only after driver
+initialization and compute-capability detection; missing drivers or symbols,
+unsupported devices, and CUDA errors return the scalar CPU result.
+
+On the owner's Windows host, the driver reported a GTX 1050 Ti at compute
+capability 6.1 with driver 582.78. The integration test executed 4,099 elements
+on device 0 and matched the scalar result; a separate injected-unavailable test
+verified CPU fallback. This module is not connected to Anu language semantics
+or automatic program offload. It does not access GPU registers, physical memory,
+firmware, or the framebuffer. GPU execution remains an independent experimental
+backend with its own runtime gate and tests.
+
+This milestone does not add general vector arithmetic, automatic GPU offload,
+or bare-metal execution. Windows PE builds still use the Rust-hosted compiler
 fallback; the Windows backend is not part of the Linux self-hosting chain. WSL
 results must be reported as WSL on the named host, not as native Linux
 measurements.

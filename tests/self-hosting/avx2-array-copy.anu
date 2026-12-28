@@ -1,0 +1,14 @@
+fn sum(values: [i32; 17]) -> i32 {
+    let mut index: usize = 0;
+    let mut total: i32 = 0;
+    while index < 17 {
+        total += values[index];
+        index += 1;
+    }
+    return total;
+}
+
+fn main() {
+    let values = [12345i32; 17];
+    println!("{}", sum(values));
+}

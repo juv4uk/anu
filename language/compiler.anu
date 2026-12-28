@@ -190,7 +190,7 @@ struct C {
     return_stop: usize,
     over_stop: usize,
     avx2_init_slot: usize,
-    avx2_fill_used: bool,
+    avx2_used: bool,
     target_pe: bool,
     pe_api_calls: [usize; 4096],
     pe_api_ids: [usize; 4096],
@@ -2260,7 +2260,7 @@ fn detect_avx2(c: &mut C) {
 // Copy the stack value (nothing else is below it) to each of length elements at the address on top.
 fn fill(c: &mut C, kind: u32, length: u32) {
     if kind == I32 && length >= 8 {
-        c.avx2_fill_used = true;
+        c.avx2_used = true;
         // The process-startup check sets reserved r14d; this branch is the per-fill dispatch.
         put3(c, b'\x45', b'\x85', b'\xF6'); // test r14d, r14d
         put2(c, b'\x0F', b'\x84');
@@ -4621,6 +4621,45 @@ fn define_from_call(c: &mut C, k: usize, kind: u32, length: u32) {
 
 // Copy the struct at the address in rax into variable slot.
 fn copy_from_rax(c: &mut C, slot: usize, kind: u32, length: u32) {
+    if kind == I32 && length >= 8 {
+        c.avx2_used = true;
+        // Use the startup-cached AVX2 flag; retain a byte-copy fallback.
+        put3(c, b'\x45', b'\x85', b'\xF6'); // test r14d, r14d
+        put2(c, b'\x0F', b'\x84');
+        let scalar = hole(c);
+        put3(c, b'\x48', b'\x89', b'\xC6'); // mov rsi, rax
+        put3(c, b'\x48', b'\x8D', b'\xBD'); // lea rdi, [rbp+..]
+        put_number(c, slot_offset(c, slot), 4);
+        let size = element_size(c, kind) * length;
+        put(c, b'\xB9'); // mov ecx, 32-byte block count
+        put_number(c, size / 32, 4);
+        let vector_loop = c.length;
+        put4(c, b'\xC5', b'\xFE', b'\x6F', b'\x06'); // vmovdqu ymm0, [rsi]
+        put4(c, b'\xC5', b'\xFE', b'\x7F', b'\x07'); // vmovdqu [rdi], ymm0
+        put4(c, b'\x48', b'\x83', b'\xC6', b'\x20'); // add rsi, 32
+        put4(c, b'\x48', b'\x83', b'\xC7', b'\x20'); // add rdi, 32
+        put2(c, b'\xFF', b'\xC9'); // dec ecx
+        put2(c, b'\x0F', b'\x85');
+        let repeat = hole(c);
+        patch(c, repeat, vector_loop);
+        put(c, b'\xB9'); // mov ecx, byte tail count
+        put_number(c, size % 32, 4);
+        put2(c, b'\xF3', b'\xA4'); // rep movsb
+        put3(c, b'\xC5', b'\xF8', b'\x77'); // vzeroupper
+        put(c, b'\xE9');
+        let done = hole(c);
+
+        let scalar_at = c.length;
+        patch(c, scalar, scalar_at);
+        put3(c, b'\x48', b'\x89', b'\xC6'); // mov rsi, rax
+        put3(c, b'\x48', b'\x8D', b'\xBD'); // lea rdi, [rbp+..]
+        put_number(c, slot_offset(c, slot), 4);
+        put(c, b'\xB9'); // mov ecx, byte count
+        put_number(c, size, 4);
+        put2(c, b'\xF3', b'\xA4'); // rep movsb
+        here(c, done);
+        return;
+    }
     put3(c, b'\x48', b'\x89', b'\xC6'); // mov rsi, rax
     put3(c, b'\x48', b'\x8D', b'\xBD'); // lea rdi, [rbp+..]
     put_number(c, slot_offset(c, slot), 4);
@@ -5154,7 +5193,7 @@ fn program(c: &mut C) {
         }
     }
     link(c);
-    if c.avx2_fill_used {
+    if c.avx2_used {
         let detector = c.length;
         detect_avx2(c);
         let end = c.length;
@@ -5299,7 +5338,7 @@ pub fn compile_stdin() {
         return_stop: 0,
         over_stop: 0,
         avx2_init_slot: 0,
-        avx2_fill_used: false,
+        avx2_used: false,
         target_pe: TARGET_PE != 0,
         pe_api_calls: [0usize; 4096],
         pe_api_ids: [0usize; 4096],
