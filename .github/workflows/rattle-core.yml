@@ -106,6 +106,8 @@ jobs:
         env:
           ANU_BENCH_COMPILER: target/release/anu.exe
         run: cargo bench --locked --bench self_hosted_generations -- --samples 3 --warmups 1 --output target/self-hosted-generations-windows.csv
+      - name: Publish self-hosted generation benchmark annotations
+        run: pwsh -NoProfile -File .github/scripts/publish-self-hosted-generation-benchmark.ps1 -CsvPath target/self-hosted-generations-windows.csv
       - name: Upload Windows self-hosted generation benchmark
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
