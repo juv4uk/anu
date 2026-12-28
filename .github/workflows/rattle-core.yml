@@ -141,10 +141,13 @@ jobs:
         run: |
           $rows = Import-Csv 'target/avx2-array-copy-crossover-windows.csv'
           if ($rows.Count -ne 23) { throw "Expected 23 AVX2 array-copy measurements; got $($rows.Count)" }
-          foreach ($row in $rows) {
-            $winner = if ([double]$row.scalar_over_avx2 -gt 1.0) { 'AVX2 lower median' } else { 'scalar lower median' }
-            Write-Output "::notice title=AVX2 array copy n=$($row.array_length)::$winner; scalar=$($row.scalar_median_ns_per_copy) ns/copy; AVX2+dispatch=$($row.avx2_median_ns_per_copy) ns/copy"
-          }
+          $measurements = @(
+            foreach ($row in $rows) {
+              "n=$($row.array_length): scalar=$($row.scalar_median_ns_per_copy), AVX2+dispatch=$($row.avx2_median_ns_per_copy) ns/copy"
+            }
+          )
+          $measurementSummary = $measurements -join ' | '
+          Write-Output "::notice title=AVX2 array-copy medians::$measurementSummary"
           $avx2Wins = @($rows | Where-Object { [double]$_.scalar_over_avx2 -gt 1.0 }).Count
           Write-Output "::notice title=AVX2 array-copy summary::$avx2Wins/23 sizes favored AVX2; diagnostic only, no crossover threshold selected"
       - name: Upload Windows AVX2 array-copy results
