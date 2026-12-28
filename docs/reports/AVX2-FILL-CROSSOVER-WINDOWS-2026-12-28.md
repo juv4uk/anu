@@ -16,6 +16,8 @@ AVX2 plus dispatch had a lower median time for 19 of 23 sizes. At 8 elements, sc
 
 There is no stable scalar-to-AVX2 crossover in this run: AVX2 already wins at the smallest measured size, but scalar is slightly faster at 1,024, 2,048, 3,072, and 8,192 elements. Large maximum-to-median gaps also show scheduling noise (for example, scalar at 4,096 elements). Do not use this one run to change the dispatch threshold or claim a general speedup.
 
+Scope: this is Anu Windows PE backend evidence, not the CML target-profile evidence requested by [issue #69](https://github.com/juv4uk/anu/issues/69). It does not change the dispatch policy; Anu generation-6 follow-up is tracked in [issue #780](https://github.com/juv4uk/anu/issues/780).
+
 Raw results: [`benches/results/avx2-fill-crossover-windows-i5-6400-2026-12-28.csv`](../../benches/results/avx2-fill-crossover-windows-i5-6400-2026-12-28.csv).
 
 Reproduce on Windows x86-64 from the repository root:
