@@ -12,10 +12,13 @@ Rattle доводить. Без свідка, за непідтриманого 
 довести виклик, статус — `not_checked`, а не `prove`.
 
 Для локального запуску потрібен pinned checkout `juv4uk/anu-rattle` у
-`rattle-source` і перевірений компілятор у `rattle-source/rattle/build/rattle`.
-CI отримує цей репозиторій із pinned-комітом і копіює відповідний компілятор із
-перевіреною SHA-256 сумою з наявного релізу `juv4uk/rattle`, бо в
-`anu-rattle` поки немає релізних файлів.
+`rattle-source`. Для нового checkout клонуй `https://github.com/juv4uk/anu-rattle.git`
+у цю теку й перемкнися на `c735baaf8030a3118e87fad207e5935c9be24013`. Потім виконай
+`source scripts/rattle-toolchain.sh; anu_rattle_toolchain "$PWD"`. Помічник
+завантажить компілятор із релізу з перевіркою SHA-256, дістане pinned ревізію
+джерел і встановить бінарник у `rattle-source/rattle/build/rattle`, не
+перезаписуючи наявний файл із невідомою контрольною сумою. CI використовує ті самі
+ревізію джерел, тег релізу й контрольну суму.
 
 ## Результат 2026-12-24
 

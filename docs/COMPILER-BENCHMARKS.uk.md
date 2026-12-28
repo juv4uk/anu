@@ -6,11 +6,13 @@
 
 ## Запуск
 
-Запускай на Linux x86-64 із налаштованими закріпленим компілятором і бібліотекою Rattle:
+Запускай на Linux x86-64. Помічник завантажує компілятор із pinned-релізу `anu-rattle` і дістає бібліотеку з `rattle-source`:
 
-```sh
+```bash
+source scripts/rattle-toolchain.sh
+anu_rattle_toolchain "$PWD"
 cargo build --release --locked --bin anu
-RATTLE_COMPILER="$HOME/.local/bin/rattle" RATTLE_LIBRARY="$HOME/.local/share/rattle/source-c735baaf/rattle/library" cargo bench --locked --bench compiler_comparison -- --samples 5 --warmups 1 --output target/compiler-benchmark.csv
+cargo bench --locked --bench compiler_comparison -- --samples 5 --warmups 1 --output target/compiler-benchmark.csv
 ```
 
 Бенчмарку потрібні `RATTLE_COMPILER` і `RATTLE_LIBRARY`. Він знаходить release-бінарний файл `anu` за шляхом `target/release/anu` (або `CARGO_TARGET_DIR/release/anu`); шлях можна перевизначити змінною `ANU_BENCH_COMPILER`. Під час нативної збірки Cargo для Linux x86-64 `build.rs` передає бенчмарку шляхи до seed і поколінь 1–6. `RUSTC` задає компілятор Rust і за замовчуванням відповідає налаштуванню Cargo. Типово виконується 5 вимірювань і 1 розігрів; `--samples` приймає від 1 до 100, а `--warmups` — від 0 до 20. `--output` записує CSV, який також виводиться у stdout. Текстові рядки PASS містять відносні швидкості компіляції проти `rustc -O0`, `rustc -O3` і Rattle, відносні швидкості виконання та співвідношення розмірів файлів; CSV містить медіани, межі, параметри запуску й коефіцієнти.

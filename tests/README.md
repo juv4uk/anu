@@ -22,4 +22,14 @@ end-of-file on stdin. Integration tests cover `check -` and `build -` on all hos
 - `architecture/` contains allowed, forbidden, and unclassified module dependency fixtures for the repository-side checker described in [module dependency contracts](../docs/ARCHITECTURE-CONTRACTS.md). Run `bash scripts/test-module-boundaries.sh`; the checker recognizes only the documented import/declaration forms and does not guarantee compiler behavior.
 - `verification/` contains Rattle proof cases. Linux CI checks each `BUILD.bazel` target against `prove`, `reject`, or `not_checked`. Every function with `requires` needs a `witness_<function>` whose body is one direct call with concrete arguments; Rattle must prove that call before the case can be counted as proved. Missing or unsupported evidence blocks a `prove` expectation; cases explicitly expected as `not_checked` report that status, and a missing-witness case is classified before invoking Bazel. An unproved witness can never count as a proof. Rejected cases print a `RATTLE-COUNTEREXAMPLE` line and appear with source links, function, condition, proof goal, and values in the GitHub Actions step summary; unavailable values are labeled. `scripts/test-rattle-proof-summary.sh` checks summary formatting, missing witnesses, and non-calling witness functions. A witness demonstrates one concrete call satisfying all of a function's requirements; it does not prove the compiler or all program behavior. Historical cases without a Bazel target are not automated.
 
-Run the compiler integration tests from the repository root with `cargo test`. On Linux x86-64 the shared corpus runs through the seed, all six self-hosted generations, `rustc`, and Rattle. Configure `RATTLE_COMPILER` and `RATTLE_LIBRARY` to point to the pinned Rattle compiler and library before running. The CI Linux job supplies these pinned dependencies and runs the full test suite. This is behavioral comparison; the Rattle compiler command does not prove the fixtures.
+Run the compiler integration tests from the repository root with `cargo test`. On Linux x86-64 the shared corpus runs through the seed, all six self-hosted generations, `rustc`, and Rattle. For a fresh local setup, run:
+
+```bash
+git clone https://github.com/juv4uk/anu-rattle.git rattle-source
+git -C rattle-source checkout c735baaf8030a3118e87fad207e5935c9be24013
+source scripts/rattle-toolchain.sh
+anu_rattle_toolchain "$PWD"
+cargo test --locked --test rattle_comparison
+```
+
+The helper downloads the pinned compiler release from `juv4uk/anu-rattle`, verifies its SHA-256, and extracts the library from the pinned source commit. The CI Linux job uses the same source revision, release tag, and checksum. This is behavioral comparison; the Rattle compiler command does not prove the fixtures.

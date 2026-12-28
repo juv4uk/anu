@@ -1,16 +1,15 @@
 #!/usr/bin/env bash
 # Verify claimed Rattle features by running programs. Linux x86-64 only (use WSL on Windows).
-# Usage: verify-rattle.sh [path-to-juv4uk/rattle]
+# Usage: verify-rattle.sh [path-to-juv4uk/anu-rattle]
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/.." && pwd)
-FORK=${1:-$ROOT/../../rattle}
-ART=$ROOT/../../sens/compiler/external/rattle
+RATTLE_SOURCE=${1:-${RATTLE_SOURCE:-$ROOT/rattle-source}}
+export RATTLE_SOURCE
+. "$HERE/rattle-toolchain.sh"
+anu_rattle_toolchain "$ROOT" || exit $?
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-(cd "$ART" && sha256sum -c SHA256SUMS) || exit 1
-cp "$ART/rattle" "$T/rattle.bin" && chmod +x "$T/rattle.bin"
-git -C "$FORK" archive c735baaf8030a3118e87fad207e5935c9be24013 rattle/library | tar -x -C "$T" || exit 1
-R=$T/rattle.bin; L=$T/rattle/library; W=$T/w; mkdir -p "$W/out"; cd "$W"
+R=$RATTLE_COMPILER; L=$RATTLE_LIBRARY; W=$T/w; mkdir -p "$W/out"; cd "$W"
 LIBS="core=$L/core/src/lib.rt os=$L/os/src/lib.rt,core access=$L/access/src/lib.rt,core,os heap=$L/heap/src/lib.rt,core,access,os global=$L/global/src/lib.rt,core alloc=$L/alloc/src/lib.rt,core,global std=$L/std/src/lib.rt,core,access,alloc,global,heap,os"
 ALL=core,os,access,heap,global,alloc,std
 b() { n=$1; shift; rm -f "out/$n"; $R build --unproved "$@" --crate-name "$n" --output "out/$n" --library-crates $ALL $LIBS "$n=$W/$n.rt,core,std" >log 2>&1; }

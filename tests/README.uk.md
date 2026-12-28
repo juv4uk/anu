@@ -25,10 +25,16 @@
 
 Інтеграційні тести компілятора запускаються з кореня репозиторію командою
 `cargo test`. У Linux x86-64 спільні програми проходять через seed, шість поколінь
-self-hosted Anu, `rustc` і Rattle. Перед локальним запуском налаштуй
-`RATTLE_COMPILER` і `RATTLE_LIBRARY` на pinned-компілятор та бібліотеку Rattle.
-Linux CI job передає ці залежності й запускає повний набір тестів. Це поведінкове
-порівняння; команда компілятора Rattle не доводить ці fixtures. Порівняльний тест також
+self-hosted Anu, `rustc` і Rattle. Для локального запуску клонуй pinned
+`juv4uk/anu-rattle` у `rattle-source`, а потім виконай:
+
+```bash
+source scripts/rattle-toolchain.sh
+anu_rattle_toolchain "$PWD"
+cargo test --locked --test rattle_comparison
+```
+
+Помічник перевіряє джерела й origin `anu-rattle`, завантажує compiler release з перевіркою SHA-256 і дістає бібліотеку з pinned-коміту. Linux CI використовує ті самі ревізію джерел, тег релізу й контрольну суму. Це поведінкове порівняння; команда компілятора Rattle не доводить ці fixtures. Порівняльний тест також
 генерує за фіксованим seed відтворювану програму з 64 unsigned-операціями `u32` (`+`, `-`,
 `*`, `/`, `%`) і перевіряє точний вивід seed-компілятора, поколінь 1–6, `rustc` та Rattle.
 Це невеликий диференційний regression, а не повний fuzzing.

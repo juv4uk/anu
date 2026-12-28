@@ -48,18 +48,16 @@ jobs:
           repository: juv4uk/anu-rattle
           ref: c735baaf8030a3118e87fad207e5935c9be24013
           path: rattle-source
-      # anu-rattle has the pinned source but no release asset; this verified
-      # compiler artifact is published under juv4uk/rattle.
-      - name: Download pinned Rattle compiler artifact
+      - name: Set up pinned Rattle toolchain
         env:
-          GH_TOKEN: ${{ github.token }}
+          RATTLE_SOURCE: ${{ github.workspace }}/rattle-source
         run: |
-          mkdir -p rattle-source/build
-          gh release download rattle-c735baaf8 -R juv4uk/rattle -p rattle -D rattle-source/build
-          echo 'f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0  rattle-source/build/rattle' | sha256sum --check --strict
-          chmod +x rattle-source/build/rattle
-          mkdir -p rattle-source/rattle/build
-          cp rattle-source/build/rattle rattle-source/rattle/build/rattle
+          source scripts/rattle-toolchain.sh
+          anu_rattle_toolchain "$GITHUB_WORKSPACE"
+          {
+            echo "RATTLE_COMPILER=$RATTLE_COMPILER"
+            echo "RATTLE_LIBRARY=$RATTLE_LIBRARY"
+          } >> "$GITHUB_ENV"
       - name: Set up Bazel for Rattle proofs
         uses: bazel-contrib/setup-bazel@104e3eea9447cdaa4b00d0fb46191a3985d26ab3 # 0.19.1
         with:
@@ -74,14 +72,8 @@ jobs:
       - name: Build release binary
         run: cargo build --release --locked
       - name: Run full test suite with Rattle comparison
-        env:
-          RATTLE_COMPILER: ${{ github.workspace }}/rattle-source/build/rattle
-          RATTLE_LIBRARY: ${{ github.workspace }}/rattle-source/rattle/library
         run: cargo test --locked -- --nocapture
       - name: Run compiler comparison benchmark
-        env:
-          RATTLE_COMPILER: ${{ github.workspace }}/rattle-source/build/rattle
-          RATTLE_LIBRARY: ${{ github.workspace }}/rattle-source/rattle/library
         run: cargo bench --locked --bench compiler_comparison -- --samples 5 --warmups 1 --output target/compiler-benchmark.csv
       - name: Upload compiler benchmark results
         if: always()

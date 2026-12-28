@@ -6,11 +6,13 @@ The compiler comparison benchmark measures the Anu CLI, the Anu seed and self-ho
 
 ## Run
 
-Run on Linux x86-64 with the pinned Rattle compiler and library configured:
+Run on Linux x86-64. The helper downloads the compiler from the pinned `anu-rattle` release and extracts its library from `rattle-source`:
 
-```sh
+```bash
+source scripts/rattle-toolchain.sh
+anu_rattle_toolchain "$PWD"
 cargo build --release --locked --bin anu
-RATTLE_COMPILER="$HOME/.local/bin/rattle" RATTLE_LIBRARY="$HOME/.local/share/rattle/source-c735baaf/rattle/library" cargo bench --locked --bench compiler_comparison -- --samples 5 --warmups 1 --output target/compiler-benchmark.csv
+cargo bench --locked --bench compiler_comparison -- --samples 5 --warmups 1 --output target/compiler-benchmark.csv
 ```
 
 The benchmark needs `RATTLE_COMPILER` and `RATTLE_LIBRARY`. It finds the release `anu` binary at `target/release/anu` (or `CARGO_TARGET_DIR/release/anu`); set `ANU_BENCH_COMPILER` to override that path. `build.rs` supplies the seed and generation 1–6 compiler paths during a native Linux x86-64 Cargo build. `RUSTC` selects the Rust compiler and defaults to Cargo's compiler setting. The default is 5 measured samples and 1 warmup; `--samples` accepts 1 through 100 and `--warmups` accepts 0 through 20. `--output` writes a CSV file and the same CSV is also printed to stdout. Human-readable PASS lines include compiler speedups against `rustc -O0`, `rustc -O3`, and Rattle, runtime speedups, and binary-size ratios; the CSV contains the underlying medians, min/max ranges, configuration, and ratios.

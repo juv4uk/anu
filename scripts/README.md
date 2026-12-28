@@ -16,4 +16,4 @@ These scripts support the standalone self-hosting check, optional Rattle experim
 - `test-clean-commit-message.sh` checks that promotional lines and machine co-author trailers are removed while human attribution and unrelated metadata remain unchanged.
 - `dialect-checked.patch` is the small, explicitly marked patch used by the checked-dialect bootstrap.
 
-The scripts expect the Rattle fork and the compiler artifact in the sibling repository layout documented in [the validation notes](../research/RATTLE-VALIDATION.md).
+The optional Rattle scripts use `rattle-toolchain.sh` to download the pinned compiler release from `juv4uk/anu-rattle`, verify its SHA-256, and extract the library from the pinned `rattle-source` checkout. They require `curl`, `git`, `sha256sum`, and `tar`.
