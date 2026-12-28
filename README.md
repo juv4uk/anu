@@ -28,6 +28,8 @@
 
 **A small language for AI agents.**
 
+**Preview downloads:** [Linux x86-64 and Windows x86-64 releases](https://github.com/juv4uk/anu/releases) · [installation guide](docs/DOWNLOAD-AND-INSTALL.md) ([Українською](docs/DOWNLOAD-AND-INSTALL.uk.md)).
+
 ## Repository language policy
 
 English is the canonical language of this repository's files, paths, source comments, identifiers used for tooling, technical communication, and primary documentation. Anu is designed first for AI agents: consistent, direct English helps even small and less capable models understand the project and produce correct Anu code.
