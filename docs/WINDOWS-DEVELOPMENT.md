@@ -2,7 +2,7 @@
 
 [Ukrainian version](WINDOWS-DEVELOPMENT.uk.md)
 
-Windows x86-64 is Anu's primary local development and user platform. Use PowerShell and the native Cargo CLI; the normal build, test, and program-run loop does not need WSL, Linux, or Bash.
+Windows x86-64 is Anu's primary local development and user platform. Use PowerShell and the native Cargo CLI; the normal build, test, and program-run loop executes directly on Windows.
 
 ## Requirements
 
@@ -32,7 +32,7 @@ cargo run -- build tests\core\03-control.anu target\windows-smoke.exe
 & .\target\windows-smoke.exe
 ```
 
-The Windows backend emits PE32+ and `anu run` launches that executable directly. It does not route Windows programs through WSL. The Rust host and Cargo remain part of the Windows toolchain; the Anu compiler source selects its Windows code-generation target in this build.
+The Windows backend emits PE32+ and `anu run` launches that executable directly. The Rust host and Cargo remain part of the Windows toolchain; the Anu compiler source selects its Windows code-generation target in this build.
 
 ## Add a local compiler to `PATH`
 
@@ -51,18 +51,21 @@ The regular Windows validation commands are:
 
 ```powershell
 cargo fmt --all -- --check
-cargo clippy --locked --test anu --test rattle_comparison -- -D warnings
+cargo clippy --locked --test anu --test rattle_comparison --test rattle_windows_comparison -- -D warnings
 cargo test --locked -- --nocapture
 ```
 
-Windows tests cover the native PE header and execution, seven byte-identical self-hosted PE compiler generations after the Rust bootstrap, exact rational arithmetic, Windows console I/O, and command-line argument access. Generation seven also compiles and runs control-flow, array, AVX2-fill, and rational smoke programs. The shared `rustc` comparison also runs on Windows where supported by the test target.
+The Windows suite requires the pinned Rattle-Wins-11 runner. Set `RATTLE_WINDOWS_RUNNER` to its `bin\rattle-run.ps1` path before running `cargo test`; for example, use the path where the kit is installed. CI downloads release `v0.1.0-win` and verifies its SHA-256 before testing. The suite compares all 17 shared fixtures between Anu and Rattle-Wins-11, including process status, stdout, and stderr. It invokes Rattle with `--unproved`: Windows runtime comparison does not prove the programs.
+
+Windows tests also cover the native PE header and execution, seven byte-identical self-hosted PE compiler generations after the Rust bootstrap, exact rational arithmetic, Windows console I/O, and command-line argument access. Generation seven compiles and runs control-flow, array, AVX2-fill, AVX2-copy, and rational smoke programs. The shared `rustc` comparison also runs on Windows where supported by the test target.
 
 ## Linux-only research checks
 
 Linux remains a supported compatibility and research platform, but it is not required for ordinary Windows development. The following workflows are still Linux x86-64-specific and run in Linux CI:
 
 - The checked-in ELF seed and seven-generation Linux ELF self-hosting/build reproducibility chain. Windows has a separate seven-generation PE self-hosting regression in the native Windows test job.
-- Pinned Rattle comparison, Rattle proof contracts, and the full multi-compiler comparison benchmark.
+- Rattle proof contracts and the extended Linux multi-compiler comparison across the ELF seed, Anu generations 1–7, `rustc`, and Linux Rattle. The Windows Rattle kit runs fixtures with `--unproved` and cannot replace formal proof checks.
+- The full multi-compiler comparison benchmark.
 - The standalone `scripts/bootstrap-self-hosted.sh` seed rebuild and Linux resource-limit regressions.
 
 The dedicated `self_hosted_generations` benchmark runs on both Windows and Linux x86-64. It measures compiler-source bootstrap transitions and each generation's compile/run behavior on the same fixtures; Windows CI uploads its CSV. Use a Linux host only for the Linux-specific checks above. Their results do not replace the native Windows build and tests, and Windows test success does not claim that Linux-only checks were run. See [tests](../tests/README.md), [self-hosting](SELF-HOSTING.md), and [compiler benchmarks](COMPILER-BENCHMARKS.md) for exact boundaries.

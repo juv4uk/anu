@@ -2,7 +2,7 @@
 
 [English version](WINDOWS-DEVELOPMENT.md)
 
-Windows x86-64 — основна локальна платформа розробки й запуску Anu. Використовуй PowerShell і нативний Cargo CLI; звичайний цикл збірки, тестування та запуску програм не потребує WSL, Linux чи Bash.
+Windows x86-64 — основна локальна платформа розробки й запуску Anu. Використовуй PowerShell і нативний Cargo CLI; звичайний цикл збірки, тестування та запуску програм виконується безпосередньо у Windows.
 
 ## Потрібні інструменти
 
@@ -32,7 +32,7 @@ cargo run -- build tests\core\03-control.anu target\windows-smoke.exe
 & .\target\windows-smoke.exe
 ```
 
-Windows backend створює PE32+, а `anu run` запускає цей файл безпосередньо. Він не передає Windows-програми до WSL. Rust host і Cargo залишаються частиною toolchain Windows; у цій збірці вихідний код компілятора Anu вибирає Windows-ціль генерації коду.
+Windows backend створює PE32+, а `anu run` запускає цей файл безпосередньо. Rust host і Cargo залишаються частиною toolchain Windows; у цій збірці вихідний код компілятора Anu вибирає Windows-ціль генерації коду.
 
 ## Додати локальний компілятор до `PATH`
 
@@ -51,18 +51,21 @@ anu help
 
 ```powershell
 cargo fmt --all -- --check
-cargo clippy --locked --test anu --test rattle_comparison -- -D warnings
+cargo clippy --locked --test anu --test rattle_comparison --test rattle_windows_comparison -- -D warnings
 cargo test --locked -- --nocapture
 ```
 
-Тести Windows перевіряють заголовок і нативне виконання PE, сім побайтово однакових self-hosted PE-поколінь після Rust-bootstrap, точну раціональну арифметику, консольний ввід/вивід Windows і доступ до аргументів командного рядка. Сьоме покоління також компілює й запускає smoke-програми з керуванням потоком, масивами, AVX2-заповненням і дробами. Спільне порівняння з `rustc` також запускається на Windows там, де його підтримує test target.
+Для набору Windows потрібен pinned runner Rattle-Wins-11. Перед `cargo test` задай `RATTLE_WINDOWS_RUNNER` шляхом до `bin\rattle-run.ps1` у теці встановленого kit. Наприклад, вкажи шлях, куди розпаковано kit. CI завантажує реліз `v0.1.0-win` і перевіряє SHA-256 перед тестуванням. Набір порівнює всі 17 спільних fixtures між Anu та Rattle-Wins-11, включно зі статусом процесу, stdout і stderr. Rattle запускається з `--unproved`: порівняння виконання у Windows не доводить програми.
+
+Тести Windows також перевіряють заголовок і нативне виконання PE, сім побайтово однакових self-hosted PE-поколінь після Rust-bootstrap, точну раціональну арифметику, консольний ввід/вивід Windows і доступ до аргументів командного рядка. Сьоме покоління компілює й запускає smoke-програми з керуванням потоком, масивами, AVX2-заповненням, AVX2-копіюванням та дробами. Спільне порівняння з `rustc` також запускається на Windows там, де його підтримує test target.
 
 ## Дослідницькі перевірки лише для Linux
 
 Linux залишається підтримуваною платформою сумісності та досліджень, але для звичайної розробки Anu на Windows він не потрібен. Такі процеси поки залежать від Linux x86-64 і запускаються у Linux CI:
 
 - ELF seed у репозиторії та ланцюжок відтворюваної Linux ELF самозбірки/збірки із семи поколінь. Для Windows окрема семипоколінна PE-регресія самозбірки працює в нативному Windows test job.
-- Порівняння з pinned Rattle, контракти доказів Rattle та повний міжкомпіляторний бенчмарк.
+- Контракти доказів Rattle та розширене Linux-порівняння ELF seed, поколінь Anu 1–7, `rustc` і Linux Rattle. Windows kit запускає fixtures з `--unproved` і не може замінити формальні докази.
+- Повний міжкомпіляторний бенчмарк.
 - Окрема перебудова seed скриптом `scripts/bootstrap-self-hosted.sh` і регресії Linux-лімітів ресурсів.
 
 Окремий бенчмарк `self_hosted_generations` працює нативно і у Windows, і в Linux x86-64. Він вимірює переходи bootstrap-компілятора та компіляцію/виконання однакових прикладів кожним поколінням; Windows CI зберігає його CSV як артефакт. Linux host потрібен лише для спеціалізованих Linux-перевірок вище. Їхні результати не замінюють нативну збірку й тести Windows; успіх тестів Windows не означає, що Linux-only перевірки були виконані. Точні межі описані в [тестах](../tests/README.uk.md), [самозбірці](SELF-HOSTING.uk.md) і [бенчмарках](COMPILER-BENCHMARKS.uk.md).
