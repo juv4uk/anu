@@ -70,10 +70,8 @@ fn temporary_directory(prefix: &str) -> PathBuf {
         .duration_since(UNIX_EPOCH)
         .expect("system clock is before UNIX epoch")
         .as_nanos();
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("target")
-        .join(format!("{prefix}-{}-{ticks}", std::process::id()));
-    fs::create_dir_all(&path).expect("create Rattle comparison directory");
+    let path = std::env::temp_dir().join(format!("{prefix}-{}-{ticks}", std::process::id()));
+    fs::create_dir(&path).expect("create Rattle comparison directory");
     path
 }
 
@@ -216,6 +214,25 @@ fn run_anu_compiler(compiler: &Path, source: &[u8], description: &str) -> Output
         .take()
         .expect("Anu compiler stdin is piped")
         .write_all(source)
+        .unwrap_or_else(|error| panic!("send source to {description}: {error}"));
+    child
+        .wait_with_output()
+        .unwrap_or_else(|error| panic!("wait for {description}: {error}"))
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn run_program_with_stdin(program: &Path, input: &[u8], description: &str) -> Output {
+    let mut child = Command::new(program)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap_or_else(|error| panic!("cannot start {description}: {error}"));
+    child
+        .stdin
+        .take()
+        .expect("Anu checker stdin is piped")
+        .write_all(input)
         .unwrap_or_else(|error| panic!("send source to {description}: {error}"));
     child
         .wait_with_output()
@@ -890,7 +907,55 @@ fn run_grammar_mutation_checker(
     let report = reference_report.expect("Anu grammar mutation generator ran");
     let cases = parse_grammar_mutation_report(&report);
     let mut discrepancies = Vec::new();
+    let reference_checker = directory.join("grammar-reference-checker");
+    let (checker_compiler_name, checker_compiler) = anu_compilers
+        .last()
+        .expect("self-hosted Anu generations exist");
+    compile_anu(
+        checker_compiler,
+        include_str!("core/09-checker.anu").as_bytes(),
+        &reference_checker,
+        &format!("Anu core reference checker with {checker_compiler_name}"),
+    );
+
     for case in &cases {
+        let checker_output = run_program_with_stdin(
+            &reference_checker,
+            case.source.as_bytes(),
+            &format!("Anu core reference checker for case {}", case.id),
+        );
+        let checker_report = String::from_utf8_lossy(&checker_output.stdout);
+        if !checker_output.status.success() || !checker_output.stderr.is_empty() {
+            discrepancies.push(format!(
+                "reference checker failed for case {}\nstatus: {}\nstdout: {}\nstderr: {}\nsource:\n{}",
+                case.id, checker_output.status, checker_report, String::from_utf8_lossy(&checker_output.stderr), case.source
+            ));
+        }
+        let checker_accepts = checker_output.stdout == b"accepted\n";
+        if checker_accepts != case.should_accept {
+            discrepancies.push(format!(
+                "reference checker classified case {} as {}, expected {}\nreport: {}\nsource:\n{}",
+                case.id,
+                if checker_accepts { "accept" } else { "reject" },
+                if case.should_accept {
+                    "accept"
+                } else {
+                    "reject"
+                },
+                checker_report,
+                case.source
+            ));
+        }
+        if !case.should_accept {
+            let expected_prefix = format!("outside core, line {}:", case.expected_line);
+            if !checker_report.starts_with(&expected_prefix) {
+                discrepancies.push(format!(
+                    "reference checker reported the wrong source line for case {}: {}\nsource:\n{}",
+                    case.id, checker_report, case.source
+                ));
+            }
+        }
+
         let mut reference_rejection = None;
         for (compiler_name, compiler) in anu_compilers {
             let output = run_anu_compiler(
@@ -982,7 +1047,7 @@ fn run_grammar_mutation_checker(
 
     let accepted = cases.iter().filter(|case| case.should_accept).count();
     println!(
-        "  PASS Anu grammar mutation checker: seed=2026, {} cases ({} accepted, {} rejected), {} self-hosted compilers",
+        "  PASS Anu grammar mutation checker: seed=2026, {} cases ({} accepted, {} rejected), {} self-hosted compilers, Anu core reference checker",
         cases.len(),
         accepted,
         cases.len() - accepted,
