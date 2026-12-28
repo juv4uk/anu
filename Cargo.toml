@@ -13,3 +13,7 @@ overflow-checks = true
 [[bench]]
 name = "compiler_comparison"
 harness = false
+
+[[bench]]
+name = "avx2_fill_crossover"
+harness = false

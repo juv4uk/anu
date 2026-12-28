@@ -15,6 +15,34 @@ RATTLE_COMPILER="$HOME/.local/bin/rattle" RATTLE_LIBRARY="$HOME/.local/share/rat
 
 The benchmark needs `RATTLE_COMPILER` and `RATTLE_LIBRARY`. It finds the release `anu` binary at `target/release/anu` (or `CARGO_TARGET_DIR/release/anu`); set `ANU_BENCH_COMPILER` to override that path. `build.rs` supplies the seed and generation 1–6 compiler paths during a native Linux x86-64 Cargo build. `RUSTC` selects the Rust compiler and defaults to Cargo's compiler setting. The default is 5 measured samples and 1 warmup; `--samples` accepts 1 through 100 and `--warmups` accepts 0 through 20. `--output` writes a CSV file and the same CSV is also printed to stdout. Human-readable PASS lines include compiler speedups against `rustc -O0`, `rustc -O3`, and Rattle, runtime speedups, and binary-size ratios; the CSV contains the underlying medians, min/max ranges, configuration, and ratios.
 
+## AVX2 fill crossover
+
+Run the dedicated benchmark on the target Linux x86-64 host. Pin it to one CPU
+from the process's allowed CPU list when possible; replace `0` below if CPU 0 is
+not allowed:
+
+```sh
+taskset -c 0 cargo bench --locked --bench avx2_fill_crossover -- --samples 25 --warmups 5 --output target/avx2-fill-crossover.csv
+```
+
+The harness compiles equal-size repeated fills with generation 6: `u32` uses
+the scalar `REP STOSD` path, while `i32` uses the AVX2 path with its per-fill
+runtime feature checks. It measures lengths from 8 through 16,384 elements,
+alternates execution order, verifies the emitted instruction sequences and
+program output, and reports median/min/max nanoseconds per fill. Each sample
+performs at least two million element writes (or 512 fills). Timings include
+process startup and captured output; this is a generated-code end-to-end
+microbenchmark, not an isolated instruction measurement. The reported
+crossover is the first of three consecutive measured sizes where AVX2 plus
+dispatch beats the scalar control. Do not treat noisy one-off timing as a
+portable threshold or CI performance gate. WSL reports must identify the
+virtualized host and must not be described as bare-metal Linux measurements.
+
+The exploratory WSL measurement from 2026-12-28 is documented in
+[`docs/reports/AVX2-FILL-CROSSOVER-WSL-2026-12-28.md`](reports/AVX2-FILL-CROSSOVER-WSL-2026-12-28.md),
+with its raw CSV in `benches/results/`. It did not establish the physical-host
+crossover required by issue #69.
+
 ## Workloads and measurements
 
 - `integer_loop` runs 500,000 typed integer arithmetic iterations.

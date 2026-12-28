@@ -1,0 +1,383 @@
+use std::env;
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+const ARRAY_LENGTHS: &[usize] = &[
+    8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1024, 1536, 2048, 3072, 4096,
+    6144, 8192, 12288, 16384,
+];
+const ELEMENT_WRITES_PER_SAMPLE: usize = 2_000_000;
+const MIN_FILLS_PER_SAMPLE: usize = 512;
+
+struct Options {
+    samples: usize,
+    warmups: usize,
+    output: Option<PathBuf>,
+}
+
+struct TemporaryDirectory(PathBuf);
+
+impl Drop for TemporaryDirectory {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+struct Measurements {
+    length: usize,
+    fills: usize,
+    scalar_ns: Vec<f64>,
+    avx2_ns: Vec<f64>,
+}
+
+fn main() {
+    if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        eprintln!("AVX2 fill crossover benchmark requires Linux x86-64");
+        std::process::exit(2);
+    }
+    if let Err(error) = run() {
+        eprintln!("AVX2 fill crossover benchmark failed: {error}");
+        std::process::exit(1);
+    }
+}
+
+fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let options = parse_options()?;
+    if !std::is_x86_feature_detected!("avx2") {
+        return Err("this CPU or virtual CPU does not expose AVX2".into());
+    }
+    let (cpu, hypervisor, kernel, allowed_cpus) = host_details();
+    eprintln!(
+        "host: {cpu}; AVX2: yes; hypervisor flag: {hypervisor}; kernel: {kernel}; allowed CPUs: {allowed_cpus}"
+    );
+    eprintln!(
+        "samples: {}; warmups: {}; each sample runs at least {ELEMENT_WRITES_PER_SAMPLE} element writes (or {MIN_FILLS_PER_SAMPLE} fills); runtime includes process start and is normalized per fill",
+        options.samples, options.warmups
+    );
+    if allowed_cpus.contains(',') || allowed_cpus.contains('-') {
+        eprintln!("note: pin this process to one allowed CPU for lower scheduling noise");
+    }
+
+    let compiler =
+        PathBuf::from(option_env!("ANU_BENCH_STAGE6_COMPILER").ok_or(
+            "generation-6 compiler is available only in a native Linux x86-64 Cargo build",
+        )?);
+    let directory = temporary_directory()?;
+    let _temporary_directory = TemporaryDirectory(directory.clone());
+    fs::create_dir_all(&directory)?;
+    let mut measurements = Vec::with_capacity(ARRAY_LENGTHS.len());
+
+    for &length in ARRAY_LENGTHS {
+        let fills = (ELEMENT_WRITES_PER_SAMPLE / length).max(MIN_FILLS_PER_SAMPLE);
+        let expected_output = format!("{fills}\n").into_bytes();
+        let scalar_path = directory.join(format!("scalar-u32-{length}"));
+        let avx2_path = directory.join(format!("avx2-i32-{length}"));
+        compile_program(
+            &compiler,
+            &source(length, fills, "u32"),
+            &scalar_path,
+            "scalar u32 control",
+        )?;
+        compile_program(
+            &compiler,
+            &source(length, fills, "i32"),
+            &avx2_path,
+            "AVX2 i32 candidate",
+        )?;
+        verify_kernel(&scalar_path, false)?;
+        verify_kernel(&avx2_path, true)?;
+        validate_output(&scalar_path, "scalar u32 control", &expected_output)?;
+        validate_output(&avx2_path, "AVX2 i32 candidate", &expected_output)?;
+
+        let mut scalar_ns = Vec::with_capacity(options.samples);
+        let mut avx2_ns = Vec::with_capacity(options.samples);
+        for warmup in 0..options.warmups {
+            if warmup % 2 == 0 {
+                validate_output(&scalar_path, "scalar warmup", &expected_output)?;
+                validate_output(&avx2_path, "AVX2 warmup", &expected_output)?;
+            } else {
+                validate_output(&avx2_path, "AVX2 warmup", &expected_output)?;
+                validate_output(&scalar_path, "scalar warmup", &expected_output)?;
+            }
+        }
+        for sample in 0..options.samples {
+            if sample % 2 == 0 {
+                scalar_ns.push(measure_fill(
+                    &scalar_path,
+                    fills,
+                    "scalar",
+                    &expected_output,
+                )?);
+                avx2_ns.push(measure_fill(&avx2_path, fills, "AVX2", &expected_output)?);
+            } else {
+                avx2_ns.push(measure_fill(&avx2_path, fills, "AVX2", &expected_output)?);
+                scalar_ns.push(measure_fill(
+                    &scalar_path,
+                    fills,
+                    "scalar",
+                    &expected_output,
+                )?);
+            }
+        }
+        measurements.push(Measurements {
+            length,
+            fills,
+            scalar_ns,
+            avx2_ns,
+        });
+    }
+
+    let mut csv = String::from(
+        "array_length,fills_per_sample,samples,warmups,scalar_min_ns_per_fill,scalar_median_ns_per_fill,scalar_max_ns_per_fill,avx2_min_ns_per_fill,avx2_median_ns_per_fill,avx2_max_ns_per_fill,scalar_over_avx2\n",
+    );
+    let mut ratios = Vec::with_capacity(measurements.len());
+    for row in &measurements {
+        let scalar = summarize(&row.scalar_ns);
+        let avx2 = summarize(&row.avx2_ns);
+        let ratio = scalar.1 / avx2.1;
+        ratios.push((row.length, ratio));
+        eprintln!(
+            "[RESULT] n={:>5}, fills={:>7}: scalar {:>8.2} ns/fill [{:.2}, {:.2}], AVX2+dispatch {:>8.2} ns/fill [{:.2}, {:.2}], scalar/AVX2 {:.3}x",
+            row.length, row.fills, scalar.1, scalar.0, scalar.2, avx2.1, avx2.0, avx2.2, ratio
+        );
+        csv.push_str(&format!(
+            "{},{},{},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.5}\n",
+            row.length,
+            row.fills,
+            options.samples,
+            options.warmups,
+            scalar.0,
+            scalar.1,
+            scalar.2,
+            avx2.0,
+            avx2.1,
+            avx2.2,
+            ratio
+        ));
+    }
+    if let Some((length, _)) = ratios
+        .windows(3)
+        .find(|window| window.iter().all(|(_, ratio)| *ratio > 1.0))
+        .map(|window| window[0])
+    {
+        eprintln!(
+            "observed crossover: AVX2+dispatch is faster at n={length} and the next two measured sizes"
+        );
+    } else {
+        eprintln!("observed crossover: no three consecutive measured sizes favored AVX2+dispatch");
+    }
+    print!("{csv}");
+    if let Some(path) = options.output {
+        if let Some(parent) = path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+        {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(&path, csv)?;
+        eprintln!("CSV written to {}", path.display());
+    }
+    Ok(())
+}
+
+fn parse_options() -> Result<Options, Box<dyn std::error::Error>> {
+    let mut samples = 15usize;
+    let mut warmups = 3usize;
+    let mut output = None;
+    let mut arguments = env::args().skip(1);
+    while let Some(argument) = arguments.next() {
+        match argument.as_str() {
+            "--bench" => {}
+            "--samples" => {
+                samples = arguments
+                    .next()
+                    .ok_or("--samples requires a positive integer")?
+                    .parse()?;
+                if !(3..=101).contains(&samples) {
+                    return Err("--samples must be between 3 and 101".into());
+                }
+            }
+            "--warmups" => {
+                warmups = arguments
+                    .next()
+                    .ok_or("--warmups requires a non-negative integer")?
+                    .parse()?;
+                if warmups > 20 {
+                    return Err("--warmups must be between 0 and 20".into());
+                }
+            }
+            "--output" => {
+                output = Some(PathBuf::from(
+                    arguments.next().ok_or("--output requires a file path")?,
+                ));
+            }
+            _ => return Err(format!("unknown argument: {argument}").into()),
+        }
+    }
+    Ok(Options {
+        samples,
+        warmups,
+        output,
+    })
+}
+
+fn source(length: usize, fills: usize, element_type: &str) -> String {
+    format!(
+        "fn main() {{\n    let mut round: u32 = 0;\n    while round < {fills} {{\n        let values = [12345{element_type}; {length}];\n        round += 1;\n    }}\n    println!(\"{{}}\", round);\n}}\n"
+    )
+}
+
+fn compile_program(
+    compiler: &Path,
+    source: &str,
+    executable: &Path,
+    description: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut child = Command::new(compiler)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    child
+        .stdin
+        .take()
+        .expect("compiler stdin is piped")
+        .write_all(source.as_bytes())?;
+    let output = child.wait_with_output()?;
+    if !output.status.success() {
+        return Err(format!(
+            "{description} compilation failed\nstdout: {}\nstderr: {}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        )
+        .into());
+    }
+    if !output.stderr.is_empty() {
+        return Err(format!(
+            "{description} compiler wrote stderr: {}",
+            String::from_utf8_lossy(&output.stderr)
+        )
+        .into());
+    }
+    if !output.stdout.starts_with(b"\x7fELF") {
+        return Err(format!("{description} compiler did not emit an ELF executable").into());
+    }
+    fs::write(executable, output.stdout)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(executable, fs::Permissions::from_mode(0o755))?;
+    }
+    Ok(())
+}
+
+fn verify_kernel(executable: &Path, expect_avx2: bool) -> Result<(), Box<dyn std::error::Error>> {
+    let bytes = fs::read(executable)?;
+    if !contains(&bytes, &[0xf3, 0xab]) {
+        return Err(format!("{} has no scalar REP STOSD fill", executable.display()).into());
+    }
+    if expect_avx2
+        && (!contains(&bytes, &[0x0f, 0xa2])
+            || !contains(&bytes, &[0x0f, 0x01, 0xd0])
+            || !contains(&bytes, &[0xc4, 0xe2, 0x7d, 0x58, 0xc0])
+            || !contains(&bytes, &[0xc5, 0xfe, 0x7f, 0x87]))
+    {
+        return Err(format!(
+            "{} does not contain the expected guarded AVX2 fill sequence",
+            executable.display()
+        )
+        .into());
+    }
+    Ok(())
+}
+
+fn contains(bytes: &[u8], sequence: &[u8]) -> bool {
+    bytes
+        .windows(sequence.len())
+        .any(|window| window == sequence)
+}
+
+fn validate_output(
+    executable: &Path,
+    description: &str,
+    expected_output: &[u8],
+) -> Result<(), Box<dyn std::error::Error>> {
+    let output = Command::new(executable).output()?;
+    if !output.status.success() || !output.stderr.is_empty() || output.stdout != expected_output {
+        return Err(format!(
+            "{description} validation failed: status {}, stdout {:?}, stderr {:?}",
+            output.status,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        )
+        .into());
+    }
+    Ok(())
+}
+
+fn measure_fill(
+    executable: &Path,
+    fills: usize,
+    description: &str,
+    expected_output: &[u8],
+) -> Result<f64, Box<dyn std::error::Error>> {
+    let start = Instant::now();
+    let output = Command::new(executable).output()?;
+    let elapsed = start.elapsed();
+    if !output.status.success() || !output.stderr.is_empty() || output.stdout != expected_output {
+        return Err(format!(
+            "{description} timed run failed: status {}, stdout {:?}, stderr {:?}",
+            output.status,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        )
+        .into());
+    }
+    Ok(elapsed.as_nanos() as f64 / fills as f64)
+}
+
+fn summarize(values: &[f64]) -> (f64, f64, f64) {
+    let mut sorted = values.to_vec();
+    sorted.sort_by(f64::total_cmp);
+    let middle = sorted.len() / 2;
+    let median = if sorted.len().is_multiple_of(2) {
+        (sorted[middle - 1] + sorted[middle]) / 2.0
+    } else {
+        sorted[middle]
+    };
+    (sorted[0], median, sorted[sorted.len() - 1])
+}
+
+fn host_details() -> (String, bool, String, String) {
+    let cpuinfo = fs::read_to_string("/proc/cpuinfo").unwrap_or_default();
+    let first_cpu = cpuinfo.split("\n\n").next().unwrap_or_default();
+    let cpu = first_cpu
+        .lines()
+        .find_map(|line| line.strip_prefix("model name\t: "))
+        .unwrap_or("unknown CPU")
+        .to_owned();
+    let flags = first_cpu
+        .lines()
+        .find_map(|line| line.strip_prefix("flags\t\t: "))
+        .unwrap_or_default();
+    let hypervisor = flags.split_whitespace().any(|flag| flag == "hypervisor");
+    let kernel = fs::read_to_string("/proc/sys/kernel/osrelease")
+        .unwrap_or_else(|_| "unknown kernel".to_owned())
+        .trim()
+        .to_owned();
+    let allowed_cpus = fs::read_to_string("/proc/self/status")
+        .unwrap_or_default()
+        .lines()
+        .find_map(|line| line.strip_prefix("Cpus_allowed_list:\t"))
+        .unwrap_or("unknown")
+        .to_owned();
+    (cpu, hypervisor, kernel, allowed_cpus)
+}
+
+fn temporary_directory() -> Result<PathBuf, Box<dyn std::error::Error>> {
+    let time = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+    Ok(env::temp_dir().join(format!("anu-avx2-fill-{}-{time}", std::process::id())))
+}
