@@ -208,11 +208,11 @@ number does not fit. So big tables are kept in `u32` and indexed with `usize`.
 
 On native Linux x86-64, `system::argument_count() -> usize` returns the number of
 arguments after the executable name. Windows x86-64 also supports this function and
-uses the operating system's command-line parser. On Linux,
-`system::argument_byte(i: usize, n: usize) -> u8` returns byte `n` of argument `i`,
-or zero when `i` is out of range or `n` reaches the end of the argument. Arguments
-are byte sequences; Anu does not decode them as UTF-8. Windows does not yet support
-`argument_byte`; other compiler backends do not provide this interface.
+uses the operating system's command-line parser. `system::argument_byte(i: usize, n: usize) -> u8`
+returns byte `n` of argument `i`, or zero when `i` is out of range or `n` reaches the
+end of the argument. Linux returns the argument's original bytes; Anu does not decode
+them as UTF-8. Windows converts the selected UTF-16 argument to UTF-8 and returns a
+byte of that encoding. Other compiler backends do not provide this interface.
 
 ## 9. Not yet defined
 

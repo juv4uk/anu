@@ -51,8 +51,8 @@ const LOAD: u32 = 4194304;
 const PE_LOAD: u32 = 4197888;
 const PE_TEXT_OFFSET: usize = 512;
 const PE_TEXT_RVA: u32 = 4096;
-const PE_KERNEL_API_COUNT: usize = 8;
-const PE_API_COUNT: usize = 9;
+const PE_KERNEL_API_COUNT: usize = 10;
+const PE_API_COUNT: usize = 11;
 const API_GET_STD_HANDLE: usize = 0;
 const API_WRITE_FILE: usize = 1;
 const API_READ_FILE: usize = 2;
@@ -61,7 +61,9 @@ const API_GET_PROCESS_HEAP: usize = 4;
 const API_HEAP_ALLOC: usize = 5;
 const API_LOCAL_FREE: usize = 6;
 const API_GET_COMMAND_LINE_W: usize = 7;
-const API_COMMAND_LINE_TO_ARGV_W: usize = 8;
+const API_LOCAL_ALLOC: usize = 8;
+const API_WIDE_CHAR_TO_MULTI_BYTE: usize = 9;
+const API_COMMAND_LINE_TO_ARGV_W: usize = 10;
 const TARGET_PE: u32 = 0;
 
 struct C {
@@ -677,6 +679,10 @@ fn test_rax(c: &mut C) {
     put3(c, b'\x48', b'\x85', b'\xC0');
 }
 
+fn test_rcx(c: &mut C) {
+    put3(c, b'\x48', b'\x85', b'\xC9');
+}
+
 fn syscall(c: &mut C) {
     if c.target_pe {
         assert!(c.pe_api_count < 4096);
@@ -852,6 +858,26 @@ fn call_import_with_windows_stack(c: &mut C, api: usize) {
     put2(c, b'\x41', b'\x5D'); // restore r13
 }
 
+fn call_import_with_windows_stack_eight_args(c: &mut C, api: usize) {
+    put2(c, b'\x41', b'\x55'); // save r13
+    put3(c, b'\x49', b'\x89', b'\xE5'); // mov r13, rsp
+    put4(c, b'\x48', b'\x83', b'\xE4', b'\xF0'); // align rsp
+    put4(c, b'\x48', b'\x83', b'\xEC', 64); // shadow space and four stack arguments
+    put4(c, b'\x4C', b'\x89', b'\x54', b'\x24');
+    put(c, 32); // argument 5 = r10
+    put4(c, b'\x4C', b'\x89', b'\x5C', b'\x24');
+    put(c, 40); // argument 6 = r11
+    put4(c, b'\x48', b'\xC7', b'\x44', b'\x24');
+    put(c, 48);
+    put_number(c, 0, 4); // argument 7 = null
+    put4(c, b'\x48', b'\xC7', b'\x44', b'\x24');
+    put(c, 56);
+    put_number(c, 0, 4); // argument 8 = null
+    call_import(c, api);
+    put3(c, b'\x4C', b'\x89', b'\xEC'); // restore rsp from r13
+    put2(c, b'\x41', b'\x5D'); // restore r13
+}
+
 fn put_api_name(c: &mut C, api: usize) {
     if api == API_GET_STD_HANDLE {
         put4(c, b'G', b'e', b't', b'S');
@@ -881,12 +907,22 @@ fn put_api_name(c: &mut C, api: usize) {
         put4(c, b'L', b'o', b'c', b'a');
         put4(c, b'l', b'F', b'r', b'e');
         put(c, b'e');
+    } else if api == API_LOCAL_ALLOC {
+        put4(c, b'L', b'o', b'c', b'a');
+        put4(c, b'l', b'A', b'l', b'l');
+        put2(c, b'o', b'c');
+    } else if api == API_WIDE_CHAR_TO_MULTI_BYTE {
+        put4(c, b'W', b'i', b'd', b'e');
+        put4(c, b'C', b'h', b'a', b'r');
+        put4(c, b'T', b'o', b'M', b'u');
+        put4(c, b'l', b't', b'i', b'B');
+        put3(c, b'y', b't', b'e');
     } else if api == API_GET_COMMAND_LINE_W {
         put4(c, b'G', b'e', b't', b'C');
         put4(c, b'o', b'm', b'm', b'a');
         put4(c, b'n', b'd', b'L', b'i');
         put3(c, b'n', b'e', b'W');
-    } else {
+    } else if api == API_COMMAND_LINE_TO_ARGV_W {
         put4(c, b'C', b'o', b'm', b'm');
         put4(c, b'a', b'n', b'd', b'L');
         put4(c, b'i', b'n', b'e', b'T');
@@ -2347,6 +2383,137 @@ fn emit_pe_argument_count(c: &mut C) {
     patch(c, done, c.length);
 }
 
+fn emit_pe_argument_byte(c: &mut C) {
+    put2(c, b'\x59', b'\x5A'); // pop byte offset and argument index
+    put4(c, b'\x48', b'\x83', b'\xEC', 96); // locals
+    put4(c, b'\x48', b'\x89', b'\x14', b'\x24'); // save argument index
+    put4(c, b'\x48', b'\x89', b'\x4C', b'\x24');
+    put(c, 8); // save byte offset
+    put2(c, b'\x31', b'\xC0'); // eax = 0
+    put4(c, b'\x48', b'\x89', b'\x44', b'\x24');
+    put(c, 24); // argv = null
+    put4(c, b'\x48', b'\x89', b'\x44', b'\x24');
+    put(c, 48); // result = 0
+    put4(c, b'\x48', b'\x89', b'\x44', b'\x24');
+    put(c, 56); // UTF-8 buffer = null
+
+    call_import_with_windows_stack(c, API_GET_COMMAND_LINE_W);
+    put3(c, b'\x48', b'\x89', b'\xC1'); // rcx = command line
+    put4(c, b'\x48', b'\x8D', b'\x54', b'\x24');
+    put(c, 16); // rdx = &argc
+    call_import_with_windows_stack(c, API_COMMAND_LINE_TO_ARGV_W);
+    test_rax(c);
+    jump_if(c, b'\x84', c.length);
+    let no_argv = c.length - 4;
+    put4(c, b'\x48', b'\x89', b'\x44', b'\x24');
+    put(c, 24); // save argv
+
+    put3(c, b'\x8B', b'\x44', b'\x24');
+    put(c, 16); // eax = argc
+    put2(c, b'\x85', b'\xC0');
+    jump_if(c, b'\x84', c.length);
+    let no_arguments = c.length - 4;
+    put4(c, b'\x48', b'\x8B', b'\x14', b'\x24'); // rdx = argument index
+    put2(c, b'\xFF', b'\xC8'); // eax = argc - 1 (exclude argv[0])
+    put3(c, b'\x48', b'\x39', b'\xC2'); // cmp rdx, rax
+    jump_if(c, b'\x83', c.length);
+    let invalid_index = c.length - 4;
+    put4(c, b'\x48', b'\x8B', b'\x04', b'\x24'); // rax = argument index
+    put2(c, b'\x48', b'\xFF');
+    put(c, b'\xC0'); // index argv after executable name
+    put4(c, b'\x48', b'\x8B', b'\x54', b'\x24');
+    put(c, 24); // rdx = argv
+    put4(c, b'\x48', b'\x8B', b'\x04', b'\xC2'); // rax = argv[index + 1]
+    put4(c, b'\x48', b'\x89', b'\x44', b'\x24');
+    put(c, 32); // save UTF-16 argument
+
+    put(c, b'\xB9');
+    put_number(c, 65001, 4); // CP_UTF8
+    put(c, b'\xBA');
+    put_number(c, 128, 4); // WC_ERR_INVALID_CHARS
+    put4(c, b'\x4C', b'\x8B', b'\x44', b'\x24');
+    put(c, 32); // r8 = UTF-16 argument
+    put2(c, b'\x41', b'\xB9');
+    put_number(c, 4294967295, 4); // r9d = -1, include terminator
+    put3(c, b'\x45', b'\x31', b'\xD2'); // argument 5 = null
+    put3(c, b'\x45', b'\x31', b'\xDB'); // argument 6 = zero
+    call_import_with_windows_stack_eight_args(c, API_WIDE_CHAR_TO_MULTI_BYTE);
+    test_rax(c);
+    jump_if(c, b'\x84', c.length);
+    let conversion_size_failed = c.length - 4;
+    put4(c, b'\x48', b'\x89', b'\x44', b'\x24');
+    put(c, 40); // save UTF-8 size, including terminator
+
+    put2(c, b'\x31', b'\xC9'); // flags = LMEM_FIXED
+    put4(c, b'\x48', b'\x8B', b'\x54', b'\x24');
+    put(c, 40); // allocation size
+    call_import_with_windows_stack(c, API_LOCAL_ALLOC);
+    test_rax(c);
+    jump_if(c, b'\x84', c.length);
+    let allocation_failed = c.length - 4;
+    put4(c, b'\x48', b'\x89', b'\x44', b'\x24');
+    put(c, 56); // save UTF-8 buffer
+
+    put(c, b'\xB9');
+    put_number(c, 65001, 4); // CP_UTF8
+    put(c, b'\xBA');
+    put_number(c, 128, 4); // WC_ERR_INVALID_CHARS
+    put4(c, b'\x4C', b'\x8B', b'\x44', b'\x24');
+    put(c, 32); // r8 = UTF-16 argument
+    put2(c, b'\x41', b'\xB9');
+    put_number(c, 4294967295, 4); // r9d = -1, include terminator
+    put4(c, b'\x4C', b'\x8B', b'\x54', b'\x24');
+    put(c, 56); // argument 5 = UTF-8 buffer
+    put4(c, b'\x4C', b'\x8B', b'\x5C', b'\x24');
+    put(c, 40); // argument 6 = buffer capacity
+    call_import_with_windows_stack_eight_args(c, API_WIDE_CHAR_TO_MULTI_BYTE);
+    test_rax(c);
+    jump_if(c, b'\x84', c.length);
+    let conversion_failed = c.length - 4;
+    put2(c, b'\xFF', b'\xC8'); // exclude terminating zero
+    put4(c, b'\x48', b'\x8B', b'\x4C', b'\x24');
+    put(c, 8); // rcx = requested byte offset
+    put3(c, b'\x48', b'\x39', b'\xC1'); // cmp rcx, converted length
+    jump_if(c, b'\x83', c.length);
+    let offset_out_of_range = c.length - 4;
+    put4(c, b'\x48', b'\x8B', b'\x54', b'\x24');
+    put(c, 56); // rdx = UTF-8 buffer
+    put3(c, b'\x48', b'\x01', b'\xCA'); // rdx += offset
+    put3(c, b'\x0F', b'\xB6', b'\x02'); // eax = requested byte
+    put4(c, b'\x48', b'\x89', b'\x44', b'\x24');
+    put(c, 48); // save result
+
+    let cleanup = c.length;
+    patch(c, no_argv, cleanup);
+    patch(c, no_arguments, cleanup);
+    patch(c, invalid_index, cleanup);
+    patch(c, conversion_size_failed, cleanup);
+    patch(c, allocation_failed, cleanup);
+    patch(c, conversion_failed, cleanup);
+    patch(c, offset_out_of_range, cleanup);
+
+    put4(c, b'\x48', b'\x8B', b'\x4C', b'\x24');
+    put(c, 56); // rcx = UTF-8 buffer
+    test_rcx(c);
+    jump_if(c, b'\x84', c.length);
+    let no_buffer_to_free = c.length - 4;
+    call_import_with_windows_stack(c, API_LOCAL_FREE);
+    patch(c, no_buffer_to_free, c.length);
+
+    put4(c, b'\x48', b'\x8B', b'\x4C', b'\x24');
+    put(c, 24); // rcx = argv
+    test_rcx(c);
+    jump_if(c, b'\x84', c.length);
+    let no_argv_to_free = c.length - 4;
+    call_import_with_windows_stack(c, API_LOCAL_FREE);
+    patch(c, no_argv_to_free, c.length);
+
+    put4(c, b'\x48', b'\x8B', b'\x44', b'\x24');
+    put(c, 48); // return byte (zero on invalid index or offset)
+    put4(c, b'\x48', b'\x83', b'\xC4', 96);
+    push(c);
+}
+
 // Procedures in the system module; the name has already been read.
 fn builtin(c: &mut C, k: usize) -> u32 {
     let length = c.span[k];
@@ -2384,7 +2551,7 @@ fn builtin(c: &mut C, k: usize) -> u32 {
         let offset = expression(c);
         need(c, USIZE, offset);
         if c.target_pe {
-            refuse(c); // Windows command-line decoding is not implemented yet.
+            emit_pe_argument_byte(c);
         } else {
             put2(c, b'\x59', b'\x5A'); // pop rcx (byte offset); pop rdx (argument index)
             put3(c, b'\x49', b'\x8B', b'\x07'); // mov rax, [r15]: argc

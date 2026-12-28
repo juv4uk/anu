@@ -19,7 +19,7 @@ cargo run -- check tests/core/01-variables.anu
 cargo run -- run tests/core/01-variables.anu
 ```
 
-CLI запускається через Cargo. На Linux x86-64 програми компілює self-hosted компілятор у ELF; Windows x86-64 використовує Rust-hosted backend і створює нативні PE32+ програми. Windows-програми підтримують консольний ввід/вивід, точні дроби й `system::argument_count`; `system::argument_byte` поки не підтримується.
+CLI запускається через Cargo. На Linux x86-64 програми компілює self-hosted компілятор у ELF; Windows x86-64 використовує Rust-hosted backend і створює нативні PE32+ програми. Windows-програми підтримують консольний ввід/вивід, точні дроби, `system::argument_count` і `system::argument_byte`. Перед поверненням байта `argument_byte` перетворює аргумент із UTF-16 на UTF-8.
 
 **Для ШІ-агентів:** почни з [короткого посібника](docs/AI-QUICKSTART.uk.md), а
 деталі перевіряй в [описі мови](docs/reference/language.uk.md).

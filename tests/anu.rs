@@ -320,7 +320,7 @@ fn help_is_available_without_python() {
     assert!(text.contains("anu run <source.anu|->"));
     assert!(text.contains("Linux x86-64 ELF (self-hosted) and Windows x86-64 PE"));
     assert!(text.contains(
-        "system::argument_count is supported, while system::argument_byte is not yet supported"
+        "system::argument_count is supported, and system::argument_byte returns UTF-8 bytes"
     ));
     assert!(text.contains("Use - as the source path to read Anu code from stdin."));
     assert!(text.contains("Language at a glance:"));
@@ -675,25 +675,69 @@ fn windows_program_reads_process_argument_count() {
 
 #[cfg(target_os = "windows")]
 #[test]
-fn windows_process_argument_byte_is_rejected() {
-    let directory = test_directory("windows-process-arguments");
-    let path = directory.join("argument-byte.anu");
+fn windows_program_reads_process_argument_bytes() {
+    let directory = test_directory("windows-process-argument-bytes");
+    let source = directory.join("arguments.anu");
+    let executable = directory.join("arguments.exe");
     fs::write(
-        &path,
-        "fn main() { let byte: u8 = system::argument_byte(0, 0); }\n",
+        &source,
+        r#"fn write_argument(index: usize) {
+    let mut offset = 0usize;
+    let mut byte = system::argument_byte(index, offset);
+    while byte != 0 {
+        system::write_stdout_byte(byte);
+        offset += 1;
+        byte = system::argument_byte(index, offset);
+    }
+    system::write_stdout_byte(b'\n');
+}
+
+fn main() {
+    println!("{}", system::argument_count());
+    write_argument(0);
+    write_argument(1);
+    write_argument(2);
+    assert!(system::argument_byte(3usize, 0usize) == 0u8);
+    assert!(system::argument_byte(0usize, 5usize) == 0u8);
+    assert!(system::argument_byte(1usize, 100usize) == 0u8);
+}
+"#,
     )
     .expect("write Windows process-argument-byte fixture");
-    let output = anu(&["check", path.to_str().expect("UTF-8 source path")]);
+    let build = anu(&[
+        "build",
+        source.to_str().expect("UTF-8 source path"),
+        executable.to_str().expect("UTF-8 executable path"),
+    ]);
     assert!(
-        !output.status.success(),
-        "unsupported process-argument-byte builtin unexpectedly compiled"
-    );
-    assert!(
-        String::from_utf8_lossy(&output.stderr).contains("not yet supported"),
+        build.status.success(),
         "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&build.stdout),
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let output = Command::new(&executable)
+        .args(["alpha", "beta gamma", "é🧡"])
+        .output()
+        .expect("run PE program with process arguments");
+    assert!(
+        output.status.success(),
+        "status: {:?}\nstdout: {}\nstderr: {}",
+        output.status.code(),
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
+    assert_eq!(
+        output.stdout,
+        b"3\nalpha\nbeta gamma\n\xc3\xa9\xf0\x9f\xa7\xa1\n"
+    );
+    assert!(output.stderr.is_empty());
+
+    let output = Command::new(&executable)
+        .output()
+        .expect("run PE program without process arguments");
+    assert!(output.status.success());
+    assert_eq!(output.stdout, b"0\n\n\n\n");
+    assert!(output.stderr.is_empty());
     fs::remove_dir_all(directory).expect("remove Windows process-argument directory");
 }
 
