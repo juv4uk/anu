@@ -37,17 +37,17 @@ access physical memory, firmware, GPU registers, or privileged CPU state.
 
 ## Build and verification
 
-On native Linux x86-64, `build.rs` builds generations 1 through 6 from the
-checked-in seed. The seed and all six generations must be byte-for-byte equal.
+On native Linux x86-64, `build.rs` builds generations 1 through 7 from the
+checked-in seed. The seed and all seven generations must be byte-for-byte equal.
 The build then compiles and runs a 17-element `i32` fill fixture with generation
-6. `cargo test` checks the generated instruction sequence and result on Linux
+7. `cargo test` checks the generated instruction sequence and result on Linux
 ELF and Windows PE; Windows CI runs the native PE fixture. The Rust-free
 bootstrap runs the same fixture. Linux CI installs `qemu-user` and runs the ELF
 with AVX/AVX2 disabled to verify the scalar fallback.
 
 On Windows x86-64, a separate regression uses the Cargo-built Rust host as the PE
-bootstrap compiler, then requires self-hosted PE generations 1 through 6 to be
-byte-for-byte identical. Generation six must compile and run control-flow, array,
+bootstrap compiler, then requires self-hosted PE generations 1 through 7 to be
+byte-for-byte identical. Generation seven must compile and run control-flow, array,
 AVX2-fill, and exact-rational smoke programs. This validates the PE self-hosting chain
 after its Rust bootstrap; it does not provide a Rust-free Windows seed.
 

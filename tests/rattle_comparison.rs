@@ -288,7 +288,7 @@ fn self_hosted_compilers(directory: &Path) -> Vec<(String, PathBuf)> {
     let mut previous = compilers[0].1.clone();
     let mut first_generation = None;
 
-    for generation in 1..=6 {
+    for generation in 1..=7 {
         let name = format!("generation-{generation}");
         let executable = directory.join(&name);
         compile_anu(
@@ -315,22 +315,22 @@ fn self_hosted_compilers(directory: &Path) -> Vec<(String, PathBuf)> {
 
 #[test]
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-fn cargo_cli_embeds_the_sixth_self_hosted_generation() {
+fn cargo_cli_embeds_the_seventh_self_hosted_generation() {
     let directory = temporary_directory("cargo-self-hosted-generation");
     let compilers = self_hosted_compilers(&directory);
     assert_eq!(
         option_env!("ANU_SELF_HOSTED_GENERATION"),
-        Some("6"),
-        "native Cargo build must verify six self-hosted compiler generations"
+        Some("7"),
+        "native Cargo build must verify seven self-hosted compiler generations"
     );
     let embedded = fs::read(env!("ANU_SELF_HOSTED_COMPILER"))
         .expect("read compiler embedded by the native Cargo build");
-    let sixth_generation = fs::read(&compilers.last().expect("sixth generation").1)
-        .expect("read sixth self-hosted compiler generation");
+    let seventh_generation = fs::read(&compilers.last().expect("seventh generation").1)
+        .expect("read seventh self-hosted compiler generation");
 
     assert_eq!(
-        embedded, sixth_generation,
-        "native Cargo CLI must embed the sixth self-hosted compiler generation"
+        embedded, seventh_generation,
+        "native Cargo CLI must embed the seventh self-hosted compiler generation"
     );
 
     fs::remove_dir_all(directory).expect("remove Cargo self-hosting test directory");

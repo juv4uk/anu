@@ -83,12 +83,14 @@ compile_generation "$OUTPUT_DIR/generation-two" "$OUTPUT_DIR/generation-three" '
 compile_generation "$OUTPUT_DIR/generation-three" "$OUTPUT_DIR/generation-four" 'generation four'
 compile_generation "$OUTPUT_DIR/generation-four" "$OUTPUT_DIR/generation-five" 'generation five'
 compile_generation "$OUTPUT_DIR/generation-five" "$OUTPUT_DIR/generation-six" 'generation six'
+compile_generation "$OUTPUT_DIR/generation-six" "$OUTPUT_DIR/generation-seven" 'generation seven'
 if [ "$REFRESH_REPO_SEED" -eq 1 ]; then
   if ! cmp -s "$OUTPUT_DIR/generation-two" "$OUTPUT_DIR/generation-three" \
     || ! cmp -s "$OUTPUT_DIR/generation-three" "$OUTPUT_DIR/generation-four" \
     || ! cmp -s "$OUTPUT_DIR/generation-four" "$OUTPUT_DIR/generation-five" \
-    || ! cmp -s "$OUTPUT_DIR/generation-five" "$OUTPUT_DIR/generation-six"; then
-    printf 'compiler generations two through six differ; repository seed was not updated\n' >&2
+    || ! cmp -s "$OUTPUT_DIR/generation-five" "$OUTPUT_DIR/generation-six" \
+    || ! cmp -s "$OUTPUT_DIR/generation-six" "$OUTPUT_DIR/generation-seven"; then
+    printf 'compiler generations two through seven differ; repository seed was not updated\n' >&2
     exit 1
   fi
 else
@@ -96,7 +98,8 @@ else
     || ! cmp -s "$OUTPUT_DIR/generation-two" "$OUTPUT_DIR/generation-three" \
     || ! cmp -s "$OUTPUT_DIR/generation-three" "$OUTPUT_DIR/generation-four" \
     || ! cmp -s "$OUTPUT_DIR/generation-four" "$OUTPUT_DIR/generation-five" \
-    || ! cmp -s "$OUTPUT_DIR/generation-five" "$OUTPUT_DIR/generation-six"; then
+    || ! cmp -s "$OUTPUT_DIR/generation-five" "$OUTPUT_DIR/generation-six" \
+    || ! cmp -s "$OUTPUT_DIR/generation-six" "$OUTPUT_DIR/generation-seven"; then
     printf 'self-hosted compiler generations differ\n' >&2
     exit 1
   fi
@@ -110,8 +113,8 @@ run_smoke() {
   local output=$OUTPUT_DIR/$name.output
   local expected=$OUTPUT_DIR/$name.expected
 
-  if ! "$OUTPUT_DIR/generation-six" < "$source" > "$binary"; then
-    printf 'generation six failed to compile the %s smoke program\n' "$name" >&2
+  if ! "$OUTPUT_DIR/generation-seven" < "$source" > "$binary"; then
+    printf 'generation seven failed to compile the %s smoke program\n' "$name" >&2
     exit 1
   fi
   if ! is_elf "$binary"; then
@@ -167,9 +170,9 @@ if [ "$REFRESH_REPO_SEED" -eq 1 ]; then
   cp -- "$OUTPUT_DIR/generation-two" "$TEMP_SEED"
   chmod u+x "$TEMP_SEED"
   mv -f -- "$TEMP_SEED" "$ROOT/generated/anu-seed-linux-x86_64"
-  printf 'updated checked-in compiler seed from the stable generation-two-to-six output; run bootstrap again without this option to verify the refreshed seed\n'
+  printf 'updated checked-in compiler seed from the stable generation-two-to-seven output; run bootstrap again without this option to verify the refreshed seed\n'
 fi
 
 printf 'Verified self-hosted compiler generations: %s\n' "$OUTPUT_DIR"
-printf 'generation-six SHA-256: '
-sha256sum "$OUTPUT_DIR/generation-six"
+printf 'generation-seven SHA-256: '
+sha256sum "$OUTPUT_DIR/generation-seven"

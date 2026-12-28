@@ -32,17 +32,18 @@ For a native Linux x86-64 Cargo build, `build.rs` now performs and verifies the 
 5. Stage 3 compiles the same source into stage 4.
 6. Stage 4 compiles the same source into stage 5.
 7. Stage 5 compiles the same source into stage 6.
-8. The build fails unless the checked-in seed and stages 1, 2, 3, 4, 5, and 6 are byte-for-byte
-   identical Linux ELF files.
-9. Stage 6 compiles and runs `tests/core/03-control.anu`. The build requires a successful
-   exit, empty stderr, and exact output `120 5\n`.
-10. Stage 6 compiles `tests/self-hosting/rational.anu` with the same default `Fraction`
-   module injected by the CLI. The build requires a successful exit, empty stderr, and the
-   fixture's exact output, including `0.1 + 0.2` as `3/10` and values larger than `u64`.
-11. Stage 6 compiles and runs `tests/self-hosting/avx2-fill.anu`; the build requires exact
+8. Stage 6 compiles the same source into stage 7.
+9. The build fails unless the checked-in seed and stages 1 through 7 are byte-for-byte
+    identical Linux ELF files.
+10. Stage 7 compiles and runs `tests/core/03-control.anu`. The build requires a successful
+    exit, empty stderr, and exact output `120 5\n`.
+11. Stage 7 compiles `tests/self-hosting/rational.anu` with the same default `Fraction`
+    module injected by the CLI. The build requires a successful exit, empty stderr, and the
+    fixture's exact output, including `0.1 + 0.2` as `3/10` and values larger than `u64`.
+12. Stage 7 compiles and runs `tests/self-hosting/avx2-fill.anu`; the build requires exact
     output for all 17 `i32` elements.
 
-The Cargo CLI embeds stage 6 and uses it to compile user programs. The native build also
+The Cargo CLI embeds stage 7 and uses it to compile user programs. The native build also
 checks control flow, exact rational arithmetic, and runtime-gated AVX2 array filling. This
 path still needs Rust to build the CLI and system adapter. The checked-in seed is a bootstrap
 artifact, not a proof of compiler correctness. See [Generation 6](GENERATION-6.md) for its
@@ -59,7 +60,7 @@ cargo run -- run tests/core/03-control.anu
 ```
 
 The command policy lives in `language/cli.anu`, while the Rust host supplies filesystem
-and process operations. On native Linux x86-64, Cargo builds six self-hosted compiler
+and process operations. On native Linux x86-64, Cargo builds seven self-hosted compiler
 generations and uses the resulting compiler for user programs. On Windows x86-64, the
 Rust host compiles the Anu compiler source with PE32+ output enabled; generated programs
 run natively and use Windows APIs for console I/O, heap allocation, and command-line
@@ -69,8 +70,8 @@ CLI does not use a Bash wrapper. The separate seeded-rebuild check below remains
 Linux-only Bash development tool, not a way to invoke the CLI.
 
 Windows CI also checks a separate PE self-hosting chain. The Cargo-built Rust host is
-the bootstrap compiler; it emits generation one, and PE generations one through six
-must be byte-for-byte identical. Generation six must compile and run control-flow,
+the bootstrap compiler; it emits generation one, and PE generations one through seven
+must be byte-for-byte identical. Generation seven must compile and run control-flow,
 array, AVX2-fill, and exact-rational smoke programs. This verifies PE self-hosting after
 the Rust bootstrap, not a Rust-free Windows bootstrap.
 
@@ -84,17 +85,17 @@ bash scripts/bootstrap-self-hosted.sh target/anu-bootstrap
 ```
 
 The output directory must not already exist. The script appends the same default
-fraction module as the standard CLI, builds six native generations from the checked-in
+fraction module as the standard CLI, builds seven native generations from the checked-in
 seed, checks their ELF headers, and requires the seed and all generations to be
-byte-for-byte identical. `generation-six` is the resulting standalone compiler. It uses
-generation six to compile and run `tests/core/03-control.anu` and
+byte-for-byte identical. `generation-seven` is the resulting standalone compiler. It uses
+generation seven to compile and run `tests/core/03-control.anu` and
 `tests/self-hosting/rational.anu` with the injected `Fraction` module, checking `0.1 + 0.2`
 as `3/10` and a value larger than `u64`. Both programs must produce their exact expected
 output. It also checks the AVX2 fill fixture natively and, when `qemu-x86_64` is installed,
 under a CPU model without AVX/AVX2 to exercise the scalar fallback. An optional second
 argument can select a candidate seed while refreshing the checked-in seed. This path needs
 the repository files and standard Linux shell utilities, but no Rust compiler or Cargo.
-After the candidate passes, copy `generation-six` over
+After the candidate passes, copy `generation-seven` over
 `generated/anu-seed-linux-x86_64`, then rerun the check with a new output directory.
 
 On a Windows host without Linux or WSL, manually run the `Refresh Anu Linux compiler seed`
@@ -109,21 +110,21 @@ cargo test
 ```
 
 On Linux x86-64, `cargo test` runs the shared program corpus through the checked-in seed,
-self-hosted generations 1–6, `rustc`, and pinned Rattle. Anu checks expected output, exit
+self-hosted generations 1–7, `rustc`, and pinned Rattle. Anu checks expected output, exit
 status, and stderr for the fixed corpus. The test also builds and runs
 `tests/generators/arithmetic.anu`. This Anu program uses a fixed seed to emit a 64-operation
 `u32` arithmetic program and its expected output; the harness runs it twice to check
-reproducibility, then checks the generated program with all seven compiler builds. This is
+reproducibility, then checks the generated program with all eight Anu compiler builds. This is
 a small targeted differential regression. The suite also builds and runs
 `tests/generators/evaluator_fuzz.anu`, an independent evaluator written in Anu that emits
 five fixed-seed cases with 48 operations each, expected output, generated source, and
 expected normal or error termination. The harness requires matching evaluator reports
 from all Anu generations, then checks each generated program's exact output and termination
-status with the seed, generations 1–6, `rustc`, and pinned Rattle. This is a bounded,
+status with the seed, generations 1–7, `rustc`, and pinned Rattle. This is a bounded,
 reproducible corpus, not unrestricted or command-line-configurable fuzzing and not proof of
 full compiler correctness. The suite also runs `tests/generators/grammar_mutation.anu`:
 it emits twelve valid templates and twelve one-token mutations, then checks acceptance,
-rejection, and diagnostic lines across the seed and generations 1–6; it also runs the Anu-written
+rejection, and diagnostic lines across the seed and generations 1–7; it also runs the Anu-written
 `tests/core/09-checker.anu` on all 24 cases and compares its classification and rejection line.
 `rustc` and Rattle confirm acceptance or rejection for the shared Rust-like subset. This is a
 bounded template corpus and core-grammar checker, not unrestricted generation or a full-language
@@ -132,8 +133,8 @@ See the [Python tooling migration inventory](PYTHON-TO-ANU.md) for the status of
 former tools.
 
 The seeded-bootstrap integration test also verifies that the checked-in seed matches
-generation one, and that all six generated generations are identical. It then compiles and
-runs control-flow, array, exact-rational, and AVX2-fill programs with generation six. The
+generation one, and that all seven generated generations are identical. It then compiles and
+runs control-flow, array, exact-rational, and AVX2-fill programs with generation seven. The
 AVX2-fill fixture must also produce the same result under QEMU with AVX/AVX2 disabled.
 For the rational case, it supplies the same default
 `Fraction` module as the standard CLI and checks that `0.1 + 0.2` prints `3/10` and

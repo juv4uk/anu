@@ -93,7 +93,7 @@ converted from UTF-16 to UTF-8 before `argument_byte` returns a byte. The CLI do
 not depend on a Bash wrapper. See the [Windows development guide](docs/WINDOWS-DEVELOPMENT.md).
 
 Linux x86-64 remains a supported compatibility and research platform. Its Cargo
-build embeds generation 6 after checking the seed and six self-hosted generations;
+build embeds generation 7 after checking the seed and seven self-hosted generations;
 the Linux CI job also runs pinned Rattle proofs/comparisons and the compiler
 benchmark. The standalone seeded self-hosting check remains Linux-only. These
 specialized checks are not part of the ordinary native Windows development loop.

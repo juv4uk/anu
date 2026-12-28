@@ -44,13 +44,13 @@ cargo clippy --locked --test anu --test rattle_comparison -- -D warnings
 cargo test --locked -- --nocapture
 ```
 
-Windows tests cover the native PE header and execution, six byte-identical self-hosted PE compiler generations after the Rust bootstrap, exact rational arithmetic, Windows console I/O, and command-line argument access. Generation six also compiles and runs control-flow, array, AVX2-fill, and rational smoke programs. The shared `rustc` comparison also runs on Windows where supported by the test target.
+Windows tests cover the native PE header and execution, seven byte-identical self-hosted PE compiler generations after the Rust bootstrap, exact rational arithmetic, Windows console I/O, and command-line argument access. Generation seven also compiles and runs control-flow, array, AVX2-fill, and rational smoke programs. The shared `rustc` comparison also runs on Windows where supported by the test target.
 
 ## Linux-only research checks
 
 Linux remains a supported compatibility and research platform, but it is not required for ordinary Windows development. The following workflows are still Linux x86-64-specific and run in Linux CI:
 
-- The checked-in ELF seed and six-generation Linux ELF self-hosting/build reproducibility chain. Windows has a separate PE self-hosting regression in the native Windows test job.
+- The checked-in ELF seed and seven-generation Linux ELF self-hosting/build reproducibility chain. Windows has a separate seven-generation PE self-hosting regression in the native Windows test job.
 - Pinned Rattle comparison, Rattle proof contracts, and the full compiler comparison benchmark.
 - The standalone `scripts/bootstrap-self-hosted.sh` seed rebuild and Linux resource-limit regressions.
 

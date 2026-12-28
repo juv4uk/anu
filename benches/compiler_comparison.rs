@@ -503,6 +503,10 @@ fn compilers() -> Result<Vec<Compiler>, Box<dyn std::error::Error>> {
         "ANU_BENCH_STAGE6_COMPILER",
         option_env!("ANU_BENCH_STAGE6_COMPILER"),
     )?;
+    let stage7 = build_compiler_path(
+        "ANU_BENCH_STAGE7_COMPILER",
+        option_env!("ANU_BENCH_STAGE7_COMPILER"),
+    )?;
 
     Ok(vec![
         Compiler {
@@ -536,6 +540,10 @@ fn compilers() -> Result<Vec<Compiler>, Box<dyn std::error::Error>> {
         Compiler {
             name: "anu-stage6",
             kind: CompilerKind::AnuCompiler(stage6),
+        },
+        Compiler {
+            name: "anu-stage7",
+            kind: CompilerKind::AnuCompiler(stage7),
         },
         Compiler {
             name: "rustc-o0",

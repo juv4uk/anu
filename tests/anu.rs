@@ -1559,7 +1559,7 @@ fn windows_pe_self_hosted_generations_are_byte_identical() {
 
     let mut compiler_path = PathBuf::from(env!("CARGO_BIN_EXE_anu"));
     let mut previous_generation: Option<Vec<u8>> = None;
-    for generation in 1..=6 {
+    for generation in 1..=7 {
         let args: &[&str] = if generation == 1 {
             &["--compile-stdin"]
         } else {
@@ -1591,7 +1591,7 @@ fn windows_pe_self_hosted_generations_are_byte_identical() {
         compiler_path = generation_path;
     }
 
-    let generation_six = compiler_path;
+    let generation_seven = compiler_path;
     let mut rational_source = include_bytes!("self-hosting/rational.anu").to_vec();
     rational_source.extend_from_slice(b"\nmod __anu_default_fraction {\n");
     rational_source.extend_from_slice(include_str!("../lib/fraction.anu").as_bytes());
@@ -1611,16 +1611,16 @@ fn windows_pe_self_hosted_generations_are_byte_identical() {
         ),
     ];
     for (name, program_source, expected_stdout) in programs {
-        let compiled = compiler_with_stdin(&generation_six, &[], program_source);
+        let compiled = compiler_with_stdin(&generation_seven, &[], program_source);
         assert!(
             compiled.status.success(),
-            "Windows PE generation six failed to compile {name}\nstdout length: {}\nstderr: {}",
+            "Windows PE generation seven failed to compile {name}\nstdout length: {}\nstderr: {}",
             compiled.stdout.len(),
             String::from_utf8_lossy(&compiled.stderr)
         );
         assert!(
             compiled.stderr.is_empty(),
-            "Windows PE generation six wrote to stderr compiling {name}: {}",
+            "Windows PE generation seven wrote to stderr compiling {name}: {}",
             String::from_utf8_lossy(&compiled.stderr)
         );
         assert_pe_executable(&compiled.stdout);
@@ -1629,17 +1629,17 @@ fn windows_pe_self_hosted_generations_are_byte_identical() {
         let output = Command::new(&program_path)
             .output()
             .unwrap_or_else(|error| {
-                panic!("run Windows PE generation-six {name} program: {error}")
+                panic!("run Windows PE generation-seven {name} program: {error}")
             });
         assert!(
             output.status.success(),
-            "Windows PE generation-six {name} program failed\nstdout: {}\nstderr: {}",
+            "Windows PE generation-seven {name} program failed\nstdout: {}\nstderr: {}",
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
         );
         assert!(
             output.stderr.is_empty(),
-            "Windows PE generation-six {name} program wrote to stderr: {}",
+            "Windows PE generation-seven {name} program wrote to stderr: {}",
             String::from_utf8_lossy(&output.stderr)
         );
         assert_eq!(
@@ -1694,7 +1694,7 @@ fn self_hosted_compiler_generations_are_byte_identical() {
         String::from_utf8_lossy(&bootstrap.stdout)
     );
     assert!(
-        String::from_utf8_lossy(&bootstrap.stdout).contains("generation-six SHA-256:"),
+        String::from_utf8_lossy(&bootstrap.stdout).contains("generation-seven SHA-256:"),
         "seeded bootstrap did not report the final compiler generation\nstdout: {}",
         String::from_utf8_lossy(&bootstrap.stdout)
     );
@@ -1757,6 +1757,16 @@ fn self_hosted_compiler_generations_are_byte_identical() {
         bootstrap_generation_five_bytes.len(),
         bootstrap_generation_six_bytes.len()
     );
+    let bootstrap_generation_seven_path = bootstrap_directory.join("generation-seven");
+    let bootstrap_generation_seven_bytes =
+        fs::read(&bootstrap_generation_seven_path).expect("read seventh compiler generation");
+    assert_eq!(
+        bootstrap_generation_seven_bytes,
+        bootstrap_generation_six_bytes,
+        "compiler generations differ: generation six is {} bytes, generation seven is {} bytes",
+        bootstrap_generation_six_bytes.len(),
+        bootstrap_generation_seven_bytes.len()
+    );
     let rerun = Command::new("bash")
         .arg(root().join("scripts").join("bootstrap-self-hosted.sh"))
         .arg(&bootstrap_directory)
@@ -1788,6 +1798,11 @@ fn self_hosted_compiler_generations_are_byte_identical() {
         fs::read(&bootstrap_generation_six_path).expect("re-read sixth compiler generation"),
         bootstrap_generation_six_bytes,
         "rejected bootstrap rerun changed generation six"
+    );
+    assert_eq!(
+        fs::read(&bootstrap_generation_seven_path).expect("re-read seventh compiler generation"),
+        bootstrap_generation_seven_bytes,
+        "rejected bootstrap rerun changed generation seven"
     );
 
     let mut compiler = Command::new(&bootstrap_generation_three_path)
@@ -1908,6 +1923,45 @@ fn self_hosted_compiler_generations_are_byte_identical() {
     fs::set_permissions(&generation_six_path, permissions)
         .expect("make sixth compiler generation executable");
 
+    let mut compiler = Command::new(&generation_six_path)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("start sixth compiler generation");
+    compiler
+        .stdin
+        .take()
+        .expect("compiler stdin is piped")
+        .write_all(&source)
+        .expect("send source to sixth compiler generation");
+    let generation_seven = compiler
+        .wait_with_output()
+        .expect("wait for seventh compiler generation");
+    assert!(
+        generation_seven.status.success(),
+        "generation six failed\nstdout length: {}\nstderr: {}",
+        generation_seven.stdout.len(),
+        String::from_utf8_lossy(&generation_seven.stderr)
+    );
+    assert_eq!(
+        generation_seven.stdout,
+        bootstrap_generation_seven_bytes,
+        "compiler generations differ: bootstrap generation seven is {} bytes, regenerated generation seven is {} bytes",
+        bootstrap_generation_seven_bytes.len(),
+        generation_seven.stdout.len()
+    );
+
+    let generation_seven_path = directory.join("compiler-generation-seven");
+    fs::write(&generation_seven_path, &generation_seven.stdout)
+        .expect("write seventh compiler generation");
+    let mut permissions = fs::metadata(&generation_seven_path)
+        .expect("read seventh compiler generation metadata")
+        .permissions();
+    permissions.set_mode(0o755);
+    fs::set_permissions(&generation_seven_path, permissions)
+        .expect("make seventh compiler generation executable");
+
     let programs: [(&str, &str, &[u8], bool); 4] = [
         (
             "control",
@@ -1935,12 +1989,12 @@ fn self_hosted_compiler_generations_are_byte_identical() {
         ),
     ];
     for (name, program, expected_stdout, uses_default_fraction) in programs {
-        let mut compiler = Command::new(&generation_six_path)
+        let mut compiler = Command::new(&generation_seven_path)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .expect("start sixth compiler generation");
+            .expect("start seventh compiler generation");
         let source = if uses_default_fraction {
             [
                 program.as_bytes(),
@@ -1957,13 +2011,13 @@ fn self_hosted_compiler_generations_are_byte_identical() {
             .take()
             .expect("compiler stdin is piped")
             .write_all(&source)
-            .expect("send program to sixth compiler generation");
+            .expect("send program to seventh compiler generation");
         let compiled_program = compiler
             .wait_with_output()
             .expect("wait for compiled program");
         assert!(
             compiled_program.status.success(),
-            "generation six failed to compile {name}\nstdout length: {}\nstderr: {}",
+            "generation seven failed to compile {name}\nstdout length: {}\nstderr: {}",
             compiled_program.stdout.len(),
             String::from_utf8_lossy(&compiled_program.stderr)
         );

@@ -318,8 +318,8 @@ fn compiler_path() -> Result<PathBuf, Box<dyn std::error::Error>> {
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     {
         return Ok(PathBuf::from(
-            option_env!("ANU_BENCH_STAGE6_COMPILER").ok_or(
-                "generation-6 compiler is available only in a native Linux x86-64 Cargo build",
+            option_env!("ANU_BENCH_STAGE7_COMPILER").ok_or(
+                "generation-7 compiler is available only in a native Linux x86-64 Cargo build",
             )?,
         ));
     }
