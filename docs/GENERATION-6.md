@@ -90,23 +90,29 @@ in [`docs/reports/AVX2-ARRAY-COPY-CROSSOVER-WINDOWS-2026-12-28.md`](reports/AVX2
 Neither run changes the eight-element vector-width guard or establishes a stable
 crossover threshold.
 
-## Isolated sm_61 GPU experiment
+## CUDA sm_61 XOR from Anu PE
 
-`src/gpu_sm61.rs` is a standalone host-side experiment for element-wise `u32`
-XOR. It dynamically loads the CUDA driver (`nvcuda.dll` from System32 on Windows
-or `libcuda.so.1` on Linux) and does not link to the CUDA Toolkit. The embedded
-PTX source in `language/gpu_xor_sm61.ptx` targets `.target sm_61` and checks each
-thread's bounds. The dispatcher uses a compatible device only after driver
-initialization and compute-capability detection; missing drivers or symbols,
-unsupported devices, and CUDA errors return the scalar CPU result.
+Windows x86-64 programs can call `system::xor_u32(&mut values, mask)` for a
+nonempty mutable `u32` array. The compiler embeds the bounds-checked PTX from
+`language/gpu_xor_sm61.ptx` in the generated PE's `.rdata` section. The PE uses
+the existing `kernel32.dll` `LoadLibraryA` and `GetProcAddress` imports to load
+`nvcuda.dll` only at runtime, resolve the CUDA Driver API, and run the kernel on
+device 0. The executable has no static dependency on the NVIDIA driver and can
+still start on a system without it.
 
-On the owner's Windows host, the driver reported a GTX 1050 Ti at compute
-capability 6.1 with driver 582.78. The integration test executed 4,099 elements
-on device 0 and matched the scalar result; a separate injected-unavailable test
-verified CPU fallback. This module is not connected to Anu language semantics
-or automatic program offload. It does not access GPU registers, physical memory,
-firmware, or the framebuffer. GPU execution remains an independent experimental
-backend with its own runtime gate and tests.
+The intrinsic returns `true` only after a compatible CUDA execution completes
+and its result is copied back. `ANU_FORCE_CPU=1`, a missing driver or symbol, an
+unsupported device, or any CUDA error selects the scalar XOR loop and returns
+`false`; both paths produce the same array values. The test builds one PE and
+runs it once with GPU required by the test harness and once with
+`ANU_FORCE_CPU=1`. On the owner's Windows host, the first run used the GTX 1050
+Ti (compute capability 6.1, driver 582.78), and both runs produced the exact
+expected values. `src/gpu_sm61.rs` remains a separate Rust-side parity test
+backend; it is not called by the generated PE.
+
+This is one explicit system operation, not general GPU offload: other Anu
+operations continue to use their existing CPU code. It does not access GPU
+registers, physical memory, firmware, or the framebuffer.
 
 This milestone does not add general vector arithmetic, automatic GPU offload,
 or bare-metal execution. Windows PE builds still use the Rust-hosted compiler

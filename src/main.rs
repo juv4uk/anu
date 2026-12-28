@@ -115,8 +115,8 @@ mod tests {
 
     #[test]
     fn anu_cli_enforces_compiled_output_size_limit() {
-        assert!(compiler::cli::cli_output_is_supported(262144));
-        assert!(!compiler::cli::cli_output_is_supported(262145));
+        assert!(compiler::cli::cli_output_is_supported(524288));
+        assert!(!compiler::cli::cli_output_is_supported(524289));
     }
 
     #[test]

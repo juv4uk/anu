@@ -719,6 +719,98 @@ fn windows_pe_program_runs_natively() {
     fs::remove_dir_all(directory).expect("remove native PE test directory");
 }
 
+#[test]
+fn xor_u32_intrinsic_is_checked_built_and_runs_gpu_and_cpu_fallback() {
+    let source = root().join("tests/self-hosting/cuda-xor.anu");
+    let check = anu(&["check", source.to_str().expect("UTF-8 source path")]);
+    assert!(
+        check.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&check.stdout),
+        String::from_utf8_lossy(&check.stderr)
+    );
+
+    let directory = test_directory("xor-u32-intrinsic");
+    let executable = directory.join(if cfg!(target_os = "windows") {
+        "program.exe"
+    } else {
+        "program"
+    });
+    let build = anu(&[
+        "build",
+        source.to_str().expect("UTF-8 source path"),
+        executable.to_str().expect("UTF-8 executable path"),
+    ]);
+    assert!(
+        build.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&build.stdout),
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let bytes = fs::read(&executable).expect("read generated XOR executable");
+    #[cfg(target_os = "windows")]
+    {
+        assert_pe_executable(&bytes);
+        let ptx = include_bytes!("../language/gpu_xor_sm61.ptx");
+        assert!(
+            bytes.windows(ptx.len()).any(|window| window == ptx),
+            "generated PE does not contain the checked sm_61 PTX kernel"
+        );
+    }
+    #[cfg(not(target_os = "windows"))]
+    assert!(bytes.starts_with(b"\x7fELF"));
+
+    let output = Command::new(&executable)
+        .env_remove("ANU_FORCE_CPU")
+        .output()
+        .expect("run generated XOR executable with automatic device selection");
+    assert!(
+        output.status.success(),
+        "status: {:?}\nstdout: {}\nstderr: {}",
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let expected_values = b"4294967295 4294967294 0 2147483647 4294967253\n";
+    let gpu_was_used = output.stdout == [b"true ".as_slice(), expected_values].concat();
+    let expected_cpu = [b"false ".as_slice(), expected_values].concat();
+    if std::env::var_os("ANU_REQUIRE_CUDA_GPU").is_some() {
+        assert!(
+            gpu_was_used,
+            "ANU_REQUIRE_CUDA_GPU is set but generated PE did not use the GPU; stdout: {}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+    } else {
+        assert!(
+            gpu_was_used || output.stdout == expected_cpu,
+            "unexpected generated XOR output: {}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+    }
+    assert!(output.stderr.is_empty());
+
+    let forced_cpu = Command::new(&executable)
+        .env("ANU_FORCE_CPU", "1")
+        .output()
+        .expect("run generated XOR executable with forced CPU fallback");
+    assert!(
+        forced_cpu.status.success(),
+        "status: {:?}\nstdout: {}\nstderr: {}",
+        forced_cpu.status.code(),
+        String::from_utf8_lossy(&forced_cpu.stdout),
+        String::from_utf8_lossy(&forced_cpu.stderr)
+    );
+    assert_eq!(forced_cpu.stdout, expected_cpu);
+    assert!(forced_cpu.stderr.is_empty());
+
+    let immutable = anu_with_stdin(
+        &["check", "-"],
+        b"fn main() { let values = [0u32]; system::xor_u32(&mut values, 1u32); }\n",
+    );
+    assert!(!immutable.status.success(), "immutable array was accepted");
+    fs::remove_dir_all(directory).expect("remove XOR executable directory");
+}
+
 #[cfg(target_os = "windows")]
 #[test]
 fn windows_pe_rational_heap_allocation_is_exact() {

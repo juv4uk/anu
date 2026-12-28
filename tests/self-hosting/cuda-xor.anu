@@ -1,0 +1,5 @@
+fn main() {
+    let mut values = [0u32, 1u32, 4294967295u32, 2147483648u32, 42u32];
+    let gpu = system::xor_u32(&mut values, 4294967295u32);
+    println!("{} {} {} {} {} {}", gpu, values[0], values[1], values[2], values[3], values[4]);
+}
