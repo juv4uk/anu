@@ -628,6 +628,48 @@ fn windows_pe_program_runs_natively() {
 
 #[cfg(target_os = "windows")]
 #[test]
+fn windows_pe_rational_heap_allocation_is_exact() {
+    let directory = test_directory("windows-pe-rational-heap");
+    let source = directory.join("rational.anu");
+    let executable = directory.join("rational.exe");
+    fs::write(
+        &source,
+        "fn main() { let value = 18446744073709551616; let tripled = value * 3; println!(\"{} {}\", value, tripled); }\n",
+    )
+    .expect("write Windows rational heap fixture");
+
+    let build = anu(&[
+        "build",
+        source.to_str().expect("UTF-8 source path"),
+        executable.to_str().expect("UTF-8 executable path"),
+    ]);
+    assert!(
+        build.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&build.stdout),
+        String::from_utf8_lossy(&build.stderr)
+    );
+
+    let output = Command::new(&executable)
+        .output()
+        .expect("run Windows PE rational heap fixture");
+    assert!(
+        output.status.success(),
+        "status: {:?}\nstdout: {}\nstderr: {}",
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        output.stdout,
+        b"18446744073709551616 55340232221128654848\n"
+    );
+    assert!(output.stderr.is_empty());
+    fs::remove_dir_all(directory).expect("remove Windows rational heap directory");
+}
+
+#[cfg(target_os = "windows")]
+#[test]
 fn windows_program_reads_stdin_beyond_256_kib() {
     const INPUT_LENGTH: usize = 300_000;
     let directory = test_directory("windows-stdin-over-256-kib");

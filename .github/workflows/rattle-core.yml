@@ -2,7 +2,7 @@ name: Anu core
 
 on:
   push:
-    paths: ['architecture/**', 'language/**', 'scripts/**', 'examples/**', 'benches/**', 'docs/**', 'Cargo.toml', 'Cargo.lock', 'build.rs', 'src/**', 'tests/**', 'lib/**', '.github/workflows/rattle-core.yml']
+    paths: ['architecture/**', 'language/**', 'scripts/**', 'examples/**', 'benches/**', 'docs/**', 'Cargo.toml', 'Cargo.lock', 'build.rs', 'src/**', 'tests/**', 'lib/**', 'generated/**', 'rust-toolchain.toml', '*.anu', '.github/scripts/**', '.github/workflows/rattle-core.yml']
   pull_request:
     paths: ['**', '.github/workflows/rattle-core.yml']
   workflow_dispatch:
@@ -105,4 +105,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustc --version
       - run: cargo build --release --locked
+      - name: Run native Windows PE backend regressions
+        run: cargo test --locked --test anu windows_ -- --nocapture
       - run: cargo test --locked -- --nocapture
