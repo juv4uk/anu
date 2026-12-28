@@ -306,7 +306,11 @@ fn compile_generation(compiler: &Path, source: &[u8], stage: &str) -> Vec<u8> {
     );
     assert!(
         output.stdout.starts_with(b"\x7fELF"),
-        "Anu compiler at {stage} did not emit a Linux ELF executable"
+        "Anu compiler at {stage} did not emit a Linux ELF executable (status: {}, stdout: {} bytes, stdout prefix: {:?}, stderr: {})",
+        output.status,
+        output.stdout.len(),
+        &output.stdout[..output.stdout.len().min(256)],
+        String::from_utf8_lossy(&output.stderr)
     );
     output.stdout
 }
