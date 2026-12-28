@@ -57,8 +57,8 @@ The command policy lives in `language/cli.anu`, while the Rust host supplies fil
 and process operations. On native Linux x86-64, Cargo builds six self-hosted compiler
 generations and uses the resulting compiler for user programs. On Windows x86-64, the
 Rust host compiles the Anu compiler source with PE32+ output enabled; generated programs
-run natively and use Windows APIs for console I/O and heap allocation. The Windows
-backend does not yet support `system::argument_count` or `system::argument_byte`. The
+run natively and use Windows APIs for console I/O, heap allocation, and command-line
+argument counting. The Windows backend does not yet support `system::argument_byte`. The
 CLI does not use a Bash wrapper. The separate seeded-rebuild check below remains a
 Linux-only Bash development tool, not a way to invoke the CLI.
 

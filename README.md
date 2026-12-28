@@ -87,10 +87,10 @@ Command routing is implemented in Anu in `language/cli.anu`; the Rust host in
 `src/main.rs` provides filesystem and process operations. Native Linux x86-64
 builds use the self-hosted Anu compiler and emit ELF. Windows x86-64 builds use
 the Rust-hosted Anu compiler backend and emit native PE32+ executables; the
-generated Windows programs support console input/output and exact rationals, but
-not `system::argument_count` or `system::argument_byte` yet. The CLI no longer
-depends on a Bash wrapper. The standalone seeded self-hosting check remains a
-Linux-only development script.
+generated Windows programs support console input/output and exact rationals, plus
+`system::argument_count`; `system::argument_byte` is not supported on Windows yet.
+The CLI no longer depends on a Bash wrapper. The standalone seeded self-hosting
+check remains a Linux-only development script.
 
 ## Cargo CLI and verification package
 

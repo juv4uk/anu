@@ -51,13 +51,17 @@ const LOAD: u32 = 4194304;
 const PE_LOAD: u32 = 4197888;
 const PE_TEXT_OFFSET: usize = 512;
 const PE_TEXT_RVA: u32 = 4096;
-const PE_API_COUNT: usize = 6;
+const PE_KERNEL_API_COUNT: usize = 8;
+const PE_API_COUNT: usize = 9;
 const API_GET_STD_HANDLE: usize = 0;
 const API_WRITE_FILE: usize = 1;
 const API_READ_FILE: usize = 2;
 const API_EXIT_PROCESS: usize = 3;
 const API_GET_PROCESS_HEAP: usize = 4;
 const API_HEAP_ALLOC: usize = 5;
+const API_LOCAL_FREE: usize = 6;
+const API_GET_COMMAND_LINE_W: usize = 7;
+const API_COMMAND_LINE_TO_ARGV_W: usize = 8;
 const TARGET_PE: u32 = 0;
 
 struct C {
@@ -869,10 +873,25 @@ fn put_api_name(c: &mut C, api: usize) {
         put4(c, b'r', b'o', b'c', b'e');
         put4(c, b's', b's', b'H', b'e');
         put2(c, b'a', b'p');
-    } else {
+    } else if api == API_HEAP_ALLOC {
         put4(c, b'H', b'e', b'a', b'p');
         put4(c, b'A', b'l', b'l', b'o');
         put(c, b'c');
+    } else if api == API_LOCAL_FREE {
+        put4(c, b'L', b'o', b'c', b'a');
+        put4(c, b'l', b'F', b'r', b'e');
+        put(c, b'e');
+    } else if api == API_GET_COMMAND_LINE_W {
+        put4(c, b'G', b'e', b't', b'C');
+        put4(c, b'o', b'm', b'm', b'a');
+        put4(c, b'n', b'd', b'L', b'i');
+        put3(c, b'n', b'e', b'W');
+    } else {
+        put4(c, b'C', b'o', b'm', b'm');
+        put4(c, b'a', b'n', b'd', b'L');
+        put4(c, b'i', b'n', b'e', b'T');
+        put4(c, b'o', b'A', b'r', b'g');
+        put2(c, b'v', b'W');
     }
     put(c, 0);
 }
@@ -898,42 +917,104 @@ fn emit_pe_imports(c: &mut C) {
         4096,
     ));
 
-    let descriptor = c.length;
-    zeros(c, 40); // import descriptor and terminating zero descriptor
-    let ilt = c.length;
-    zeros(c, system::u32_from_usize((PE_API_COUNT + 1) * 8));
-    let iat = c.length;
-    zeros(c, system::u32_from_usize((PE_API_COUNT + 1) * 8));
-    let mut names = [0usize; PE_API_COUNT];
+    let mut shell_api_used = false;
     let mut i = 0usize;
-    while i < PE_API_COUNT {
-        names[i] = c.length;
+    while i < c.pe_api_count {
+        if c.pe_api_ids[i] == API_COMMAND_LINE_TO_ARGV_W {
+            shell_api_used = true;
+        }
+        i += 1;
+    }
+
+    let descriptor = c.length;
+    if shell_api_used {
+        zeros(c, 60); // kernel32, shell32, and terminating descriptors
+    } else {
+        zeros(c, 40); // kernel32 and terminating descriptors
+    }
+    while c.length % 8 != 0 {
+        put(c, 0);
+    }
+    let ilt = c.length;
+    zeros(c, system::u32_from_usize((PE_KERNEL_API_COUNT + 1) * 8));
+    let iat = c.length;
+    zeros(c, system::u32_from_usize((PE_KERNEL_API_COUNT + 1) * 8));
+    let mut shell_ilt = 0usize;
+    let mut shell_iat = 0usize;
+    let mut shell_name = 0usize;
+    if shell_api_used {
+        shell_ilt = c.length;
+        zeros(c, 16);
+        shell_iat = c.length;
+        zeros(c, 16);
+    }
+    let mut kernel_names = [0usize; PE_KERNEL_API_COUNT];
+    i = 0;
+    while i < PE_KERNEL_API_COUNT {
+        kernel_names[i] = c.length;
         zeros(c, 2); // hint
         put_api_name(c, i);
         i += 1;
+    }
+    if shell_api_used {
+        shell_name = c.length;
+        zeros(c, 2); // hint
+        put_api_name(c, API_COMMAND_LINE_TO_ARGV_W);
     }
     let dll_name = c.length;
     put4(c, b'K', b'E', b'R', b'N');
     put4(c, b'E', b'L', b'3', b'2');
     put4(c, b'.', b'd', b'l', b'l');
     put(c, 0);
+    let mut shell_dll_name = 0usize;
+    if shell_api_used {
+        shell_dll_name = c.length;
+        put4(c, b'S', b'H', b'E', b'L');
+        put4(c, b'L', b'3', b'2', b'.');
+        put4(c, b'd', b'l', b'l', 0);
+    }
 
     replace_number(c, descriptor, pe_rva(ilt, idata_offset, idata_rva));
     replace_number(c, descriptor + 12, pe_rva(dll_name, idata_offset, idata_rva));
     replace_number(c, descriptor + 16, pe_rva(iat, idata_offset, idata_rva));
     i = 0;
-    while i < PE_API_COUNT {
-        let name_rva = pe_rva(names[i], idata_offset, idata_rva);
+    while i < PE_KERNEL_API_COUNT {
+        let name_rva = pe_rva(kernel_names[i], idata_offset, idata_rva);
         replace_number(c, ilt + i * 8, name_rva);
         replace_number(c, iat + i * 8, name_rva);
         i += 1;
+    }
+    if shell_api_used {
+        replace_number(
+            c,
+            descriptor + 20,
+            pe_rva(shell_ilt, idata_offset, idata_rva),
+        );
+        replace_number(
+            c,
+            descriptor + 32,
+            pe_rva(shell_dll_name, idata_offset, idata_rva),
+        );
+        replace_number(
+            c,
+            descriptor + 36,
+            pe_rva(shell_iat, idata_offset, idata_rva),
+        );
+        let name_rva = pe_rva(shell_name, idata_offset, idata_rva);
+        replace_number(c, shell_ilt, name_rva);
+        replace_number(c, shell_iat, name_rva);
     }
 
     i = 0;
     while i < c.pe_api_count {
         let api = c.pe_api_ids[i];
-        if api < PE_API_COUNT {
+        if api < PE_KERNEL_API_COUNT {
             let iat_rva = pe_rva(iat + api * 8, idata_offset, idata_rva);
+            let call_at = c.pe_api_calls[i];
+            let next_rva = PE_TEXT_RVA + system::u32_from_usize(call_at + 4 - PE_TEXT_OFFSET);
+            pe_patch_relative(c, call_at, next_rva, iat_rva);
+        } else if api == API_COMMAND_LINE_TO_ARGV_W && shell_api_used {
+            let iat_rva = pe_rva(shell_iat, idata_offset, idata_rva);
             let call_at = c.pe_api_calls[i];
             let next_rva = PE_TEXT_RVA + system::u32_from_usize(call_at + 4 - PE_TEXT_OFFSET);
             pe_patch_relative(c, call_at, next_rva, iat_rva);
@@ -955,7 +1036,11 @@ fn emit_pe_imports(c: &mut C) {
     )));
     replace_number(c, 212, 512);
     replace_number(c, 272, pe_rva(descriptor, idata_offset, idata_rva));
-    replace_number(c, 276, 40);
+    if shell_api_used {
+        replace_number(c, 276, 60);
+    } else {
+        replace_number(c, 276, 40);
+    }
 
     // Complete .text fields at file offset 392.
     replace_number(c, 400, system::u32_from_usize(text_size));
@@ -2223,6 +2308,45 @@ fn function_type_of(c: &C, f: usize) -> u32 {
     return ANY;
 }
 
+fn emit_pe_argument_count(c: &mut C) {
+    put4(c, b'\x48', b'\x83', b'\xEC', 16); // reserve pointer and count locals
+    call_import_with_windows_stack(c, API_GET_COMMAND_LINE_W);
+    put3(c, b'\x48', b'\x89', b'\xC1'); // rcx = process command line
+    put4(c, b'\x48', b'\x8D', b'\x54', b'\x24');
+    put(c, 8); // rdx = &argc
+    call_import_with_windows_stack(c, API_COMMAND_LINE_TO_ARGV_W);
+    test_rax(c);
+    jump_if(c, b'\x84', c.length);
+    let failed = c.length - 4;
+    put4(c, b'\x48', b'\x89', b'\x04', b'\x24'); // save argv
+    put4(c, b'\x8B', b'\x44', b'\x24', 8); // eax = argc
+    put2(c, b'\x85', b'\xC0');
+    jump_if(c, b'\x84', c.length);
+    let empty = c.length - 4;
+    put2(c, b'\xFF', b'\xC8'); // exclude argv[0]
+    put(c, b'\xE9');
+    let count_ready_jump = hole(c);
+    let empty_at = c.length;
+    patch(c, empty, empty_at);
+    set_eax(c, 0);
+    let count_ready = c.length;
+    patch(c, count_ready_jump, count_ready);
+    put4(c, b'\x89', b'\x44', b'\x24', 8); // save user argument count
+    put4(c, b'\x48', b'\x8B', b'\x0C', b'\x24'); // rcx = argv
+    call_import_with_windows_stack(c, API_LOCAL_FREE);
+    put4(c, b'\x8B', b'\x44', b'\x24', 8); // eax = user argument count
+    put4(c, b'\x48', b'\x83', b'\xC4', 16);
+    push(c);
+    put(c, b'\xE9');
+    let done = hole(c);
+    let failed_at = c.length;
+    patch(c, failed, failed_at);
+    set_eax(c, 0);
+    put4(c, b'\x48', b'\x83', b'\xC4', 16);
+    push(c);
+    patch(c, done, c.length);
+}
+
 // Procedures in the system module; the name has already been read.
 fn builtin(c: &mut C, k: usize) -> u32 {
     let length = c.span[k];
@@ -2239,7 +2363,7 @@ fn builtin(c: &mut C, k: usize) -> u32 {
         && c.t[c.start[k] + 13] == b't'
     {
         if c.target_pe {
-            refuse(c); // Windows command-line decoding is not implemented yet.
+            emit_pe_argument_count(c);
         } else {
             put3(c, b'\x49', b'\x8B', b'\x07'); // mov rax, [r15]: argc
             put3(c, b'\x48', b'\xFF', b'\xC8'); // dec rax: exclude argv[0]
