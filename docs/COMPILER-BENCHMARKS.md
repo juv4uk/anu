@@ -4,9 +4,10 @@
 
 The compiler comparison benchmark measures the Anu CLI, the Anu seed and self-hosted generations, `rustc`, and Rattle on the same small programs. It is a local investigation tool, not a correctness proof or a CI performance gate. Timing results are noisy and are useful only when runs use the same host, toolchain revisions, and conditions.
 
-Windows x86-64 with PowerShell is the primary local development platform. This
-benchmark is a separate Linux x86-64 research check and is not required for normal
-Windows builds or tests; see the [Windows development guide](WINDOWS-DEVELOPMENT.md).
+Windows x86-64 with PowerShell is the primary local development platform. The
+compiler-comparison benchmark remains Linux-only. The AVX2 fill crossover
+benchmark now runs on both Linux and Windows x86-64; see the
+[Windows development guide](WINDOWS-DEVELOPMENT.md).
 
 ## Run
 
@@ -23,18 +24,33 @@ The benchmark needs `RATTLE_COMPILER` and `RATTLE_LIBRARY`. It finds the release
 
 ## AVX2 fill crossover
 
-Run the dedicated benchmark on the target Linux x86-64 host. Pin it to one CPU
-from the process's allowed CPU list when possible; replace `0` below if CPU 0 is
-not allowed:
+On Linux x86-64, run the benchmark on the target host and pin it to one allowed
+CPU when possible; replace `0` below if CPU 0 is not allowed:
 
 ```sh
 taskset -c 0 cargo bench --locked --bench avx2_fill_crossover -- --samples 25 --warmups 5 --output target/avx2-fill-crossover.csv
 ```
 
-The harness compiles equal-size repeated fills with generation 6: `u32` uses
-the scalar `REP STOSD` path, while `i32` uses the AVX2 path. Programs with an
-AVX2 fill check CPU/OS features once at process startup and use the cached result
-for each fill. It measures lengths from 8 through 16,384 elements,
+On Windows x86-64, build the CLI and point the benchmark at its PE compiler:
+
+```powershell
+cargo build --release --locked --bin anu
+$env:ANU_BENCH_COMPILER = (Resolve-Path .\target\release\anu.exe).Path
+cargo bench --locked --bench avx2_fill_crossover -- --samples 25 --warmups 5 --output target\avx2-fill-crossover-windows.csv
+```
+
+The Linux benchmark compiles with the self-hosted generation-6 executable. The
+Windows benchmark calls the native `anu.exe build` path and measures its PE
+backend; Windows currently uses the Rust-hosted compiler adapter, so do not
+compare its raw timings with Linux generation-6 timings as if they were the same
+compiler executable. Record Windows' `HypervisorPresent` state with the results.
+
+On Linux, the harness compiles equal-size repeated fills with generation 6. On
+Windows, it compiles the same source patterns through `anu.exe build` and
+validates PE output. In both paths, `u32` uses the scalar `REP STOSD` path and
+`i32` uses the AVX2 path. Programs with an AVX2 fill check CPU/OS features once
+at process startup and use the cached result for each fill. The harness measures
+lengths from 8 through 16,384 elements,
 alternates execution order, verifies the emitted instruction sequences and
 program output, and reports median/min/max nanoseconds per fill. Each sample
 performs at least two million element writes (or 512 fills). Timings include
@@ -52,7 +68,11 @@ The WSL measurement before startup dispatch was documented in
 with its raw CSV in `benches/results/`. The follow-up after the dispatch change
 is documented in
 [`docs/reports/AVX2-FILL-CROSSOVER-WSL-AFTER-DISPATCH-2026-12-28.md`](reports/AVX2-FILL-CROSSOVER-WSL-AFTER-DISPATCH-2026-12-28.md).
-Neither run establishes the physical-host crossover required by issue #69.
+The first native Windows 11 i5-6400 run is recorded in
+[`docs/reports/AVX2-FILL-CROSSOVER-WINDOWS-2026-12-28.md`](reports/AVX2-FILL-CROSSOVER-WINDOWS-2026-12-28.md)
+with raw CSV in `benches/results/`; it reports `HypervisorPresent=False`, but
+does not identify a stable crossover because process-start time and scheduling
+noise remain in the measurement.
 
 ## Workloads and measurements
 

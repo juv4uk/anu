@@ -1,9 +1,13 @@
 use std::env;
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use std::io::Write;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use std::process::Stdio;
 
 const ARRAY_LENGTHS: &[usize] = &[
     8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1024, 1536, 2048, 3072, 4096,
@@ -34,8 +38,11 @@ struct Measurements {
 }
 
 fn main() {
-    if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
-        eprintln!("AVX2 fill crossover benchmark requires Linux x86-64");
+    if !cfg!(any(
+        all(target_os = "linux", target_arch = "x86_64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    )) {
+        eprintln!("AVX2 fill crossover benchmark requires Linux or Windows x86-64");
         std::process::exit(2);
     }
     if let Err(error) = run() {
@@ -51,20 +58,18 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     let (cpu, hypervisor, kernel, allowed_cpus) = host_details();
     eprintln!(
-        "host: {cpu}; AVX2: yes; hypervisor flag: {hypervisor}; kernel: {kernel}; allowed CPUs: {allowed_cpus}"
+        "host: {cpu}; AVX2: yes; hypervisor: {hypervisor}; OS: {kernel}; CPU availability: {allowed_cpus}"
     );
     eprintln!(
         "samples: {}; warmups: {}; each sample runs at least {ELEMENT_WRITES_PER_SAMPLE} element writes (or {MIN_FILLS_PER_SAMPLE} fills); runtime includes process start and is normalized per fill",
         options.samples, options.warmups
     );
+    #[cfg(target_os = "linux")]
     if allowed_cpus.contains(',') || allowed_cpus.contains('-') {
         eprintln!("note: pin this process to one allowed CPU for lower scheduling noise");
     }
 
-    let compiler =
-        PathBuf::from(option_env!("ANU_BENCH_STAGE6_COMPILER").ok_or(
-            "generation-6 compiler is available only in a native Linux x86-64 Cargo build",
-        )?);
+    let compiler = compiler_path()?;
     let directory = temporary_directory()?;
     let _temporary_directory = TemporaryDirectory(directory.clone());
     fs::create_dir_all(&directory)?;
@@ -73,8 +78,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     for &length in ARRAY_LENGTHS {
         let fills = (ELEMENT_WRITES_PER_SAMPLE / length).max(MIN_FILLS_PER_SAMPLE);
         let expected_output = format!("{fills}\n").into_bytes();
-        let scalar_path = directory.join(format!("scalar-u32-{length}"));
-        let avx2_path = directory.join(format!("avx2-i32-{length}"));
+        let extension = if cfg!(windows) { ".exe" } else { "" };
+        let scalar_path = directory.join(format!("scalar-u32-{length}{extension}"));
+        let avx2_path = directory.join(format!("avx2-i32-{length}{extension}"));
         compile_program(
             &compiler,
             &source(length, fills, "u32"),
@@ -240,17 +246,40 @@ fn compile_program(
     executable: &Path,
     description: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let mut child = Command::new(compiler)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()?;
-    child
-        .stdin
-        .take()
-        .expect("compiler stdin is piped")
-        .write_all(source.as_bytes())?;
-    let output = child.wait_with_output()?;
+    let output = {
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        {
+            let mut child = Command::new(compiler)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()?;
+            child
+                .stdin
+                .take()
+                .expect("compiler stdin is piped")
+                .write_all(source.as_bytes())?;
+            child.wait_with_output()?
+        }
+        #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+        {
+            let source_path = executable.with_extension("anu");
+            fs::write(&source_path, source)?;
+            Command::new(compiler)
+                .arg("build")
+                .arg(&source_path)
+                .arg(executable)
+                .output()?
+        }
+        #[cfg(not(any(
+            all(target_os = "linux", target_arch = "x86_64"),
+            all(target_os = "windows", target_arch = "x86_64")
+        )))]
+        {
+            let _ = (compiler, source, executable, description);
+            return Err("AVX2 fill benchmark requires Linux or Windows x86-64".into());
+        }
+    };
     if !output.status.success() {
         return Err(format!(
             "{description} compilation failed\nstdout: {}\nstderr: {}",
@@ -266,16 +295,51 @@ fn compile_program(
         )
         .into());
     }
-    if !output.stdout.starts_with(b"\x7fELF") {
-        return Err(format!("{description} compiler did not emit an ELF executable").into());
-    }
-    fs::write(executable, output.stdout)?;
-    #[cfg(unix)]
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     {
+        if !output.stdout.starts_with(b"\x7fELF") {
+            return Err(format!("{description} compiler did not emit an ELF executable").into());
+        }
+        fs::write(executable, output.stdout)?;
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(executable, fs::Permissions::from_mode(0o755))?;
     }
+    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+    {
+        let image = fs::read(executable)?;
+        if !has_pe_signature(&image) {
+            return Err(format!("{description} compiler did not emit a PE executable").into());
+        }
+    }
     Ok(())
+}
+
+fn compiler_path() -> Result<PathBuf, Box<dyn std::error::Error>> {
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    {
+        return Ok(PathBuf::from(
+            option_env!("ANU_BENCH_STAGE6_COMPILER").ok_or(
+                "generation-6 compiler is available only in a native Linux x86-64 Cargo build",
+            )?,
+        ));
+    }
+    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+    {
+        return env::var_os("ANU_BENCH_COMPILER")
+            .map(PathBuf::from)
+            .ok_or_else(|| "set ANU_BENCH_COMPILER to the release anu.exe path".into());
+    }
+    #[allow(unreachable_code)]
+    Err("AVX2 fill benchmark requires Linux or Windows x86-64".into())
+}
+
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+fn has_pe_signature(bytes: &[u8]) -> bool {
+    let Some(offset_bytes) = bytes.get(0x3c..0x40) else {
+        return false;
+    };
+    let offset = u32::from_le_bytes(offset_bytes.try_into().expect("four-byte PE offset")) as usize;
+    bytes.get(offset..offset.saturating_add(4)) == Some(&b"PE\0\0"[..])
 }
 
 fn verify_kernel(executable: &Path, expect_avx2: bool) -> Result<(), Box<dyn std::error::Error>> {
@@ -355,7 +419,8 @@ fn summarize(values: &[f64]) -> (f64, f64, f64) {
     (sorted[0], median, sorted[sorted.len() - 1])
 }
 
-fn host_details() -> (String, bool, String, String) {
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn host_details() -> (String, String, String, String) {
     let cpuinfo = fs::read_to_string("/proc/cpuinfo").unwrap_or_default();
     let first_cpu = cpuinfo.split("\n\n").next().unwrap_or_default();
     let cpu = first_cpu
@@ -367,7 +432,12 @@ fn host_details() -> (String, bool, String, String) {
         .lines()
         .find_map(|line| line.strip_prefix("flags\t\t: "))
         .unwrap_or_default();
-    let hypervisor = flags.split_whitespace().any(|flag| flag == "hypervisor");
+    let hypervisor = if flags.split_whitespace().any(|flag| flag == "hypervisor") {
+        "detected"
+    } else {
+        "not detected"
+    }
+    .to_owned();
     let kernel = fs::read_to_string("/proc/sys/kernel/osrelease")
         .unwrap_or_else(|_| "unknown kernel".to_owned())
         .trim()
@@ -379,6 +449,33 @@ fn host_details() -> (String, bool, String, String) {
         .unwrap_or("unknown")
         .to_owned();
     (cpu, hypervisor, kernel, allowed_cpus)
+}
+
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+fn host_details() -> (String, String, String, String) {
+    let cpu = env::var("PROCESSOR_IDENTIFIER").unwrap_or_else(|_| "unknown CPU".to_owned());
+    let logical_cpus = std::thread::available_parallelism()
+        .map(|count| count.get().to_string())
+        .unwrap_or_else(|_| "unknown".to_owned());
+    (
+        cpu,
+        "not queried by the benchmark; record Windows HypervisorPresent separately".to_owned(),
+        "Windows".to_owned(),
+        format!("{logical_cpus} logical CPUs available; affinity not queried"),
+    )
+}
+
+#[cfg(not(any(
+    all(target_os = "linux", target_arch = "x86_64"),
+    all(target_os = "windows", target_arch = "x86_64")
+)))]
+fn host_details() -> (String, String, String, String) {
+    (
+        "unsupported host".to_owned(),
+        "unknown".to_owned(),
+        "unsupported OS".to_owned(),
+        "unknown".to_owned(),
+    )
 }
 
 fn temporary_directory() -> Result<PathBuf, Box<dyn std::error::Error>> {

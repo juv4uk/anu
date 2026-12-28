@@ -46,11 +46,19 @@ bootstrap runs the same fixture. Linux CI installs `qemu-user` and runs the ELF
 with AVX/AVX2 disabled to verify the scalar fallback.
 
 The 8-element guard means only that one 256-bit vector can be used; it is not a
-measured performance crossover. A WSL2 rerun after hoisting feature detection
-showed lower AVX2 medians for most tested sizes, but it does not establish a
-physical-host threshold or a portable speedup. Repeated scalar vs AVX2
-measurements on the physical i5-6400, with per-size results and provenance,
-remain part of [issue #69](https://github.com/juv4uk/anu/issues/69).
+measured performance crossover. The first native Windows 11 run on the physical
+i5-6400 is recorded in
+[`docs/reports/AVX2-FILL-CROSSOVER-WINDOWS-2026-12-28.md`](reports/AVX2-FILL-CROSSOVER-WINDOWS-2026-12-28.md)
+with raw results in `benches/results/`. Windows reported no hypervisor, and AVX2
+had lower medians for 19 of 23 sizes, but individual scalar wins and scheduling
+outliers mean this single run does not establish a stable threshold or portable
+speedup. Repeat measurements and provenance remain tracked in
+[issue #69](https://github.com/juv4uk/anu/issues/69).
+
+The AVX2 crossover harness also runs natively on Windows x86-64 and validates
+the PE image and runtime output. That path uses the Rust-hosted Windows compiler
+adapter, not the Linux self-hosted generation-6 executable; keep its measurements
+separate from Linux results and record whether Windows reports a hypervisor.
 
 This milestone does not add general vector arithmetic, GPU execution, or
 bare-metal execution. Windows PE builds still use the Rust-hosted compiler

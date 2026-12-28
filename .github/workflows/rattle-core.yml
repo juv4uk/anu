@@ -102,3 +102,15 @@ jobs:
       - name: Run native Windows PE backend regressions
         run: cargo test --locked --test anu windows_ -- --nocapture
       - run: cargo test --locked -- --nocapture
+      - name: Run Windows AVX2 fill benchmark
+        env:
+          ANU_BENCH_COMPILER: target/release/anu.exe
+        run: cargo bench --locked --bench avx2_fill_crossover -- --samples 3 --warmups 1 --output target/avx2-fill-crossover-windows.csv
+      - name: Upload Windows AVX2 fill results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: avx2-fill-crossover-windows-${{ github.sha }}
+          path: target/avx2-fill-crossover-windows.csv
+          if-no-files-found: ignore
+          retention-days: 14
