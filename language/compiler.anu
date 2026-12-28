@@ -3790,8 +3790,6 @@ fn builtin(c: &mut C, k: usize) -> u32 {
             } else {
                 put(c, b'\x5A'); // pop rdx (mask)
                 pop(c); // pop array pointer
-                put(c, b'\x59'); // pop rcx (pointer)
-                put2(c, b'\x89', b'\xC8'); // mov eax, ecx
                 put(c, b'\xB9'); // mov ecx, array length
                 put_number(c, array_length, 4);
                 let loop_start = c.length;
