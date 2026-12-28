@@ -132,3 +132,26 @@ jobs:
           path: target/avx2-fill-crossover-windows.csv
           if-no-files-found: ignore
           retention-days: 14
+      - name: Run Windows AVX2 array-copy benchmark
+        env:
+          ANU_BENCH_COMPILER: target/release/anu.exe
+        run: cargo bench --locked --bench avx2_array_copy_crossover -- --samples 5 --warmups 2 --output target/avx2-array-copy-crossover-windows.csv
+      - name: Publish Windows AVX2 array-copy annotations
+        shell: pwsh
+        run: |
+          $rows = Import-Csv 'target/avx2-array-copy-crossover-windows.csv'
+          if ($rows.Count -ne 23) { throw "Expected 23 AVX2 array-copy measurements; got $($rows.Count)" }
+          foreach ($row in $rows) {
+            $winner = if ([double]$row.scalar_over_avx2 -gt 1.0) { 'AVX2 lower median' } else { 'scalar lower median' }
+            Write-Output "::notice title=AVX2 array copy n=$($row.array_length)::$winner; scalar=$($row.scalar_median_ns_per_copy) ns/copy; AVX2+dispatch=$($row.avx2_median_ns_per_copy) ns/copy"
+          }
+          $avx2Wins = @($rows | Where-Object { [double]$_.scalar_over_avx2 -gt 1.0 }).Count
+          Write-Output "::notice title=AVX2 array-copy summary::$avx2Wins/23 sizes favored AVX2; diagnostic only, no crossover threshold selected"
+      - name: Upload Windows AVX2 array-copy results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: avx2-array-copy-crossover-windows-${{ github.sha }}
+          path: target/avx2-array-copy-crossover-windows.csv
+          if-no-files-found: ignore
+          retention-days: 14

@@ -76,6 +76,13 @@ Anu generation-6 evidence and follow-up are tracked in
 
 The AVX2 crossover harness pins its process to the first CPU in its allowed mask,
 records that logical CPU in its CSV, and validates the PE image and runtime output.
+The separate `avx2_array_copy_crossover` benchmark compares repeated by-value
+`i32` array copies with a `u32` scalar control over the same lengths. It verifies
+the AVX2 and scalar instruction sequences and exact output before timing. Timings
+include process startup and output handling; the harness reports results as
+diagnostic evidence and does not change the eight-element vector-width guard.
+The native Windows i5-6400 run and its full CSV are documented in
+[`docs/reports/AVX2-ARRAY-COPY-CROSSOVER-WINDOWS-2026-12-28.md`](reports/AVX2-ARRAY-COPY-CROSSOVER-WINDOWS-2026-12-28.md).
 
 ## Isolated sm_61 GPU experiment
 
