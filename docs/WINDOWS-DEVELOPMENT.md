@@ -34,6 +34,17 @@ cargo run -- build tests\core\03-control.anu target\windows-smoke.exe
 
 The Windows backend emits PE32+ and `anu run` launches that executable directly. It does not route Windows programs through WSL. The Rust host and Cargo remain part of the Windows toolchain; the Anu compiler source selects its Windows code-generation target in this build.
 
+## Add a local compiler to `PATH`
+
+From the repository root in PowerShell, source the helper into the current session:
+
+```powershell
+. .\scripts\use-anu.ps1
+anu help
+```
+
+The helper prefers a local Cargo build in `target\release` or `target\debug`, then an extracted Windows release package. If the repository contains only a Windows release ZIP under `target\release-v*`, the helper verifies it against the adjacent `SHA256SUMS` when present and extracts it under `target\agent-tools\anu`. It sets `ANU_BIN` to the selected executable and changes only this PowerShell process's `PATH`; it does not persist a global PATH change. If no binary is available, run `cargo build --release --locked` and source the helper again.
+
 ## Validate changes
 
 The regular Windows validation commands are:

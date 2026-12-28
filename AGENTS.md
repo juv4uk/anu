@@ -58,6 +58,15 @@ cargo test --locked
 
 The public test entry point is `cargo test --locked`; `tests/anu.rs` exercises the native Windows PE backend on Windows. The package uses Cargo's default target paths: `src/main.rs`, root `build.rs`, and `tests/anu.rs`. The standard CLI injects `lib/fraction.anu` for exact default rational arithmetic; magnitudes grow dynamically and are limited by available process memory, not a fixed bit width. Explicit integer types retain fixed-width behavior. Linux-only seeded self-hosting, Rattle proofs/comparisons, and compiler benchmarks run separately in Linux CI; they are not prerequisites for ordinary Windows development. See [docs/WINDOWS-DEVELOPMENT.md](docs/WINDOWS-DEVELOPMENT.md).
 
+To put a local Windows compiler binary on the current PowerShell process's `PATH`, run this from the repository root:
+
+```powershell
+. .\scripts\use-anu.ps1
+anu help
+```
+
+The helper prefers `ANU_BIN`, then `target\release\anu.exe`, `target\debug\anu.exe`, or an extracted Windows release package. If only a local Windows release ZIP is present, it checks `SHA256SUMS` when available and extracts into `target\agent-tools\anu` without replacing an existing package directory. If no local binary exists, build it with `cargo build --release --locked` and source the helper again. It changes only the current process environment; it does not edit the user or system `PATH`.
+
 Never report a test as passed unless it was actually run and its result was observed. State clearly when a required tool or environment is unavailable.
 
 ## Working on tasks
