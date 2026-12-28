@@ -518,7 +518,6 @@ fn check_accepts_source_from_stdin() {
     assert!(output.stderr.is_empty());
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn run_executes_source_from_stdin() {
     let output = anu_with_stdin(
@@ -1600,12 +1599,11 @@ fn configured_compile_timeout_allows_fast_programs_and_stops_slow_compilations()
     fs::remove_dir_all(directory).expect("remove compile-timeout directory");
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn self_hosted_program_reads_process_arguments() {
     let directory = test_directory("process-arguments");
     let source = directory.join("arguments.anu");
-    let executable = directory.join("arguments");
+    let executable = directory.join("arguments.exe");
     fs::write(
         &source,
         r#"fn write_argument(index: usize) {
@@ -2195,7 +2193,6 @@ fn self_hosted_compiler_generations_are_byte_identical() {
     fs::remove_dir_all(directory).expect("remove self-host parity directory");
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn run_executes_a_compiled_program() {
     let directory = test_directory("run");
@@ -2435,7 +2432,6 @@ fn main() {
     fs::remove_dir_all(directory).expect("remove AVX2 array-copy directory");
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn unsigned_power_of_two_division_and_remainder_keep_exact_results() {
     let directory = test_directory("power-of-two-arithmetic");
@@ -2470,7 +2466,6 @@ fn unsigned_power_of_two_division_and_remainder_keep_exact_results() {
     fs::remove_dir_all(directory).expect("remove power-of-two arithmetic directory");
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn unsigned_power_of_two_multiplication_keeps_exact_results_and_overflow_checks() {
     let directory = test_directory("power-of-two-multiplication");
@@ -2559,7 +2554,6 @@ fn main() {
     fs::remove_dir_all(directory).expect("remove test output directory");
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn default_rational_programs_execute_exactly() {
     let directory = test_directory("rational-run");
@@ -2607,7 +2601,6 @@ fn main() {
     fs::remove_dir_all(directory).expect("remove rational run directory");
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn default_rational_numbers_grow_beyond_the_old_capacity() {
     const LARGE: &str = "179769313486231590772930519078902473361797697894230657273430081157732675805500963132708477322407536021120113879871393357658789768814416622492847430639474124377767893424865485276302219601246094119453082952085005768838150682342462881473913110540827237163350510684586298239947245938479716304835356329624224137216";
@@ -2634,7 +2627,6 @@ fn default_rational_numbers_grow_beyond_the_old_capacity() {
     fs::remove_dir_all(directory).expect("remove unbounded rational directory");
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn default_rational_division_by_zero_stops() {
     let directory = test_directory("rational-zero-denominator");

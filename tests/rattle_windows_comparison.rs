@@ -2,8 +2,9 @@
 
 use std::env;
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const PROGRAMS: &[(&str, &str)] = &[
@@ -37,6 +38,10 @@ const PROGRAMS: &[(&str, &str)] = &[
         include_str!(concat!("self-hosting/avx2-fill", ".", "anu")),
     ),
 ];
+
+fn project_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
 
 fn runner_path() -> PathBuf {
     let path = env::var_os("RATTLE_WINDOWS_RUNNER")
@@ -78,7 +83,72 @@ fn render(output: &[u8]) -> String {
     String::from_utf8_lossy(output).into_owned()
 }
 
-fn compare_program(name: &str, source: &str, root: &Path, runner: &Path) {
+fn compile_from_stdin(compiler: &Path, args: &[&str], source: &[u8], description: &str) -> Output {
+    let mut child = Command::new(compiler)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap_or_else(|error| panic!("cannot start {description}: {error}"));
+    child
+        .stdin
+        .take()
+        .expect("compiler stdin is piped")
+        .write_all(source)
+        .unwrap_or_else(|error| panic!("cannot send source to {description}: {error}"));
+    child
+        .wait_with_output()
+        .unwrap_or_else(|error| panic!("cannot collect {description} output: {error}"))
+}
+
+fn build_self_hosted_generation_seven(directory: &Path) -> PathBuf {
+    let mut source = fs::read_to_string(project_root().join("language").join("compiler.anu"))
+        .expect("read self-hosted compiler source");
+    let target_pe = "const TARGET_PE: u32 = 0;";
+    assert_eq!(source.matches(target_pe).count(), 1);
+    source = source.replacen(target_pe, "const TARGET_PE: u32 = 1;", 1);
+    source.push_str("\nmod __anu_default_fraction {\n");
+    source.push_str(include_str!("../lib/fraction.anu"));
+    source.push_str("\n}\nuse __anu_default_fraction::Fraction;\n");
+
+    let mut compiler = PathBuf::from(env!("CARGO_BIN_EXE_anu"));
+    let mut previous_generation: Option<Vec<u8>> = None;
+    for generation in 1..=7 {
+        let args: &[&str] = if generation == 1 {
+            &["--compile-stdin"]
+        } else {
+            &[]
+        };
+        let output = compile_from_stdin(
+            &compiler,
+            args,
+            source.as_bytes(),
+            &format!("Windows self-hosted generation {generation}"),
+        );
+        assert!(
+            output.status.success(),
+            "self-hosted generation {generation} failed\nstdout length: {}\nstderr: {}",
+            output.stdout.len(),
+            render(&output.stderr)
+        );
+        assert!(output.stdout.starts_with(b"MZ"));
+        assert!(output.stderr.is_empty());
+        if let Some(previous) = &previous_generation {
+            assert_eq!(
+                &output.stdout, previous,
+                "self-hosted Windows compiler generations differ at generation {generation}"
+            );
+        }
+
+        compiler = directory.join(format!("anu-generation-{generation}.exe"));
+        fs::write(&compiler, &output.stdout).expect("write self-hosted compiler generation");
+        previous_generation = Some(output.stdout);
+    }
+    compiler
+}
+
+fn compare_program(name: &str, source: &str, root: &Path, runner: &Path, generation: &Path) {
     let anu_source = root.join(format!("{name}.anu"));
     let rust_source = root.join(format!("{name}.rs"));
     let rattle_source = root.join(format!("{name}.rt"));
@@ -148,6 +218,26 @@ fn compare_program(name: &str, source: &str, root: &Path, runner: &Path) {
         &mut Command::new(&executable),
         &format!("Rattle-Wins-11 executable {name}"),
     );
+    let generation_output = compile_from_stdin(
+        generation,
+        &[],
+        source.as_bytes(),
+        &format!("self-hosted generation seven compile for {name}"),
+    );
+    assert!(
+        generation_output.status.success(),
+        "self-hosted generation seven rejected {name}\nstderr: {}",
+        render(&generation_output.stderr)
+    );
+    assert!(generation_output.stdout.starts_with(b"MZ"));
+    assert!(generation_output.stderr.is_empty());
+    let generation_executable = root.join(format!("{name}-anu-generation-seven.exe"));
+    fs::write(&generation_executable, generation_output.stdout)
+        .expect("write self-hosted fixture executable");
+    let generation_result = run(
+        &mut Command::new(&generation_executable),
+        &format!("self-hosted generation seven executable {name}"),
+    );
     assert_eq!(
         anu.status.code(),
         rustc.status.code(),
@@ -190,8 +280,24 @@ fn compare_program(name: &str, source: &str, root: &Path, runner: &Path) {
         render(&anu.stderr),
         render(&rattle.stderr)
     );
+    assert_eq!(
+        anu.status.code(),
+        generation_result.status.code(),
+        "exit status differs between Anu and self-hosted generation seven for {name}"
+    );
+    assert_eq!(
+        anu.stdout,
+        generation_result.stdout,
+        "stdout differs between Anu and self-hosted generation seven for {name}\nAnu: {}\nGeneration seven: {}",
+        render(&anu.stdout),
+        render(&generation_result.stdout)
+    );
+    assert_eq!(
+        anu.stderr, generation_result.stderr,
+        "stderr differs between Anu and self-hosted generation seven for {name}"
+    );
     println!(
-        "WINDOWS-COMPARISON PASS fixture={name} status={} stdout={:?} references=rustc,rattle proof=not-run (--unproved)",
+        "WINDOWS-COMPARISON PASS fixture={name} status={} stdout={:?} compilers=anu-cli,anu-generation-7,rustc,rattle proof=not-run (--unproved)",
         anu.status.code().unwrap_or(-1),
         render(&anu.stdout)
     );
@@ -201,11 +307,12 @@ fn compare_program(name: &str, source: &str, root: &Path, runner: &Path) {
 fn shared_fixtures_match_rattle_windows() {
     let runner = runner_path();
     let root = temporary_directory();
+    let generation_seven = build_self_hosted_generation_seven(&root);
     for (name, source) in PROGRAMS {
-        compare_program(name, source, &root, &runner);
+        compare_program(name, source, &root, &runner, &generation_seven);
     }
     println!(
-        "WINDOWS-COMPARISON SUMMARY fixtures={} references=rustc,rattle mode=portable-unproved",
+        "WINDOWS-COMPARISON SUMMARY fixtures={} compilers=anu-cli,anu-generation-7,rustc,rattle mode=portable-unproved",
         PROGRAMS.len()
     );
     fs::remove_dir_all(root).expect("remove Windows Rattle comparison directory");

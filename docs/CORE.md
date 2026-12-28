@@ -107,20 +107,22 @@ Warning: `anu run` executes generated native code with the caller's operating-sy
 On native Linux x86-64, set `ANU_COMPILE_TIMEOUT_MS` to a positive integer number of milliseconds to limit the self-hosted compiler process used by `anu check`, `anu build`, and `anu run`. If it expires, the compiler is killed, the CLI writes `compilation timed out after <milliseconds> ms`, and the command fails. `ANU_COMPILE_MEMORY_LIMIT_BYTES` optionally lowers that compiler process's `RLIMIT_AS` soft limit; it must be a positive integer number of bytes and is unset by default. Tests check successful compilation under 256 MiB and failure under 1 byte. This limits virtual address space, not physical RAM, and does not limit the Rust CLI host or source preparation. Neither compilation setting limits Cargo/build-script resources. Set `ANU_RUN_TIMEOUT_MS` to a positive integer number of milliseconds to limit only the generated program's wall-clock run time under `anu run`; on expiry, the CLI kills that process, writes `execution timed out after <milliseconds> ms`, and exits with status 124. `ANU_RUN_MEMORY_LIMIT_BYTES` optionally lowers the generated program's Linux data-segment limit, including its `brk` heap; `ANU_RUN_STACK_LIMIT_BYTES` optionally lowers its `RLIMIT_STACK` limit. Each setting must be a positive integer number of bytes and is unset by default. Linux x86-64 tests check that a small rational program succeeds with a 16 MiB data limit and that denied heap growth under a 1-byte data limit exits with status 101 and `panicked: assertion failed`; a simple program succeeds with an 8 MiB stack limit, while recursion fails with a 64 KiB stack limit. The stack signal and diagnostic remain operating-system behavior. These run limits apply only to the generated child launched by `anu run`, not direct execution of a built file or Windows/WSL. `RLIMIT_DATA` does not bound stack or all mapped memory, and `RLIMIT_STACK` does not bound total resident memory or aggregate child processes. General OOM, overcommit, and OS termination behavior remain controlled by the operating system.
 
 The Rust integration tests cover the CLI, a supported integer program, the
-documented stdin buffer, and default rational values. On Linux they execute
-exact arithmetic, values wider than 64 bits, comparisons, function arguments,
-and printing. The self-hosting tests check reproducibility. The repository no
-longer contains Python programs; the maintained build and test path uses Rust.
+documented stdin buffer, default rational values, process arguments, and
+power-of-two integer arithmetic on Windows. Linux adds seed-bootstrap and
+resource-limit tests for recursion and rational arithmetic. The self-hosting
+tests check reproducibility. The repository no longer contains Python programs;
+the maintained build and test path uses Rust.
 
 ## Compiler confidence
 
-Windows CI compares 17 shared runtime programs between Anu, `rustc`, and
-Rattle-Wins-11, and checks the seven PE self-hosted generations. Rattle-Wins-11
-uses `--unproved`; these comparisons do not discharge proof obligations. The
-formal Rattle proof corpus is retained separately and is not part of required
-Windows CI. These checks cover selected behavior; they do not prove the Anu
-compiler. Python-based differential fuzzing and earlier test-runner measurements
-remain historical because their scripts were removed.
+Windows CI compares 17 shared runtime programs between the Anu CLI, self-hosted
+generation 7, `rustc`, and Rattle-Wins-11. The comparison builds generations 1–7
+and requires byte identity before using generation 7. Rattle-Wins-11 uses
+`--unproved`; these comparisons do not discharge proof obligations. The formal
+Rattle proof corpus is retained separately and is not part of required Windows
+CI. These checks cover selected behavior; they do not prove the Anu compiler.
+Python-based differential fuzzing and earlier test-runner measurements remain
+historical because their scripts were removed.
 
 ## Compiler
 
