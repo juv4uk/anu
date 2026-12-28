@@ -947,6 +947,54 @@ fn windows_program_reads_process_argument_count() {
     fs::remove_dir_all(directory).expect("remove Windows process-argument-count directory");
 }
 
+#[test]
+fn system_benchmark_primitives_return_valid_values() {
+    let directory = test_directory("system-benchmark-primitives");
+    let source = directory.join("system.anu");
+    fs::write(
+        &source,
+        r#"fn main() {
+    let cpu: u32 = system::pin_cpu();
+    let frequency: usize = system::tick_hz();
+    let before: usize = system::ticks();
+    let after: usize = system::ticks();
+    assert!(frequency > 0usize);
+    assert!(after >= before);
+    println!("{}", cpu);
+    println!("{}", frequency);
+    println!("{}", system::avx2());
+}
+"#,
+    )
+    .expect("write system benchmark primitive fixture");
+
+    let output = anu(&["run", source.to_str().expect("UTF-8 source path")]);
+    assert!(
+        output.status.success(),
+        "status: {:?}\nstdout: {}\nstderr: {}",
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8(output.stdout).expect("system API output is UTF-8");
+    let lines: Vec<&str> = stdout.lines().collect();
+    assert_eq!(lines.len(), 3, "unexpected system API output: {stdout:?}");
+    let cpu = lines[0]
+        .parse::<u32>()
+        .expect("CPU index is an unsigned integer");
+    assert!(
+        cpu == u32::MAX || cpu < 65536,
+        "invalid CPU sentinel/index: {cpu}"
+    );
+    let frequency = lines[1]
+        .parse::<u64>()
+        .expect("timer frequency is an unsigned integer");
+    assert!(frequency > 0, "timer frequency must be nonzero");
+    assert!(matches!(lines[2], "true" | "false"));
+    assert!(output.stderr.is_empty());
+    fs::remove_dir_all(directory).expect("remove system benchmark primitive directory");
+}
+
 #[cfg(target_os = "windows")]
 #[test]
 fn windows_program_reads_process_argument_bytes() {

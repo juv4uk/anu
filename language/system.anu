@@ -4,6 +4,11 @@ mod system {
     #![dialect(Rust)]
     use std::io::{Read, Write};
 
+    // Compiler intrinsics available to Anu programs:
+    // ticks() and tick_hz() form a monotonic timer pair; pin_cpu() returns the
+    // selected logical CPU or u32::MAX if affinity cannot be set; avx2() reports
+    // whether AVX2 and the required OS vector state are available.
+
     /// Read all standard input into `buf` and return the number of bytes.
     /// Stop the program when the input does not fit; do not silently truncate it.
     pub fn read_stdin(buf: &mut [u8; 524288]) -> usize {

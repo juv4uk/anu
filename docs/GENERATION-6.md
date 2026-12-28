@@ -74,15 +74,21 @@ evidence in [issue #69](https://github.com/juv4uk/anu/issues/69); the remaining
 Anu generation-6 evidence and follow-up are tracked in
 [issue #780](https://github.com/juv4uk/anu/issues/780).
 
-The AVX2 crossover harness pins its process to the first CPU in its allowed mask,
-records that logical CPU in its CSV, and validates the PE image and runtime output.
-The separate `avx2_array_copy_crossover` benchmark compares repeated by-value
-`i32` array copies with a `u32` scalar control over the same lengths. It verifies
-the AVX2 and scalar instruction sequences and exact output before timing. Timings
-include process startup and output handling; the harness reports results as
-diagnostic evidence and does not change the eight-element vector-width guard.
-The native Windows i5-6400 run and its full CSV are documented in
-[`docs/reports/AVX2-ARRAY-COPY-CROSSOVER-WINDOWS-2026-12-28.md`](reports/AVX2-ARRAY-COPY-CROSSOVER-WINDOWS-2026-12-28.md).
+`benches/avx2_array_copy_crossover.anu` is the array-copy benchmark written in
+Anu. It uses the `system::pin_cpu`, `system::ticks`, `system::tick_hz`, and
+`system::avx2` compiler intrinsics; no Rust benchmark harness is involved. It
+compares repeated by-value `i32` array copies using the guarded AVX2 path with a
+`u32` scalar control at 8, 512, and 16,384 elements. Each size has two warmups
+and five timed samples; the program checks exact results on every run and prints
+CSV with min, median, and max nanoseconds per copy. The timed interval excludes
+process startup and output handling. Run it with `cargo run --locked -- run
+benches\avx2_array_copy_crossover.anu`; the current Windows i5-6400 result is
+recorded in
+[`docs/reports/AVX2-ARRAY-COPY-ANU-WINDOWS-2026-12-28.md`](reports/AVX2-ARRAY-COPY-ANU-WINDOWS-2026-12-28.md).
+The earlier 23-size process-per-sample Rust harness remains historical evidence
+in [`docs/reports/AVX2-ARRAY-COPY-CROSSOVER-WINDOWS-2026-12-28.md`](reports/AVX2-ARRAY-COPY-CROSSOVER-WINDOWS-2026-12-28.md).
+Neither run changes the eight-element vector-width guard or establishes a stable
+crossover threshold.
 
 ## Isolated sm_61 GPU experiment
 

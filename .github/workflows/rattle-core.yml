@@ -77,6 +77,16 @@ jobs:
         env:
           ANU_QEMU_X86_64: /usr/bin/qemu-x86_64
         run: cargo test --locked --test anu i32_array_copy_emits_guarded_avx2_and_keeps_scalar_fallback -- --exact --nocapture
+      - name: Run Anu AVX2 array-copy benchmark on Linux
+        run: target/release/anu run benches/avx2_array_copy_crossover.anu > target/avx2-array-copy-crossover-linux.csv
+      - name: Upload Linux Anu array-copy benchmark
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: avx2-array-copy-crossover-linux-${{ github.sha }}
+          path: target/avx2-array-copy-crossover-linux.csv
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Run compiler comparison benchmark
         run: cargo bench --locked --bench compiler_comparison -- --samples 5 --warmups 1 --output target/compiler-benchmark.csv
       - name: Upload compiler benchmark results
@@ -132,24 +142,26 @@ jobs:
           path: target/avx2-fill-crossover-windows.csv
           if-no-files-found: ignore
           retention-days: 14
-      - name: Run Windows AVX2 array-copy benchmark
-        env:
-          ANU_BENCH_COMPILER: target/release/anu.exe
-        run: cargo bench --locked --bench avx2_array_copy_crossover -- --samples 5 --warmups 2 --output target/avx2-array-copy-crossover-windows.csv
+      - name: Run Anu AVX2 array-copy benchmark on Windows
+        shell: pwsh
+        run: |
+          & .\target\release\anu.exe run benches\avx2_array_copy_crossover.anu | Tee-Object -FilePath target\avx2-array-copy-crossover-windows.csv
+          if (-not $?) { exit 1 }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Publish Windows AVX2 array-copy annotations
         shell: pwsh
         run: |
           $rows = Import-Csv 'target/avx2-array-copy-crossover-windows.csv'
-          if ($rows.Count -ne 23) { throw "Expected 23 AVX2 array-copy measurements; got $($rows.Count)" }
+          if ($rows.Count -ne 3) { throw "Expected 3 Anu array-copy measurements; got $($rows.Count)" }
           $measurements = @(
             foreach ($row in $rows) {
-              "n=$($row.array_length): scalar=$($row.scalar_median_ns_per_copy), AVX2+dispatch=$($row.avx2_median_ns_per_copy) ns/copy"
+              "n=$($row.array_length), CPU=$($row.pinned_logical_cpu): scalar median=$($row.scalar_median_ns_per_copy), AVX2 median=$($row.avx2_median_ns_per_copy) ns/copy"
             }
           )
           $measurementSummary = $measurements -join ' | '
-          Write-Output "::notice title=AVX2 array-copy medians::$measurementSummary"
-          $avx2Wins = @($rows | Where-Object { [double]$_.scalar_over_avx2 -gt 1.0 }).Count
-          Write-Output "::notice title=AVX2 array-copy summary::$avx2Wins/23 sizes favored AVX2; diagnostic only, no crossover threshold selected"
+          Write-Output "::notice title=Anu AVX2 array-copy medians::$measurementSummary"
+          $avx2Wins = @($rows | Where-Object { [double]$_.scalar_median_ns_per_copy -gt [double]$_.avx2_median_ns_per_copy }).Count
+          Write-Output "::notice title=Anu AVX2 array-copy summary::$avx2Wins/3 sizes favored AVX2; Anu measured 5 samples after 2 warmups; diagnostic only"
       - name: Upload Windows AVX2 array-copy results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

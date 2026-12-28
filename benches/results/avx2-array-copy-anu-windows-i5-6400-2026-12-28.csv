@@ -1,0 +1,4 @@
+array_length,copies_per_sample,samples,warmups,pinned_logical_cpu,tick_frequency,scalar_min_ns_per_copy,scalar_median_ns_per_copy,scalar_max_ns_per_copy,avx2_min_ns_per_copy,avx2_median_ns_per_copy,avx2_max_ns_per_copy
+8,250000,5,2,0,10000000,34,34,37,59,60,63
+512,3906,5,2,0,10000000,82,82,123,118,119,125
+16384,512,5,2,0,10000000,3583,3610,3654,3644,3749,9758

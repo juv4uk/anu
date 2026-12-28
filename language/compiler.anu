@@ -53,8 +53,8 @@ const PE_TEXT_OFFSET: usize = 512;
 const PE_TEXT_RVA: u32 = 4096;
 const PE_STACK_PAGE_SIZE: u32 = 4096;
 const PE_STACK_PROLOGUE_SIZE: u32 = 48;
-const PE_KERNEL_API_COUNT: usize = 11;
-const PE_API_COUNT: usize = 12;
+const PE_KERNEL_API_COUNT: usize = 15;
+const PE_API_COUNT: usize = 16;
 const API_GET_STD_HANDLE: usize = 0;
 const API_WRITE_FILE: usize = 1;
 const API_READ_FILE: usize = 2;
@@ -66,7 +66,11 @@ const API_GET_COMMAND_LINE_W: usize = 7;
 const API_LOCAL_ALLOC: usize = 8;
 const API_WIDE_CHAR_TO_MULTI_BYTE: usize = 9;
 const API_GET_LAST_ERROR: usize = 10;
-const API_COMMAND_LINE_TO_ARGV_W: usize = 11;
+const API_QUERY_PERFORMANCE_COUNTER: usize = 11;
+const API_QUERY_PERFORMANCE_FREQUENCY: usize = 12;
+const API_GET_PROCESS_AFFINITY_MASK: usize = 13;
+const API_SET_PROCESS_AFFINITY_MASK: usize = 14;
+const API_COMMAND_LINE_TO_ARGV_W: usize = 15;
 const TARGET_PE: u32 = 0;
 
 struct C {
@@ -1026,6 +1030,35 @@ fn put_api_name(c: &mut C, api: usize) {
         put4(c, b'G', b'e', b't', b'L');
         put4(c, b'a', b's', b't', b'E');
         put4(c, b'r', b'r', b'o', b'r');
+    } else if api == API_QUERY_PERFORMANCE_COUNTER {
+        put4(c, b'Q', b'u', b'e', b'r');
+        put4(c, b'y', b'P', b'e', b'r');
+        put4(c, b'f', b'o', b'r', b'm');
+        put4(c, b'a', b'n', b'c', b'e');
+        put4(c, b'C', b'o', b'u', b'n');
+        put3(c, b't', b'e', b'r');
+    } else if api == API_QUERY_PERFORMANCE_FREQUENCY {
+        put4(c, b'Q', b'u', b'e', b'r');
+        put4(c, b'y', b'P', b'e', b'r');
+        put4(c, b'f', b'o', b'r', b'm');
+        put4(c, b'a', b'n', b'c', b'e');
+        put4(c, b'F', b'r', b'e', b'q');
+        put4(c, b'u', b'e', b'n', b'c');
+        put(c, b'y');
+    } else if api == API_GET_PROCESS_AFFINITY_MASK {
+        put4(c, b'G', b'e', b't', b'P');
+        put4(c, b'r', b'o', b'c', b'e');
+        put4(c, b's', b's', b'A', b'f');
+        put4(c, b'f', b'i', b'n', b'i');
+        put4(c, b't', b'y', b'M', b'a');
+        put2(c, b's', b'k');
+    } else if api == API_SET_PROCESS_AFFINITY_MASK {
+        put4(c, b'S', b'e', b't', b'P');
+        put4(c, b'r', b'o', b'c', b'e');
+        put4(c, b's', b's', b'A', b'f');
+        put4(c, b'f', b'i', b'n', b'i');
+        put4(c, b't', b'y', b'M', b'a');
+        put2(c, b's', b'k');
     } else if api == API_COMMAND_LINE_TO_ARGV_W {
         put4(c, b'C', b'o', b'm', b'm');
         put4(c, b'a', b'n', b'd', b'L');
@@ -2257,6 +2290,14 @@ fn detect_avx2(c: &mut C) {
     patch(c, no_avx2, done);
 }
 
+fn is_flat_i32_array(c: &C, kind: u32) -> bool {
+    if kind < ARRAY {
+        return false;
+    }
+    let i = system::usize_from_u32(kind - ARRAY);
+    return i < c.array_type_count && c.array_elem_kinds[i] == I32 && c.array_elem_lengths[i] == 0;
+}
+
 // Copy the stack value (nothing else is below it) to each of length elements at the address on top.
 fn fill(c: &mut C, kind: u32, length: u32) {
     if kind == I32 && length >= 8 {
@@ -2305,6 +2346,49 @@ fn fill(c: &mut C, kind: u32, length: u32) {
         put2(c, b'\x5F', b'\x5E'); // pop rdi; pop rsi
         put3(c, b'\x48', b'\x89', b'\xF2'); // mov rdx, rsi: source start
         let size = element_size(c, kind);
+        if is_flat_i32_array(c, kind) && size >= 32 && length > 0 {
+            c.avx2_used = true;
+            put3(c, b'\x45', b'\x85', b'\xF6'); // test r14d, r14d
+            put2(c, b'\x0F', b'\x84');
+            let scalar = hole(c);
+            let mut copy = 0u32;
+            while copy < length {
+                put3(c, b'\x48', b'\x89', b'\xD6'); // mov rsi, rdx
+                put(c, b'\xB9');
+                put_number(c, size / 32, 4);
+                let vector_loop = c.length;
+                put4(c, b'\xC5', b'\xFE', b'\x6F', b'\x06'); // vmovdqu ymm0, [rsi]
+                put4(c, b'\xC5', b'\xFE', b'\x7F', b'\x07'); // vmovdqu [rdi], ymm0
+                put4(c, b'\x48', b'\x83', b'\xC6', 32);
+                put4(c, b'\x48', b'\x83', b'\xC7', 32);
+                put2(c, b'\xFF', b'\xC9');
+                put2(c, b'\x0F', b'\x85');
+                let repeat = hole(c);
+                patch(c, repeat, vector_loop);
+                if size % 32 > 0 {
+                    put(c, b'\xB9');
+                    put_number(c, size % 32, 4);
+                    put2(c, b'\xF3', b'\xA4'); // copy remaining bytes
+                }
+                copy += 1;
+            }
+            put3(c, b'\xC5', b'\xF8', b'\x77'); // vzeroupper
+            put(c, b'\xE9');
+            let done = hole(c);
+
+            let scalar_at = c.length;
+            patch(c, scalar, scalar_at);
+            let mut i = 0u32;
+            while i < length {
+                put3(c, b'\x48', b'\x89', b'\xD6'); // mov rsi, rdx
+                put(c, b'\xB9');
+                put_number(c, size, 4);
+                put2(c, b'\xF3', b'\xA4'); // rep movsb
+                i += 1;
+            }
+            here(c, done);
+            return;
+        }
         let mut i = 0u32;
         while i < length {
             put(c, b'\xB9');
@@ -2652,6 +2736,202 @@ fn emit_pe_argument_byte(c: &mut C) {
     push(c);
 }
 
+fn emit_ticks(c: &mut C) {
+    if c.target_pe {
+        put4(c, b'\x48', b'\x83', b'\xEC', 16);
+        put4(c, b'\x48', b'\x8D', b'\x0C', b'\x24'); // rcx = &counter
+        call_import_with_windows_stack(c, API_QUERY_PERFORMANCE_COUNTER);
+        put2(c, b'\x85', b'\xC0');
+        jump_if(c, b'\x84', c.length);
+        let query_failed = c.length - 4;
+        put4(c, b'\x48', b'\x8B', b'\x04', b'\x24');
+        test_rax(c);
+        jump_if(c, b'\x88', c.length);
+        let negative_counter = c.length - 4;
+        put(c, b'\xE9');
+        let value_ready_jump = hole(c);
+        let failed = c.length;
+        patch(c, query_failed, failed);
+        patch(c, negative_counter, failed);
+        set_eax(c, 0);
+        let value_ready = c.length;
+        patch(c, value_ready_jump, value_ready);
+        put4(c, b'\x48', b'\x83', b'\xC4', 16);
+        push(c);
+        return;
+    }
+
+    put4(c, b'\x48', b'\x83', b'\xEC', 16);
+    set_eax(c, 228); // clock_gettime
+    set_edi(c, 1); // CLOCK_MONOTONIC
+    put4(c, b'\x48', b'\x8D', b'\x34', b'\x24'); // rsi = &timespec
+    syscall(c);
+    test_rax(c);
+    jump_if(c, b'\x88', c.length);
+    let clock_failed = c.length - 4;
+    put4(c, b'\x48', b'\x8B', b'\x04', b'\x24'); // rax = seconds
+    put3(c, b'\x48', b'\x69', b'\xC0'); // rax *= 1,000,000,000
+    put_number(c, 1000000000, 4);
+    put4(c, b'\x48', b'\x03', b'\x44', b'\x24');
+    put(c, 8); // add nanoseconds
+    put(c, b'\xE9');
+    let value_ready_jump = hole(c);
+    let failed = c.length;
+    patch(c, clock_failed, failed);
+    set_eax(c, 0);
+    let value_ready = c.length;
+    patch(c, value_ready_jump, value_ready);
+    put4(c, b'\x48', b'\x83', b'\xC4', 16);
+    push(c);
+}
+
+fn emit_tick_hz(c: &mut C) {
+    if c.target_pe {
+        put4(c, b'\x48', b'\x83', b'\xEC', 16);
+        put4(c, b'\x48', b'\x8D', b'\x0C', b'\x24'); // rcx = &frequency
+        call_import_with_windows_stack(c, API_QUERY_PERFORMANCE_FREQUENCY);
+        put2(c, b'\x85', b'\xC0');
+        jump_if(c, b'\x84', c.length);
+        let query_failed = c.length - 4;
+        put4(c, b'\x48', b'\x8B', b'\x04', b'\x24');
+        test_rax(c);
+        jump_if(c, b'\x88', c.length);
+        let invalid_frequency = c.length - 4;
+        put(c, b'\xE9');
+        let value_ready_jump = hole(c);
+        let failed = c.length;
+        patch(c, query_failed, failed);
+        patch(c, invalid_frequency, failed);
+        set_eax(c, 0);
+        let value_ready = c.length;
+        patch(c, value_ready_jump, value_ready);
+        put4(c, b'\x48', b'\x83', b'\xC4', 16);
+        push(c);
+        return;
+    }
+    push_value(c, 1000000000);
+}
+
+fn emit_pin_cpu(c: &mut C) {
+    if c.target_pe {
+        put4(c, b'\x48', b'\x83', b'\xEC', 32);
+        put3(c, b'\x48', b'\xC7', b'\xC1'); // rcx = pseudo process handle -1
+        put_number(c, 4294967295, 4);
+        put4(c, b'\x48', b'\x8D', b'\x14', b'\x24'); // rdx = &process mask
+        put4(c, b'\x4C', b'\x8D', b'\x44', b'\x24');
+        put(c, 8); // r8 = &system mask
+        call_import_with_windows_stack(c, API_GET_PROCESS_AFFINITY_MASK);
+        put2(c, b'\x85', b'\xC0');
+        jump_if(c, b'\x84', c.length);
+        let get_failed = c.length - 4;
+        put4(c, b'\x48', b'\x8B', b'\x04', b'\x24'); // rax = process mask
+        test_rax(c);
+        jump_if(c, b'\x84', c.length);
+        let empty_mask = c.length - 4;
+        put4(c, b'\x48', b'\x0F', b'\xBC', b'\xC8'); // bsf rcx, rax
+        put4(c, b'\x48', b'\x89', b'\x4C', b'\x24');
+        put(c, 16); // save selected logical CPU
+        put(c, b'\xBA');
+        put_number(c, 1, 4); // rdx = one-bit affinity mask
+        put4(c, b'\x48', b'\x8B', b'\x4C', b'\x24');
+        put(c, 16); // rcx = selected logical CPU
+        put3(c, b'\x48', b'\xD3', b'\xE2'); // shl rdx, cl
+        put3(c, b'\x49', b'\x89', b'\xD0'); // r8 = selected mask
+        put3(c, b'\x48', b'\xC7', b'\xC1'); // rcx = pseudo process handle -1
+        put_number(c, 4294967295, 4);
+        call_import_with_windows_stack(c, API_SET_PROCESS_AFFINITY_MASK);
+        put2(c, b'\x85', b'\xC0');
+        jump_if(c, b'\x84', c.length);
+        let set_failed = c.length - 4;
+        put4(c, b'\x8B', b'\x44', b'\x24', 16); // eax = selected logical CPU
+        put(c, b'\xE9');
+        let result_ready_jump = hole(c);
+        let failed = c.length;
+        patch(c, get_failed, failed);
+        patch(c, empty_mask, failed);
+        patch(c, set_failed, failed);
+        set_eax(c, 4294967295);
+        let result_ready = c.length;
+        patch(c, result_ready_jump, result_ready);
+        put4(c, b'\x48', b'\x83', b'\xC4', 32);
+        push(c);
+        return;
+    }
+
+    put3(c, b'\x48', b'\x81', b'\xEC');
+    put_number(c, 136, 4);
+    set_eax(c, 204); // sched_getaffinity
+    set_edi(c, 0); // current process
+    put(c, b'\xBE');
+    put_number(c, 128, 4); // cpu_set_t capacity
+    put3(c, b'\x48', b'\x89', b'\xE2'); // rdx = mask
+    syscall(c);
+    test_rax(c);
+    jump_if(c, b'\x88', c.length);
+    let get_failed = c.length - 4;
+    put3(c, b'\x49', b'\x89', b'\xC2'); // r10 = returned mask size
+    put3(c, b'\x45', b'\x31', b'\xC0'); // r8 = byte index
+    let scan = c.length;
+    put3(c, b'\x4D', b'\x39', b'\xD0'); // cmp r8, r10
+    jump_if(c, b'\x83', c.length); // jae: no enabled CPU
+    let no_enabled_cpu = c.length - 4;
+    put4(c, b'\x42', b'\x0F', b'\xB6', b'\x0C');
+    put(c, 4); // movzx ecx, byte [rsp + r8]
+    put2(c, b'\x85', b'\xC9');
+    jump_if(c, b'\x85', c.length); // jne: found a nonzero byte
+    let found_byte = c.length - 4;
+    put3(c, b'\x49', b'\xFF', b'\xC0'); // inc r8
+    put(c, b'\xE9');
+    let repeat_scan = hole(c);
+    let found = c.length;
+    patch(c, found_byte, found);
+    patch(c, repeat_scan, scan);
+    put3(c, b'\x0F', b'\xBC', b'\xC9'); // bsf ecx, ecx
+    put4(c, b'\x49', b'\xC1', b'\xE0', 3); // r8 *= 8
+    put3(c, b'\x4C', b'\x01', b'\xC1'); // rcx += r8
+    put4(c, b'\x4C', b'\x89', b'\x84', b'\x24');
+    put_number(c, 128, 4); // save selected logical CPU at rsp + 128
+    set_eax(c, 0);
+    put3(c, b'\x48', b'\x89', b'\xE7'); // rdi = mask
+    put(c, b'\xB9');
+    put_number(c, 16, 4); // sixteen qwords
+    put3(c, b'\xF3', b'\x48', b'\xAB'); // clear cpu_set_t
+    put4(c, b'\x48', b'\x8B', b'\x84', b'\x24');
+    put_number(c, 128, 4); // rax = selected CPU
+    put2(c, b'\x31', b'\xD2'); // rdx = 0
+    put(c, b'\xB9');
+    put_number(c, 8, 4);
+    put3(c, b'\x48', b'\xF7', b'\xF1'); // divide by 8: byte offset and bit index
+    put3(c, b'\x49', b'\x89', b'\xC2'); // r10 = byte offset
+    put2(c, b'\x89', b'\xD1'); // ecx = bit index
+    set_eax(c, 1);
+    put2(c, b'\xD3', b'\xE0'); // eax = 1 << cl
+    put4(c, b'\x42', b'\x88', b'\x04', b'\x14'); // set mask[r10] = al
+    set_eax(c, 203); // sched_setaffinity
+    set_edi(c, 0);
+    put(c, b'\xBE');
+    put_number(c, 128, 4);
+    put3(c, b'\x48', b'\x89', b'\xE2');
+    syscall(c);
+    test_rax(c);
+    jump_if(c, b'\x88', c.length);
+    let set_failed = c.length - 4;
+    put3(c, b'\x8B', b'\x84', b'\x24');
+    put_number(c, 128, 4); // eax = selected logical CPU
+    put(c, b'\xE9');
+    let result_ready_jump = hole(c);
+    let failed = c.length;
+    patch(c, get_failed, failed);
+    patch(c, no_enabled_cpu, failed);
+    patch(c, set_failed, failed);
+    set_eax(c, 4294967295);
+    let result_ready = c.length;
+    patch(c, result_ready_jump, result_ready);
+    put3(c, b'\x48', b'\x81', b'\xC4');
+    put_number(c, 136, 4);
+    push(c);
+}
+
 // Procedures in the system module; the name has already been read.
 fn builtin(c: &mut C, k: usize) -> u32 {
     let length = c.span[k];
@@ -2835,6 +3115,20 @@ fn builtin(c: &mut C, k: usize) -> u32 {
         let narrow = expression(c);
         need(c, U32, narrow);
         result = USIZE;
+    } else if is_text(c, k, b"ticks   ", 5) {
+        emit_ticks(c);
+        result = USIZE;
+    } else if is_text(c, k, b"tick_hz ", 7) {
+        emit_tick_hz(c);
+        result = USIZE;
+    } else if is_text(c, k, b"pin_cpu ", 7) {
+        emit_pin_cpu(c);
+        result = U32;
+    } else if is_text(c, k, b"avx2    ", 4) {
+        c.avx2_used = true;
+        put3(c, b'\x44', b'\x89', b'\xF0'); // mov eax, cached r14d feature flag
+        push(c);
+        result = BOOL;
     } else {
         refuse(c);
     }

@@ -1,0 +1,275 @@
+fn endpoint_u32_8(values: [u32; 8]) -> u32 {
+    return values[0] + values[7];
+}
+
+fn endpoint_i32_8(values: [i32; 8]) -> i32 {
+    return values[0] + values[7];
+}
+
+fn run_u32_8(values: [u32; 8], copies: usize) -> u32 {
+    let mut total: u32 = 0;
+    let mut copy: usize = 0;
+    while copy < copies {
+        total += endpoint_u32_8(values);
+        copy += 1;
+    }
+    return total;
+}
+
+fn run_i32_8(values: [i32; 8], copies: usize) -> i32 {
+    let mut total: i32 = 0;
+    let mut copy: usize = 0;
+    while copy < copies {
+        total += endpoint_i32_8(values);
+        copy += 1;
+    }
+    return total;
+}
+
+fn endpoint_u32_512(values: [u32; 512]) -> u32 {
+    return values[0] + values[511];
+}
+
+fn endpoint_i32_512(values: [i32; 512]) -> i32 {
+    return values[0] + values[511];
+}
+
+fn run_u32_512(values: [u32; 512], copies: usize) -> u32 {
+    let mut total: u32 = 0;
+    let mut copy: usize = 0;
+    while copy < copies {
+        total += endpoint_u32_512(values);
+        copy += 1;
+    }
+    return total;
+}
+
+fn run_i32_512(values: [i32; 512], copies: usize) -> i32 {
+    let mut total: i32 = 0;
+    let mut copy: usize = 0;
+    while copy < copies {
+        total += endpoint_i32_512(values);
+        copy += 1;
+    }
+    return total;
+}
+
+fn endpoint_u32_16384(values: [u32; 16384]) -> u32 {
+    return values[0] + values[16383];
+}
+
+fn endpoint_i32_16384(values: [i32; 16384]) -> i32 {
+    return values[0] + values[16383];
+}
+
+fn run_u32_16384(values: [u32; 16384], copies: usize) -> u32 {
+    let mut total: u32 = 0;
+    let mut copy: usize = 0;
+    while copy < copies {
+        total += endpoint_u32_16384(values);
+        copy += 1;
+    }
+    return total;
+}
+
+fn run_i32_16384(values: [i32; 16384], copies: usize) -> i32 {
+    let mut total: i32 = 0;
+    let mut copy: usize = 0;
+    while copy < copies {
+        total += endpoint_i32_16384(values);
+        copy += 1;
+    }
+    return total;
+}
+
+fn sort_samples(values: [usize; 5]) -> [usize; 5] {
+    let mut sorted = values;
+    let mut i: usize = 1;
+    while i < 5 {
+        let value = sorted[i];
+        let mut position = i;
+        while position > 0 && sorted[position - 1] > value {
+            sorted[position] = sorted[position - 1];
+            position -= 1;
+        }
+        sorted[position] = value;
+        i += 1;
+    }
+    return sorted;
+}
+
+fn ns_per_copy(elapsed: usize, frequency: usize, copies: usize) -> usize {
+    return elapsed * 1000000000usize / frequency / copies;
+}
+
+fn report_8(cpu: u32, frequency: usize, copies: usize) {
+    let scalar_values = [1u32; 8];
+    let avx2_values = [1i32; 8];
+    let mut warmup: usize = 0;
+    while warmup < 2 {
+        assert!(run_u32_8(scalar_values, copies) == 500000u32);
+        assert!(run_i32_8(avx2_values, copies) == 500000i32);
+        warmup += 1;
+    }
+
+    let mut scalar_samples: [usize; 5] = [0usize; 5];
+    let mut avx2_samples: [usize; 5] = [0usize; 5];
+    let mut sample: usize = 0;
+    while sample < 5 {
+        if sample % 2 == 0 {
+            let start = system::ticks();
+            let scalar_total = run_u32_8(scalar_values, copies);
+            let scalar_elapsed = system::ticks() - start;
+            assert!(scalar_total == 500000u32);
+            scalar_samples[sample] = scalar_elapsed;
+
+            let start = system::ticks();
+            let avx2_total = run_i32_8(avx2_values, copies);
+            let avx2_elapsed = system::ticks() - start;
+            assert!(avx2_total == 500000i32);
+            avx2_samples[sample] = avx2_elapsed;
+        } else {
+            let start = system::ticks();
+            let avx2_total = run_i32_8(avx2_values, copies);
+            let avx2_elapsed = system::ticks() - start;
+            assert!(avx2_total == 500000i32);
+            avx2_samples[sample] = avx2_elapsed;
+
+            let start = system::ticks();
+            let scalar_total = run_u32_8(scalar_values, copies);
+            let scalar_elapsed = system::ticks() - start;
+            assert!(scalar_total == 500000u32);
+            scalar_samples[sample] = scalar_elapsed;
+        }
+        sample += 1;
+    }
+
+    let scalar = sort_samples(scalar_samples);
+    let avx2 = sort_samples(avx2_samples);
+    println!("8,{copies},5,2,{cpu},{frequency},{},{},{},{},{},{}",
+        ns_per_copy(scalar[0], frequency, copies),
+        ns_per_copy(scalar[2], frequency, copies),
+        ns_per_copy(scalar[4], frequency, copies),
+        ns_per_copy(avx2[0], frequency, copies),
+        ns_per_copy(avx2[2], frequency, copies),
+        ns_per_copy(avx2[4], frequency, copies));
+}
+
+fn report_512(cpu: u32, frequency: usize, copies: usize) {
+    let scalar_values = [1u32; 512];
+    let avx2_values = [1i32; 512];
+    let mut warmup: usize = 0;
+    while warmup < 2 {
+        assert!(run_u32_512(scalar_values, copies) == 7812u32);
+        assert!(run_i32_512(avx2_values, copies) == 7812i32);
+        warmup += 1;
+    }
+
+    let mut scalar_samples: [usize; 5] = [0usize; 5];
+    let mut avx2_samples: [usize; 5] = [0usize; 5];
+    let mut sample: usize = 0;
+    while sample < 5 {
+        if sample % 2 == 0 {
+            let start = system::ticks();
+            let scalar_total = run_u32_512(scalar_values, copies);
+            let scalar_elapsed = system::ticks() - start;
+            assert!(scalar_total == 7812u32);
+            scalar_samples[sample] = scalar_elapsed;
+
+            let start = system::ticks();
+            let avx2_total = run_i32_512(avx2_values, copies);
+            let avx2_elapsed = system::ticks() - start;
+            assert!(avx2_total == 7812i32);
+            avx2_samples[sample] = avx2_elapsed;
+        } else {
+            let start = system::ticks();
+            let avx2_total = run_i32_512(avx2_values, copies);
+            let avx2_elapsed = system::ticks() - start;
+            assert!(avx2_total == 7812i32);
+            avx2_samples[sample] = avx2_elapsed;
+
+            let start = system::ticks();
+            let scalar_total = run_u32_512(scalar_values, copies);
+            let scalar_elapsed = system::ticks() - start;
+            assert!(scalar_total == 7812u32);
+            scalar_samples[sample] = scalar_elapsed;
+        }
+        sample += 1;
+    }
+
+    let scalar = sort_samples(scalar_samples);
+    let avx2 = sort_samples(avx2_samples);
+    println!("512,{copies},5,2,{cpu},{frequency},{},{},{},{},{},{}",
+        ns_per_copy(scalar[0], frequency, copies),
+        ns_per_copy(scalar[2], frequency, copies),
+        ns_per_copy(scalar[4], frequency, copies),
+        ns_per_copy(avx2[0], frequency, copies),
+        ns_per_copy(avx2[2], frequency, copies),
+        ns_per_copy(avx2[4], frequency, copies));
+}
+
+fn report_16384(cpu: u32, frequency: usize, copies: usize) {
+    let scalar_values = [1u32; 16384];
+    let avx2_values = [1i32; 16384];
+    let mut warmup: usize = 0;
+    while warmup < 2 {
+        assert!(run_u32_16384(scalar_values, copies) == 1024u32);
+        assert!(run_i32_16384(avx2_values, copies) == 1024i32);
+        warmup += 1;
+    }
+
+    let mut scalar_samples: [usize; 5] = [0usize; 5];
+    let mut avx2_samples: [usize; 5] = [0usize; 5];
+    let mut sample: usize = 0;
+    while sample < 5 {
+        if sample % 2 == 0 {
+            let start = system::ticks();
+            let scalar_total = run_u32_16384(scalar_values, copies);
+            let scalar_elapsed = system::ticks() - start;
+            assert!(scalar_total == 1024u32);
+            scalar_samples[sample] = scalar_elapsed;
+
+            let start = system::ticks();
+            let avx2_total = run_i32_16384(avx2_values, copies);
+            let avx2_elapsed = system::ticks() - start;
+            assert!(avx2_total == 1024i32);
+            avx2_samples[sample] = avx2_elapsed;
+        } else {
+            let start = system::ticks();
+            let avx2_total = run_i32_16384(avx2_values, copies);
+            let avx2_elapsed = system::ticks() - start;
+            assert!(avx2_total == 1024i32);
+            avx2_samples[sample] = avx2_elapsed;
+
+            let start = system::ticks();
+            let scalar_total = run_u32_16384(scalar_values, copies);
+            let scalar_elapsed = system::ticks() - start;
+            assert!(scalar_total == 1024u32);
+            scalar_samples[sample] = scalar_elapsed;
+        }
+        sample += 1;
+    }
+
+    let scalar = sort_samples(scalar_samples);
+    let avx2 = sort_samples(avx2_samples);
+    println!("16384,{copies},5,2,{cpu},{frequency},{},{},{},{},{},{}",
+        ns_per_copy(scalar[0], frequency, copies),
+        ns_per_copy(scalar[2], frequency, copies),
+        ns_per_copy(scalar[4], frequency, copies),
+        ns_per_copy(avx2[0], frequency, copies),
+        ns_per_copy(avx2[2], frequency, copies),
+        ns_per_copy(avx2[4], frequency, copies));
+}
+
+fn main() {
+    let cpu = system::pin_cpu();
+    assert!(cpu != 4294967295u32);
+    let available = system::avx2();
+    assert!(available);
+    let frequency = system::tick_hz();
+    assert!(frequency > 0usize);
+    println!("array_length,copies_per_sample,samples,warmups,pinned_logical_cpu,tick_frequency,scalar_min_ns_per_copy,scalar_median_ns_per_copy,scalar_max_ns_per_copy,avx2_min_ns_per_copy,avx2_median_ns_per_copy,avx2_max_ns_per_copy");
+    report_8(cpu, frequency, 250000usize);
+    report_512(cpu, frequency, 3906usize);
+    report_16384(cpu, frequency, 512usize);
+}
