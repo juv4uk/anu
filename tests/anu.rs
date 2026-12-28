@@ -218,6 +218,25 @@ fn anu_with_stdin(args: &[&str], input: &[u8]) -> std::process::Output {
     child.wait_with_output().expect("wait for Anu executable")
 }
 
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+fn compiler_with_stdin(executable: &Path, args: &[&str], source: &[u8]) -> std::process::Output {
+    let mut child = Command::new(executable)
+        .args(args)
+        .current_dir(root())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("start compiler with source on stdin");
+    child
+        .stdin
+        .take()
+        .expect("compiler stdin is piped")
+        .write_all(source)
+        .expect("write compiler source to stdin");
+    child.wait_with_output().expect("wait for compiler output")
+}
+
 fn compiler_backend() -> &'static str {
     if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
         "Anu self-hosted compiler"
@@ -1523,6 +1542,112 @@ fn self_hosted_compiler_builds_its_source() {
     #[cfg(not(target_os = "windows"))]
     assert!(bytes.starts_with(b"\x7fELF"));
     fs::remove_dir_all(directory).expect("remove test output directory");
+}
+
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+#[test]
+fn windows_pe_self_hosted_generations_are_byte_identical() {
+    let directory = test_directory("windows-pe-self-host");
+    let mut source =
+        fs::read_to_string(root().join("language/compiler.anu")).expect("read Anu compiler source");
+    let elf_target = "const TARGET_PE: u32 = 0;";
+    assert_eq!(source.matches(elf_target).count(), 1);
+    source = source.replacen(elf_target, "const TARGET_PE: u32 = 1;", 1);
+    source.push_str("\nmod __anu_default_fraction {\n");
+    source.push_str(include_str!("../lib/fraction.anu"));
+    source.push_str("\n}\nuse __anu_default_fraction::Fraction;\n");
+
+    let mut compiler_path = PathBuf::from(env!("CARGO_BIN_EXE_anu"));
+    let mut previous_generation: Option<Vec<u8>> = None;
+    for generation in 1..=6 {
+        let args: &[&str] = if generation == 1 {
+            &["--compile-stdin"]
+        } else {
+            &[]
+        };
+        let output = compiler_with_stdin(&compiler_path, args, source.as_bytes());
+        assert!(
+            output.status.success(),
+            "Windows PE bootstrap failed at generation {generation}\nstdout length: {}\nstderr: {}",
+            output.stdout.len(),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(
+            output.stderr.is_empty(),
+            "Windows PE generation {generation} wrote to stderr: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_pe_executable(&output.stdout);
+        if let Some(previous) = &previous_generation {
+            assert_eq!(
+                &output.stdout, previous,
+                "Windows PE compiler generations differ at generation {generation}"
+            );
+        }
+
+        let generation_path = directory.join(format!("generation-{generation}.exe"));
+        fs::write(&generation_path, &output.stdout).expect("write Windows PE compiler generation");
+        previous_generation = Some(output.stdout);
+        compiler_path = generation_path;
+    }
+
+    let generation_six = compiler_path;
+    let mut rational_source = include_bytes!("self-hosting/rational.anu").to_vec();
+    rational_source.extend_from_slice(b"\nmod __anu_default_fraction {\n");
+    rational_source.extend_from_slice(include_str!("../lib/fraction.anu").as_bytes());
+    rational_source.extend_from_slice(b"\n}\nuse __anu_default_fraction::Fraction;\n");
+    let programs: [(&str, &[u8], &[u8]); 4] = [
+        ("control", include_bytes!("core/03-control.anu"), b"120 5\n"),
+        ("arrays", include_bytes!("core/05-arrays.anu"), b"42\n"),
+        (
+            "avx2-fill",
+            include_bytes!("self-hosting/avx2-fill.anu"),
+            b"12345 12345 12345 12345 12345\n",
+        ),
+        (
+            "rational",
+            rational_source.as_slice(),
+            b"3/10 1/2\n18446744073709551616\n",
+        ),
+    ];
+    for (name, program_source, expected_stdout) in programs {
+        let compiled = compiler_with_stdin(&generation_six, &[], program_source);
+        assert!(
+            compiled.status.success(),
+            "Windows PE generation six failed to compile {name}\nstdout length: {}\nstderr: {}",
+            compiled.stdout.len(),
+            String::from_utf8_lossy(&compiled.stderr)
+        );
+        assert!(
+            compiled.stderr.is_empty(),
+            "Windows PE generation six wrote to stderr compiling {name}: {}",
+            String::from_utf8_lossy(&compiled.stderr)
+        );
+        assert_pe_executable(&compiled.stdout);
+        let program_path = directory.join(format!("{name}.exe"));
+        fs::write(&program_path, compiled.stdout).expect("write Windows PE smoke program");
+        let output = Command::new(&program_path)
+            .output()
+            .unwrap_or_else(|error| {
+                panic!("run Windows PE generation-six {name} program: {error}")
+            });
+        assert!(
+            output.status.success(),
+            "Windows PE generation-six {name} program failed\nstdout: {}\nstderr: {}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(
+            output.stderr.is_empty(),
+            "Windows PE generation-six {name} program wrote to stderr: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            output.stdout, expected_stdout,
+            "unexpected output from {name}"
+        );
+    }
+    fs::remove_dir_all(directory).expect("remove Windows PE self-hosting directory");
 }
 
 #[cfg(target_os = "linux")]

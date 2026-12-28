@@ -45,6 +45,12 @@ ELF and Windows PE; Windows CI runs the native PE fixture. The Rust-free
 bootstrap runs the same fixture. Linux CI installs `qemu-user` and runs the ELF
 with AVX/AVX2 disabled to verify the scalar fallback.
 
+On Windows x86-64, a separate regression uses the Cargo-built Rust host as the PE
+bootstrap compiler, then requires self-hosted PE generations 1 through 6 to be
+byte-for-byte identical. Generation six must compile and run control-flow, array,
+AVX2-fill, and exact-rational smoke programs. This validates the PE self-hosting chain
+after its Rust bootstrap; it does not provide a Rust-free Windows seed.
+
 The 8-element guard means only that one 256-bit vector can be used; it is not a
 measured performance crossover. The first native Windows 11 Anu benchmark on the
 physical i5-6400 is recorded in

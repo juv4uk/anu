@@ -68,6 +68,12 @@ and returns the requested byte; invalid indexes and byte offsets return zero. Th
 CLI does not use a Bash wrapper. The separate seeded-rebuild check below remains a
 Linux-only Bash development tool, not a way to invoke the CLI.
 
+Windows CI also checks a separate PE self-hosting chain. The Cargo-built Rust host is
+the bootstrap compiler; it emits generation one, and PE generations one through six
+must be byte-for-byte identical. Generation six must compile and run control-flow,
+array, AVX2-fill, and exact-rational smoke programs. This verifies PE self-hosting after
+the Rust bootstrap, not a Rust-free Windows bootstrap.
+
 ## Rust-free seeded rebuild
 
 On Linux x86-64, the checked-in standalone Anu seed can rebuild the compiler without

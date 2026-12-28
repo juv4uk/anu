@@ -99,7 +99,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustc --version
       - run: cargo build --release --locked
-      - name: Run native Windows PE backend regressions
+      - name: Run native Windows PE and self-hosting regressions
         run: cargo test --locked --test anu windows_ -- --nocapture
       - run: cargo test --locked -- --nocapture
       - name: Run Windows AVX2 fill benchmark
