@@ -51,7 +51,7 @@ Rattle - чужа мова (Copyright 2026 Anthropic PBC, Apache 2.0). Ми її
   ```
 
 - **Понад мільйон (1 017 444) рядків, 4858 файлів:** усі `.rt` у `rattle/compiler`
-  на коміті `964c98a0` форка [juv4uk/rattle](https://github.com/juv4uk/rattle),
+  на коміті [`964c98a0` у juv4uk/anu-rattle](https://github.com/juv4uk/anu-rattle/tree/964c98a009c6a0d360878e6400a96a7dd45be063),
   з порожніми рядками, коментарями, доказами й пробами.
 - **Мовчазний вихід за межі:** [../research/evidence/rattle-validation-2026-12-23.txt](../research/evidence/rattle-validation-2026-12-23.txt), розділ 2, прогін
   23.12.2026; пояснення в [../README.md](../README.md).

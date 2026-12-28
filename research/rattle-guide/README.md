@@ -3,7 +3,7 @@
 
 [Ukrainian version](README.uk.md)
 
-This guide records an owner-authored inspection of the upstream <https://github.com/juv4uk/rattle> compiler at commit `964c98a009c6a0d360878e6400a96a7dd45be063`.
+This guide records an owner-authored inspection of the Rattle compiler source in <https://github.com/juv4uk/anu-rattle/tree/964c98a009c6a0d360878e6400a96a7dd45be063> at commit `964c98a009c6a0d360878e6400a96a7dd45be063`.
 
 The inspected code is Copyright 2026 Anthropic PBC and is primarily Apache-2.0. Some frontend and library files are links into third-party source trees and retain their own licenses. Check the license of each file before copying it; see `rattle/NOTICE` and the notices next to the source.
 

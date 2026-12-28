@@ -11,9 +11,11 @@ CI перевіряє всі каталоги з `BUILD.bazel` через `bash 
 Rattle доводить. Без свідка, за непідтриманого формату або коли Rattle не може
 довести виклик, статус — `not_checked`, а не `prove`.
 
-Для локального запуску потрібен pinned checkout Rattle у `rattle-source/rattle` і
-перевірений компілятор у `rattle-source/rattle/build/rattle`. CI отримує pinned
-коміт джерел і копіює компілятор із перевіреною SHA-256 сумою саме в цей шлях.
+Для локального запуску потрібен pinned checkout `juv4uk/anu-rattle` у
+`rattle-source` і перевірений компілятор у `rattle-source/rattle/build/rattle`.
+CI отримує цей репозиторій із pinned-комітом і копіює відповідний компілятор із
+перевіреною SHA-256 сумою з наявного релізу `juv4uk/rattle`, бо в
+`anu-rattle` поки немає релізних файлів.
 
 ## Результат 2026-12-24
 
