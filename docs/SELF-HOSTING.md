@@ -91,6 +91,11 @@ the repository files and standard Linux shell utilities, but no Rust compiler or
 After the candidate passes, copy `generation-six` over
 `generated/anu-seed-linux-x86_64`, then rerun the check with a new output directory.
 
+On a Windows host without Linux or WSL, manually run the `Refresh Anu Linux compiler seed`
+workflow. It performs this refresh on a hosted Linux runner, verifies the refreshed seed
+again, builds the native Cargo target, and uploads the seed as an artifact. Download and
+review that artifact before updating the repository; the workflow does not commit it.
+
 Run the integration and compiler-comparison tests from the repository root:
 
 ```powershell

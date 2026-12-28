@@ -1,0 +1,29 @@
+name: Refresh Anu Linux compiler seed
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  refresh-seed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      RUSTFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Refresh the seed from a stable compiler generation
+        run: bash scripts/bootstrap-self-hosted.sh "$RUNNER_TEMP/anu-seed-refresh-candidate" --refresh-repository-seed
+      - name: Verify the refreshed seed and all generations
+        run: bash scripts/bootstrap-self-hosted.sh "$RUNNER_TEMP/anu-seed-refresh-verify"
+      - name: Verify the native Cargo build
+        run: cargo build --release --locked
+      - name: Upload refreshed Linux compiler seed
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: anu-seed-linux-x86_64-${{ github.sha }}
+          path: generated/anu-seed-linux-x86_64
+          if-no-files-found: error
+          retention-days: 14
