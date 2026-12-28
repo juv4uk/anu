@@ -51,10 +51,10 @@ Windows tests cover the native PE header and execution, seven byte-identical sel
 Linux remains a supported compatibility and research platform, but it is not required for ordinary Windows development. The following workflows are still Linux x86-64-specific and run in Linux CI:
 
 - The checked-in ELF seed and seven-generation Linux ELF self-hosting/build reproducibility chain. Windows has a separate seven-generation PE self-hosting regression in the native Windows test job.
-- Pinned Rattle comparison, Rattle proof contracts, and the full compiler comparison benchmark.
+- Pinned Rattle comparison, Rattle proof contracts, and the full multi-compiler comparison benchmark.
 - The standalone `scripts/bootstrap-self-hosted.sh` seed rebuild and Linux resource-limit regressions.
 
-Use a Linux host or WSL only when working on those checks. Their results do not replace the native Windows build and tests, and Windows test success does not claim that Linux-only checks were run. See [tests](../tests/README.md), [self-hosting](SELF-HOSTING.md), and [compiler benchmarks](COMPILER-BENCHMARKS.md) for exact boundaries.
+The dedicated `self_hosted_generations` benchmark runs on both Windows and Linux x86-64. It measures compiler-source bootstrap transitions and each generation's compile/run behavior on the same fixtures; Windows CI uploads its CSV. Use a Linux host only for the Linux-specific checks above. Their results do not replace the native Windows build and tests, and Windows test success does not claim that Linux-only checks were run. See [tests](../tests/README.md), [self-hosting](SELF-HOSTING.md), and [compiler benchmarks](COMPILER-BENCHMARKS.md) for exact boundaries.
 
 ## Platform boundary
 

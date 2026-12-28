@@ -22,6 +22,25 @@ cargo bench --locked --bench compiler_comparison -- --samples 5 --warmups 1 --ou
 
 The benchmark needs `RATTLE_COMPILER` and `RATTLE_LIBRARY`. It finds the release `anu` binary at `target/release/anu` (or `CARGO_TARGET_DIR/release/anu`); set `ANU_BENCH_COMPILER` to override that path. `build.rs` supplies the seed and generation 1–7 compiler paths during a native Linux x86-64 Cargo build. `RUSTC` selects the Rust compiler and defaults to Cargo's compiler setting. The default is 5 measured samples and 1 warmup; `--samples` accepts 1 through 100 and `--warmups` accepts 0 through 20. `--output` writes a CSV file and the same CSV is also printed to stdout. Human-readable PASS lines include compiler speedups against `rustc -O0`, `rustc -O3`, and Rattle, runtime speedups, and binary-size ratios; the CSV contains the underlying medians, min/max ranges, configuration, and ratios.
 
+## Self-hosted generation benchmark
+
+This benchmark runs natively on Windows or Linux x86-64 and measures each self-hosted generation separately. On Windows, first build the Rust bootstrap CLI; on Linux, Cargo provides the checked-in seed compiler:
+
+```powershell
+cargo build --release --locked --bin anu
+$env:ANU_BENCH_COMPILER = (Resolve-Path .\target\release\anu.exe).Path
+cargo bench --locked --bench self_hosted_generations -- --samples 5 --warmups 1 --output target\self-hosted-generations-windows.csv
+```
+
+```sh
+cargo build --release --locked --bin anu
+cargo bench --locked --bench self_hosted_generations -- --samples 5 --warmups 1 --output target/self-hosted-generations-linux.csv
+```
+
+The harness rebuilds generations 1–7 from the platform's bootstrap compiler and requires generations 2–7 to match their predecessor byte-for-byte. It reports the time to compile the compiler source at each transition, then measures each generation compiling the same integer-loop, array, function-call, nested-loop, struct-array, exact-rational, and many-functions programs. It records compiler and program sizes, compile/run min/median/max, and compile/runtime ratios against generation 1. Program stdout, stderr, exit status, and PE/ELF headers are checked; the many-functions case is compile-only for timing but still has its output checked.
+
+CSV rows distinguish bootstrap transitions from workload measurements and include OS, architecture, CPU name, sample counts, source size, and byte-identity status. Timings include process startup and stdin transfer for compilation; runtime timings include process startup and captured output. The benchmark rotates generation order between rounds and is diagnostic, not a performance gate: identical compiler binaries should have the same behavior, while timing differences mostly expose noise or environmental effects rather than a benefit from the generation number. CI runs a short Windows pass and uploads its CSV artifact.
+
 ## AVX2 fill crossover
 
 On Linux x86-64, run the benchmark on the target host and pin it to one allowed

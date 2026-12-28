@@ -17,3 +17,7 @@ harness = false
 [[bench]]
 name = "avx2_fill_crossover"
 harness = false
+
+[[bench]]
+name = "self_hosted_generations"
+harness = false

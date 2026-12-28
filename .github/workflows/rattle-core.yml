@@ -102,6 +102,18 @@ jobs:
       - name: Run native Windows PE and self-hosting regressions
         run: cargo test --locked --test anu windows_ -- --nocapture
       - run: cargo test --locked -- --nocapture
+      - name: Benchmark each self-hosted generation on Windows
+        env:
+          ANU_BENCH_COMPILER: target/release/anu.exe
+        run: cargo bench --locked --bench self_hosted_generations -- --samples 3 --warmups 1 --output target/self-hosted-generations-windows.csv
+      - name: Upload Windows self-hosted generation benchmark
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: self-hosted-generations-windows-${{ github.sha }}
+          path: target/self-hosted-generations-windows.csv
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Run Windows AVX2 fill benchmark
         env:
           ANU_BENCH_COMPILER: target/release/anu.exe
