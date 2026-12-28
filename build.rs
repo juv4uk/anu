@@ -31,7 +31,16 @@ fn main() {
 
     println!("cargo:rerun-if-changed=tests/self-hosting");
     println!("cargo:rustc-check-cfg=cfg(anu_native_selfhosted)");
-    if is_native_linux_x86_64() {
+    println!("cargo:rerun-if-env-changed=ANU_SKIP_NATIVE_SELFHOST");
+    let skip_native_selfhost = match env::var("ANU_SKIP_NATIVE_SELFHOST") {
+        Ok(value) => {
+            assert_eq!(value, "1", "ANU_SKIP_NATIVE_SELFHOST must be exactly 1");
+            true
+        }
+        Err(env::VarError::NotPresent) => false,
+        Err(error) => panic!("read ANU_SKIP_NATIVE_SELFHOST: {error}"),
+    };
+    if is_native_linux_x86_64() && !skip_native_selfhost {
         let self_hosted = build_self_hosted_compiler(&source, &out_dir);
         println!(
             "cargo:rustc-env=ANU_SELF_HOSTED_COMPILER={}",
@@ -39,6 +48,10 @@ fn main() {
         );
         println!("cargo:rustc-env=ANU_SELF_HOSTED_GENERATION=7");
         println!("cargo:rustc-cfg=anu_native_selfhosted");
+    } else if is_native_linux_x86_64() {
+        println!(
+            "cargo:warning=building Rust-hosted CLI only for an explicit compiler-seed refresh"
+        );
     }
 
     // Compiler tables use the stack; the default Windows stack is too small.

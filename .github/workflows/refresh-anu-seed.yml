@@ -14,8 +14,14 @@ jobs:
       RUSTFLAGS: -D warnings
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build a temporary Rust-hosted CLI for seed recovery
+        env:
+          ANU_SKIP_NATIVE_SELFHOST: '1'
+        run: cargo build --release --locked
+      - name: Create a Linux stage-zero compiler candidate
+        run: target/release/anu build language/compiler.anu "$RUNNER_TEMP/anu-rust-stage-zero"
       - name: Refresh the seed from a stable compiler generation
-        run: bash scripts/bootstrap-self-hosted.sh "$RUNNER_TEMP/anu-seed-refresh-candidate" --refresh-repository-seed
+        run: bash scripts/bootstrap-self-hosted.sh "$RUNNER_TEMP/anu-seed-refresh-candidate" "$RUNNER_TEMP/anu-rust-stage-zero" --refresh-repository-seed
       - name: Verify the refreshed seed and all generations
         run: bash scripts/bootstrap-self-hosted.sh "$RUNNER_TEMP/anu-seed-refresh-verify"
       - name: Verify the native Cargo build
