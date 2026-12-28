@@ -3132,11 +3132,11 @@ fn scalar_reference(c: &C, k: usize) -> bool {
     return slot < 256 && c.by_reference[slot] && c.local_lengths[slot] == 0 && c.local_types[slot] < STRUCT;
 }
 
-// System I/O buffers are at most 524288 bytes; compiler input uses the same fixed bound.
+// Compiler input can use 524288 bytes; stdout writes use 262144-byte chunks.
 fn buffer(c: &mut C, mode: u8) {
     borrow(c);
     let length = c.address_length;
-    let wrong_length = (mode == 1 && length != 262144 && length != 524288)
+    let wrong_length = (mode == 1 && length != 262144)
         || (mode == 2 && length != 262144 && length != 524288);
     if c.address_kind != U8 || wrong_length || c.address_mode < mode {
         refuse(c);
@@ -6211,7 +6211,21 @@ fn program(c: &mut C) {
 
 // Write the assembled executable.
 fn emit(c: &mut C) {
-    write_stdout(&c.out, c.length);
+    let mut chunk = [0u8; 262144];
+    let mut start = 0usize;
+    while start < c.length {
+        let mut count = c.length - start;
+        if count > 262144 {
+            count = 262144;
+        }
+        let mut i = 0usize;
+        while i < count {
+            chunk[i] = c.out[start + i];
+            i += 1;
+        }
+        write_stdout(&chunk, count);
+        start += count;
+    }
 }
 
 pub fn compile_stdin() {

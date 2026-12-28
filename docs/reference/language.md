@@ -205,10 +205,10 @@ characters or strings as values: compare bytes with `b'x'` or take a byte string
 `b"..."` (its value is a `[u8; N]` behind `*`).
 
 `use system::write_stdout;` - `write_stdout(&buf, n)` prints the first `n` bytes
-of a `[u8; 262144]` or `[u8; 524288]` buffer as they are, with no newline; `n`
-above the buffer length stops the program. Print text with it: put the bytes into
-an array and pass it. A newline is the byte `b'\n'`. Output of `println!` and
-`write_stdout` appears in the order of the calls.
+of a `[u8; 262144]` buffer as they are, with no newline; `n` above the buffer
+length stops the program. Print text with it: put the bytes into an array and
+pass it. A newline is the byte `b'\n'`. Output of `println!` and `write_stdout`
+appears in the order of the calls.
 
 `use system::usize_from_u32;` and `use system::u32_from_usize;` convert between
 `u32` and `usize`. The first always works; the second stops the program if the
