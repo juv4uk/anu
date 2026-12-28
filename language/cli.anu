@@ -100,14 +100,16 @@ fn cli_source_argument(name: &[u8; 16], length: usize, action: u32) -> usize {
     return 1;
 }
 
-pub fn cli_output_is_elf(
+pub fn cli_output_has_supported_header(
     length: usize,
     first: u8,
     second: u8,
     third: u8,
     fourth: u8,
 ) -> bool {
-    return length >= 4 && first == 127 && second == b'E' && third == b'L' && fourth == b'F';
+    let elf = length >= 4 && first == 127 && second == b'E' && third == b'L' && fourth == b'F';
+    let pe = length >= 2 && first == b'M' && second == b'Z';
+    return elf || pe;
 }
 
 pub fn cli_wsl_path(windows_path: &[u8; 4096], windows_path_length: usize, wsl_path: &mut [u8; 4104]) -> usize {
@@ -163,7 +165,7 @@ pub fn cli_compiler_status(status: i32) -> i32 {
 }
 
 pub fn cli_usage() {
-    println!("Anu self-hosted compiler\n\nUsage:\n  anu help\n  anu check <source.anu|->\n  anu build <source.anu|-> <output>\n  anu run <source.anu|->\n  anu <source.anu>\n\nUse - as the source path to read Anu code from stdin. anu run - consumes stdin as source; the generated program receives end-of-file on stdin.\n\nLanguage at a glance:\n  Programs start at fn main(); statements end with semicolons.\n  Unsuffixed numbers are exact rationals: 0.1 + 0.2 = 3/10.\n  Use an explicit type such as u32 for fixed-width integer behavior.\n  The core has if/else and while; arrays have fixed compile-time lengths.\n  for, break, and continue are not supported.\n\nExample:\n  fn main() {{\n      let value = 0.1 + 0.2;\n      println!(\"{{}}\", value);\n  }}\nOutput: 3/10\n\nRational values grow until process memory is exhausted. Fixed-width integer overflow stops the program. Unsupported forms are rejected; they are not silently translated.\n\nOn native Linux x86-64, ANU_COMPILE_TIMEOUT_MS=<positive milliseconds> optionally limits compilation for check, build, and run. ANU_COMPILE_MEMORY_LIMIT_BYTES=<positive bytes> optionally limits the self-hosted compiler's virtual address space for check, build, and run. ANU_RUN_TIMEOUT_MS=<positive milliseconds> optionally limits only the generated program started by anu run; a timeout exits with status 124. ANU_RUN_MEMORY_LIMIT_BYTES=<positive bytes> optionally limits that program's data segment and heap. ANU_RUN_STACK_LIMIT_BYTES=<positive bytes> optionally limits that program's stack. These limits are unset by default. They do not limit total physical memory or sandbox programs.\n\nWarning: anu run executes generated native code with the caller's operating-system permissions. It does not sandbox programs or isolate resources. Do not treat untrusted programs as isolated.");
+    println!("Anu compiler\n\nUsage:\n  anu help\n  anu check <source.anu|->\n  anu build <source.anu|-> <output>\n  anu run <source.anu|->\n  anu <source.anu>\n\nTargets: Linux x86-64 ELF (self-hosted) and Windows x86-64 PE (Rust host compiler).\nWindows generated programs support console input/output and exact rationals; system::argument_count and system::argument_byte are not yet supported.\n\nUse - as the source path to read Anu code from stdin. anu run - consumes stdin as source; the generated program receives end-of-file on stdin.\n\nLanguage at a glance:\n  Programs start at fn main(); statements end with semicolons.\n  Unsuffixed numbers are exact rationals: 0.1 + 0.2 = 3/10.\n  Use an explicit type such as u32 for fixed-width integer behavior.\n  The core has if/else and while; arrays have fixed compile-time lengths.\n  for, break, and continue are not supported.\n\nExample:\n  fn main() {{\n      let value = 0.1 + 0.2;\n      println!(\"{{}}\", value);\n  }}\nOutput: 3/10\n\nRational values grow until process memory is exhausted. Fixed-width integer overflow stops the program. Unsupported forms are rejected; they are not silently translated.\n\nOn native Linux x86-64, ANU_COMPILE_TIMEOUT_MS=<positive milliseconds> optionally limits compilation for check, build, and run. ANU_COMPILE_MEMORY_LIMIT_BYTES=<positive bytes> optionally limits the self-hosted compiler's virtual address space for check, build, and run. ANU_RUN_TIMEOUT_MS=<positive milliseconds> optionally limits only the generated program started by anu run; a timeout exits with status 124. ANU_RUN_MEMORY_LIMIT_BYTES=<positive bytes> optionally limits that program's data segment and heap. ANU_RUN_STACK_LIMIT_BYTES=<positive bytes> optionally limits that program's stack. These limits are unset by default. They do not limit total physical memory or sandbox programs.\n\nWarning: anu run executes generated native code with the caller's operating-system permissions. It does not sandbox programs or isolate resources. Do not treat untrusted programs as isolated.");
 }
 
 fn cli_write_help_suffix(write_stderr_byte: fn(u8) -> i32) {
@@ -298,7 +300,7 @@ pub fn cli_main(
         cli_write_output_size_error(write_stderr_byte);
         return 1;
     }
-    if !cli_output_is_elf(
+    if !cli_output_has_supported_header(
         output_length,
         compiled_output_byte(0),
         compiled_output_byte(1),

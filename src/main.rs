@@ -134,10 +134,22 @@ mod tests {
     }
 
     #[test]
-    fn anu_cli_validates_linux_elf_headers() {
-        assert!(compiler::cli::cli_output_is_elf(4, 127, b'E', b'L', b'F'));
-        assert!(!compiler::cli::cli_output_is_elf(3, 127, b'E', b'L', b'F'));
-        assert!(!compiler::cli::cli_output_is_elf(4, 0, b'E', b'L', b'F'));
+    fn anu_cli_validates_supported_executable_headers() {
+        assert!(compiler::cli::cli_output_has_supported_header(
+            4, 127, b'E', b'L', b'F'
+        ));
+        assert!(compiler::cli::cli_output_has_supported_header(
+            2, b'M', b'Z', 0, 0
+        ));
+        assert!(!compiler::cli::cli_output_has_supported_header(
+            3, 127, b'E', b'L', b'F'
+        ));
+        assert!(!compiler::cli::cli_output_has_supported_header(
+            4, 0, b'E', b'L', b'F'
+        ));
+        assert!(!compiler::cli::cli_output_has_supported_header(
+            1, b'M', b'Z', 0, 0
+        ));
     }
 
     #[test]

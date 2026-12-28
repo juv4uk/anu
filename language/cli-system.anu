@@ -504,11 +504,17 @@ pub mod cli_system {
                 }
             }
         } else if cfg!(target_os = "windows") {
-            run_with_wsl(&executable).map(ChildOutcome::Exited)
+            if output.starts_with(b"MZ") {
+                Command::new(&executable)
+                    .status()
+                    .map(ChildOutcome::Exited)
+            } else {
+                run_with_wsl(&executable).map(ChildOutcome::Exited)
+            }
         } else {
             Err(io::Error::new(
                 io::ErrorKind::Unsupported,
-                "the self-hosted compiler emits Linux x86-64 executables; run requires Linux or WSL",
+                "the compiler output is not runnable on this host; native execution requires Linux x86-64 or Windows x86-64",
             ))
         };
 
@@ -522,7 +528,7 @@ pub mod cli_system {
                 124
             }
             Err(error) => {
-                eprintln!("cannot run Linux executable: {error}");
+                eprintln!("cannot run generated executable: {error}");
                 -1
             }
         };
@@ -656,6 +662,10 @@ pub mod cli_system {
             .duration_since(UNIX_EPOCH)
             .map_err(io::Error::other)?
             .as_nanos();
-        Ok(std::env::temp_dir().join(format!("anu-{}-{ticks}", process::id())))
+        let name = format!("anu-{}-{ticks}", process::id());
+        #[cfg(target_os = "windows")]
+        return Ok(std::env::temp_dir().join(format!("{name}.exe")));
+        #[cfg(not(target_os = "windows"))]
+        Ok(std::env::temp_dir().join(name))
     }
 }

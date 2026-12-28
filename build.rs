@@ -8,6 +8,13 @@ use std::{
 
 fn main() {
     let source = fs::read_to_string("language/compiler.anu").expect("language/compiler.anu");
+    let source = if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
+        && env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64")
+    {
+        source.replace("const TARGET_PE: u32 = 0;", "const TARGET_PE: u32 = 1;")
+    } else {
+        source
+    };
     let cli = fs::read_to_string("language/cli.anu").expect("language/cli.anu");
     let cli_system =
         fs::read_to_string("language/cli-system.anu").expect("language/cli-system.anu");

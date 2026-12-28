@@ -1,6 +1,6 @@
 // compiler.anu - Anu compiler written in Anu. It builds itself.
-// It reads a program and writes a Linux x86-64 executable: an ELF header and instructions,
-// without C, assembly, or a linker. Type checking is partial and is not a
+// It reads a program and writes Linux ELF or Windows PE32+ x86-64 instructions,
+// without C, assembly, or an external linker. Type checking is partial and is not a
 // substitute for the language's full type and borrow rules.
 //
 // It supports the features used by its own source: const (numbers and byte strings), struct (including nested fields),
@@ -48,6 +48,17 @@ const ADDRESS: u32 = 100;
 const ARRAY: u32 = 200;
 
 const LOAD: u32 = 4194304;
+const PE_LOAD: u32 = 4197888;
+const PE_TEXT_OFFSET: usize = 512;
+const PE_TEXT_RVA: u32 = 4096;
+const PE_API_COUNT: usize = 6;
+const API_GET_STD_HANDLE: usize = 0;
+const API_WRITE_FILE: usize = 1;
+const API_READ_FILE: usize = 2;
+const API_EXIT_PROCESS: usize = 3;
+const API_GET_PROCESS_HEAP: usize = 4;
+const API_HEAP_ALLOC: usize = 5;
+const TARGET_PE: u32 = 0;
 
 struct C {
     t: [u8; 524288],
@@ -171,6 +182,10 @@ struct C {
     over_stop: usize,
     avx2_init_slot: usize,
     avx2_fill_used: bool,
+    target_pe: bool,
+    pe_api_calls: [usize; 4096],
+    pe_api_ids: [usize; 4096],
+    pe_api_count: usize,
 }
 
 const MESSAGES: [u8; 194] = *b"panicked: add overflow\npanicked: sub overflow\npanicked: mul overflow\npanicked: divide by zero\npanicked: index out of bounds\npanicked: assertion failed\npanicked: no return\npanicked: div overflow\n";
@@ -607,7 +622,10 @@ fn jump_to(c: &mut C, target: usize) {
 }
 
 // Address of the program byte at offset at.
-fn address(at: usize) -> u32 {
+fn address(c: &C, at: usize) -> u32 {
+    if c.target_pe {
+        return PE_LOAD + system::u32_from_usize(at);
+    }
     return LOAD + system::u32_from_usize(at);
 }
 
@@ -656,7 +674,41 @@ fn test_rax(c: &mut C) {
 }
 
 fn syscall(c: &mut C) {
-    put2(c, b'\x0F', b'\x05');
+    if c.target_pe {
+        assert!(c.pe_api_count < 4096);
+        put(c, b'\xE8');
+        let at = hole(c);
+        c.pe_api_calls[c.pe_api_count] = at;
+        c.pe_api_ids[c.pe_api_count] = PE_API_COUNT;
+        c.pe_api_count += 1;
+    } else {
+        put2(c, b'\x0F', b'\x05');
+    }
+}
+
+fn replace_number(c: &mut C, at: usize, value: u32) {
+    let end = c.length;
+    c.length = at;
+    put_number(c, value, 4);
+    c.length = end;
+}
+
+fn pe_rva(file_offset: usize, idata_offset: usize, idata_rva: u32) -> u32 {
+    if file_offset >= idata_offset {
+        return idata_rva + system::u32_from_usize(file_offset - idata_offset);
+    }
+    return PE_TEXT_RVA + system::u32_from_usize(file_offset - PE_TEXT_OFFSET);
+}
+
+fn pe_patch_relative(c: &mut C, at: usize, next_rva: u32, target_rva: u32) {
+    let end = c.length;
+    c.length = at;
+    if target_rva >= next_rva {
+        put_number(c, target_rva - next_rva, 4);
+    } else {
+        put_number(c, negative(next_rva - target_rva), 4);
+    }
+    c.length = end;
 }
 
 // Conditional jump (second opcode byte) to a known location.
@@ -716,6 +768,348 @@ fn elf_header(c: &mut C) {
     zeros(c, 16); // file and memory lengths; appended at the end
     put_number(c, 4096, 4);
     zeros(c, 4);
+}
+
+fn pe_header(c: &mut C) {
+    put2(c, b'M', b'Z');
+    zeros(c, 58);
+    put_number(c, 128, 4); // PE signature offset
+    zeros(c, 64);
+    put4(c, b'P', b'E', 0, 0);
+    put_number(c, 34404, 2); // x86-64
+    put_number(c, 2, 2); // .text and .idata
+    zeros(c, 12);
+    put_number(c, 240, 2); // PE32+ optional header size
+    put_number(c, 35, 2); // executable, large-address-aware, fixed base
+    put_number(c, 523, 2); // PE32+
+    zeros(c, 2);
+    zeros(c, 8); // code and initialized data sizes
+    zeros(c, 4); // uninitialized data
+    put_number(c, 4096, 4); // entry point RVA
+    put_number(c, 4096, 4); // base of code
+    put_number(c, 4194304, 4); // fixed image base 0x400000
+    zeros(c, 4);
+    put_number(c, 4096, 4); // section alignment
+    put_number(c, 512, 4); // file alignment
+    put_number(c, 6, 2); // minimum Windows version
+    zeros(c, 2);
+    zeros(c, 4); // image version
+    put_number(c, 6, 2); // subsystem version
+    zeros(c, 2);
+    zeros(c, 4); // Win32 version
+    zeros(c, 8); // image and header sizes, patched later
+    zeros(c, 4); // checksum
+    put_number(c, 3, 2); // console subsystem
+    put_number(c, 256, 2); // NX compatible
+    put_number(c, 16777216, 4); // 16 MiB stack reserve for large compiler frames
+    zeros(c, 4);
+    put_number(c, 4096, 4);
+    zeros(c, 4);
+    put_number(c, 1048576, 4);
+    zeros(c, 4);
+    put_number(c, 4096, 4);
+    zeros(c, 4);
+    zeros(c, 4); // loader flags
+    put_number(c, 16, 4); // data directories
+    zeros(c, 16); // export and import directories
+    zeros(c, 112);
+    // .text section header: executable and readable, not writable.
+    put4(c, b'.', b't', b'e', b'x');
+    put4(c, b't', 0, 0, 0);
+    zeros(c, 8); // virtual size and RVA
+    zeros(c, 8); // raw size and file offset
+    zeros(c, 12); // relocation and line-number fields
+    put_number(c, 1610612768, 4);
+    // .idata section header: initialized, readable, writable data.
+    put4(c, b'.', b'i', b'd', b'a');
+    put4(c, b't', b'a', 0, 0);
+    zeros(c, 16); // virtual size, RVA, raw size, and file offset
+    zeros(c, 12);
+    put_number(c, 3221225536, 4);
+    zeros(c, 40); // align headers to the 512-byte file boundary
+}
+
+fn call_import(c: &mut C, api: usize) {
+    assert!(c.pe_api_count < 4096);
+    put2(c, b'\xFF', b'\x15'); // call qword ptr [rip + IAT entry]
+    let at = hole(c);
+    c.pe_api_calls[c.pe_api_count] = at;
+    c.pe_api_ids[c.pe_api_count] = api;
+    c.pe_api_count += 1;
+}
+
+fn call_import_with_windows_stack(c: &mut C, api: usize) {
+    put2(c, b'\x41', b'\x55'); // save r13
+    put3(c, b'\x49', b'\x89', b'\xE5'); // mov r13, rsp
+    put4(c, b'\x48', b'\x83', b'\xE4', b'\xF0'); // align rsp
+    put4(c, b'\x48', b'\x83', b'\xEC', b'\x20'); // Win64 shadow space
+    call_import(c, api);
+    put3(c, b'\x4C', b'\x89', b'\xEC'); // restore rsp from r13
+    put2(c, b'\x41', b'\x5D'); // restore r13
+}
+
+fn put_api_name(c: &mut C, api: usize) {
+    if api == API_GET_STD_HANDLE {
+        put4(c, b'G', b'e', b't', b'S');
+        put4(c, b't', b'd', b'H', b'a');
+        put4(c, b'n', b'd', b'l', b'e');
+    } else if api == API_WRITE_FILE {
+        put4(c, b'W', b'r', b'i', b't');
+        put4(c, b'e', b'F', b'i', b'l');
+        put(c, b'e');
+    } else if api == API_READ_FILE {
+        put4(c, b'R', b'e', b'a', b'd');
+        put4(c, b'F', b'i', b'l', b'e');
+    } else if api == API_EXIT_PROCESS {
+        put4(c, b'E', b'x', b'i', b't');
+        put4(c, b'P', b'r', b'o', b'c');
+        put3(c, b'e', b's', b's');
+    } else if api == API_GET_PROCESS_HEAP {
+        put4(c, b'G', b'e', b't', b'P');
+        put4(c, b'r', b'o', b'c', b'e');
+        put4(c, b's', b's', b'H', b'e');
+        put2(c, b'a', b'p');
+    } else {
+        put4(c, b'H', b'e', b'a', b'p');
+        put4(c, b'A', b'l', b'l', b'o');
+        put(c, b'c');
+    }
+    put(c, 0);
+}
+
+fn align_up(value: usize, alignment: usize) -> usize {
+    let mut result = value;
+    while result % alignment != 0 {
+        result += 1;
+    }
+    return result;
+}
+
+fn emit_pe_imports(c: &mut C) {
+    let text_size = c.length - PE_TEXT_OFFSET;
+    let text_raw_size = align_up(text_size, 512);
+    let text_file_end = PE_TEXT_OFFSET + text_raw_size;
+    while c.length < text_file_end {
+        put(c, 0);
+    }
+    let idata_offset = c.length;
+    let idata_rva = system::u32_from_usize(align_up(
+        system::usize_from_u32(PE_TEXT_RVA) + text_size,
+        4096,
+    ));
+
+    let descriptor = c.length;
+    zeros(c, 40); // import descriptor and terminating zero descriptor
+    let ilt = c.length;
+    zeros(c, system::u32_from_usize((PE_API_COUNT + 1) * 8));
+    let iat = c.length;
+    zeros(c, system::u32_from_usize((PE_API_COUNT + 1) * 8));
+    let mut names = [0usize; PE_API_COUNT];
+    let mut i = 0usize;
+    while i < PE_API_COUNT {
+        names[i] = c.length;
+        zeros(c, 2); // hint
+        put_api_name(c, i);
+        i += 1;
+    }
+    let dll_name = c.length;
+    put4(c, b'K', b'E', b'R', b'N');
+    put4(c, b'E', b'L', b'3', b'2');
+    put4(c, b'.', b'd', b'l', b'l');
+    put(c, 0);
+
+    replace_number(c, descriptor, pe_rva(ilt, idata_offset, idata_rva));
+    replace_number(c, descriptor + 12, pe_rva(dll_name, idata_offset, idata_rva));
+    replace_number(c, descriptor + 16, pe_rva(iat, idata_offset, idata_rva));
+    i = 0;
+    while i < PE_API_COUNT {
+        let name_rva = pe_rva(names[i], idata_offset, idata_rva);
+        replace_number(c, ilt + i * 8, name_rva);
+        replace_number(c, iat + i * 8, name_rva);
+        i += 1;
+    }
+
+    i = 0;
+    while i < c.pe_api_count {
+        let api = c.pe_api_ids[i];
+        if api < PE_API_COUNT {
+            let iat_rva = pe_rva(iat + api * 8, idata_offset, idata_rva);
+            let call_at = c.pe_api_calls[i];
+            let next_rva = PE_TEXT_RVA + system::u32_from_usize(call_at + 4 - PE_TEXT_OFFSET);
+            pe_patch_relative(c, call_at, next_rva, iat_rva);
+        }
+        i += 1;
+    }
+
+    let idata_size = c.length - idata_offset;
+    let idata_raw_size = align_up(idata_size, 512);
+    while c.length < idata_offset + idata_raw_size {
+        put(c, 0);
+    }
+
+    replace_number(c, 156, system::u32_from_usize(text_raw_size));
+    replace_number(c, 160, system::u32_from_usize(idata_raw_size));
+    replace_number(c, 208, system::u32_from_usize(align_up(
+        system::usize_from_u32(idata_rva) + idata_size,
+        4096,
+    )));
+    replace_number(c, 212, 512);
+    replace_number(c, 272, pe_rva(descriptor, idata_offset, idata_rva));
+    replace_number(c, 276, 40);
+
+    // Complete .text fields at file offset 392.
+    replace_number(c, 400, system::u32_from_usize(text_size));
+    replace_number(c, 404, PE_TEXT_RVA);
+    replace_number(c, 408, system::u32_from_usize(text_raw_size));
+    replace_number(c, 412, system::u32_from_usize(PE_TEXT_OFFSET));
+    // Complete .idata fields at file offset 432.
+    replace_number(c, 440, system::u32_from_usize(idata_size));
+    replace_number(c, 444, idata_rva);
+    replace_number(c, 448, system::u32_from_usize(idata_raw_size));
+    replace_number(c, 452, system::u32_from_usize(idata_offset));
+}
+
+fn windows_syscall(c: &mut C) -> usize {
+    let start = c.length;
+    put2(c, b'\x53', b'\x55'); // save rbx, rbp
+    put2(c, b'\x56', b'\x57'); // save rsi, rdi
+    put2(c, b'\x41', b'\x54'); // save r12
+    put2(c, b'\x41', b'\x55'); // save r13
+    put2(c, b'\x41', b'\x56'); // save r14
+    put2(c, b'\x41', b'\x57'); // save r15
+    put2(c, b'\x51', b'\x52'); // save rcx, rdx
+    put3(c, b'\x41', b'\x50', b'\x41');
+    put(c, b'\x51'); // save r8, r9
+    put3(c, b'\x41', b'\x52', b'\x41');
+    put(c, b'\x53'); // save r10, r11
+    put(c, b'\x50'); // save syscall number in rax
+    put3(c, b'\x49', b'\x89', b'\xE4'); // r12 = saved-register frame
+    put4(c, b'\x48', b'\x83', b'\xE4', b'\xF0'); // align rsp for Win64 calls
+    put4(c, b'\x48', b'\x83', b'\xEC', b'\x40'); // shadow space and locals
+    put4(c, b'\x41', b'\x8B', b'\x04', b'\x24'); // eax = syscall number
+    put3(c, b'\x83', b'\xF8', b'\x01');
+    jump_if(c, b'\x84', c.length);
+    let write = c.length - 4;
+    put3(c, b'\x83', b'\xF8', b'\x00');
+    jump_if(c, b'\x84', c.length);
+    let read = c.length - 4;
+    put3(c, b'\x83', b'\xF8', b'\x3C');
+    jump_if(c, b'\x84', c.length);
+    let exit = c.length - 4;
+    put3(c, b'\x48', b'\xC7', b'\xC0');
+    put_number(c, 4294967295, 4);
+    put(c, b'\xE9');
+    let unknown_done = hole(c);
+
+    let write_at = c.length;
+    patch(c, write, write_at);
+    put4(c, b'\x41', b'\x83', b'\x7C', b'\x24');
+    put2(c, b'\x58', b'\x02'); // stderr fd?
+    jump_if(c, b'\x84', c.length);
+    let stderr = c.length - 4;
+    put(c, b'\xB9');
+    put_number(c, 4294967285, 4); // STD_OUTPUT_HANDLE (-11)
+    put(c, b'\xE9');
+    let get_handle = hole(c);
+    let stderr_at = c.length;
+    patch(c, stderr, stderr_at);
+    put(c, b'\xB9');
+    put_number(c, 4294967284, 4); // STD_ERROR_HANDLE (-12)
+    let get_handle_at = c.length;
+    patch(c, get_handle, get_handle_at);
+    call_import_with_windows_stack(c, API_GET_STD_HANDLE);
+    put4(c, b'\x48', b'\x89', b'\x44', b'\x24');
+    put(c, 56); // save handle outside the API argument slots
+    put4(c, b'\x48', b'\x8B', b'\x4C', b'\x24');
+    put(c, 56); // rcx = handle
+    put4(c, b'\x49', b'\x8B', b'\x54', b'\x24');
+    put(c, 96); // rdx = original buffer
+    put4(c, b'\x45', b'\x8B', b'\x44', b'\x24');
+    put(c, 40); // r8d = original length
+    put4(c, b'\x4C', b'\x8D', b'\x4C', b'\x24');
+    put(c, 40); // r9 = bytes written
+    put4(c, b'\x48', b'\xC7', b'\x44', b'\x24');
+    put(c, 32);
+    zeros(c, 4); // lpOverlapped = null
+    call_import(c, API_WRITE_FILE);
+    test_rax(c);
+    jump_if(c, b'\x84', c.length);
+    let write_failed = c.length - 4;
+    put4(c, b'\x8B', b'\x44', b'\x24', b'\x28'); // eax = bytes written
+    put(c, b'\xE9');
+    let write_done = hole(c);
+    let write_failed_at = c.length;
+    patch(c, write_failed, write_failed_at);
+    put3(c, b'\x48', b'\xC7', b'\xC0');
+    put_number(c, 4294967295, 4);
+    let write_done_at = c.length;
+    patch(c, write_done, write_done_at);
+    put(c, b'\xE9');
+    let write_to_finish = hole(c);
+
+    let read_at = c.length;
+    patch(c, read, read_at);
+    put(c, b'\xB9');
+    put_number(c, 4294967286, 4); // STD_INPUT_HANDLE (-10)
+    call_import_with_windows_stack(c, API_GET_STD_HANDLE);
+    put4(c, b'\x48', b'\x89', b'\x44', b'\x24');
+    put(c, 56);
+    put4(c, b'\x48', b'\x8B', b'\x4C', b'\x24');
+    put(c, 56);
+    put4(c, b'\x49', b'\x8B', b'\x54', b'\x24');
+    put(c, 96);
+    put4(c, b'\x45', b'\x8B', b'\x44', b'\x24');
+    put(c, 40);
+    put4(c, b'\x4C', b'\x8D', b'\x4C', b'\x24');
+    put(c, 40);
+    put4(c, b'\x48', b'\xC7', b'\x44', b'\x24');
+    put(c, 32);
+    zeros(c, 4);
+    call_import(c, API_READ_FILE);
+    test_rax(c);
+    jump_if(c, b'\x84', c.length);
+    let read_failed = c.length - 4;
+    put4(c, b'\x8B', b'\x44', b'\x24', b'\x28');
+    put(c, b'\xE9');
+    let read_done = hole(c);
+    let read_failed_at = c.length;
+    patch(c, read_failed, read_failed_at);
+    put3(c, b'\x48', b'\xC7', b'\xC0');
+    put_number(c, 4294967295, 4);
+    let read_done_at = c.length;
+    patch(c, read_done, read_done_at);
+    put(c, b'\xE9');
+    let read_to_finish = hole(c);
+
+    let exit_at = c.length;
+    patch(c, exit, exit_at);
+    put4(c, b'\x41', b'\x8B', b'\x4C', b'\x24');
+    put(c, 88); // ecx = original exit status
+    call_import_with_windows_stack(c, API_EXIT_PROCESS);
+    put2(c, b'\xEB', b'\xFE'); // ExitProcess does not return
+
+    let finish = c.length;
+    patch(c, unknown_done, finish);
+    patch(c, write_to_finish, finish);
+    patch(c, read_to_finish, finish);
+    put4(c, b'\x49', b'\x89', b'\x04', b'\x24'); // save result over saved rax
+    put3(c, b'\x4C', b'\x89', b'\xE4'); // restore original rsp
+    put(c, b'\x58');
+    put2(c, b'\x41', b'\x5B');
+    put2(c, b'\x41', b'\x5A');
+    put2(c, b'\x41', b'\x59');
+    put2(c, b'\x41', b'\x58');
+    put(c, b'\x5A');
+    put(c, b'\x59');
+    put2(c, b'\x41', b'\x5F');
+    put2(c, b'\x41', b'\x5E');
+    put2(c, b'\x41', b'\x5D');
+    put2(c, b'\x41', b'\x5C');
+    put(c, b'\x5F');
+    put(c, b'\x5E');
+    put(c, b'\x5D');
+    put2(c, b'\x5B', b'\xC3');
+    return start;
 }
 
 // Write a message to stderr and exit with code 101.
@@ -797,12 +1191,12 @@ fn bool_routine(c: &mut C) {
     put4(c, b'a', b'l', b's', b'e');
     c.print_bool = c.length;
     put(c, b'\xBE'); // mov esi, "true"
-    put_number(c, address(words), 4);
+    put_number(c, address(c, words), 4);
     set_edx(c, 4);
     test_rax(c);
     put2(c, b'\x75', b'\x0A'); // jnz: print
     put(c, b'\xBE'); // mov esi, "false"
-    put_number(c, address(words + 4), 4);
+    put_number(c, address(c, words + 4), 4);
     set_edx(c, 5);
     set_eax(c, 1); // print
     set_edi(c, 1);
@@ -1723,7 +2117,7 @@ fn text_value(c: &mut C) -> u32 {
     c.address_mode = 1;
     advance(c);
     here(c, over);
-    push_value(c, address(at));
+    push_value(c, address(c, at));
     return ADDRESS;
 }
 
@@ -1844,9 +2238,13 @@ fn builtin(c: &mut C, k: usize) -> u32 {
         && c.t[c.start[k] + 11] == b'u' && c.t[c.start[k] + 12] == b'n'
         && c.t[c.start[k] + 13] == b't'
     {
-        put3(c, b'\x49', b'\x8B', b'\x07'); // mov rax, [r15]: argc
-        put3(c, b'\x48', b'\xFF', b'\xC8'); // dec rax: exclude argv[0]
-        push(c);
+        if c.target_pe {
+            refuse(c); // Windows command-line decoding is not implemented yet.
+        } else {
+            put3(c, b'\x49', b'\x8B', b'\x07'); // mov rax, [r15]: argc
+            put3(c, b'\x48', b'\xFF', b'\xC8'); // dec rax: exclude argv[0]
+            push(c);
+        }
         result = USIZE;
     } else if length == 13 && first == b'a'
         && c.t[c.start[k] + 1] == b'r' && c.t[c.start[k] + 2] == b'g'
@@ -1861,39 +2259,43 @@ fn builtin(c: &mut C, k: usize) -> u32 {
         expect(c, b',');
         let offset = expression(c);
         need(c, USIZE, offset);
-        put2(c, b'\x59', b'\x5A'); // pop rcx (byte offset); pop rdx (argument index)
-        put3(c, b'\x49', b'\x8B', b'\x07'); // mov rax, [r15]: argc
-        put3(c, b'\x48', b'\xFF', b'\xC8'); // dec rax: user argument count
-        put3(c, b'\x48', b'\x39', b'\xC2'); // cmp rdx, rax
-        jump_if(c, b'\x83', c.length); // placeholder for an out-of-range index
-        let invalid_index = c.length - 4;
-        put4(c, b'\x49', b'\x8B', b'\x44', b'\xD7'); // mov rax, [r15+rdx*8+16]
-        put(c, 16);
-        put3(c, b'\x49', b'\x89', b'\xC0'); // mov r8, rax: argument pointer
-        let scan = c.length;
-        put4(c, b'\x41', b'\x0F', b'\xB6', b'\x00'); // movzx eax, byte [r8]
-        put3(c, b'\x48', b'\x85', b'\xC0'); // test rax, rax
-        jump_if(c, b'\x84', c.length); // placeholder for the end of the argument
-        let end_of_argument = c.length - 4;
-        put3(c, b'\x48', b'\x85', b'\xC9'); // test rcx, rcx
-        jump_if(c, b'\x84', c.length); // placeholder for the requested byte
-        let requested_byte = c.length - 4;
-        put3(c, b'\x49', b'\xFF', b'\xC0'); // inc r8
-        put3(c, b'\x48', b'\xFF', b'\xC9'); // dec rcx
-        put(c, b'\xE9');
-        let repeat_scan = hole(c);
-        patch(c, repeat_scan, scan);
-        let found = c.length;
-        patch(c, requested_byte, found);
-        push(c);
-        put(c, b'\xE9');
-        let finished = hole(c);
-        let zero = c.length;
-        patch(c, invalid_index, zero);
-        patch(c, end_of_argument, zero);
-        set_eax(c, 0);
-        push(c);
-        patch(c, finished, c.length);
+        if c.target_pe {
+            refuse(c); // Windows command-line decoding is not implemented yet.
+        } else {
+            put2(c, b'\x59', b'\x5A'); // pop rcx (byte offset); pop rdx (argument index)
+            put3(c, b'\x49', b'\x8B', b'\x07'); // mov rax, [r15]: argc
+            put3(c, b'\x48', b'\xFF', b'\xC8'); // dec rax: user argument count
+            put3(c, b'\x48', b'\x39', b'\xC2'); // cmp rdx, rax
+            jump_if(c, b'\x83', c.length); // placeholder for an out-of-range index
+            let invalid_index = c.length - 4;
+            put4(c, b'\x49', b'\x8B', b'\x44', b'\xD7'); // mov rax, [r15+rdx*8+16]
+            put(c, 16);
+            put3(c, b'\x49', b'\x89', b'\xC0'); // mov r8, rax: argument pointer
+            let scan = c.length;
+            put4(c, b'\x41', b'\x0F', b'\xB6', b'\x00'); // movzx eax, byte [r8]
+            put3(c, b'\x48', b'\x85', b'\xC0'); // test rax, rax
+            jump_if(c, b'\x84', c.length); // placeholder for the end of the argument
+            let end_of_argument = c.length - 4;
+            put3(c, b'\x48', b'\x85', b'\xC9'); // test rcx, rcx
+            jump_if(c, b'\x84', c.length); // placeholder for the requested byte
+            let requested_byte = c.length - 4;
+            put3(c, b'\x49', b'\xFF', b'\xC0'); // inc r8
+            put3(c, b'\x48', b'\xFF', b'\xC9'); // dec rcx
+            put(c, b'\xE9');
+            let repeat_scan = hole(c);
+            patch(c, repeat_scan, scan);
+            let found = c.length;
+            patch(c, requested_byte, found);
+            push(c);
+            put(c, b'\xE9');
+            let finished = hole(c);
+            let zero = c.length;
+            patch(c, invalid_index, zero);
+            patch(c, end_of_argument, zero);
+            set_eax(c, 0);
+            push(c);
+            patch(c, finished, c.length);
+        }
         result = U8;
     } else if length == 10 && first == b'r' {
         buffer(c, 2);
@@ -1931,18 +2333,30 @@ fn builtin(c: &mut C, k: usize) -> u32 {
         jump_if(c, b'\x88', c.assert_stop); // js: byte-size overflow
         put3(c, b'\x48', b'\xC1', b'\xE6'); // shl rsi, 1: bytes
         put(c, 1);
-        set_eax(c, 12); // brk(0): get the current end of the data segment
-        put2(c, b'\x31', b'\xFF');
-        syscall(c);
-        put3(c, b'\x49', b'\x89', b'\xC0'); // mov r8, rax: save the allocation start
-        put3(c, b'\x48', b'\x89', b'\xC7'); // mov rdi, rax: requested new break
-        put3(c, b'\x48', b'\x01', b'\xF7'); // add rdi, rsi
-        jump_if(c, b'\x82', c.assert_stop); // jc: address overflow
-        set_eax(c, 12); // brk(new_break)
-        syscall(c);
-        put3(c, b'\x48', b'\x39', b'\xF8'); // cmp rax, rdi
-        jump_if(c, b'\x85', c.assert_stop); // jne: allocation failed
-        put3(c, b'\x4C', b'\x89', b'\xC0'); // mov rax, r8
+        jump_if(c, b'\x82', c.assert_stop); // reject byte-size overflow
+        if c.target_pe {
+            call_import_with_windows_stack(c, API_GET_PROCESS_HEAP);
+            put3(c, b'\x48', b'\x89', b'\xC1'); // rcx = process heap
+            put(c, b'\xBA');
+            put_number(c, 8, 4); // HEAP_ZERO_MEMORY
+            put3(c, b'\x49', b'\x89', b'\xF0'); // r8 = allocation size
+            call_import_with_windows_stack(c, API_HEAP_ALLOC);
+            test_rax(c);
+            jump_if(c, b'\x84', c.assert_stop); // allocation failed
+        } else {
+            set_eax(c, 12); // brk(0): get the current end of the data segment
+            put2(c, b'\x31', b'\xFF');
+            syscall(c);
+            put3(c, b'\x49', b'\x89', b'\xC0'); // mov r8, rax: save the allocation start
+            put3(c, b'\x48', b'\x89', b'\xC7'); // mov rdi, rax: requested new break
+            put3(c, b'\x48', b'\x01', b'\xF7'); // add rdi, rsi
+            jump_if(c, b'\x82', c.assert_stop); // jc: address overflow
+            set_eax(c, 12); // brk(new_break)
+            syscall(c);
+            put3(c, b'\x48', b'\x39', b'\xF8'); // cmp rax, rdi
+            jump_if(c, b'\x85', c.assert_stop); // jne: allocation failed
+            put3(c, b'\x4C', b'\x89', b'\xC0'); // mov rax, r8
+        }
         push(c);
         result = USIZE;
     } else if length == 9 && first == b'h' {
@@ -2266,7 +2680,7 @@ fn fraction_literal(c: &mut C, k: usize) -> u32 {
         i += 1;
     }
     here(c, over);
-    push_value(c, address(at));
+    push_value(c, address(c, at));
     push_value(c, system::u32_from_usize(length));
     advance(c);
     return finish_fraction_call(c, function, 2);
@@ -2889,7 +3303,7 @@ fn print_text(c: &mut C, from_at: usize, end: usize) {
     }
     here(c, over);
     put(c, b'\xBE'); // mov esi, address
-    put_number(c, address(at), 4);
+    put_number(c, address(c, at), 4);
     set_edx(c, count);
     write_all(c);
 }
@@ -4030,7 +4444,7 @@ fn constant(c: &mut C) {
         advance(c);
     }
     if c.kind[c.at] == BYTES && c.type_length != 0 {
-        c.values[i] = system::usize_from_u32(address(c.length));
+        c.values[i] = system::usize_from_u32(address(c, c.length));
         let count = data(c, c.at);
         if count != c.type_length {
             refuse(c);
@@ -4250,7 +4664,11 @@ fn link(c: &mut C) {
 }
 
 fn program(c: &mut C) {
-    elf_header(c);
+    if c.target_pe {
+        pe_header(c);
+    } else {
+        elf_header(c);
+    }
     // Keep the process stack pointer for system::argument_count and system::argument_byte.
     put3(c, b'\x49', b'\x89', b'\xE7'); // mov r15, rsp
     // Reserve a call slot; the AVX2 detector is installed here only if needed.
@@ -4306,13 +4724,25 @@ fn program(c: &mut C) {
     } else {
         patch(c, start, main_at);
     }
-    let size = system::u32_from_usize(c.length);
-    let end = c.length;
-    c.length = 96;
-    put_number(c, size, 4);
-    c.length = 104;
-    put_number(c, size, 4);
-    c.length = end;
+    if c.target_pe {
+        let helper = windows_syscall(c);
+        let mut i = 0usize;
+        while i < c.pe_api_count {
+            if c.pe_api_ids[i] == PE_API_COUNT {
+                patch(c, c.pe_api_calls[i], helper);
+            }
+            i += 1;
+        }
+        emit_pe_imports(c);
+    } else {
+        let size = system::u32_from_usize(c.length);
+        let end = c.length;
+        c.length = 96;
+        put_number(c, size, 4);
+        c.length = 104;
+        put_number(c, size, 4);
+        c.length = end;
+    }
 }
 
 // Write the assembled executable.
@@ -4424,6 +4854,10 @@ pub fn compile_stdin() {
         over_stop: 0,
         avx2_init_slot: 0,
         avx2_fill_used: false,
+        target_pe: TARGET_PE != 0,
+        pe_api_calls: [0usize; 4096],
+        pe_api_ids: [0usize; 4096],
+        pe_api_count: 0,
     };
     c.n = system::read_stdin(&mut c.t);
     tokenize(&mut c);

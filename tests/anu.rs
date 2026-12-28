@@ -318,6 +318,10 @@ fn help_is_available_without_python() {
     assert!(text.contains("anu check <source.anu|->"));
     assert!(text.contains("anu build <source.anu|-> <output>"));
     assert!(text.contains("anu run <source.anu|->"));
+    assert!(text.contains("Linux x86-64 ELF (self-hosted) and Windows x86-64 PE"));
+    assert!(
+        text.contains("system::argument_count and system::argument_byte are not yet supported")
+    );
     assert!(text.contains("Use - as the source path to read Anu code from stdin."));
     assert!(text.contains("Language at a glance:"));
     assert!(text.contains("Unsuffixed numbers are exact rationals: 0.1 + 0.2 = 3/10."));
@@ -397,7 +401,8 @@ fn check_accepts_a_supported_integer_program() {
     let output = anu(&["check", "tests/core/03-control.anu"]);
     assert!(
         output.status.success(),
-        "stdout: {}\nstderr: {}",
+        "status: {:?}\nstdout: {}\nstderr: {}",
+        output.status.code(),
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
@@ -498,7 +503,7 @@ fn cli_module_is_accepted_by_the_self_hosted_compiler() {
 }
 
 #[test]
-fn build_emits_a_linux_executable() {
+fn build_emits_a_native_executable() {
     let directory = test_directory("build");
     let executable = directory.join("program");
     let output = anu(&[
@@ -513,6 +518,9 @@ fn build_emits_a_linux_executable() {
         String::from_utf8_lossy(&output.stderr)
     );
     let bytes = fs::read(&executable).expect("read compiled executable");
+    #[cfg(target_os = "windows")]
+    assert_pe_executable(&bytes);
+    #[cfg(not(target_os = "windows"))]
     assert!(bytes.starts_with(b"\x7fELF"));
     #[cfg(unix)]
     {
@@ -544,8 +552,105 @@ fn build_accepts_source_from_stdin() {
         String::from_utf8_lossy(&output.stderr)
     );
     let bytes = fs::read(&executable).expect("read compiled stdin executable");
+    #[cfg(target_os = "windows")]
+    assert_pe_executable(&bytes);
+    #[cfg(not(target_os = "windows"))]
     assert!(bytes.starts_with(b"\x7fELF"));
     fs::remove_dir_all(directory).expect("remove stdin build directory");
+}
+
+#[cfg(target_os = "windows")]
+fn assert_pe_executable(bytes: &[u8]) {
+    assert!(bytes.starts_with(b"MZ"), "output is not a PE image");
+    assert!(
+        bytes.len() >= 0x40,
+        "PE image is shorter than its DOS header"
+    );
+    let pe_offset = u32::from_le_bytes(bytes[0x3c..0x40].try_into().unwrap()) as usize;
+    assert!(
+        pe_offset + 4 <= bytes.len(),
+        "PE header offset is out of range"
+    );
+    assert_eq!(&bytes[pe_offset..pe_offset + 4], b"PE\0\0");
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn windows_pe_program_runs_natively() {
+    let directory = test_directory("windows-pe");
+    let source = directory.join("program.anu");
+    let executable = directory.join("program.exe");
+    fs::write(
+        &source,
+        "fn main() { println!(\"native-pe-ok\"); let value = 0.1 + 0.2; println!(\"{}\", value); }\n",
+    )
+    .expect("write native PE fixture");
+
+    let build = anu(&[
+        "build",
+        source.to_str().expect("UTF-8 source path"),
+        executable.to_str().expect("UTF-8 executable path"),
+    ]);
+    assert!(
+        build.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&build.stdout),
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let bytes = fs::read(&executable).expect("read native PE output");
+    assert_pe_executable(&bytes);
+
+    let output = Command::new(&executable)
+        .output()
+        .expect("run generated Windows PE executable");
+    assert!(
+        output.status.success(),
+        "status: {:?}\nstdout: {}\nstderr: {}",
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.stdout, b"native-pe-ok\n3/10\n");
+    assert!(output.stderr.is_empty());
+
+    let run = anu(&["run", source.to_str().expect("UTF-8 source path")]);
+    assert!(
+        run.status.success(),
+        "status: {:?}\nstdout: {}\nstderr: {}",
+        run.status.code(),
+        String::from_utf8_lossy(&run.stdout),
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert_eq!(run.stdout, b"native-pe-ok\n3/10\n");
+    assert!(run.stderr.is_empty());
+    fs::remove_dir_all(directory).expect("remove native PE test directory");
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn windows_process_argument_builtins_are_rejected() {
+    let directory = test_directory("windows-process-arguments");
+    let sources = [
+        "fn main() { let count: usize = system::argument_count(); }\n",
+        "fn main() { let byte: u8 = system::argument_byte(0, 0); }\n",
+    ];
+
+    for (index, source) in sources.iter().enumerate() {
+        let path = directory.join(format!("arguments-{index}.anu"));
+        fs::write(&path, source).expect("write Windows process-argument fixture");
+        let output = anu(&["check", path.to_str().expect("UTF-8 source path")]);
+        assert!(
+            !output.status.success(),
+            "unsupported process-argument builtin unexpectedly compiled: {source}"
+        );
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("not yet supported"),
+            "stdout: {}\nstderr: {}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    fs::remove_dir_all(directory).expect("remove Windows process-argument directory");
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -1073,6 +1178,9 @@ fn self_hosted_compiler_builds_its_source() {
         String::from_utf8_lossy(&output.stderr)
     );
     let bytes = fs::read(executable).expect("read self-built compiler");
+    #[cfg(target_os = "windows")]
+    assert_pe_executable(&bytes);
+    #[cfg(not(target_os = "windows"))]
     assert!(bytes.starts_with(b"\x7fELF"));
     fs::remove_dir_all(directory).expect("remove test output directory");
 }

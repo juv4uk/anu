@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
-  printf 'Usage: %s <new-output-directory> [seed-compiler]\n' "$0" >&2
+if [ "$#" -lt 1 ] || [ "$#" -gt 3 ]; then
+  printf 'Usage: %s <new-output-directory> [seed-compiler] [--refresh-repository-seed]\n' "$0" >&2
   exit 2
 fi
 
@@ -13,7 +13,8 @@ esac
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 USE_REPO_SEED=1
-if [ "$#" -eq 2 ]; then
+REFRESH_REPO_SEED=0
+if [ "$#" -ge 2 ] && [ "$2" != '--refresh-repository-seed' ]; then
   USE_REPO_SEED=0
   case "$2" in
     /*) SEED=$2 ;;
@@ -21,6 +22,14 @@ if [ "$#" -eq 2 ]; then
   esac
 else
   SEED=$ROOT/generated/anu-seed-linux-x86_64
+fi
+if [ "${2:-}" = '--refresh-repository-seed' ] || [ "${3:-}" = '--refresh-repository-seed' ]; then
+  USE_REPO_SEED=0
+  REFRESH_REPO_SEED=1
+fi
+if [ "$#" -eq 3 ] && [ "$3" != '--refresh-repository-seed' ]; then
+  printf 'Usage: %s <new-output-directory> [seed-compiler] [--refresh-repository-seed]\n' "$0" >&2
+  exit 2
 fi
 if [ ! -f "$SEED" ] || [ ! -x "$SEED" ]; then
   printf 'repository compiler seed is missing or not executable: %s\n' "$SEED" >&2
@@ -74,13 +83,23 @@ compile_generation "$OUTPUT_DIR/generation-two" "$OUTPUT_DIR/generation-three" '
 compile_generation "$OUTPUT_DIR/generation-three" "$OUTPUT_DIR/generation-four" 'generation four'
 compile_generation "$OUTPUT_DIR/generation-four" "$OUTPUT_DIR/generation-five" 'generation five'
 compile_generation "$OUTPUT_DIR/generation-five" "$OUTPUT_DIR/generation-six" 'generation six'
-if ! cmp -s "$OUTPUT_DIR/generation-one" "$OUTPUT_DIR/generation-two" \
-  || ! cmp -s "$OUTPUT_DIR/generation-two" "$OUTPUT_DIR/generation-three" \
-  || ! cmp -s "$OUTPUT_DIR/generation-three" "$OUTPUT_DIR/generation-four" \
-  || ! cmp -s "$OUTPUT_DIR/generation-four" "$OUTPUT_DIR/generation-five" \
-  || ! cmp -s "$OUTPUT_DIR/generation-five" "$OUTPUT_DIR/generation-six"; then
-  printf 'self-hosted compiler generations differ\n' >&2
-  exit 1
+if [ "$REFRESH_REPO_SEED" -eq 1 ]; then
+  if ! cmp -s "$OUTPUT_DIR/generation-two" "$OUTPUT_DIR/generation-three" \
+    || ! cmp -s "$OUTPUT_DIR/generation-three" "$OUTPUT_DIR/generation-four" \
+    || ! cmp -s "$OUTPUT_DIR/generation-four" "$OUTPUT_DIR/generation-five" \
+    || ! cmp -s "$OUTPUT_DIR/generation-five" "$OUTPUT_DIR/generation-six"; then
+    printf 'compiler generations two through six differ; repository seed was not updated\n' >&2
+    exit 1
+  fi
+else
+  if ! cmp -s "$OUTPUT_DIR/generation-one" "$OUTPUT_DIR/generation-two" \
+    || ! cmp -s "$OUTPUT_DIR/generation-two" "$OUTPUT_DIR/generation-three" \
+    || ! cmp -s "$OUTPUT_DIR/generation-three" "$OUTPUT_DIR/generation-four" \
+    || ! cmp -s "$OUTPUT_DIR/generation-four" "$OUTPUT_DIR/generation-five" \
+    || ! cmp -s "$OUTPUT_DIR/generation-five" "$OUTPUT_DIR/generation-six"; then
+    printf 'self-hosted compiler generations differ\n' >&2
+    exit 1
+  fi
 fi
 
 run_smoke() {
@@ -142,6 +161,14 @@ RATIONAL_SOURCE=$OUTPUT_DIR/default-rational.anu
 } > "$RATIONAL_SOURCE"
 run_smoke rational "$RATIONAL_SOURCE" $'3/10 1/2\n18446744073709551616\n'
 printf 'self-hosted rational program output verified\n'
+
+if [ "$REFRESH_REPO_SEED" -eq 1 ]; then
+  TEMP_SEED=$ROOT/generated/.anu-seed-linux-x86_64.tmp.$$
+  cp -- "$OUTPUT_DIR/generation-two" "$TEMP_SEED"
+  chmod u+x "$TEMP_SEED"
+  mv -f -- "$TEMP_SEED" "$ROOT/generated/anu-seed-linux-x86_64"
+  printf 'updated checked-in compiler seed from the stable generation-two-to-six output; run bootstrap again without this option to verify the refreshed seed\n'
+fi
 
 printf 'Verified self-hosted compiler generations: %s\n' "$OUTPUT_DIR"
 printf 'generation-six SHA-256: '
