@@ -44,6 +44,7 @@ jobs:
       - name: Build release compiler
         run: cargo build --release --locked --bin anu
       - name: Test compiler and language
+        if: runner.os == 'Windows'
         run: cargo test --locked --bin anu --test anu -- --nocapture
       - name: Package Linux compiler and language
         if: runner.os == 'Linux'

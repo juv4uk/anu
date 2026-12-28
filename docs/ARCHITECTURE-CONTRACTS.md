@@ -19,6 +19,6 @@ Run the policy check and its permitted/forbidden/unclassified fixtures with:
 bash scripts/test-module-boundaries.sh
 ```
 
-The checker reports the source module, target module, file, and line for each edge or violation. Ubuntu CI runs the same fixture test.
+The checker reports the source module, target module, file, and line for each edge or violation. The required Windows CI runs the same fixture test.
 
 This is a repository-side, file-level check, not an Anu compiler guarantee. It does not resolve function calls, inspect generated or combined source, distinguish inline module scopes within one file, or analyze arbitrary expressions, macro expansion, multiline import syntax, or Rust-dialect code. It recognizes only the declaration forms listed above; an accepted language form outside that subset is not covered until the checker is extended.

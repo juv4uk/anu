@@ -55,18 +55,18 @@ cargo clippy --locked --test anu --test rattle_comparison --test rattle_windows_
 cargo test --locked -- --nocapture
 ```
 
-Для набору Windows потрібен pinned runner Rattle-Wins-11. Перед `cargo test` задай `RATTLE_WINDOWS_RUNNER` шляхом до `bin\rattle-run.ps1` у теці встановленого kit. Наприклад, вкажи шлях, куди розпаковано kit. CI завантажує реліз `v0.1.0-win` і перевіряє SHA-256 перед тестуванням. Набір порівнює всі 17 спільних fixtures між Anu та Rattle-Wins-11, включно зі статусом процесу, stdout і stderr. Rattle запускається з `--unproved`: порівняння виконання у Windows не доводить програми.
+Для набору Windows потрібен pinned runner Rattle-Wins-11. Перед `cargo test` задай `RATTLE_WINDOWS_RUNNER` шляхом до `bin\rattle-run.ps1` у теці встановленого kit. Наприклад, вкажи шлях, куди розпаковано kit. CI завантажує реліз `v0.1.0-win` і перевіряє SHA-256 перед тестуванням. Набір порівнює всі 17 спільних fixtures між Anu, `rustc` і Rattle-Wins-11, включно зі статусом процесу, stdout і stderr. Rattle запускається з `--unproved`: порівняння виконання у Windows не доводить програми.
 
 Тести Windows також перевіряють заголовок і нативне виконання PE, сім побайтово однакових self-hosted PE-поколінь після Rust-bootstrap, точну раціональну арифметику, консольний ввід/вивід Windows і доступ до аргументів командного рядка. Сьоме покоління компілює й запускає smoke-програми з керуванням потоком, масивами, AVX2-заповненням, AVX2-копіюванням та дробами. Спільне порівняння з `rustc` також запускається на Windows там, де його підтримує test target.
 
-## Дослідницькі перевірки лише для Linux
+## Обслуговування Linux-цілі
 
-Linux залишається підтримуваною платформою сумісності та досліджень, але для звичайної розробки Anu на Windows він не потрібен. Такі процеси поки залежать від Linux x86-64 і запускаються у Linux CI:
+Обов'язкові Anu-тести, порівняння компіляторів, форматування й Clippy тепер запускаються у Windows. Linux залишається ціллю релізу: релізний workflow збирає та smoke-тестує ELF. Окремий ручний workflow оновлює Linux seed, бо це ELF-виконуваний файл.
 
-- ELF seed у репозиторії та ланцюжок відтворюваної Linux ELF самозбірки/збірки із семи поколінь. Для Windows окрема семипоколінна PE-регресія самозбірки працює в нативному Windows test job.
-- Контракти доказів Rattle та розширене Linux-порівняння ELF seed, поколінь Anu 1–7, `rustc` і Linux Rattle. Windows kit запускає fixtures з `--unproved` і не може замінити формальні докази.
-- Повний міжкомпіляторний бенчмарк.
-- Окрема перебудова seed скриптом `scripts/bootstrap-self-hosted.sh` і регресії Linux-лімітів ресурсів.
+- Формальні контракти Rattle та Linux ELF differential harness зберігаються як окремі дослідницькі засоби й не є обов'язковими CI-перевірками.
+- Rattle-Wins-11 запускає приклади з `--unproved`: він дає runtime-порівняння, але не виконує доведення теорем.
+- Linux-only resource-limit fixtures залишаються в тестовому коді, але не запускаються обов'язковим Windows suite.
+- Окреме оновлення seed скриптом `scripts/bootstrap-self-hosted.sh` потребує Linux, бо seed є ELF.
 
 Окремий бенчмарк `self_hosted_generations` працює нативно і у Windows, і в Linux x86-64. Він вимірює переходи bootstrap-компілятора та компіляцію/виконання однакових прикладів кожним поколінням; Windows CI зберігає його CSV як артефакт. Linux host потрібен лише для спеціалізованих Linux-перевірок вище. Їхні результати не замінюють нативну збірку й тести Windows; успіх тестів Windows не означає, що Linux-only перевірки були виконані. Точні межі описані в [тестах](../tests/README.uk.md), [самозбірці](SELF-HOSTING.uk.md) і [бенчмарках](COMPILER-BENCHMARKS.uk.md).
 

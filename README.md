@@ -94,11 +94,10 @@ Generated Windows programs support console input/output, exact rationals,
 converted from UTF-16 to UTF-8 before `argument_byte` returns a byte. The CLI does
 not depend on a Bash wrapper. See the [Windows development guide](docs/WINDOWS-DEVELOPMENT.md).
 
-Linux x86-64 remains a supported compatibility and research platform. Its Cargo
-build embeds generation 7 after checking the seed and seven self-hosted generations;
-the Linux CI job also runs pinned Rattle proofs/comparisons and the compiler
-benchmark. The standalone seeded self-hosting check remains Linux-only. These
-specialized checks are not part of the ordinary native Windows development loop.
+Linux x86-64 remains a supported release target. The required Anu test and comparison
+workflow now runs on Windows; it checks native PE self-hosting and compares shared
+programs with `rustc` and Rattle-Wins-11. Linux release packaging still validates its
+ELF build, and the standalone seed-refresh workflow remains a Linux maintenance task.
 
 ## Cargo CLI and verification package
 
@@ -115,10 +114,10 @@ overflow checks enabled as an explicit safety setting.
 A refusal names the line and column, shows the line and says what to write
 instead. Rational division by zero and failure to obtain more heap memory stop
 the program; supported integer overflow and out-of-bounds access also stop it.
-The Python translator for Rattle proofs has been removed. Linux CI now runs the
-10 executable Rattle proof packages with pinned Rattle: six must prove and four
-must produce counterexamples. Historical cases without Bazel targets are not
-automated; these contracts do not prove `language/compiler.anu`.
+The Python translator for Rattle proofs has been removed. Windows Rattle comparison
+uses `--unproved`, so it checks runtime behavior but does not discharge proof
+obligations. The Rattle proof corpus remains separate research material and is not
+part of the required Windows CI; its contracts do not prove `language/compiler.anu`.
 [Anu and Rattle comparison](docs/COMPARISON.md) and its
 [Ukrainian translation](docs/COMPARISON.uk.md). Status: research draft.
 

@@ -46,10 +46,10 @@ fallback copies the same bytes and does not change Anu value semantics.
 On native Linux x86-64, `build.rs` builds generations 1 through 7 from the
 checked-in seed. The seed and all seven generations must be byte-for-byte equal.
 The build then compiles and runs a 17-element `i32` fill fixture with generation
-7. `cargo test` checks the generated instruction sequence and result on Linux
-ELF and Windows PE; Windows CI runs the native PE fixture. The Rust-free
-bootstrap runs the same fixture. Linux CI installs `qemu-user` and runs the ELF
-with AVX/AVX2 disabled to verify the scalar fallback.
+7. Local `cargo test` checks the generated instruction sequence and result on
+Linux ELF and Windows PE; required CI runs the native Windows PE fixture. The
+Rust-free bootstrap runs the same fixture. The Linux QEMU fallback test remains
+platform-specific research coverage and is not part of required CI.
 
 On Windows x86-64, a separate regression uses the Cargo-built Rust host as the PE
 bootstrap compiler, then requires self-hosted PE generations 1 through 7 to be

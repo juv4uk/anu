@@ -55,20 +55,17 @@ cargo clippy --locked --test anu --test rattle_comparison --test rattle_windows_
 cargo test --locked -- --nocapture
 ```
 
-The Windows suite requires the pinned Rattle-Wins-11 runner. Set `RATTLE_WINDOWS_RUNNER` to its `bin\rattle-run.ps1` path before running `cargo test`; for example, use the path where the kit is installed. CI downloads release `v0.1.0-win` and verifies its SHA-256 before testing. The suite compares all 17 shared fixtures between Anu and Rattle-Wins-11, including process status, stdout, and stderr. It invokes Rattle with `--unproved`: Windows runtime comparison does not prove the programs.
+The Windows suite requires the pinned Rattle-Wins-11 runner. Set `RATTLE_WINDOWS_RUNNER` to its `bin\rattle-run.ps1` path before running `cargo test`; for example, use the path where the kit is installed. CI downloads release `v0.1.0-win` and verifies its SHA-256 before testing. The suite compares all 17 shared fixtures between Anu, `rustc`, and Rattle-Wins-11, including process status, stdout, and stderr. It invokes Rattle with `--unproved`: Windows runtime comparison does not prove the programs.
 
 Windows tests also cover the native PE header and execution, seven byte-identical self-hosted PE compiler generations after the Rust bootstrap, exact rational arithmetic, Windows console I/O, and command-line argument access. Generation seven compiles and runs control-flow, array, AVX2-fill, AVX2-copy, and rational smoke programs. The shared `rustc` comparison also runs on Windows where supported by the test target.
 
-## Linux-only research checks
+## Linux platform maintenance
 
-Linux remains a supported compatibility and research platform, but it is not required for ordinary Windows development. The following workflows are still Linux x86-64-specific and run in Linux CI:
+The required Anu test, compiler-comparison, format, and Clippy jobs run on Windows. Linux remains a supported release target, so release packaging still builds and smoke-runs the Linux ELF. The manual seed-refresh workflow also runs on a hosted Linux runner because the checked-in seed is an ELF executable.
 
-- The checked-in ELF seed and seven-generation Linux ELF self-hosting/build reproducibility chain. Windows has a separate seven-generation PE self-hosting regression in the native Windows test job.
-- Rattle proof contracts and the extended Linux multi-compiler comparison across the ELF seed, Anu generations 1–7, `rustc`, and Linux Rattle. The Windows Rattle kit runs fixtures with `--unproved` and cannot replace formal proof checks.
-- The full multi-compiler comparison benchmark.
-- The standalone `scripts/bootstrap-self-hosted.sh` seed rebuild and Linux resource-limit regressions.
+The formal Rattle proof corpus and Linux ELF differential harness remain separate research tools; they are not required CI checks. Rattle-Wins-11 runs with `--unproved`, so it provides runtime comparison, not theorem proving. Linux-specific resource-limit fixtures are retained but are not part of the required Windows suite.
 
-The dedicated `self_hosted_generations` benchmark runs on both Windows and Linux x86-64. It measures compiler-source bootstrap transitions and each generation's compile/run behavior on the same fixtures; Windows CI uploads its CSV. Use a Linux host only for the Linux-specific checks above. Their results do not replace the native Windows build and tests, and Windows test success does not claim that Linux-only checks were run. See [tests](../tests/README.md), [self-hosting](SELF-HOSTING.md), and [compiler benchmarks](COMPILER-BENCHMARKS.md) for exact boundaries.
+The dedicated `self_hosted_generations` benchmark runs on both Windows and Linux x86-64. It measures compiler-source bootstrap transitions and each generation's compile/run behavior on the same fixtures; Windows CI uploads its CSV. See [tests](../tests/README.md), [self-hosting](SELF-HOSTING.md), and [compiler benchmarks](COMPILER-BENCHMARKS.md) for exact boundaries.
 
 ## Platform boundary
 

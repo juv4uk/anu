@@ -13,7 +13,7 @@ permissions:
 jobs:
   authorship-integrity:
     name: reject machine authorship attribution
-    runs-on: ubuntu-24.04
+    runs-on: windows-2025
     timeout-minutes: 5
     steps:
       # pull_request_target uses the repository's own token, so this job checks only

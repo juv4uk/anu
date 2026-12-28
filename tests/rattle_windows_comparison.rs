@@ -80,11 +80,14 @@ fn render(output: &[u8]) -> String {
 
 fn compare_program(name: &str, source: &str, root: &Path, runner: &Path) {
     let anu_source = root.join(format!("{name}.anu"));
+    let rust_source = root.join(format!("{name}.rs"));
     let rattle_source = root.join(format!("{name}.rt"));
+    let rust_executable = root.join(format!("{name}-rustc.exe"));
     let executable = root.join(format!("{name}-rattle.exe"));
     let work = root.join(format!("{name}-work"));
     fs::create_dir(&work).expect("create empty Rattle work directory");
     fs::write(&anu_source, source).expect("write Anu comparison source");
+    fs::write(&rust_source, source).expect("write Rust comparison source");
     fs::write(&rattle_source, format!("#![dialect(Rust)]\n{source}"))
         .expect("write Rattle comparison source");
 
@@ -93,6 +96,27 @@ fn compare_program(name: &str, source: &str, root: &Path, runner: &Path) {
             .arg("run")
             .arg(&anu_source),
         &format!("Anu fixture {name}"),
+    );
+
+    let rustc_build = run(
+        Command::new("rustc")
+            .args(["--edition=2021", "--crate-name"])
+            .arg(format!("anu_{name}"))
+            .arg(&rust_source)
+            .arg("-o")
+            .arg(&rust_executable),
+        &format!("rustc build for {name}"),
+    );
+    assert!(
+        rust_executable.is_file(),
+        "rustc did not create {}\nstdout: {}\nstderr: {}",
+        rust_executable.display(),
+        render(&rustc_build.stdout),
+        render(&rustc_build.stderr)
+    );
+    let rustc = run(
+        &mut Command::new(&rust_executable),
+        &format!("rustc executable {name}"),
     );
 
     let rattle_build = run(
@@ -126,6 +150,27 @@ fn compare_program(name: &str, source: &str, root: &Path, runner: &Path) {
     );
     assert_eq!(
         anu.status.code(),
+        rustc.status.code(),
+        "exit status differs between Anu and rustc for {name}\nAnu stdout: {}\nRust stdout: {}",
+        render(&anu.stdout),
+        render(&rustc.stdout)
+    );
+    assert_eq!(
+        anu.stdout,
+        rustc.stdout,
+        "stdout differs between Anu and rustc for {name}\nAnu: {}\nRust: {}",
+        render(&anu.stdout),
+        render(&rustc.stdout)
+    );
+    assert_eq!(
+        anu.stderr,
+        rustc.stderr,
+        "stderr differs between Anu and rustc for {name}\nAnu: {}\nRust: {}",
+        render(&anu.stderr),
+        render(&rustc.stderr)
+    );
+    assert_eq!(
+        anu.status.code(),
         rattle.status.code(),
         "exit status differs for {name}\nAnu stdout: {}\nRattle stdout: {}",
         render(&anu.stdout),
@@ -146,7 +191,7 @@ fn compare_program(name: &str, source: &str, root: &Path, runner: &Path) {
         render(&rattle.stderr)
     );
     println!(
-        "RATTLE-WINDOWS PASS fixture={name} status={} stdout={:?} proof=not-run (--unproved)",
+        "WINDOWS-COMPARISON PASS fixture={name} status={} stdout={:?} references=rustc,rattle proof=not-run (--unproved)",
         anu.status.code().unwrap_or(-1),
         render(&anu.stdout)
     );
@@ -160,7 +205,7 @@ fn shared_fixtures_match_rattle_windows() {
         compare_program(name, source, &root, &runner);
     }
     println!(
-        "RATTLE-WINDOWS SUMMARY fixtures={} mode=portable-unproved",
+        "WINDOWS-COMPARISON SUMMARY fixtures={} references=rustc,rattle mode=portable-unproved",
         PROGRAMS.len()
     );
     fs::remove_dir_all(root).expect("remove Windows Rattle comparison directory");

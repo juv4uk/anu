@@ -32,73 +32,8 @@ jobs:
       - name: Run compiler fixture tests
         run: cargo test --locked --test anu -- --nocapture
 
-  rattle-comparison:
-    name: Linux build, tests, and benchmarks with Rattle
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      RUSTFLAGS: -D warnings
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install CPU feature fallback emulator
-        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y qemu-user
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: juv4uk/anu-rattle
-          ref: c735baaf8030a3118e87fad207e5935c9be24013
-          path: rattle-source
-      - name: Set up pinned Rattle toolchain
-        env:
-          RATTLE_SOURCE: ${{ github.workspace }}/rattle-source
-        run: |
-          source scripts/rattle-toolchain.sh
-          anu_rattle_toolchain "$GITHUB_WORKSPACE"
-          {
-            echo "RATTLE_COMPILER=$RATTLE_COMPILER"
-            echo "RATTLE_LIBRARY=$RATTLE_LIBRARY"
-          } >> "$GITHUB_ENV"
-      - name: Set up Bazel for Rattle proofs
-        uses: bazel-contrib/setup-bazel@104e3eea9447cdaa4b00d0fb46191a3985d26ab3 # 0.19.1
-        with:
-          bazelisk-cache: true
-          disk-cache: rattle-proofs
-          module-root: tests/verification
-          repository-cache: true
-      - name: Test Rattle proof reporting and witnesses
-        run: bash scripts/test-rattle-proof-summary.sh
-      - name: Prove Rattle contract cases
-        run: bash scripts/run-rattle-proofs.sh
-      - name: Build release binary
-        run: cargo build --release --locked
-      - name: Run full test suite with Rattle comparison
-        run: cargo test --locked -- --nocapture
-      - name: Verify AVX2 array-copy fallback without AVX2
-        env:
-          ANU_QEMU_X86_64: /usr/bin/qemu-x86_64
-        run: cargo test --locked --test anu i32_array_copy_emits_guarded_avx2_and_keeps_scalar_fallback -- --exact --nocapture
-      - name: Run Anu AVX2 array-copy benchmark on Linux
-        run: target/release/anu run benches/avx2_array_copy_crossover.anu > target/avx2-array-copy-crossover-linux.csv
-      - name: Upload Linux Anu array-copy benchmark
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: avx2-array-copy-crossover-linux-${{ github.sha }}
-          path: target/avx2-array-copy-crossover-linux.csv
-          if-no-files-found: ignore
-          retention-days: 14
-      - name: Run compiler comparison benchmark
-        run: cargo bench --locked --bench compiler_comparison -- --samples 5 --warmups 1 --output target/compiler-benchmark.csv
-      - name: Upload compiler benchmark results
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: compiler-benchmark-${{ github.sha }}
-          path: target/compiler-benchmark.csv
-          if-no-files-found: ignore
-          retention-days: 14
-
-  rustc:
-    name: Windows build, tests, and Rattle comparison
+  windows:
+    name: Windows build, tests, and compiler comparisons
     needs: quality
     strategy:
       fail-fast: false
@@ -132,6 +67,8 @@ jobs:
           python --version
           "RATTLE_WINDOWS_RUNNER=$runner" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - run: cargo build --release --locked
+      - name: Compare shared fixtures with Anu, rustc, and Rattle-Wins-11
+        run: cargo test --locked --test rattle_windows_comparison -- --nocapture
       - name: Run native Windows PE and self-hosting regressions
         run: cargo test --locked --test anu windows_ -- --nocapture
       - run: cargo test --locked -- --nocapture

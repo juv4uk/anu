@@ -35,14 +35,14 @@ The Rust compiler reports diagnostics in English. The former Python reference to
 
 ## Supported host platforms and CLI commands
 
-Windows x86-64 is the primary local development and user platform. Run the normal CLI, build, and test workflow natively from PowerShell; WSL is not required. Linux x86-64 remains a supported compatibility and research platform for the seeded self-hosting chain and Rattle checks. Native x86-64 builds emit Windows PE on Windows and Linux ELF on Linux. See the [Windows development guide](WINDOWS-DEVELOPMENT.md).
+Windows x86-64 is the primary development and required test platform. Run the normal CLI, build, and test workflow natively from PowerShell; WSL is not required. Linux x86-64 remains a supported release target with a platform-specific self-hosting build. Native x86-64 builds emit Windows PE on Windows and Linux ELF on Linux. See the [Windows development guide](WINDOWS-DEVELOPMENT.md).
 
 | Host | `check` | `build` | `run` | Backend and prerequisites |
 |---|---|---|---|---|
 | Windows x86-64 | Covered by Windows CI tests. | Covered by Windows CI; emits a native x86-64 PE executable. | Covered by Windows integration tests; executes the PE natively. | Rust and Cargo are required. Windows uses the Rust-hosted compiler backend, which emits PE32+ and supports console I/O, exact rational arithmetic, `system::argument_count`, and `system::argument_byte`; Windows arguments are converted from UTF-16 to UTF-8 bytes. |
-| Native Linux x86-64 | Covered by Linux CI tests. | Covered by Linux CI; emits a Linux x86-64 ELF. | Covered by Linux integration tests; executes the ELF natively. | Rust and Cargo are required for the standard CLI. The native build uses the checked-in Linux seed, builds self-hosted generations 1–7, and embeds generation 7. This is a Linux-specific compatibility and research path, not a prerequisite for ordinary Windows work. |
+| Native Linux x86-64 | The Linux release workflow builds and smoke-checks the CLI. | The Linux release workflow emits a Linux x86-64 ELF. | The packaged ELF is smoke-run natively during release packaging. | Rust and Cargo are required for the standard CLI. The native build uses the checked-in Linux seed, builds self-hosted generations 1–7, and embeds generation 7. This is a platform-specific release path, not the required general test runner. |
 
-The CI matrix covers Linux x86-64 and Windows; other host platforms, architectures, and cross-target outputs are not claimed as supported. See the [CI workflow](../.github/workflows/rattle-core.yml) and the [production-readiness roadmap (#772)](https://github.com/juv4uk/anu/issues/772).
+The required Anu test and comparison workflow runs on Windows x86-64. Linux release packaging remains a separate Linux build check; other host platforms, architectures, and cross-target outputs are not claimed as supported. See the [CI workflow](../.github/workflows/rattle-core.yml) and the [production-readiness roadmap (#772)](https://github.com/juv4uk/anu/issues/772).
 
 ### Token cost of diagnostic language
 
@@ -90,7 +90,7 @@ The core removed \`for\` (use \`while\`), a trailing expression as a function re
 
 ## Testing
 
-Run the Rust compiler tests on Windows or Linux:
+Run the required Anu compiler tests natively on Windows:
 
 \`\`\`powershell
 cargo test
@@ -114,11 +114,13 @@ longer contains Python programs; the maintained build and test path uses Rust.
 
 ## Compiler confidence
 
-The shared behavioral corpus compares 17 programs against `rustc`, pinned Rattle,
-and Anu seed/self-hosted generations 1–7. Linux CI also runs ten executable
-Rattle proof contracts. These checks cover selected behavior; they do not prove
-the compiler. Python-based differential fuzzing and earlier test-runner
-measurements remain historical because their scripts were removed.
+Windows CI compares 17 shared runtime programs between Anu, `rustc`, and
+Rattle-Wins-11, and checks the seven PE self-hosted generations. Rattle-Wins-11
+uses `--unproved`; these comparisons do not discharge proof obligations. The
+formal Rattle proof corpus is retained separately and is not part of required
+Windows CI. These checks cover selected behavior; they do not prove the Anu
+compiler. Python-based differential fuzzing and earlier test-runner measurements
+remain historical because their scripts were removed.
 
 ## Compiler
 
@@ -142,17 +144,18 @@ The standard CLI provides these numeric forms by adding the fraction module befo
 The current compiler and test suite do not include the former Python-based
 differential and fuzz tools.
 
-Type checking is partial. Detected type mismatches report the expected and actual type names with a source line and byte column; the compiler does not yet diagnose every type or borrow error specifically. For struct literals, it checks each field's type and visibility and detects missing or duplicate fields. Anu does not detect stack exhaustion or define its diagnostic; the operating system controls the process stack limit and termination. Linux x86-64 tests check that recursion fails under a 256 KiB manually imposed stack and under `ANU_RUN_STACK_LIMIT_BYTES=65536`; they do not require a particular signal or OS diagnostic. Memory-limit tests check compilation under a 256 MiB address-space limit, rejection of a zero limit, and failure under a 1-byte compiler limit; another test checks a small rational program under 16 MiB and denied rational-heap growth under a 1-byte runtime limit.
+Type checking is partial. Detected type mismatches report the expected and actual type names with a source line and byte column; the compiler does not yet diagnose every type or borrow error specifically. For struct literals, it checks each field's type and visibility and detects missing or duplicate fields. Anu does not detect stack exhaustion or define its diagnostic; the operating system controls the process stack limit and termination. Linux-specific resource-limit fixtures remain platform-specific and are not run by the required Windows test workflow. They check recursion and memory behavior under Linux `RLIMIT` settings; they do not require a particular signal or OS diagnostic.
 
 A concise list of guarantees and limits is in [GUARANTEES.md](GUARANTEES.md).
 
 ## Proofs
 
-The verification guide records Rattle contracts and their limits. Linux CI runs
-ten executable contracts with pinned Rattle: `prove` cases must build, and
-`reject` cases must produce explicit counterexamples. Historical cases without
-Bazel targets are not automated. These contracts prove properties of selected
-functions, not the Anu compiler.
+The verification guide records Rattle contracts and their limits. The Windows
+Rattle kit used by required CI is a runtime port that requires `--unproved`, so
+the Windows workflow does not run theorem checks. The formal proof corpus and
+Linux/Bazel runner remain separate research tools, not required CI checks.
+Historical cases without Bazel targets are not automated. Proven contracts cover
+selected functions, not the Anu compiler.
 
 “Proved” means the program's functions were proved. \`fn main\` is not included in the crate, so its calls are not verified. At runtime, the functions' own \`assert!\` statements still guard those calls.
 
