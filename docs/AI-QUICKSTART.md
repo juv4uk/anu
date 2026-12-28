@@ -6,11 +6,15 @@ Use this page for the first steps. The [language reference](reference/language.m
 defines behavior; `language/grammar.ebnf` defines syntax. If documentation and the
 compiler disagree, report the mismatch instead of guessing.
 
+Windows x86-64 with PowerShell is the primary local workflow; WSL is not needed for
+ordinary development. See the [Windows development guide](WINDOWS-DEVELOPMENT.md)
+for prerequisites and the full native build/test commands.
+
 ## First run
 
 From the repository root:
 
-```sh
+```powershell
 cargo run -- help
 cargo run -- check tests/core/03-control.anu
 cargo run -- run tests/core/03-control.anu
@@ -21,19 +25,19 @@ Keep Anu source files named with the `.anu` extension.
 
 For a one-off program, pass `-` as the source and pipe the program through stdin:
 
-```sh
-cargo run -- check - <<'EOF'
+```powershell
+@'
 fn main() {
     let value = 0.1 + 0.2;
     println!("{}", value);
 }
-EOF
-cargo run -- run - <<'EOF'
+'@ | cargo run -- check -
+@'
 fn main() {
     let value = 0.1 + 0.2;
     println!("{}", value);
 }
-EOF
+'@ | cargo run -- run -
 ```
 
 The first command prints `ok`; the second prints `3/10`. `run -` consumes stdin as

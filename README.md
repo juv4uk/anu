@@ -74,9 +74,9 @@ beyond 768 bits until the process cannot obtain more memory. One thing has one
 way to be written, nothing happens silently, and the language describes itself
 with `cargo run -- help`.
 
-Run the CLI from the repository root:
+On Windows, run the CLI from the repository root in PowerShell:
 
-```sh
+```powershell
 cargo run -- help
 cargo run -- check path/to/program.anu
 cargo run -- build path/to/program.anu output
@@ -84,14 +84,19 @@ cargo run -- run path/to/program.anu
 ```
 
 Command routing is implemented in Anu in `language/cli.anu`; the Rust host in
-`src/main.rs` provides filesystem and process operations. Native Linux x86-64
-builds use the self-hosted Anu compiler and emit ELF. Windows x86-64 builds use
-the Rust-hosted Anu compiler backend and emit native PE32+ executables; the
-generated Windows programs support console input/output, exact rationals,
-`system::argument_count`, and `system::argument_byte`. Windows arguments are
-converted from UTF-16 to UTF-8 before `argument_byte` returns a byte.
-The CLI no longer depends on a Bash wrapper. The standalone seeded self-hosting
-check remains a Linux-only development script.
+`src/main.rs` provides filesystem and process operations. Windows x86-64 is the
+primary local development and user platform. Its Rust-hosted Anu compiler backend
+emits native PE32+ executables, and `anu run` executes them directly without WSL.
+Generated Windows programs support console input/output, exact rationals,
+`system::argument_count`, and `system::argument_byte`; Windows arguments are
+converted from UTF-16 to UTF-8 before `argument_byte` returns a byte. The CLI does
+not depend on a Bash wrapper. See the [Windows development guide](docs/WINDOWS-DEVELOPMENT.md).
+
+Linux x86-64 remains a supported compatibility and research platform. Its Cargo
+build embeds generation 6 after checking the seed and six self-hosted generations;
+the Linux CI job also runs pinned Rattle proofs/comparisons and the compiler
+benchmark. The standalone seeded self-hosting check remains Linux-only. These
+specialized checks are not part of the ordinary native Windows development loop.
 
 ## Cargo CLI and verification package
 

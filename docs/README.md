@@ -3,6 +3,7 @@
 [Ukrainian version](README.uk.md)
 
 - [CORE.md](CORE.md) is the canonical English guide to the language core and compiler implementation; its complete Ukrainian counterpart is [CORE.uk.md](CORE.uk.md).
+- [WINDOWS-DEVELOPMENT.md](WINDOWS-DEVELOPMENT.md) is the primary native Windows development guide, with [its Ukrainian counterpart](WINDOWS-DEVELOPMENT.uk.md).
 - [reference/](reference/) contains the paired English and Ukrainian language reference.
 - [GUARANTEES.md](GUARANTEES.md) explains the trust boundary.
 - [COMPARISON.md](COMPARISON.md) compares Anu and Rattle.

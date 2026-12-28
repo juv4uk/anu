@@ -9,6 +9,11 @@
 its own source into a Linux x86-64 executable, and that executable compiled the
 same source into the same file, byte for byte.*
 
+Цей запис описує seeded self-hosting шлях для Linux x86-64. Windows x86-64 —
+основна локальна платформа розробки й використовує нативний PE backend; цей
+Linux-bootstrap є окремою перевіркою сумісності та досліджень, а не вимогою для
+звичайної збірки чи тестування Windows. Див. [посібник розробки на Windows](WINDOWS-DEVELOPMENT.uk.md).
+
 Anu - мала мова за принципами Вірта. Її компілятор [../language/compiler.anu](../language/compiler.anu) написаний на
 ній самій і пише машинний код прямо: заголовок ELF і команди x86-64, без C,
 асемблера й компонувальника.

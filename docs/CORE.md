@@ -35,12 +35,12 @@ The Rust compiler reports diagnostics in English. The former Python reference to
 
 ## Supported host platforms and CLI commands
 
-The host is where the `anu` CLI runs. Native x86-64 builds emit Linux ELF on Linux and Windows PE on Windows.
+Windows x86-64 is the primary local development and user platform. Run the normal CLI, build, and test workflow natively from PowerShell; WSL is not required. Linux x86-64 remains a supported compatibility and research platform for the seeded self-hosting chain and Rattle checks. Native x86-64 builds emit Windows PE on Windows and Linux ELF on Linux. See the [Windows development guide](WINDOWS-DEVELOPMENT.md).
 
 | Host | `check` | `build` | `run` | Backend and prerequisites |
 |---|---|---|---|---|
-| Native Linux x86-64 | Covered by Linux CI tests. | Covered by Linux CI; emits a Linux x86-64 ELF. | Covered by Linux integration tests; executes the ELF natively. | Rust and Cargo are required for the standard CLI. The native build uses the checked-in Linux seed, builds self-hosted generations 1–6, and embeds generation 6. |
 | Windows x86-64 | Covered by Windows CI tests. | Covered by Windows CI; emits a native x86-64 PE executable. | Covered by Windows integration tests; executes the PE natively. | Rust and Cargo are required. Windows uses the Rust-hosted compiler backend, which emits PE32+ and supports console I/O, exact rational arithmetic, `system::argument_count`, and `system::argument_byte`; Windows arguments are converted from UTF-16 to UTF-8 bytes. |
+| Native Linux x86-64 | Covered by Linux CI tests. | Covered by Linux CI; emits a Linux x86-64 ELF. | Covered by Linux integration tests; executes the ELF natively. | Rust and Cargo are required for the standard CLI. The native build uses the checked-in Linux seed, builds self-hosted generations 1–6, and embeds generation 6. This is a Linux-specific compatibility and research path, not a prerequisite for ordinary Windows work. |
 
 The CI matrix covers Linux x86-64 and Windows; other host platforms, architectures, and cross-target outputs are not claimed as supported. See the [CI workflow](../.github/workflows/rattle-core.yml) and the [production-readiness roadmap (#772)](https://github.com/juv4uk/anu/issues/772).
 

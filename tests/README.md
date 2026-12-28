@@ -4,6 +4,11 @@
 
 This directory holds Anu's language test material.
 
+Windows x86-64 is the primary local development platform. Run the ordinary test suite
+from PowerShell with `cargo test --locked`; this exercises native PE generation and
+execution without WSL. Linux-only self-hosting and Rattle checks remain in Linux CI;
+see the [Windows development guide](../docs/WINDOWS-DEVELOPMENT.md).
+
 The CLI accepts `-` instead of a source path for `check`, `build`, and `run`, reading
 the source from stdin. `run -` consumes stdin as source, so the generated program sees
 end-of-file on stdin. Integration tests cover `check -` and `build -` on all hosts and
@@ -15,7 +20,7 @@ end-of-file on stdin. Integration tests cover `check -` and `build -` on all hos
 - `core/` contains the supported-core examples, error cases, deliberately forbidden-language fixtures, and `09-checker.anu`, an Anu-written checker for the documented core grammar.
 - The shared comparison test prints one PASS line per fixture/reference compiler, with both exit codes, observed stdout, and stderr length. Run `cargo test -- --nocapture` to see these reports and the capability matrix; CI uses this option too.
 - `cargo test` checks every top-level `core/*.anu` and `core/errors/*.anu` fixture against explicit acceptance expectations in `anu.rs`, including known limits of partial type checking. Every fixture in `core/forbidden/` must be rejected with a source-line diagnostic. Update the expectations when adding a fixture or expanding compiler support; this matrix records current compiler behavior, not a proof of all language behavior.
-- Print the fixture-by-fixture compiler capability matrix with `cargo test --test anu capability_matrix -- --nocapture --test-threads=1`. It lists accepted and rejected examples and per-group totals for the supported core, partial type checker, and forbidden language forms. The report names the Anu self-hosted compiler on Linux x86-64 and the Rust fallback on other targets.
+- Print the fixture-by-fixture compiler capability matrix with `cargo test --test anu capability_matrix -- --nocapture --test-threads=1`. It lists accepted and rejected examples and per-group totals for the supported core, partial type checker, and forbidden language forms. The report distinguishes the Windows PE backend from the Linux x86-64 self-hosted compiler; other host platforms are not claimed as supported.
 - `rattle/` contains source programs compiled by every Anu generation, `rustc`, and Rattle, including recursion, short-circuit boolean operators with observable right-side effects, nested loops and arrays, arrays of structs, signed division/remainder, and literal power-of-two division, remainder, and multiplication across 8-, 16-, 32-, and 64-bit values. The generated arithmetic program adds fixed-seed unsigned addition, subtraction, multiplication, division, and remainder cases and computes their expected output in Anu. The Rattle test adds its required Rust dialect declaration to the same source text. This catches code-generation regressions against two independent compilers as well as differences between self-hosted generations.
 - `benches/compiler_comparison.rs` is a standalone Linux x86-64 benchmark, not part of `cargo test`. It measures compile latency, executable process runtime, and output size for shared workloads; see [compiler benchmarks](../docs/COMPILER-BENCHMARKS.md).
 - `semantics/` contains executable cases for the language behavior documented in the [language reference](../docs/reference/language.md).

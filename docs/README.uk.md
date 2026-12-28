@@ -3,6 +3,7 @@
 [English version](README.md)
 
 - [CORE.md](CORE.md) — основний англійський посібник із ядра мови та реалізації компілятора; повний український відповідник — [CORE.uk.md](CORE.uk.md).
+- [WINDOWS-DEVELOPMENT.md](WINDOWS-DEVELOPMENT.md) — основний посібник нативної розробки на Windows; [український відповідник](WINDOWS-DEVELOPMENT.uk.md).
 - [reference/](reference/) — парний англійський та український опис мови.
 - [GUARANTEES.md](GUARANTEES.md) — межі гарантій і довіри.
 - [COMPARISON.md](COMPARISON.md) — порівняння Anu та Rattle.

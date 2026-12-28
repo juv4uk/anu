@@ -22,14 +22,15 @@ The language is defined by its specification and grammar, not by accidental beha
 Read these files in this order:
 
 1. [README.md](README.md) — project purpose and current overview.
-2. [docs/CORE.md](docs/CORE.md) — current language core and implementation limits.
-3. [docs/reference/language.md](docs/reference/language.md) — English language report.
-4. [language/grammar.ebnf](language/grammar.ebnf) — current grammar.
-5. [language/compiler.anu](language/compiler.anu) — compiler written in Anu.
-6. [src/main.rs](src/main.rs) — the standard Rust binary entry point.
-7. [build.rs](build.rs) — the standard Cargo build script.
-8. [tests/anu.rs](tests/anu.rs) — the standard Rust integration-test target.
-9. [docs/LANGUAGE-POLICY.md](docs/LANGUAGE-POLICY.md) — repository-wide language rules.
+2. [docs/WINDOWS-DEVELOPMENT.md](docs/WINDOWS-DEVELOPMENT.md) — primary native Windows development workflow.
+3. [docs/CORE.md](docs/CORE.md) — current language core and implementation limits.
+4. [docs/reference/language.md](docs/reference/language.md) — English language report.
+5. [language/grammar.ebnf](language/grammar.ebnf) — current grammar.
+6. [language/compiler.anu](language/compiler.anu) — compiler written in Anu.
+7. [src/main.rs](src/main.rs) — the standard Rust binary entry point.
+8. [build.rs](build.rs) — the standard Cargo build script.
+9. [tests/anu.rs](tests/anu.rs) — the standard Rust integration-test target.
+10. [docs/LANGUAGE-POLICY.md](docs/LANGUAGE-POLICY.md) — repository-wide language rules.
 
 The Ukrainian versions are separate files. Open the corresponding `.uk.md` file when a human-language explanation is needed.
 
@@ -45,17 +46,17 @@ The Ukrainian versions are separate files. Open the corresponding `.uk.md` file 
 
 ## Build and test
 
-Run checks relevant to the changed code. Common commands from the repository root:
+Windows x86-64 with PowerShell is the primary local development platform. Run the normal checks from the repository root:
 
-```sh
+```powershell
 cargo run -- help
 cargo run -- check path/to/program.anu
 cargo run -- path/to/program.anu
-cargo build --release
-cargo test
+cargo build --release --locked
+cargo test --locked
 ```
 
-The public test entry point is `cargo test`; `tests/anu.rs` exercises the Rust CLI and self-hosted compiler without Python. The package uses Cargo's default target paths: `src/main.rs`, root `build.rs`, and `tests/anu.rs`. The standard CLI injects `lib/fraction.anu` for exact default rational arithmetic; magnitudes grow dynamically and are limited by available process memory, not a fixed bit width. Explicit integer types retain fixed-width behavior.
+The public test entry point is `cargo test --locked`; `tests/anu.rs` exercises the native Windows PE backend on Windows. The package uses Cargo's default target paths: `src/main.rs`, root `build.rs`, and `tests/anu.rs`. The standard CLI injects `lib/fraction.anu` for exact default rational arithmetic; magnitudes grow dynamically and are limited by available process memory, not a fixed bit width. Explicit integer types retain fixed-width behavior. Linux-only seeded self-hosting, Rattle proofs/comparisons, and compiler benchmarks run separately in Linux CI; they are not prerequisites for ordinary Windows development. See [docs/WINDOWS-DEVELOPMENT.md](docs/WINDOWS-DEVELOPMENT.md).
 
 Never report a test as passed unless it was actually run and its result was observed. State clearly when a required tool or environment is unavailable.
 

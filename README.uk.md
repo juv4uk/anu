@@ -13,13 +13,13 @@ Rust. Явні цілочислові типи зберігають переві
 > пише машинний код x86-64 без C, асемблера й компонувальника; друге покоління
 > збіглося з першим байт у байт. [Як це було і як перевірити](docs/SELF-HOSTING.uk.md).
 
-```sh
+```powershell
 cargo run -- help
-cargo run -- check tests/core/01-variables.anu
-cargo run -- run tests/core/01-variables.anu
+ cargo run -- check tests\core\01-variables.anu
+ cargo run -- run tests\core\01-variables.anu
 ```
 
-CLI запускається через Cargo. На Linux x86-64 програми компілює self-hosted компілятор у ELF; Windows x86-64 використовує Rust-hosted backend і створює нативні PE32+ програми. Windows-програми підтримують консольний ввід/вивід, точні дроби, `system::argument_count` і `system::argument_byte`. Перед поверненням байта `argument_byte` перетворює аргумент із UTF-16 на UTF-8.
+Windows x86-64 — основна локальна платформа розробки й запуску. CLI запускається через Cargo, а `anu run` нативно виконує створену PE32+ програму, без WSL. Rust-hosted backend підтримує консольний ввід/вивід, точні дроби, `system::argument_count` і `system::argument_byte`; перед поверненням байта Windows перетворює аргумент із UTF-16 на UTF-8. Див. [посібник розробки на Windows](docs/WINDOWS-DEVELOPMENT.uk.md).
 
 **Для ШІ-агентів:** почни з [короткого посібника](docs/AI-QUICKSTART.uk.md), а
 деталі перевіряй в [описі мови](docs/reference/language.uk.md).
@@ -53,10 +53,11 @@ CLI запускається через Cargo. На Linux x86-64 програм�
 
 CLI запускається з кореня репозиторію через Cargo. Маршрутизація команд реалізована
 мовою Anu в `language/cli.anu`; Rust host у `src/main.rs` надає файлові операції та
-запуск процесів. Нативна збірка Linux x86-64 використовує self-hosted компілятор;
-Windows x86-64 Rust-hosted backend створює PE32+. CLI більше не залежить від
-Bash-обгортки. Окремий seeded self-hosting bootstrap є Linux-only допоміжним
-Bash-скриптом.
+запуск процесів. Основна локальна платформа — Windows x86-64: нативна Cargo-збірка
+створює PE32+, а `anu run` запускає PE без WSL. Див. [посібник розробки на Windows](docs/WINDOWS-DEVELOPMENT.uk.md).
+Linux x86-64 лишається окремою платформою сумісності й досліджень: там збірка
+виконує self-hosting ланцюг, а Linux CI — перевірки з Rattle. CLI не залежить від
+Bash-обгортки; лише standalone seed-bootstrap залишається Linux-only Bash-скриптом.
 
 ## Cargo CLI та набір перевірок
 

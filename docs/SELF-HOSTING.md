@@ -4,6 +4,11 @@
 
 On 25 December 2026, the Anu compiler, written in Anu, compiled its own source into a Linux x86-64 executable. That executable compiled the same source again and produced the same output byte for byte.
 
+This record describes the Linux x86-64 seeded self-hosting path. Windows x86-64 is
+the primary local development platform and uses the native PE backend; this Linux
+bootstrap chain is a separate compatibility and research check, not a prerequisite
+for ordinary Windows builds or tests. See the [Windows development guide](WINDOWS-DEVELOPMENT.md).
+
 ## Reproduction sequence
 
 1. `rustc` compiled `language/compiler.anu` as the bootstrap generation.

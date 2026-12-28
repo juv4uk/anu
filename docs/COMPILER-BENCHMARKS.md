@@ -4,6 +4,10 @@
 
 The compiler comparison benchmark measures the Anu CLI, the Anu seed and self-hosted generations, `rustc`, and Rattle on the same small programs. It is a local investigation tool, not a correctness proof or a CI performance gate. Timing results are noisy and are useful only when runs use the same host, toolchain revisions, and conditions.
 
+Windows x86-64 with PowerShell is the primary local development platform. This
+benchmark is a separate Linux x86-64 research check and is not required for normal
+Windows builds or tests; see the [Windows development guide](WINDOWS-DEVELOPMENT.md).
+
 ## Run
 
 Run on Linux x86-64. The helper downloads the compiler from the pinned `anu-rattle` release and extracts its library from `rattle-source`:

@@ -1,0 +1,61 @@
+# Розробка Anu на Windows
+
+[English version](WINDOWS-DEVELOPMENT.md)
+
+Windows x86-64 — основна локальна платформа розробки й запуску Anu. Використовуй PowerShell і нативний Cargo CLI; звичайний цикл збірки, тестування та запуску програм не потребує WSL, Linux чи Bash.
+
+## Потрібні інструменти
+
+- Windows x86-64.
+- Git for Windows.
+- Rustup і Cargo. `rust-toolchain.toml` у репозиторії вибирає потрібний проєкту toolchain під час запуску команди з кореня репозиторію.
+- Visual Studio Build Tools або Visual Studio з робочим навантаженням розробки C++ і Windows SDK — для MSVC linker та бібліотек Windows.
+- PowerShell.
+
+## Зібрати й запустити
+
+У PowerShell із кореня репозиторію:
+
+```powershell
+rustc --version
+cargo --version
+cargo build --release --locked
+cargo run -- help
+cargo run -- check tests\core\03-control.anu
+cargo run -- run tests\core\03-control.anu
+```
+
+Приклад виведе `120 5`. Щоб створити й запустити нативний виконуваний файл Windows:
+
+```powershell
+cargo run -- build tests\core\03-control.anu target\windows-smoke.exe
+& .\target\windows-smoke.exe
+```
+
+Windows backend створює PE32+, а `anu run` запускає цей файл безпосередньо. Він не передає Windows-програми до WSL. Rust host і Cargo залишаються частиною toolchain Windows; у цій збірці вихідний код компілятора Anu вибирає Windows-ціль генерації коду.
+
+## Перевірити зміни
+
+Звичайні команди перевірки на Windows:
+
+```powershell
+cargo fmt --all -- --check
+cargo clippy --locked --test anu --test rattle_comparison -- -D warnings
+cargo test --locked -- --nocapture
+```
+
+Тести Windows перевіряють заголовок і нативне виконання PE, точну раціональну арифметику, консольний ввід/вивід Windows і доступ до аргументів командного рядка. Спільне порівняння з `rustc` також запускається на Windows там, де його підтримує test target.
+
+## Дослідницькі перевірки лише для Linux
+
+Linux залишається підтримуваною платформою сумісності та досліджень, але для звичайної розробки Anu на Windows він не потрібен. Такі процеси поки залежать від Linux x86-64 і запускаються у Linux CI:
+
+- ELF seed у репозиторії та ланцюжок відтворюваної самозбірки/збірки із шести поколінь.
+- Порівняння з pinned Rattle, контракти доказів Rattle та повний порівняльний бенчмарк компіляторів.
+- Окрема перебудова seed скриптом `scripts/bootstrap-self-hosted.sh` і регресії Linux-лімітів ресурсів.
+
+Працюй із Linux host або WSL лише для цих перевірок. Їхні результати не замінюють нативну збірку й тести Windows; успіх тестів Windows не означає, що Linux-only перевірки були виконані. Точні межі описані в [тестах](../tests/README.uk.md), [самозбірці](SELF-HOSTING.uk.md) і [бенчмарках](COMPILER-BENCHMARKS.uk.md).
+
+## Межі платформи
+
+Основна ціль цього посібника — Windows x86-64 із PE. Підтримка інших архітектур Windows, кросзбірки та всіх API модуля `system` не заявляється. `anu run` виконує нативний код із правами поточного користувача й не є ізольованим середовищем.

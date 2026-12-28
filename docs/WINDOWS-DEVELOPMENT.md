@@ -1,0 +1,61 @@
+# Windows development
+
+[Ukrainian version](WINDOWS-DEVELOPMENT.uk.md)
+
+Windows x86-64 is Anu's primary local development and user platform. Use PowerShell and the native Cargo CLI; the normal build, test, and program-run loop does not need WSL, Linux, or Bash.
+
+## Requirements
+
+- Windows x86-64.
+- Git for Windows.
+- Rustup and Cargo. The repository's `rust-toolchain.toml` selects the project toolchain when a command runs from the repository.
+- Visual Studio Build Tools or Visual Studio with the C++ desktop workload and Windows SDK, for the MSVC linker and Windows libraries.
+- PowerShell.
+
+## Build and run
+
+From the repository root in PowerShell:
+
+```powershell
+rustc --version
+cargo --version
+cargo build --release --locked
+cargo run -- help
+cargo run -- check tests\core\03-control.anu
+cargo run -- run tests\core\03-control.anu
+```
+
+The example prints `120 5`. To emit and run a native Windows executable:
+
+```powershell
+cargo run -- build tests\core\03-control.anu target\windows-smoke.exe
+& .\target\windows-smoke.exe
+```
+
+The Windows backend emits PE32+ and `anu run` launches that executable directly. It does not route Windows programs through WSL. The Rust host and Cargo remain part of the Windows toolchain; the Anu compiler source selects its Windows code-generation target in this build.
+
+## Validate changes
+
+The regular Windows validation commands are:
+
+```powershell
+cargo fmt --all -- --check
+cargo clippy --locked --test anu --test rattle_comparison -- -D warnings
+cargo test --locked -- --nocapture
+```
+
+Windows tests cover the native PE header and execution, exact rational arithmetic, Windows console I/O, and command-line argument access. The shared `rustc` comparison also runs on Windows where supported by the test target.
+
+## Linux-only research checks
+
+Linux remains a supported compatibility and research platform, but it is not required for ordinary Windows development. The following workflows are still Linux x86-64-specific and run in Linux CI:
+
+- The checked-in ELF seed and six-generation self-hosting/build reproducibility chain.
+- Pinned Rattle comparison, Rattle proof contracts, and the full compiler comparison benchmark.
+- The standalone `scripts/bootstrap-self-hosted.sh` seed rebuild and Linux resource-limit regressions.
+
+Use a Linux host or WSL only when working on those checks. Their results do not replace the native Windows build and tests, and Windows test success does not claim that Linux-only checks were run. See [tests](../tests/README.md), [self-hosting](SELF-HOSTING.md), and [compiler benchmarks](COMPILER-BENCHMARKS.md) for exact boundaries.
+
+## Platform boundary
+
+Windows x86-64 PE is the primary target documented here. Other Windows architectures, cross-compilation, and support for every `system` API are not claimed. `anu run` executes native code with the current user's permissions; it is not a sandbox.
