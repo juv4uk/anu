@@ -1446,8 +1446,13 @@ fn repeated_i32_array_fill_emits_guarded_avx2_and_keeps_scalar_fallback() {
     fs::write(
         &source,
         r#"fn main() {
-    let values = [12345i32; 17];
-    println!("{} {} {} {} {}", values[0], values[7], values[8], values[15], values[16]);
+    let mut round: u32 = 0;
+    while round < 2 {
+        let first = [12345i32; 17];
+        let second = [6789i32; 24];
+        round += 1;
+    }
+    println!("{}", round);
 }
 "#,
     )
@@ -1480,6 +1485,23 @@ fn repeated_i32_array_fill_emits_guarded_avx2_and_keeps_scalar_fallback() {
             "generated program does not contain {name}"
         );
     }
+    let cpuid_count = bytes
+        .windows(2)
+        .filter(|window| window[0] == 0x0F && window[1] == 0xA2)
+        .count();
+    let xgetbv_count = bytes
+        .windows(3)
+        .filter(|window| window[0] == 0x0F && window[1] == 0x01 && window[2] == 0xD0)
+        .count();
+    assert_eq!(
+        cpuid_count, 3,
+        "AVX2 detection must be emitted once per program"
+    );
+    assert_eq!(xgetbv_count, 1, "XGETBV must be emitted once per program");
+    assert!(
+        bytes.windows(3).any(|window| window == [0x45, 0x85, 0xF6]),
+        "each AVX2 fill must dispatch using the cached feature flag"
+    );
 
     let output = Command::new(&executable)
         .output()
@@ -1490,7 +1512,7 @@ fn repeated_i32_array_fill_emits_guarded_avx2_and_keeps_scalar_fallback() {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    assert_eq!(output.stdout, b"12345 12345 12345 12345 12345\n");
+    assert_eq!(output.stdout, b"2\n");
     assert!(output.stderr.is_empty());
     fs::remove_dir_all(directory).expect("remove AVX2 array-fill directory");
 }

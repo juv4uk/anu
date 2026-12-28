@@ -169,6 +169,8 @@ struct C {
     assert_stop: usize,
     return_stop: usize,
     over_stop: usize,
+    avx2_init_slot: usize,
+    avx2_fill_used: bool,
 }
 
 const MESSAGES: [u8; 194] = *b"panicked: add overflow\npanicked: sub overflow\npanicked: mul overflow\npanicked: divide by zero\npanicked: index out of bounds\npanicked: assertion failed\npanicked: no return\npanicked: div overflow\n";
@@ -1558,44 +1560,62 @@ fn place(c: &mut C, k: usize) {
     }
 }
 
+// Set reserved r14d once before main; it remains unchanged by generated functions.
+fn detect_avx2(c: &mut C) {
+    put3(c, b'\x45', b'\x31', b'\xF6'); // xor r14d, r14d
+    set_eax(c, 0);
+    put2(c, b'\x31', b'\xC9');
+    put2(c, b'\x0F', b'\xA2');
+    put3(c, b'\x83', b'\xF8', b'\x07');
+    put2(c, b'\x0F', b'\x82');
+    let no_leaf7 = hole(c);
+
+    set_eax(c, 1);
+    put2(c, b'\x31', b'\xC9');
+    put2(c, b'\x0F', b'\xA2');
+    put2(c, b'\xF7', b'\xC1');
+    put_number(c, 134217728, 4);
+    put2(c, b'\x0F', b'\x84');
+    let no_osxsave = hole(c);
+    put2(c, b'\xF7', b'\xC1');
+    put_number(c, 268435456, 4);
+    put2(c, b'\x0F', b'\x84');
+    let no_avx = hole(c);
+
+    put2(c, b'\x31', b'\xC9');
+    put3(c, b'\x0F', b'\x01', b'\xD0');
+    put3(c, b'\x83', b'\xE0', b'\x07');
+    put3(c, b'\x83', b'\xF8', b'\x07');
+    put2(c, b'\x0F', b'\x85');
+    let no_ymm_state = hole(c);
+
+    set_eax(c, 7);
+    put2(c, b'\x31', b'\xC9');
+    put2(c, b'\x0F', b'\xA2');
+    put2(c, b'\xF7', b'\xC3');
+    put_number(c, 32, 4);
+    put2(c, b'\x0F', b'\x84');
+    let no_avx2 = hole(c);
+
+    put2(c, b'\x41', b'\xBE'); // mov r14d, 1
+    put_number(c, 1, 4);
+    let done = c.length;
+    put(c, b'\xC3'); // ret
+    patch(c, no_leaf7, done);
+    patch(c, no_osxsave, done);
+    patch(c, no_avx, done);
+    patch(c, no_ymm_state, done);
+    patch(c, no_avx2, done);
+}
+
 // Copy the stack value (nothing else is below it) to each of length elements at the address on top.
 fn fill(c: &mut C, kind: u32, length: u32) {
     if kind == I32 && length >= 8 {
-        // Require CPUID leaf 7, OSXSAVE, AVX, XCR0 XMM/YMM state, and AVX2.
-        set_eax(c, 0);
-        put2(c, b'\x31', b'\xC9');
-        put2(c, b'\x0F', b'\xA2');
-        put3(c, b'\x83', b'\xF8', b'\x07');
-        put2(c, b'\x0F', b'\x82');
-        let scalar0 = hole(c);
-
-        set_eax(c, 1);
-        put2(c, b'\x31', b'\xC9');
-        put2(c, b'\x0F', b'\xA2');
-        put2(c, b'\xF7', b'\xC1');
-        put_number(c, 134217728, 4);
+        c.avx2_fill_used = true;
+        // The process-startup check sets reserved r14d; this branch is the per-fill dispatch.
+        put3(c, b'\x45', b'\x85', b'\xF6'); // test r14d, r14d
         put2(c, b'\x0F', b'\x84');
-        let scalar1 = hole(c);
-        put2(c, b'\xF7', b'\xC1');
-        put_number(c, 268435456, 4);
-        put2(c, b'\x0F', b'\x84');
-        let scalar2 = hole(c);
-
-        put2(c, b'\x31', b'\xC9');
-        put3(c, b'\x0F', b'\x01', b'\xD0');
-        put3(c, b'\x83', b'\xE0', b'\x07');
-        put3(c, b'\x83', b'\xF8', b'\x07');
-        put2(c, b'\x0F', b'\x85');
-        let scalar3 = hole(c);
-
-        set_eax(c, 7);
-        put2(c, b'\x31', b'\xC9');
-        put2(c, b'\x0F', b'\xA2');
-        put2(c, b'\xF7', b'\xC3');
-        put_number(c, 32, 4);
-        put2(c, b'\x0F', b'\x84');
-        let scalar4 = hole(c);
-
+        let scalar = hole(c);
         put2(c, b'\x5F', b'\x58');
         put4(c, b'\xC5', b'\xF9', b'\x6E', b'\xC0');
         put2(c, b'\xC4', b'\xE2');
@@ -1623,11 +1643,7 @@ fn fill(c: &mut C, kind: u32, length: u32) {
         let done = hole(c);
 
         let scalar_at = c.length;
-        patch(c, scalar0, scalar_at);
-        patch(c, scalar1, scalar_at);
-        patch(c, scalar2, scalar_at);
-        patch(c, scalar3, scalar_at);
-        patch(c, scalar4, scalar_at);
+        patch(c, scalar, scalar_at);
         put2(c, b'\x5F', b'\x58');
         put(c, b'\xB9');
         put_number(c, length, 4);
@@ -4237,6 +4253,10 @@ fn program(c: &mut C) {
     elf_header(c);
     // Keep the process stack pointer for system::argument_count and system::argument_byte.
     put3(c, b'\x49', b'\x89', b'\xE7'); // mov r15, rsp
+    // Reserve a call slot; the AVX2 detector is installed here only if needed.
+    c.avx2_init_slot = c.length;
+    put4(c, b'\x0F', b'\x1F', b'\x44', b'\x00');
+    put(c, b'\x00');
     // Entry point: call main and exit with code 0.
     put(c, b'\xE8');
     let start = hole(c);
@@ -4270,6 +4290,16 @@ fn program(c: &mut C) {
         }
     }
     link(c);
+    if c.avx2_fill_used {
+        let detector = c.length;
+        detect_avx2(c);
+        let end = c.length;
+        c.length = c.avx2_init_slot;
+        put(c, b'\xE8');
+        let call = hole(c);
+        c.length = end;
+        patch(c, call, detector);
+    }
     if main_at == 0 {
         c.at = 0;
         refuse(c);
@@ -4392,6 +4422,8 @@ pub fn compile_stdin() {
         assert_stop: 0,
         return_stop: 0,
         over_stop: 0,
+        avx2_init_slot: 0,
+        avx2_fill_used: false,
     };
     c.n = system::read_stdin(&mut c.t);
     tokenize(&mut c);

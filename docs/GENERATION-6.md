@@ -15,8 +15,9 @@ scalar fallback, then selects at runtime.
 
 ## Specialized operation
 
-For repeated initialization of an `i32` array with at least eight elements, the
-generated Linux x86-64 program:
+If a program contains an `i32` array initialization with at least eight
+elements, the generated Linux x86-64 program checks CPU features once at process
+startup. Each qualifying initialization then branches on the cached result:
 
 1. Checks that CPUID leaf 7 exists.
 2. Checks the CPUID leaf 1 `OSXSAVE` and `AVX` bits before executing `XGETBV`.
@@ -27,10 +28,11 @@ generated Linux x86-64 program:
 6. Executes `VZEROUPPER` before returning to ordinary generated code.
 
 If any check fails, the program uses the existing scalar `REP STOSD` path. The
-array is initialized identically on either path. Other element types and arrays
-shorter than one YMM vector keep their existing scalar implementation. This is
-ordinary Linux user-space code: it does not access physical memory, firmware,
-GPU registers, or privileged CPU state.
+detected result is cached in reserved register `r14d`; individual fills do not
+execute CPUID or `XGETBV`. The array is initialized identically on either path.
+Other element types and arrays shorter than one YMM vector keep their existing
+scalar implementation. This is ordinary Linux user-space code: it does not
+access physical memory, firmware, GPU registers, or privileged CPU state.
 
 ## Build and verification
 
@@ -42,9 +44,10 @@ the Rust-free bootstrap runs the same fixture. Linux CI installs `qemu-user` and
 runs that executable with AVX/AVX2 disabled to verify the scalar fallback.
 
 The 8-element guard means only that one 256-bit vector can be used; it is not a
-measured performance crossover. The current implementation checks CPU features
-for each qualifying initialization. No speedup is claimed. Repeated scalar vs
-AVX2 measurements on the physical i5-6400, with per-size results and provenance,
+measured performance crossover. A WSL2 rerun after hoisting feature detection
+showed lower AVX2 medians for most tested sizes, but it does not establish a
+physical-host threshold or a portable speedup. Repeated scalar vs AVX2
+measurements on the physical i5-6400, with per-size results and provenance,
 remain part of [issue #69](https://github.com/juv4uk/anu/issues/69).
 
 This milestone does not add general vector arithmetic, GPU execution, bare-metal

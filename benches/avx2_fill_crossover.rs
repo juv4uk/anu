@@ -158,16 +158,20 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             ratio
         ));
     }
-    if let Some((length, _)) = ratios
+    let first_winning_window = ratios
         .windows(3)
-        .find(|window| window.iter().all(|(_, ratio)| *ratio > 1.0))
-        .map(|window| window[0])
-    {
-        eprintln!(
-            "observed crossover: AVX2+dispatch is faster at n={length} and the next two measured sizes"
-        );
-    } else {
-        eprintln!("observed crossover: no three consecutive measured sizes favored AVX2+dispatch");
+        .position(|window| window.iter().all(|(_, ratio)| *ratio > 1.0));
+    match first_winning_window {
+        Some(0) => eprintln!(
+            "AVX2+dispatch is faster at the smallest measured size and the next two; the crossover is below or outside the measured range"
+        ),
+        Some(index) => eprintln!(
+            "observed crossover candidate: AVX2+dispatch is faster at n={} and the next two measured sizes",
+            ratios[index].0
+        ),
+        None => eprintln!(
+            "observed crossover: no three consecutive measured sizes favored AVX2+dispatch"
+        ),
     }
     print!("{csv}");
     if let Some(path) = options.output {

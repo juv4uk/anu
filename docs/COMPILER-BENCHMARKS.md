@@ -26,22 +26,27 @@ taskset -c 0 cargo bench --locked --bench avx2_fill_crossover -- --samples 25 --
 ```
 
 The harness compiles equal-size repeated fills with generation 6: `u32` uses
-the scalar `REP STOSD` path, while `i32` uses the AVX2 path with its per-fill
-runtime feature checks. It measures lengths from 8 through 16,384 elements,
+the scalar `REP STOSD` path, while `i32` uses the AVX2 path. Programs with an
+AVX2 fill check CPU/OS features once at process startup and use the cached result
+for each fill. It measures lengths from 8 through 16,384 elements,
 alternates execution order, verifies the emitted instruction sequences and
 program output, and reports median/min/max nanoseconds per fill. Each sample
 performs at least two million element writes (or 512 fills). Timings include
-process startup and captured output; this is a generated-code end-to-end
-microbenchmark, not an isolated instruction measurement. The reported
-crossover is the first of three consecutive measured sizes where AVX2 plus
-dispatch beats the scalar control. Do not treat noisy one-off timing as a
-portable threshold or CI performance gate. WSL reports must identify the
-virtualized host and must not be described as bare-metal Linux measurements.
+process startup, the one-time feature check, and captured output; this is a
+generated-code end-to-end microbenchmark, not an isolated instruction
+measurement. A candidate crossover is the first of three consecutive measured
+sizes where AVX2 beats the scalar control. If that window starts at the smallest
+tested size, the crossover is below or outside the measured range, not a
+measured threshold. Do not treat noisy timing as a portable threshold or CI
+performance gate. WSL reports must identify the virtualized host and must not
+be described as bare-metal Linux measurements.
 
-The exploratory WSL measurement from 2026-12-28 is documented in
+The WSL measurement before startup dispatch was documented in
 [`docs/reports/AVX2-FILL-CROSSOVER-WSL-2026-12-28.md`](reports/AVX2-FILL-CROSSOVER-WSL-2026-12-28.md),
-with its raw CSV in `benches/results/`. It did not establish the physical-host
-crossover required by issue #69.
+with its raw CSV in `benches/results/`. The follow-up after the dispatch change
+is documented in
+[`docs/reports/AVX2-FILL-CROSSOVER-WSL-AFTER-DISPATCH-2026-12-28.md`](reports/AVX2-FILL-CROSSOVER-WSL-AFTER-DISPATCH-2026-12-28.md).
+Neither run establishes the physical-host crossover required by issue #69.
 
 ## Workloads and measurements
 
