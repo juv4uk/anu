@@ -628,6 +628,145 @@ fn windows_pe_program_runs_natively() {
 
 #[cfg(target_os = "windows")]
 #[test]
+fn windows_program_reads_stdin_beyond_256_kib() {
+    const INPUT_LENGTH: usize = 300_000;
+    let directory = test_directory("windows-stdin-over-256-kib");
+    let source = directory.join("stdin.anu");
+    let executable = directory.join("stdin.exe");
+    fs::write(
+        &source,
+        "fn main() { let mut buf: [u8; 524288] = [0u8; 524288]; let n = system::read_stdin(&mut buf); assert!(n == 300000usize); assert!(buf[0] == b'a'); assert!(buf[n - 1] == b'z'); println!(\"{}\", n); }\n",
+    )
+    .expect("write Windows stdin fixture");
+
+    let build = anu(&[
+        "build",
+        source.to_str().expect("UTF-8 source path"),
+        executable.to_str().expect("UTF-8 executable path"),
+    ]);
+    assert!(
+        build.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&build.stdout),
+        String::from_utf8_lossy(&build.stderr)
+    );
+
+    let mut child = Command::new(&executable)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("run PE program with piped stdin");
+    let mut input = vec![b'a'; INPUT_LENGTH];
+    input[INPUT_LENGTH - 1] = b'z';
+    let write_result = child
+        .stdin
+        .take()
+        .expect("open child stdin")
+        .write_all(&input);
+    let output = child.wait_with_output().expect("wait for PE program");
+    assert!(
+        write_result.is_ok(),
+        "stdin write failed: {write_result:?}; child status: {:?}; stderr: {}",
+        output.status.code(),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        output.status.success(),
+        "status: {:?}\nstdout: {}\nstderr: {}",
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.stdout, b"300000\n");
+    assert!(output.stderr.is_empty());
+    fs::remove_dir_all(directory).expect("remove Windows stdin test directory");
+}
+
+#[cfg(target_os = "windows")]
+#[test]
+fn windows_program_enforces_stdin_limit() {
+    const INPUT_LIMIT: usize = 524_288;
+    let directory = test_directory("windows-stdin-limit");
+    let source = directory.join("stdin.anu");
+    let executable = directory.join("stdin.exe");
+    fs::write(
+        &source,
+        "fn main() { let mut buf: [u8; 524288] = [0u8; 524288]; let n = system::read_stdin(&mut buf); println!(\"{}\", n); }\n",
+    )
+    .expect("write Windows stdin-limit fixture");
+
+    let build = anu(&[
+        "build",
+        source.to_str().expect("UTF-8 source path"),
+        executable.to_str().expect("UTF-8 executable path"),
+    ]);
+    assert!(
+        build.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&build.stdout),
+        String::from_utf8_lossy(&build.stderr)
+    );
+
+    let mut exact_child = Command::new(&executable)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("run PE program at stdin limit");
+    let mut exact_input = vec![b'a'; INPUT_LIMIT];
+    exact_input[INPUT_LIMIT - 1] = b'z';
+    let exact_write = exact_child
+        .stdin
+        .take()
+        .expect("open exact-limit child stdin")
+        .write_all(&exact_input);
+    let exact_output = exact_child
+        .wait_with_output()
+        .expect("wait for exact-limit PE program");
+    assert!(
+        exact_write.is_ok(),
+        "exact-limit stdin write failed: {exact_write:?}"
+    );
+    assert!(
+        exact_output.status.success(),
+        "status: {:?}\nstdout: {}\nstderr: {}",
+        exact_output.status.code(),
+        String::from_utf8_lossy(&exact_output.stdout),
+        String::from_utf8_lossy(&exact_output.stderr)
+    );
+    assert_eq!(exact_output.stdout, b"524288\n");
+    assert!(exact_output.stderr.is_empty());
+
+    let mut oversized_child = Command::new(&executable)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("run PE program beyond stdin limit");
+    let oversized_input = vec![b'x'; INPUT_LIMIT + 1];
+    let oversized_write = oversized_child
+        .stdin
+        .take()
+        .expect("open oversized child stdin")
+        .write_all(&oversized_input);
+    let oversized_output = oversized_child
+        .wait_with_output()
+        .expect("wait for oversized PE program");
+    assert!(
+        oversized_write.is_ok(),
+        "oversized stdin write failed: {oversized_write:?}; child status: {:?}; stderr: {}",
+        oversized_output.status.code(),
+        String::from_utf8_lossy(&oversized_output.stderr)
+    );
+    assert!(!oversized_output.status.success());
+    assert!(oversized_output.stdout.is_empty());
+    assert!(!oversized_output.stderr.is_empty());
+    fs::remove_dir_all(directory).expect("remove Windows stdin-limit test directory");
+}
+
+#[cfg(target_os = "windows")]
+#[test]
 fn windows_program_reads_process_argument_count() {
     let directory = test_directory("windows-process-argument-count");
     let source = directory.join("arguments.anu");

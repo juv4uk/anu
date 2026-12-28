@@ -51,8 +51,10 @@ const LOAD: u32 = 4194304;
 const PE_LOAD: u32 = 4197888;
 const PE_TEXT_OFFSET: usize = 512;
 const PE_TEXT_RVA: u32 = 4096;
-const PE_KERNEL_API_COUNT: usize = 10;
-const PE_API_COUNT: usize = 11;
+const PE_STACK_PAGE_SIZE: u32 = 4096;
+const PE_STACK_PROLOGUE_SIZE: u32 = 48;
+const PE_KERNEL_API_COUNT: usize = 11;
+const PE_API_COUNT: usize = 12;
 const API_GET_STD_HANDLE: usize = 0;
 const API_WRITE_FILE: usize = 1;
 const API_READ_FILE: usize = 2;
@@ -63,7 +65,8 @@ const API_LOCAL_FREE: usize = 6;
 const API_GET_COMMAND_LINE_W: usize = 7;
 const API_LOCAL_ALLOC: usize = 8;
 const API_WIDE_CHAR_TO_MULTI_BYTE: usize = 9;
-const API_COMMAND_LINE_TO_ARGV_W: usize = 10;
+const API_GET_LAST_ERROR: usize = 10;
+const API_COMMAND_LINE_TO_ARGV_W: usize = 11;
 const TARGET_PE: u32 = 0;
 
 struct C {
@@ -727,6 +730,34 @@ fn jump_if(c: &mut C, condition: u8, target: usize) {
     jump_to(c, target);
 }
 
+fn emit_pe_stack_frame(c: &mut C, size: u32) {
+    if size < PE_STACK_PAGE_SIZE {
+        put3(c, b'\x48', b'\x81', b'\xEC'); // sub rsp, size
+        put_number(c, size, 4);
+        return;
+    }
+
+    put(c, b'\xB8'); // mov eax, size
+    put_number(c, size, 4);
+    let loop_start = c.length;
+    put(c, b'\x3D'); // cmp eax, page size
+    put_number(c, PE_STACK_PAGE_SIZE, 4);
+    put2(c, b'\x0F', b'\x82'); // jb: allocate the remaining bytes
+    let remaining = hole(c);
+    put3(c, b'\x48', b'\x81', b'\xEC'); // sub rsp, page size
+    put_number(c, PE_STACK_PAGE_SIZE, 4);
+    put4(c, b'\x44', b'\x8A', b'\x14', b'\x24'); // read the new stack page into volatile r10b
+    put(c, b'\x2D'); // sub eax, page size
+    put_number(c, PE_STACK_PAGE_SIZE, 4);
+    put(c, b'\xE9');
+    let repeat = hole(c);
+    let tail = c.length;
+    patch(c, remaining, tail);
+    patch(c, repeat, loop_start);
+    put3(c, b'\x48', b'\x29', b'\xC4'); // sub rsp, rax
+    put4(c, b'\x44', b'\x8A', b'\x14', b'\x24'); // read the final stack page into volatile r10b
+}
+
 // mov rax, [rbp+offset] and mov [rbp+offset], rax.
 fn load_slot(c: &mut C, offset: u32) {
     put3(c, b'\x48', b'\x8B', b'\x85');
@@ -922,6 +953,10 @@ fn put_api_name(c: &mut C, api: usize) {
         put4(c, b'o', b'm', b'm', b'a');
         put4(c, b'n', b'd', b'L', b'i');
         put3(c, b'n', b'e', b'W');
+    } else if api == API_GET_LAST_ERROR {
+        put4(c, b'G', b'e', b't', b'L');
+        put4(c, b'a', b's', b't', b'E');
+        put4(c, b'r', b'r', b'o', b'r');
     } else if api == API_COMMAND_LINE_TO_ARGV_W {
         put4(c, b'C', b'o', b'm', b'm');
         put4(c, b'a', b'n', b'd', b'L');
@@ -1195,9 +1230,23 @@ fn windows_syscall(c: &mut C) -> usize {
     let read_done = hole(c);
     let read_failed_at = c.length;
     patch(c, read_failed, read_failed_at);
+    call_import_with_windows_stack(c, API_GET_LAST_ERROR);
+    put3(c, b'\x83', b'\xF8', b'\x6D'); // cmp eax, ERROR_BROKEN_PIPE
+    put2(c, b'\x0F', b'\x84');
+    let broken_pipe = hole(c);
+    put3(c, b'\x83', b'\xF8', b'\x26'); // cmp eax, ERROR_HANDLE_EOF
+    put2(c, b'\x0F', b'\x84');
+    let handle_eof = hole(c);
     put3(c, b'\x48', b'\xC7', b'\xC0');
     put_number(c, 4294967295, 4);
+    put(c, b'\xE9');
+    let read_error_done = hole(c);
+    let read_eof_at = c.length;
+    patch(c, broken_pipe, read_eof_at);
+    patch(c, handle_eof, read_eof_at);
+    put2(c, b'\x31', b'\xC0'); // EOF is a successful zero-byte read
     let read_done_at = c.length;
+    patch(c, read_error_done, read_done_at);
     patch(c, read_done, read_done_at);
     put(c, b'\xE9');
     let read_to_finish = hole(c);
@@ -1325,22 +1374,28 @@ fn bool_routine(c: &mut C) {
     put(c, b'\xC3');
 }
 
-// Read all input into [rsi], at most 262144 bytes; rax is the number of bytes read.
+// Read all input into [rsi], at most 524288 bytes; rax is the number of bytes read.
 fn read_routine(c: &mut C) {
     c.read = c.length;
     put3(c, b'\x45', b'\x31', b'\xC0'); // xor r8d, r8d
-    set_edx(c, 262144); // loop
+    let loop_start = c.length;
+    set_edx(c, 524288); // loop
     put3(c, b'\x4C', b'\x29', b'\xC2'); // sub rdx, r8
-    put2(c, b'\x74', b'\x19'); // jz: input buffer is full
+    put2(c, b'\x0F', b'\x84'); // jz: input buffer is full
+    let full = hole(c);
     put2(c, b'\x31', b'\xC0'); // xor eax, eax
     put2(c, b'\x31', b'\xFF'); // xor edi, edi
     syscall(c);
     test_rax(c);
     jump_if(c, b'\x88', c.assert_stop); // js
-    put2(c, b'\x74', b'\x27'); // jz: input is complete
+    put2(c, b'\x0F', b'\x84'); // jz: input is complete
+    let complete = hole(c);
     put3(c, b'\x48', b'\x01', b'\xC6'); // add rsi, rax
     put3(c, b'\x49', b'\x01', b'\xC0'); // add r8, rax
-    put2(c, b'\xEB', b'\xDD'); // jump to the loop
+    put(c, b'\xE9'); // jump to the loop
+    let repeat = hole(c);
+    let full_at = c.length;
+    patch(c, full, full_at);
     put4(c, b'\x48', b'\x83', b'\xEC', b'\x08'); // full: even one more byte means the input is too long
     put3(c, b'\x48', b'\x89', b'\xE6'); // mov rsi, rsp
     set_edx(c, 1);
@@ -1350,14 +1405,19 @@ fn read_routine(c: &mut C) {
     put4(c, b'\x48', b'\x83', b'\xC4', b'\x08');
     test_rax(c);
     jump_if(c, b'\x85', c.assert_stop); // jnz
+    let complete_at = c.length;
+    patch(c, complete, complete_at);
     put3(c, b'\x4C', b'\x89', b'\xC0'); // done: mov rax, r8
     put(c, b'\xC3');
+    patch(c, repeat, loop_start);
 }
 
 // Write all rdx bytes from [rsi] to stdout.
 fn write_all(c: &mut C) {
     put3(c, b'\x48', b'\x85', b'\xD2'); // test rdx, rdx
-    put2(c, b'\x74', b'\x1D'); // jz: exit the loop
+    put2(c, b'\x0F', b'\x84'); // jz: exit the loop
+    let empty = hole(c);
+    let loop_start = c.length;
     set_eax(c, 1); // loop
     set_edi(c, 1);
     syscall(c);
@@ -1365,7 +1425,12 @@ fn write_all(c: &mut C) {
     jump_if(c, b'\x8E', c.assert_stop); // jle
     put3(c, b'\x48', b'\x01', b'\xC6'); // add rsi, rax
     put3(c, b'\x48', b'\x29', b'\xC2'); // sub rdx, rax
-    put2(c, b'\x75', b'\xE3'); // jnz: repeat the loop
+    put3(c, b'\x48', b'\x85', b'\xD2'); // test rdx, rdx
+    put2(c, b'\x0F', b'\x85'); // jnz: repeat the loop
+    let repeat = hole(c);
+    let done = c.length;
+    patch(c, empty, done);
+    patch(c, repeat, loop_start);
 }
 
 // ---- Names ----
@@ -4626,8 +4691,13 @@ fn function(c: &mut C) {
     }
     put(c, b'\x55'); // push rbp
     put3(c, b'\x48', b'\x89', b'\xE5'); // mov rbp, rsp
-    put3(c, b'\x48', b'\x81', b'\xEC'); // sub rsp, frame
-    let frame = hole(c);
+    let mut frame = c.length;
+    if c.target_pe {
+        zeros(c, PE_STACK_PROLOGUE_SIZE);
+    } else {
+        put3(c, b'\x48', b'\x81', b'\xEC'); // sub rsp, frame
+        frame = hole(c);
+    }
     c.local_count = 0;
     c.used = 0;
     c.most_used = 0;
@@ -4691,7 +4761,15 @@ fn function(c: &mut C) {
     leave(c);
     let end = c.length;
     c.length = frame;
-    put_number(c, c.most_used, 4);
+    if c.target_pe {
+        emit_pe_stack_frame(c, c.most_used);
+        assert!(c.length <= frame + system::usize_from_u32(PE_STACK_PROLOGUE_SIZE));
+        while c.length < frame + system::usize_from_u32(PE_STACK_PROLOGUE_SIZE) {
+            put(c, b'\x90');
+        }
+    } else {
+        put_number(c, c.most_used, 4);
+    }
     c.length = end;
 }
 
