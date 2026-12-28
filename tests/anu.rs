@@ -141,18 +141,26 @@ fn assert_rejected_with_source_line(source: &Path) {
     );
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
-    let diagnostic = if stdout.starts_with("not yet supported, line ") {
+    let diagnostic = if stdout.starts_with("not yet supported, line ")
+        || stdout.starts_with("type mismatch, line ")
+    {
         &stdout
     } else {
         &stderr
     };
-    let line = diagnostic
-        .strip_prefix("not yet supported, line ")
-        .and_then(|line| line.strip_suffix('\n'))
-        .and_then(|line| line.parse::<usize>().ok())
+    let (line, column) = diagnostic
+        .lines()
+        .next()
+        .and_then(|line| {
+            let line = line
+                .strip_prefix("not yet supported, line ")
+                .or_else(|| line.strip_prefix("type mismatch, line "))?;
+            let (line, column) = line.split_once(", byte column ")?;
+            Some((line.parse::<usize>().ok()?, column.parse::<usize>().ok()?))
+        })
         .unwrap_or_else(|| {
             panic!(
-                "compiler did not report a source line for {}\nstdout: {}\nstderr: {}",
+                "compiler did not report a source line and byte column for {}\nstdout: {}\nstderr: {}",
                 source.display(),
                 stdout,
                 stderr
@@ -162,6 +170,16 @@ fn assert_rejected_with_source_line(source: &Path) {
     assert!(
         line > 0 && line <= source_text.split('\n').count(),
         "compiler reported invalid line {line} for {}",
+        source.display()
+    );
+    let source_line = source_text
+        .split('\n')
+        .nth(line - 1)
+        .expect("diagnostic line exists")
+        .trim_end_matches('\r');
+    assert!(
+        column > 0 && column <= source_line.len() + 1,
+        "compiler reported invalid byte column {column} on line {line} for {}",
         source.display()
     );
     assert!(
@@ -308,6 +326,59 @@ fn capability_matrix_forbidden_fixtures() {
         println!("  REJECT  tests/core/forbidden/{name}");
     }
     println!("  Summary: 0 accepted, {} rejected", fixtures.len());
+}
+
+#[test]
+fn contract_annotations_are_rejected_with_specific_guidance() {
+    for (source, token) in [
+        (
+            "fn f(x: u32) requires x > 0 { x } fn main() {}\n",
+            "`requires` is not Anu syntax",
+        ),
+        (
+            "fn f(x: u32) -> u32 ensures { result = x } { x } fn main() {}\n",
+            "`ensures` is not Anu syntax",
+        ),
+    ] {
+        let output = anu_with_stdin(&["check", "-"], source.as_bytes());
+        assert!(!output.status.success());
+        assert!(output.stdout.is_empty() || output.stderr.is_empty());
+        let diagnostic = if output.stdout.is_empty() {
+            String::from_utf8_lossy(&output.stderr)
+        } else {
+            String::from_utf8_lossy(&output.stdout)
+        };
+        assert!(diagnostic.contains("not yet supported, line 1, byte column "));
+        assert!(
+            diagnostic.contains(token),
+            "source: {source}\ndiagnostic: {diagnostic}"
+        );
+        assert!(
+            diagnostic.contains("assert!(condition)"),
+            "diagnostic: {diagnostic}"
+        );
+        assert!(
+            diagnostic.contains("tests/verification/"),
+            "diagnostic: {diagnostic}"
+        );
+    }
+}
+
+#[test]
+fn return_type_mismatch_reports_expected_and_found_types() {
+    let source = root().join("tests/core/errors/wrong-type.anu");
+    let output = anu(&["check", source.to_str().expect("UTF-8 test path")]);
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty() || output.stderr.is_empty());
+    let diagnostic = if output.stdout.is_empty() {
+        &output.stderr
+    } else {
+        &output.stdout
+    };
+    assert_eq!(
+        String::from_utf8_lossy(diagnostic),
+        "type mismatch, line 2, byte column 12\nexpected type:\nu32\nfound type:\nbool\n"
+    );
 }
 
 #[test]

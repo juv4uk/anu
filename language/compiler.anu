@@ -301,16 +301,85 @@ fn tokenize(c: &mut C) {
     }
     let k = c.count;
     c.kind[k] = END;
+    c.start[k] = c.n;
     c.span[k] = 0;
     c.line[k] = line;
 }
 
 // The first failure stops translation; all later loops see end of input.
+fn source_byte_column(c: &C, k: usize) -> usize {
+    let mut start = c.start[k];
+    while start > 0 && c.t[start - 1] != b'\n' {
+        start -= 1;
+    }
+    return c.start[k] - start + 1;
+}
+
+fn print_type_name(kind: u32) {
+    if kind == ANY {
+        println!("unsuffixed number");
+    } else if kind == U8 {
+        println!("u8");
+    } else if kind == U16 {
+        println!("u16");
+    } else if kind == U32 {
+        println!("u32");
+    } else if kind == USIZE {
+        println!("usize (u64)");
+    } else if kind == I8 {
+        println!("i8");
+    } else if kind == I16 {
+        println!("i16");
+    } else if kind == I32 {
+        println!("i32");
+    } else if kind == I64 {
+        println!("i64");
+    } else if kind == BOOL {
+        println!("bool");
+    } else if kind >= STRUCT && kind < FUNCTION {
+        println!("struct");
+    } else if kind >= FUNCTION && kind < ADDRESS {
+        println!("function");
+    } else if kind == ADDRESS {
+        println!("reference or aggregate");
+    } else if kind >= ARRAY {
+        println!("array");
+    } else {
+        println!("unknown");
+    }
+}
+
+fn refuse_type_mismatch(c: &mut C, token: usize, expected: u32, actual: u32) {
+    if !c.failed {
+        c.failed = true;
+        let line = c.line[token];
+        let column = source_byte_column(c, token);
+        println!("type mismatch, line {line}, byte column {column}");
+        println!("expected type:");
+        print_type_name(expected);
+        println!("found type:");
+        print_type_name(actual);
+    }
+    c.at = c.count;
+}
+
 fn refuse(c: &mut C) {
     if !c.failed {
         c.failed = true;
+        let k = c.at;
         let n = c.line[c.at];
-        println!("not yet supported, line {n}");
+        let column = source_byte_column(c, k);
+        println!("not yet supported, line {n}, byte column {column}");
+        if is_text(c, k, b"requires", 8) {
+            println!("unsupported syntax: `requires` is not Anu syntax");
+            println!("hint: use `assert!(condition);` in the function body; Rattle proof cases live in `tests/verification/`");
+        } else if is_text(c, k, b"ensures ", 7) {
+            println!("unsupported syntax: `ensures` is not Anu syntax");
+            println!("hint: use `assert!(condition);` in the function body; Rattle proof cases live in `tests/verification/`");
+        } else {
+            println!("not yet supported, line {n}, byte column {column}");
+            println!("hint: check `anu help` and `docs/reference/language.md` for supported forms");
+        }
     }
     c.at = c.count;
 }
@@ -2267,7 +2336,11 @@ fn fill(c: &mut C, kind: u32, length: u32) {
 // The actual type must be want; an unsuffixed literal (ANY) fits any expected type.
 fn need(c: &mut C, want: u32, got: u32) {
     if want != ANY && got != ANY && want != got {
-        refuse(c);
+        let mut token = c.at;
+        if token > 0 {
+            token -= 1;
+        }
+        refuse_type_mismatch(c, token, want, got);
     }
 }
 
@@ -4488,9 +4561,9 @@ fn return_struct(c: &mut C) {
         let kind = expression(c);
         if kind == ADDRESS && c.address_mode == 0 && c.address_length == 0 && c.address_kind == c.result {
             // The address is already in rax after pop.
-        } else {
+        } else if kind != c.result {
             need(c, c.result, kind);
-            if kind != c.result {
+            if !c.failed {
                 refuse(c);
             }
         }
@@ -4934,15 +5007,19 @@ fn declarations(c: &mut C) {
                 c.arity[i] = 0;
                 c.function_count += 1;
                 // The result type follows "->" and ends before the first "{".
-                while c.at < c.count && !sign(c, b'{') {
-                    if double(c, b'-', b'>') {
+                while c.at < c.count && !sign(c, b'{') && !c.failed {
+                    if is(c, b"requires", 8) || is(c, b"ensures ", 7) {
+                        refuse(c);
+                    } else if double(c, b'-', b'>') {
                         c.results[i] = type_at(c, c.at + 1);
                     } else if sign(c, b':') {
                         c.arity[i] += 1;
                     }
                     advance(c);
                 }
-                skip(c);
+                if !c.failed {
+                    skip(c);
+                }
             }
         } else if is(c, b"use     ", 3) {
             if c.copy_next {

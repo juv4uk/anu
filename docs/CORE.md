@@ -14,22 +14,22 @@ This communication policy does not define or change the Anu programming-language
 
 The name is Sanskrit अणु, meaning the smallest thing or atom (and sounding like “A nu!”). The command-line entry point is the Rust binary \`anu\`.
 
-Anu uses a small Rust-like syntax, but its default numeric semantics are exact rational values and differ from Rust. This report and its grammar define the language, not an individual compiler ([ADR-007](decisions/2026-12-23-rattle-core-subset.md)). The project began from the “Rattle Core” direction in AHAPXICT's research in ecosystem.
+Anu uses a small Rust-like syntax, but its default numeric semantics are exact rational values and differ from Rust. This report and the language decisions define the intended language. The EBNF formalizes only the shared Rattle core; it does not cover every form currently accepted by the compiler ([ADR-007](decisions/2026-12-23-rattle-core-subset.md)). The project began from the “Rattle Core” direction in AHAPXICT's research in ecosystem.
 
 Status: draft.
 
 - **Meaning of each construct:** [reference/language.md](reference/language.md).
-- **Syntax:** [../language/grammar.ebnf](../language/grammar.ebnf). The grammar is the source of truth for the language syntax.
+- **Shared-core syntax:** [../language/grammar.ebnf](../language/grammar.ebnf). Compiler-specific forms are documented in the language reference and tested under `tests/core/`; a complete EBNF for every compiler-supported form is not maintained yet.
 
 ## Self-description
 
-The Anu CLI's `anu help` gives a compact language overview, a runnable exact-rational example, and the CLI commands. The grammar and language reference define the full syntax and behavior in separate files.
+The Anu CLI's `anu help` gives a compact language overview, a runnable exact-rational example, and the CLI commands. The EBNF covers the shared Rattle core; the language reference and executable fixtures document additional compiler-supported forms.
 
 \`\`\`powershell
 anu help
 \`\`\`
 
-Check a program without running it with \`anu check program.anu\`. A rejection shows the source line and a caret at the offending column. Exit code 0 means success; nonzero means the compiler rejected the program or could not complete the command.
+Check a program without running it with \`anu check program.anu\`. Diagnostics report a source line and byte column; recognized contract annotations and checked return-type mismatches also include targeted guidance. Type checking remains partial, so a successful check is not a guarantee that every semantic error is diagnosed. Exit code 0 means success; nonzero means the compiler rejected the program or could not complete the command.
 
 The Rust compiler reports diagnostics in English. The former Python reference tools have been removed; the compiler and \`cargo test\` use the Rust toolchain.
 
@@ -142,7 +142,7 @@ The standard CLI provides these numeric forms by adding the fraction module befo
 The current compiler and test suite do not include the former Python-based
 differential and fuzz tools.
 
-Type checking is partial. For struct literals, the compiler checks each field's type and visibility and detects missing or duplicate fields. Anu does not detect stack exhaustion or define its diagnostic; the operating system controls the process stack limit and termination. Linux x86-64 tests check that recursion fails under a 256 KiB manually imposed stack and under `ANU_RUN_STACK_LIMIT_BYTES=65536`; they do not require a particular signal or OS diagnostic. Memory-limit tests check compilation under a 256 MiB address-space limit, rejection of a zero limit, and failure under a 1-byte compiler limit; another test checks a small rational program under 16 MiB and denied rational-heap growth under a 1-byte runtime limit.
+Type checking is partial. Detected type mismatches report the expected and actual type names with a source line and byte column; the compiler does not yet diagnose every type or borrow error specifically. For struct literals, it checks each field's type and visibility and detects missing or duplicate fields. Anu does not detect stack exhaustion or define its diagnostic; the operating system controls the process stack limit and termination. Linux x86-64 tests check that recursion fails under a 256 KiB manually imposed stack and under `ANU_RUN_STACK_LIMIT_BYTES=65536`; they do not require a particular signal or OS diagnostic. Memory-limit tests check compilation under a 256 MiB address-space limit, rejection of a zero limit, and failure under a 1-byte compiler limit; another test checks a small rational program under 16 MiB and denied rational-heap growth under a 1-byte runtime limit.
 
 A concise list of guarantees and limits is in [GUARANTEES.md](GUARANTEES.md).
 

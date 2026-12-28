@@ -2,8 +2,11 @@
 
 [Ukrainian version](language.uk.md)
 Anu uses a small subset of Rust syntax, with its meaning defined by this report.
-Default rational arithmetic intentionally differs from Rust. The form is
-defined by `../../language/grammar.ebnf` (shown below).
+Default rational arithmetic intentionally differs from Rust. `../../language/grammar.ebnf`
+defines the shared Rattle core, not every form accepted by the Anu compiler. This
+report and the executable `tests/core/` fixtures document compiler-supported forms
+outside that subset. A complete EBNF for all compiler-supported syntax is not
+maintained yet.
 
 ## 1. Program
 
@@ -143,7 +146,8 @@ rejected. There is no `as` in the core, because it silently truncates:
 - `assert!(cond);` - the condition must be true here. If not, the program stops
   ("assertion failed"). Write at the start of a function what it requires, and
   before `return` what it promises. Rattle can prove such an assertion before the
-  program runs.
+  program runs. `requires` and `ensures` annotations are not Anu syntax; the Rattle
+  proof files under `tests/verification/` are not Anu source fixtures.
 - `println!("text {x} {}", e);` - prints a line; it always ends it with a newline.
   Braces in the text are written `{{` and `}}`; values go where `{}` or `{name}`
   are. Numbers and `bool` can be printed; a byte prints as a number. Text made of
@@ -156,6 +160,10 @@ only at the top level of the file or in `mod`. Recursion is allowed.
 The place of `assert!` matters: at the start of a function it is a requirement on
 the caller, before the last `return name;` it is a promise to the caller
 (`assert!(r > 0); return r;`).
+
+When a checked type mismatch is found, the compiler reports the expected and actual
+type names, source line, and byte column. Type checking is partial: other type and
+borrow errors may still receive only an unsupported-form diagnostic.
 
 A function should require everything it needs to be safe on its own, not only
 with today's caller. Every index `i` into `[T; N]` needs `i < N`, and when `i` is

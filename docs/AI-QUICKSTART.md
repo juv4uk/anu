@@ -3,8 +3,10 @@
 [Ukrainian version](AI-QUICKSTART.uk.md)
 
 Use this page for the first steps. The [language reference](reference/language.md)
-defines behavior; `language/grammar.ebnf` defines syntax. If documentation and the
-compiler disagree, report the mismatch instead of guessing.
+describes behavior. `language/grammar.ebnf` formalizes only the shared Rattle core,
+not every form accepted by the compiler; use the reference and passing fixtures for
+the additional forms. If documentation and the compiler disagree, report the
+mismatch instead of guessing.
 
 Windows x86-64 with PowerShell is the primary local workflow; WSL is not needed for
 ordinary development. See the [Windows development guide](WINDOWS-DEVELOPMENT.md)
@@ -67,8 +69,8 @@ when the program itself needs stdin or when you want to keep the source.
    relying on the result.
 4. Run `cargo run -- run path/to/program.anu` or `cargo run -- run -` and compare
    its output with an independently stated expected result.
-5. If a form is rejected, use the diagnostic and grammar to find a supported form;
-   do not infer support from Rust or from the specification alone.
+5. If a form is rejected, use the diagnostic, reference, and passing fixtures to
+   find a supported form; do not infer support from Rust or from the EBNF alone.
 
 The compiler emits native code and `anu run` is not a sandbox. Run only code you
 trust. See [guarantees and limits](GUARANTEES.md) before treating a passing check as
