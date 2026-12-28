@@ -16,8 +16,9 @@ scalar fallback, then selects at runtime.
 ## Specialized operation
 
 If a program contains an `i32` array initialization with at least eight
-elements, the generated Linux x86-64 program checks CPU features once at process
-startup. Each qualifying initialization then branches on the cached result:
+elements, the generated Linux or Windows x86-64 program checks CPU features once
+at process startup. Each qualifying initialization then branches on the cached
+result:
 
 1. Checks that CPUID leaf 7 exists.
 2. Checks the CPUID leaf 1 `OSXSAVE` and `AVX` bits before executing `XGETBV`.
@@ -31,7 +32,7 @@ If any check fails, the program uses the existing scalar `REP STOSD` path. The
 detected result is cached in reserved register `r14d`; individual fills do not
 execute CPUID or `XGETBV`. The array is initialized identically on either path.
 Other element types and arrays shorter than one YMM vector keep their existing
-scalar implementation. This is ordinary Linux user-space code: it does not
+scalar implementation. This is ordinary x86-64 user-space code: it does not
 access physical memory, firmware, GPU registers, or privileged CPU state.
 
 ## Build and verification
@@ -39,9 +40,10 @@ access physical memory, firmware, GPU registers, or privileged CPU state.
 On native Linux x86-64, `build.rs` builds generations 1 through 6 from the
 checked-in seed. The seed and all six generations must be byte-for-byte equal.
 The build then compiles and runs a 17-element `i32` fill fixture with generation
-6. `cargo test` also checks the generated instruction sequence and result, and
-the Rust-free bootstrap runs the same fixture. Linux CI installs `qemu-user` and
-runs that executable with AVX/AVX2 disabled to verify the scalar fallback.
+6. `cargo test` checks the generated instruction sequence and result on Linux
+ELF and Windows PE; Windows CI runs the native PE fixture. The Rust-free
+bootstrap runs the same fixture. Linux CI installs `qemu-user` and runs the ELF
+with AVX/AVX2 disabled to verify the scalar fallback.
 
 The 8-element guard means only that one 256-bit vector can be used; it is not a
 measured performance crossover. A WSL2 rerun after hoisting feature detection
@@ -50,6 +52,8 @@ physical-host threshold or a portable speedup. Repeated scalar vs AVX2
 measurements on the physical i5-6400, with per-size results and provenance,
 remain part of [issue #69](https://github.com/juv4uk/anu/issues/69).
 
-This milestone does not add general vector arithmetic, GPU execution, bare-metal
-execution, or a Windows executable target. WSL results must be reported as WSL
-on the named host, not as native Linux measurements.
+This milestone does not add general vector arithmetic, GPU execution, or
+bare-metal execution. Windows PE builds still use the Rust-hosted compiler
+fallback; the Windows backend is not part of the Linux self-hosting chain. WSL
+results must be reported as WSL on the named host, not as native Linux
+measurements.

@@ -1817,9 +1817,27 @@ fn run_executes_a_compiled_program() {
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
 fn repeated_i32_array_fill_emits_guarded_avx2_and_keeps_scalar_fallback() {
+    check_repeated_i32_array_fill_backend();
+}
+
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+#[test]
+fn windows_pe_repeated_i32_array_fill_emits_guarded_avx2_and_keeps_scalar_fallback() {
+    check_repeated_i32_array_fill_backend();
+}
+
+#[cfg(any(
+    all(target_os = "linux", target_arch = "x86_64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+fn check_repeated_i32_array_fill_backend() {
     let directory = test_directory("avx2-array-fill");
     let source = directory.join("program.anu");
-    let executable = directory.join("program");
+    let executable = directory.join(if cfg!(target_os = "windows") {
+        "program.exe"
+    } else {
+        "program"
+    });
     fs::write(
         &source,
         r#"fn main() {
@@ -1848,6 +1866,8 @@ fn repeated_i32_array_fill_emits_guarded_avx2_and_keeps_scalar_fallback() {
     );
 
     let bytes = fs::read(&executable).expect("read AVX2 array-fill executable");
+    #[cfg(target_os = "windows")]
+    assert_pe_executable(&bytes);
     for (name, instruction) in [
         ("CPUID", &[0x0f, 0xa2][..]),
         ("XGETBV", &[0x0f, 0x01, 0xd0][..]),
