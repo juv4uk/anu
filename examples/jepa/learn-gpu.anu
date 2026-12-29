@@ -13,8 +13,11 @@
 // see the end of main). learn.anu gives 237 for seed 1 and takes 81 s, this program 17 s. Those 500
 // were already seen when the design was chosen, so this is not a clean exam. Windows of 9 x 9 and
 // 11 x 11 gave 146 against 147 for 7 x 7 on held out training images: not worth their cost.
+// Fewer bits of gray for what the model sees, the same exam, seed 1 (learner / nearest points):
+// 1 bit 597/638, 2 bits 328/377, 3 bits 262/314, 4 bits 243/264, 5 bits 242/258, 6 bits 238/252,
+// 8 bits 238/258. From 6 bits on the learner loses nothing.
 //
-// Input and arguments are those of learn.anu: seed, how slowly to learn, images to learn from.
+// Input is that of learn.anu; the settings are below.
 mod random;
 use crate::random::Random;
 use crate::random::seeded;
@@ -234,11 +237,66 @@ fn deal(r: &mut Random, quarter: &mut [u32; 4096]) {
     }
 }
 
+// The settings. Each may be changed from the command line without compiling anew, in this order:
+//   learn-gpu seed slowness lessons bits step black
+// Those left out at the end keep the values below.
+const SEED: u32 = 1u32;        // which random run
+const SLOWNESS: u32 = 16u32;   // the larger, the slower it learns
+const LESSONS: u32 = 1000u32;  // images to learn from; the others are the exam
+const BITS: u32 = 8u32;        // bits of gray the model sees, 1 to 16
+const STEP: u32 = 0u32;        // between two shades; 0 is the usual step for these bits
+const BLACK: u32 = 40u32;      // the darkest shade, the dark of the SDSS sky
+
+fn setting(which: usize, usual: u32) -> u32 {
+    if argument_byte(which, 0usize) == 0u8 {
+        return usual;
+    }
+    return number(which);
+}
+
+// What the model sees of a point when it is given only a few bits of gray: the nearest of
+// 2^bits shades, which start at `black` and go up in equal steps. The answer is always compared
+// with the true point, so the errors of different settings can be set side by side.
+// Without a step of its own (0), 8 bits see the point as it is, and fewer bits take the usual
+// step for that depth; 1 bit is then black (40, the dark of the SDSS sky) and white (72).
+fn shade(value: u32, bits: u32, given: u32, black: u32) -> u32 {
+    let mut step: u32 = given;
+    if step == 0u32 {
+        if bits >= 8u32 {
+            return value;
+        }
+        step = 32u32;
+        if bits == 3u32 { step = 24u32; }
+        if bits == 4u32 { step = 12u32; }
+        if bits == 5u32 { step = 6u32; }
+        if bits == 6u32 { step = 3u32; }
+        if bits == 7u32 { step = 2u32; }
+    }
+    let mut last: u32 = 1u32;
+    let mut b: u32 = 1u32;
+    while b < bits {
+        last = last * 2u32 + 1u32;
+        b += 1u32;
+    }
+    let mut over: u32 = 0u32;
+    if value > black {
+        over = value - black;
+    }
+    let mut number: u32 = (over + step / 2u32) / step;
+    if number > last {
+        number = last;
+    }
+    return black + number * step;
+}
+
 fn main() {
-    let mut r = seeded(number(0usize));
-    let slowness: i64 = i64::from(number(1usize));
-    let lessons: usize = usize_from_u32(number(2usize));
-    assert!(slowness > 0i64);
+    let mut r = seeded(setting(0usize, SEED));
+    let slowness: i64 = i64::from(setting(1usize, SLOWNESS));
+    let lessons: usize = usize_from_u32(setting(2usize, LESSONS));
+    let bits: u32 = setting(3usize, BITS);
+    let step_given: u32 = setting(4usize, STEP);
+    let black: u32 = setting(5usize, BLACK);
+    assert!(slowness > 0i64 && bits > 0u32 && bits <= 16u32);
     let mut at: usize = 0usize;
     let mut len: usize = 0usize;
     let mut filled: usize = 0usize;
@@ -285,13 +343,14 @@ fn main() {
                 }
                 let mut i: usize = 0usize;
                 while i < 4096usize {
-                    let value: i64 = i64::from(image[(top + i / 64usize) * 192usize + from + i % 64usize]) * 16i64;
+                    let exact: u32 = u32::from(image[(top + i / 64usize) * 192usize + from + i % 64usize]);
+                    let value: i64 = i64::from(shade(exact, bits, step_given, black)) * 16i64;
                     let q: usize = usize_from_u32(quarter[i]);
                     let p: usize = hidden[q];
                     input[part * 4096usize + i] = i32_from_i64(value);
                     input[16384usize + part * 4096usize + i] = i32_from_i64(i64::from(quarter[i]));
                     input[32768usize + p] = i32_from_i64(i64::from(system::u32_from_usize(i)));
-                    truths[p] = value;
+                    truths[p] = i64::from(exact) * 16i64;
                     hidden[q] = p + 1usize;
                     i += 1usize;
                 }
