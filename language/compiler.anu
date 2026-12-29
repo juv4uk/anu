@@ -1568,6 +1568,15 @@ fn emit_cuda_helper(c: &mut C, map: bool) -> usize {
     failures[failure_count] = cuda_jump_hole(c, b'\x85');
     failure_count += 1;
 
+    // A context kept by an earlier call is still current on this thread.
+    cuda_lea_data(c, 1, CUDA_DATA_COUNT); // rcx = the context slot
+    put3(c, b'\x48', b'\x8B', b'\x01'); // mov rax, [rcx]
+    put3(c, b'\x48', b'\x85', b'\xC0'); // test rax, rax
+    let first_call = cuda_jump_hole(c, b'\x84');
+    cuda_store_rsp(c, 0, 152);
+    put(c, b'\xE9');
+    let have_context = hole(c);
+    patch(c, first_call, c.length);
     cuda_lea_rsp(c, 1, 152); // cuCtxCreate_v2(&context, 0, device)
     put2(c, b'\x31', b'\xD2');
     cuda_load32_rsp(c, 8, 144);
@@ -1575,6 +1584,10 @@ fn emit_cuda_helper(c: &mut C, map: bool) -> usize {
     put2(c, b'\x85', b'\xC0');
     failures[failure_count] = cuda_jump_hole(c, b'\x85');
     failure_count += 1;
+    cuda_lea_data(c, 1, CUDA_DATA_COUNT);
+    cuda_load_rsp(c, 0, 152);
+    put3(c, b'\x48', b'\x89', b'\x01'); // mov [rcx], rax
+    here(c, have_context);
 
     cuda_lea_rsp(c, 1, 160); // cuModuleLoadData(&module, embedded_ptx)
     if map {
@@ -1712,7 +1725,16 @@ fn emit_cuda_helper(c: &mut C, map: bool) -> usize {
     cuda_cleanup_resource(c, 176, 10); // cuMemFree_v2(input)
     cuda_cleanup_resource(c, 184, 10); // cuMemFree_v2(output)
     cuda_cleanup_resource(c, 160, 11); // cuModuleUnload
+    // After a completed call the context and the driver library stay for the next call: making
+    // a context takes far longer than the small calls of a training loop. After a failure both go.
+    put3(c, b'\x83', b'\xBC', b'\x24'); // cmp dword [result], 1
+    put_number(c, 244, 4);
+    put(c, 1);
+    let kept = cuda_jump_hole(c, b'\x84');
     cuda_cleanup_resource(c, 152, 12); // cuCtxDestroy_v2
+    cuda_lea_data(c, 1, CUDA_DATA_COUNT); // rcx = the context slot
+    put3(c, b'\x48', b'\xC7', b'\x01'); // mov qword [rcx], 0
+    zeros(c, 4);
     cuda_load_rsp(c, 0, 136);
     put3(c, b'\x48', b'\x85', b'\xC0');
     let no_library = cuda_jump_hole(c, b'\x84');
@@ -1724,6 +1746,7 @@ fn emit_cuda_helper(c: &mut C, map: bool) -> usize {
     cuda_store32_immediate(c, 248, 1);
     patch(c, no_library, c.length);
     patch(c, library_freed, c.length);
+    patch(c, kept, c.length);
 
     put3(c, b'\x83', b'\xBC', b'\x24'); // compare cleanup status
     put_number(c, 248, 4);
@@ -2033,6 +2056,11 @@ fn emit_pe_imports(c: &mut C) {
         i += 1;
     }
 
+    // Eight writable bytes that keep the graphics context from one call to the next.
+    let context_slot = c.length;
+    if c.cuda_used {
+        zeros(c, 8);
+    }
     let idata_size = c.length - idata_offset;
     let idata_raw_size = align_up(idata_size, 512);
     while c.length < idata_offset + idata_raw_size {
@@ -2065,7 +2093,11 @@ fn emit_pe_imports(c: &mut C) {
         i = 0;
         while i < c.pe_data_ref_count {
             let data = c.pe_data_ref_ids[i];
-            let target_rva = rdata_rva + system::u32_from_usize(data_offsets[data] - rdata_offset);
+            // One reference is not to a read-only item but to the writable context slot.
+            let mut target_rva = pe_rva(context_slot, idata_offset, idata_rva);
+            if data < CUDA_DATA_COUNT {
+                target_rva = rdata_rva + system::u32_from_usize(data_offsets[data] - rdata_offset);
+            }
             let reference = c.pe_data_refs[i];
             let next_rva = PE_TEXT_RVA + system::u32_from_usize(reference + 4 - PE_TEXT_OFFSET);
             pe_patch_relative(c, reference, next_rva, target_rva);

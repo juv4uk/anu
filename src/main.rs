@@ -109,8 +109,8 @@ mod tests {
         assert_eq!(action(b"unknown", 2), 5);
         assert!(compiler::cli::cli_path_is_supported(4096));
         assert!(!compiler::cli::cli_path_is_supported(4097));
-        assert!(compiler::cli::cli_source_is_supported(262144));
-        assert!(!compiler::cli::cli_source_is_supported(262145));
+        assert!(compiler::cli::cli_source_is_supported(393216));
+        assert!(!compiler::cli::cli_source_is_supported(393217));
     }
 
     #[test]
@@ -121,17 +121,17 @@ mod tests {
 
     #[test]
     fn rust_host_reads_only_one_byte_past_source_limit() {
-        let mut supported = std::io::Cursor::new(vec![b'x'; 262144]);
+        let mut supported = std::io::Cursor::new(vec![b'x'; 393216]);
         let source = compiler::cli::cli_system::read_limited_source(&mut supported)
             .expect("read supported source");
-        assert_eq!(source.len(), 262144);
-        assert_eq!(supported.position(), 262144);
+        assert_eq!(source.len(), 393216);
+        assert_eq!(supported.position(), 393216);
 
-        let mut oversized = std::io::Cursor::new(vec![b'x'; 262144 * 4]);
+        let mut oversized = std::io::Cursor::new(vec![b'x'; 393216 * 4]);
         let source = compiler::cli::cli_system::read_limited_source(&mut oversized)
             .expect("read oversized source prefix");
-        assert_eq!(source.len(), 262145);
-        assert_eq!(oversized.position(), 262145);
+        assert_eq!(source.len(), 393217);
+        assert_eq!(oversized.position(), 393217);
     }
 
     #[test]

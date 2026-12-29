@@ -664,7 +664,7 @@ pub mod cli_system {
             })?;
             if !super::cli_source_is_supported(module_source.len()) {
                 return Err(format!(
-                    "{}:{}: module '{}' exceeds the source limit of 262144 bytes",
+                    "{}:{}: module '{}' exceeds the source limit of 393216 bytes",
                     module_path.display(), declaration.line, declaration.name
                 ));
             }

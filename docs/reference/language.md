@@ -99,7 +99,7 @@ compiling a program. Unsuffixed integer and decimal literals, arithmetic,
 comparisons, and `println!` use exact rational values; explicitly typed or
 suffixed integers keep fixed-width integer behavior. Magnitudes use dynamically
 growing base-4096 `u12` limbs, with no fixed bit-width limit. They do not use
-floating-point arithmetic. The CLI limits source files to 262144 bytes, but
+floating-point arithmetic. The CLI limits source files to 393216 bytes, but
 computed values may grow beyond that input size. On Linux x86-64, the allocator
 checks whether the kernel granted a requested `brk` increase and stops if it did
 not; memory limits, overcommit, and OOM termination remain operating-system
@@ -277,7 +277,7 @@ Starting the card costs about a tenth of a second, so it pays off only for heavy
 
 `system::gpu_map_read(f, &input, &mut output)` lets the card read a whole array. `input` and `output` are `u32` arrays of the same length and `f` is `fn(u32, &[u32; N]) -> u32`: `output[i]` becomes `f(i, &input)`. The result is `true` or `false` as for `gpu_map`. Inside `f` an element is read as `input[usize_from_u32(e)]` (with `use system::usize_from_u32;`); an index outside the array stops the program. When the card cannot do the work, the processor does it on one thread. On a GTX 1050 Ti, `examples/gpu/dot.anu` (a 512 by 512 matrix product) takes 0.56 s against 6 s on one core of an i5-6400.
 
-Both arrays may also be `i32`, and `f` is then `fn(u32, &[i32; N]) -> i32`: signed values are exact and an overflow stops the program on the card as on the processor. Each call starts the card anew, which costs about 0.2 s, so small work is not faster there (`examples/gpu/signed.anu`).
+Both arrays may also be `i32`, and `f` is then `fn(u32, &[i32; N]) -> i32`: signed values are exact and an overflow stops the program on the card as on the processor. The first call starts the card, which costs about 0.2 s; later calls reuse it and cost a few milliseconds (`examples/gpu/signed.anu`).
 
 ## Libraries for numeric programs
 

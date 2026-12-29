@@ -555,3 +555,14 @@ fn gpu_map_read_computes_signed_numbers_as_the_processor_does() {
         assert!(text.contains("mul overflow"), "{text}");
     }
 }
+
+// The card keeps its context between calls: many calls, two kernels and both kinds of map.
+#[test]
+fn gpu_calls_one_after_another_give_the_same_values_as_the_processor() {
+    let source = "use system::usize_from_u32;\nfn step(x: u32) -> u32 {\n    return x + 1u32;\n}\nfn twice(i: u32, input: &[u32; 100]) -> u32 {\n    return input[usize_from_u32(i)] * 2u32;\n}\nfn main() {\n    let mut a = [0u32; 100];\n    let mut b = [0u32; 100];\n    let mut k = 0u32;\n    while k < 20u32 {\n        let first: bool = system::gpu_map(step, &mut a);\n        let second: bool = system::gpu_map_read(twice, &a, &mut b);\n        k += 1u32;\n    }\n    println!(\"{} {}\", a[99], b[99]);\n}\n";
+    for force_cpu in [false, true] {
+        let output = run_source("many-calls", source, force_cpu);
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "20 40\n");
+    }
+}
