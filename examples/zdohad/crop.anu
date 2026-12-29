@@ -1,0 +1,81 @@
+// Cuts the middle 192 x 192 points out of camera pictures and makes them bytes for next.anu.
+//
+// Input: the points of one picture after another as `fits.exe points` writes them from a 16 bit
+// FITS file: two bytes a point, the high one first, the stored value with a sign. Such a camera
+// stores 32768 less than it measured.
+// Arguments: width and height of a picture, the measured value that becomes the byte 40, and how
+// many measured values make one step of a byte. Values outside 0..255 are held at the ends.
+use system::read_some;
+use system::write_stdout_byte;
+use system::argument_byte;
+
+fn number(which: usize) -> u32 {
+    let mut value: u32 = 0u32;
+    let mut i: usize = 0usize;
+    let mut c: u8 = argument_byte(which, i);
+    while c >= b'0' && c <= b'9' {
+        value = value * 10u32 + u32::from(c - b'0');
+        i += 1usize;
+        c = argument_byte(which, i);
+    }
+    return value;
+}
+
+// The byte for a measured value: 40 for `floor`, one more for every `step` above it.
+fn shade(value: u32, floor: u32, step: u32) -> u8 {
+    let mut level: u32 = 40u32;
+    if value >= floor {
+        level += (value - floor) / step;
+    } else {
+        let below: u32 = (floor - value) / step;
+        if below < 40u32 { level -= below; } else { level = 0u32; }
+    }
+    let mut byte: u8 = 0u8;
+    let mut counted: u32 = 0u32;
+    while counted < level && byte < 255u8 {
+        byte += 1u8;
+        counted += 1u32;
+    }
+    return byte;
+}
+
+fn main() {
+    let width: u32 = number(0usize);
+    let height: u32 = number(1usize);
+    let floor: u32 = number(2usize);
+    let step: u32 = number(3usize);
+    assert!(width >= 192u32 && height >= 192u32 && step > 0u32);
+    let left: u32 = (width - 192u32) / 2u32;
+    let top: u32 = (height - 192u32) / 2u32;
+    let mut bytes = [0u8; 65536];
+    let mut x: u32 = 0u32;
+    let mut y: u32 = 0u32;
+    let mut high: u32 = 0u32;
+    let mut half: bool = false;
+    let mut len: usize = read_some(&mut bytes);
+    while len > 0usize {
+        let mut i: usize = 0usize;
+        while i < len {
+            if !half {
+                high = u32::from(bytes[i]);
+                half = true;
+            } else {
+                half = false;
+                if x >= left && x < left + 192u32 && y >= top && y < top + 192u32 {
+                    let measured: u32 = (high * 256u32 + u32::from(bytes[i]) + 32768u32) % 65536u32;
+                    write_stdout_byte(shade(measured, floor, step));
+                }
+                x += 1u32;
+                if x == width {
+                    x = 0u32;
+                    y += 1u32;
+                    if y == height { y = 0u32; }
+                }
+            }
+            i += 1usize;
+        }
+        len = read_some(&mut bytes);
+    }
+    // A picture cut short is an error.
+    assert!(!half && x == 0u32 && y == 0u32);
+}

@@ -685,3 +685,50 @@ fn the_learner_names_a_bright_point_put_on_a_dim_sky() {
     assert!(named[0].starts_with("at 1 100 50 "), "{text}");
     assert!(named[1].starts_with("at 1 20 170 "), "{text}");
 }
+
+// crop.anu takes the middle of each picture of a stream and turns measured values into bytes.
+#[test]
+fn the_middle_of_each_camera_picture_becomes_bytes() {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let program = std::env::temp_dir().join(format!("anu_crop_{}.exe", std::process::id()));
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/zdohad/crop.anu");
+    let built = Command::new(env!("CARGO_BIN_EXE_anu"))
+        .arg("build")
+        .arg(&source)
+        .arg(&program)
+        .output()
+        .unwrap();
+    assert!(built.status.success(), "{built:?}");
+    // Two pictures of 194 x 193 points; the middle starts in column 1 of row 0.
+    let mut input = Vec::new();
+    for picture in 0..2u32 {
+        for y in 0..193u32 {
+            for x in 0..194u32 {
+                let measured: u32 = match (x, y) {
+                    (1, 0) => 1000,
+                    (2, 0) => 1008 + 8 * picture,
+                    (3, 0) => 65535,
+                    (4, 0) => 0,
+                    _ => 1000,
+                };
+                input.extend_from_slice(&((measured as i32 - 32768) as i16).to_be_bytes());
+            }
+        }
+    }
+    let mut child = Command::new(&program)
+        .args(["194", "193", "1000", "8"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let writer = std::thread::spawn(move || stdin.write_all(&input).unwrap());
+    let output = child.wait_with_output().unwrap();
+    writer.join().unwrap();
+    let _ = std::fs::remove_file(&program);
+    assert!(output.status.success(), "{:?}", output.status);
+    assert_eq!(output.stdout.len(), 2 * 36864);
+    assert_eq!(output.stdout[..5], [40, 41, 255, 0, 40]);
+    assert_eq!(output.stdout[36864..36866], [40, 42]);
+}
