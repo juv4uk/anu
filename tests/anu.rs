@@ -2655,3 +2655,40 @@ fn default_rational_division_by_zero_stops() {
     assert!(output.stdout.is_empty());
     fs::remove_dir_all(directory).expect("remove zero denominator directory");
 }
+
+#[test]
+fn stopped_programs_print_the_exact_panic_message() {
+    let directory = test_directory("panic-messages");
+    // Each body stops in a different stop routine of the compiler.
+    let cases = [
+        ("add overflow", "let a: u32 = 4294967295u32; println!(\"{}\", a + 1u32);"),
+        ("sub overflow", "let a: u32 = 0u32; println!(\"{}\", a - 1u32);"),
+        ("mul overflow", "let a: u32 = 65536u32; println!(\"{}\", a * a);"),
+        ("divide by zero", "let a: u32 = 0u32; println!(\"{}\", 1u32 / a);"),
+        ("index out of bounds", "let a = [0u32; 2]; let i: usize = 2usize; println!(\"{}\", a[i]);"),
+        ("assertion failed", "assert!(1u32 == 2u32);"),
+        ("no return", "println!(\"{}\", pick(0u32));"),
+        (
+            "div overflow",
+            "let a: i64 = -9223372036854775808i64; let b: i64 = -1i64; println!(\"{}\", a / b);",
+        ),
+    ];
+    for (number, (message, body)) in cases.iter().enumerate() {
+        let source = directory.join(format!("case-{number}.anu"));
+        fs::write(
+            &source,
+            format!(
+                "fn pick(x: u32) -> u32 {{ if x > 0u32 {{ return x; }} }}\nfn main() {{ {body} }}\n"
+            ),
+        )
+        .expect("write panic fixture");
+        let output = anu(&["run", source.to_str().expect("UTF-8 path")]);
+        assert_eq!(output.status.code(), Some(101), "{message}: {output:?}");
+        assert!(output.stdout.is_empty(), "{message}: {output:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stderr),
+            format!("panicked: {message}\n"),
+        );
+    }
+    fs::remove_dir_all(directory).expect("remove panic fixtures");
+}

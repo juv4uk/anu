@@ -2018,12 +2018,14 @@ fn stop_routine(c: &mut C, from_at: usize, length: usize) -> usize {
     set_eax(c, 1);
     set_edi(c, 2);
     put3(c, b'\x48', b'\x8D', b'\x35'); // lea rsi, [message]
-    put_number(c, 19, 4);
+    let message = hole(c);
     set_edx(c, system::u32_from_usize(length));
     syscall(c);
     set_edi(c, 101);
     set_eax(c, 60);
     syscall(c);
+    // the message follows the code, whose length depends on the target's syscall
+    here(c, message);
     let mut i = 0usize;
     while i < length {
         put(c, MESSAGES[from_at + i]);
