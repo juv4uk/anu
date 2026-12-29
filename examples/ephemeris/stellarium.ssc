@@ -14,20 +14,38 @@ var first = 2415020.5; // 1900-01-01 00:00
 var last = 2461406.5;  // 2027-01-01 00:00
 var step = 5;
 
+// An idle Stellarium draws rarely; an old position must not be written for a new day.
+if (typeof core.setMinFps === "function") {
+    core.setMinFps(60);
+}
 core.setTimeRate(0);
 core.setObserverLocation(0, 0, 0, 0, "", "Earth");
 // Positions as seen from the centre of the Earth, not from a place on it.
 StelCore.setUseTopocentricCoordinates(false);
 core.resetOutput();
+var sunBefore = null;
 
 for (var jd = first; jd < last; jd += step) {
     core.setJDay(jd);
-    core.wait(0.05);
+    core.wait(0.1);
     for (var i = 0; i < names.length; i++) {
         var info = core.getObjectInfo(names[i]);
         var longitude = Math.round(info["elongJ2000"] * 1000000);
         longitude = ((longitude % 360000000) + 360000000) % 360000000;
         var latitude = Math.round(info["elatJ2000"] * 1000000);
+        if (isNaN(longitude) || isNaN(latitude)) {
+            throw new Error("no position for " + names[i] + " on day " + (jd - first));
+        }
+        if (i === 0) {
+            // The Sun moves 4.7 to 5.2 degrees in 5 days; anything else is a stale frame.
+            if (sunBefore !== null) {
+                var moved = (longitude - sunBefore + 360000000) % 360000000;
+                if (moved < 4700000 || moved > 5200000) {
+                    throw new Error("the Sun moved " + moved + " millionths of a degree on day " + (jd - first));
+                }
+            }
+            sunBefore = longitude;
+        }
         core.output((jd - first) + " " + i + " " + longitude + " " + latitude);
     }
 }

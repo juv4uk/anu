@@ -8,7 +8,7 @@ It has not been run yet.
    <https://ssd.jpl.nasa.gov/ftp/eph/planets/Linux/de440/>) into `%APPDATA%\Stellarium\ephem\`
    and switch DE440 on in the configuration window (F2). Without it Stellarium uses VSOP87.
 3. Copy the script into `%APPDATA%\Stellarium\scripts\`.
-4. In Stellarium: F12, "Scripts", choose "Anu ephemeris export", run. It takes about ten minutes.
+4. In Stellarium: F12, "Scripts", choose "Anu ephemeris export", run. It takes about twenty minutes.
 5. The result is `%APPDATA%\Stellarium\anu-ephemeris.txt`.
 
 The numbers are a model computed by Stellarium, not observations. A relation found in them
