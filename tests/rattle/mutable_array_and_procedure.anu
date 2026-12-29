@@ -1,0 +1,31 @@
+const STEP: i32 = -3;
+const LIMIT: i32 = 10;
+
+fn grow(value: i32, step: i32) -> i32 {
+    return value + step * 2i32;
+}
+
+fn update(values: &mut [i32; 4], change: fn(i32, i32) -> i32) {
+    let mut i: usize = 0usize;
+    while i < 4usize {
+        let value = values[i];
+        if value < 0i32 {
+            values[i] = change(value, LIMIT);
+        } else if value == 0i32 {
+            values[i] = STEP;
+        } else if value < LIMIT {
+            values[i] = change(value, STEP);
+        } else {
+            values[i] = value / STEP;
+        }
+        i += 1usize;
+    }
+}
+
+fn main() {
+    let mut values: [i32; 4] = [-7i32, 0i32, 8i32, 40i32];
+    update(&mut values, grow);
+    println!("{} {} {} {}", values[0], values[1], values[2], values[3]);
+    update(&mut values, grow);
+    println!("{} {} {} {}", values[0], values[1], values[2], values[3]);
+}

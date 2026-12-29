@@ -41,6 +41,10 @@ const PROGRAMS: &[(&str, &str)] = &[
         "typed_array_context",
         include_str!("rattle/typed_array_context.anu"),
     ),
+    (
+        "mutable_array_and_procedure",
+        include_str!("rattle/mutable_array_and_procedure.anu"),
+    ),
 ];
 
 const EVALUATOR_GENERATOR: &str = include_str!("generators/evaluator_fuzz.anu");

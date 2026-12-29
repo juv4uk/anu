@@ -44,6 +44,10 @@ const PROGRAMS: &[(&str, &str)] = &[
         "typed_array_context",
         include_str!("rattle/typed_array_context.anu"),
     ),
+    (
+        "mutable_array_and_procedure",
+        include_str!("rattle/mutable_array_and_procedure.anu"),
+    ),
 ];
 
 #[cfg(target_os = "linux")]
