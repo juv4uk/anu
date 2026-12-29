@@ -5,7 +5,7 @@
 // columns; they may stand in any order. Arguments: the faintest brightness wanted, in tenths of a
 // magnitude (a bigger number is fainter), and the most detections an object may have had.
 // Output: one line for each object: name, right ascension and declination in millionths of a
-// degree, brightness in hundredths of a magnitude, detections.
+// degree, brightness in hundredths of a magnitude, detections, day of this detection as a Julian date.
 use system::read_stdin;
 use system::write_stdout_byte;
 use system::argument_byte;
@@ -102,8 +102,8 @@ fn main() {
     let len: usize = read_stdin(&mut bytes);
     t.b = bytes;
     t.len = len;
-    // Which column is which: objectId, ra, dec, magpsf, ndethist.
-    let mut column = [99usize; 5];
+    // Which column is which: objectId, ra, dec, magpsf, ndethist, jd.
+    let mut column = [99usize; 6];
     let mut at: usize = 0usize;
     let mut which: usize = 0usize;
     let mut more: bool = true;
@@ -114,13 +114,14 @@ fn main() {
         if is_column(&t, at, end, b"dec     ", 3usize) { column[2] = which; }
         if is_column(&t, at, end, b"magpsf  ", 6usize) { column[3] = which; }
         if is_column(&t, at, end, b"ndethist", 8usize) { column[4] = which; }
+        if is_column(&t, at, end, b"jd      ", 2usize) { column[5] = which; }
         which += 1usize;
         more = end < t.len && t.b[end] == b',';
         at = end + 1usize;
     }
-    // Without all five columns this is not the answer that was asked for.
+    // Without all six columns this is not the answer that was asked for.
     let mut k: usize = 0usize;
-    while k < 5usize {
+    while k < 6usize {
         assert!(column[k] < 99usize);
         k += 1usize;
     }
@@ -128,14 +129,14 @@ fn main() {
         if t.b[at] == b'\n' || t.b[at] == b'\r' {
             at += 1usize;
         } else {
-            let mut from = [0usize; 5];
-            let mut to = [0usize; 5];
+            let mut from = [0usize; 6];
+            let mut to = [0usize; 6];
             which = 0usize;
             more = true;
             while more {
                 let end: usize = field_end(&t, at);
                 k = 0usize;
-                while k < 5usize {
+                while k < 6usize {
                     if column[k] == which {
                         from[k] = at;
                         to[k] = end;
@@ -153,7 +154,9 @@ fn main() {
             let detections: i64 = fixed(&t, from[4], to[4], 0u32);
             if to[0] > from[0] && brightness > 0i64 && brightness <= faintest && detections <= most {
                 write_text(&t, from[0], to[0]);
-                println!(" {} {} {} {}", fixed(&t, from[1], to[1], 6u32), fixed(&t, from[2], to[2], 6u32), brightness, detections);
+                print!(" {} {} {} {} ", fixed(&t, from[1], to[1], 6u32), fixed(&t, from[2], to[2], 6u32), brightness, detections);
+                write_text(&t, from[5], to[5]);
+                write_stdout_byte(b'\n');
             }
         }
     }

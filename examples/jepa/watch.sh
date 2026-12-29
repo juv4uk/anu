@@ -10,7 +10,7 @@
 set -eu
 program=$1; faintest=${2:-190}; most=${3:-10}; seen=${4:-seen.txt}
 answer=$(mktemp); found=$(mktemp); trap 'rm -f "$answer" "$found"' EXIT
-curl -s -f -m 60 -o "$answer" "https://api.ztf.fink-portal.org/api/v1/latests?class=SN%20candidate&n=200&columns=i:objectId,i:ra,i:dec,i:magpsf,i:ndethist&output-format=csv"
+curl -s -f -m 60 -o "$answer" "https://api.ztf.fink-portal.org/api/v1/latests?class=SN%20candidate&n=200&columns=i:objectId,i:ra,i:dec,i:magpsf,i:ndethist,i:jd&output-format=csv"
 "$program" "$faintest" "$most" < "$answer" > "$found"
 touch "$seen"
 # An object has one line for each detection: tell each name once.
