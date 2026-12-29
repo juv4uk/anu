@@ -1,0 +1,70 @@
+name: Zdohad night watch
+
+# Once a day, after the night in California: what did the ZTF survey see for the first time, and does anybody
+# know it? The answer is on the page of the run. Only places in the sky are sent to the services, once a day.
+
+on:
+  schedule:
+    - cron: '37 17 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zdohad-night
+
+jobs:
+  night:
+    name: Last night's new lights
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cargo build --release --locked
+      - shell: bash
+        run: for p in watch known; do target/release/anu.exe build examples/zdohad/$p.anu $p.exe; done
+      - name: Remember the names already told
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: seen.txt
+          key: zdohad-seen-${{ github.run_id }}
+          restore-keys: zdohad-seen-
+      - name: Ask the survey and the catalogues
+        shell: bash
+        run: |
+          touch seen.txt
+          if ! sh examples/zdohad/watch.sh ./watch.exe 190 10 seen.txt > new.txt; then
+            echo "::warning::the Fink broker did not answer; nothing was looked at tonight"
+            echo 'The Fink broker did not answer, so tonight nothing was looked at.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          tr -d '\r' < new.txt | sort -k4,4n > night.txt
+          sh examples/zdohad/check.sh ./known.exe 10 < night.txt | tr -d '\r' > answers.txt
+          {
+            echo "## New lights of the night: $(wc -l < night.txt)"
+            echo
+            echo 'Alerts of the Zwicky Transient Facility through the [Fink broker](https://fink-portal.org). The ten brightest were asked about in VSX, SIMBAD, Gaia and SkyBoT.'
+            echo
+            echo '| Name | Right ascension | Declination | Brightness | Seen | What the catalogues say |'
+            echo '|---|---:|---:|---:|---:|---|'
+            awk '
+              function row() { if (name != "") printf "| [%s](https://fink-portal.org/%s) | %.4f | %.4f | %.2f | %s | %s |\n", name, name, ra, dec, light, seen, said }
+              FILENAME == ARGV[1] && /^== / { now = $2; asked[now] = 1; next }
+              FILENAME == ARGV[1] { gsub(/\|/, "/"); answer[now] = answer[now] (answer[now] == "" ? "" : "; ") $0; next }
+              { name = $1; ra = $2 / 1e6; dec = $3 / 1e6; light = $4 / 100; seen = $5; said = ($1 in asked) ? answer[$1] : "not asked"; row() }' answers.txt night.txt
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: seen.txt
+          key: zdohad-seen-${{ github.run_id }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: zdohad-night
+          path: |
+            night.txt
+            answers.txt
+          if-no-files-found: ignore
+          retention-days: 90

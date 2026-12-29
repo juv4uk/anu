@@ -1,0 +1,166 @@
+// A film of a made-up sky whose truth is known: the stars drift evenly, and now and then something
+// happens that nobody could foretell. For trying next.anu and flow.anu where the answer is certain.
+//
+// Output: pictures of 192 x 192 bytes, one after another. The same arguments give the same film everywhere.
+// Arguments: SPEED of the sky in hundredths of a point for a picture, 100 without it;
+//   NOISE, 3 without it: four throws from -NOISE to NOISE are added to every point;
+//   FRAMES, 300 without it; SEED, 1 without it; EVENT, the light of the planted events, 40 without it, 0 none;
+//   TRUTH, 1: instead of the film, one line of text for each event (pictures are counted from 0):
+//     streak PICTURE A B C D   the points where (A * x + B * y) / C = D
+//     flash PICTURE X Y        a star that shines in this one picture only
+// Every 50th picture from 150 on has a streak, and every picture halfway between two of them a flash.
+//
+// A star has the shape that air gives it (Moffat): light / (1 + r * r / 2.25) ^ 2. Whole numbers only.
+use system::argument_byte;
+use system::write_stdout;
+
+const SIDE: usize = 192usize;
+const POINTS: usize = 36864usize;
+const STARS: usize = 150usize;
+// The sky closes on itself 8 points beyond each border. Places are in thousandths of a point.
+const ROUND: i64 = 208000i64;
+
+struct Film { light: [i64; 36864], x: [i64; 150], y: [i64; 150], b: [i64; 150], dice: i64 }
+
+fn number(which: usize, otherwise: i64) -> i64 {
+    let mut value: i64 = 0i64;
+    let mut i: usize = 0usize;
+    let mut c: u8 = argument_byte(which, i);
+    if c == 0u8 { return otherwise; }
+    while c != 0u8 {
+        assert!(c >= b'0' && c <= b'9');
+        value = value * 10i64 + i64::from(c - b'0');
+        i += 1usize;
+        c = argument_byte(which, i);
+    }
+    return value;
+}
+
+// A whole number from 0 to below - 1, below at most 32768.
+fn next_dice(dice: i64) -> i64 { return (dice * 1103515245i64 + 12345i64) % 2147483648i64; }
+
+fn throw(f: &mut Film, below: i64) -> i64 {
+    f.dice = next_dice(f.dice);
+    return f.dice / 65536i64 * below / 32768i64;
+}
+
+// The light of a star of brightness b at the squared distance far, in 256ths.
+fn moffat(b: i64, far: i64) -> i64 {
+    let q: i64 = 2250000i64 * 1024i64 / (2250000i64 + far);
+    return b * q * q / 4096i64;
+}
+
+fn star(f: &mut Film, x: i64, y: i64, b: i64) {
+    let mut i: usize = 0usize;
+    let mut py: i64 = 0i64;
+    while i < POINTS {
+        let dy: i64 = py - y;
+        if dy > 8000i64 || dy < -8000i64 { i += SIDE; } else {
+            let mut px: i64 = 0i64;
+            while px < 192000i64 {
+                let dx: i64 = px - x;
+                if dx <= 8000i64 && dx >= -8000i64 { f.light[i] += moffat(b, dx * dx + dy * dy); }
+                px += 1000i64;
+                i += 1usize;
+            }
+        }
+        py += 1000i64;
+    }
+}
+
+fn byte(value: i64) -> u8 {
+    let mut left: i64 = value;
+    if left < 0i64 { left = 0i64; }
+    if left > 255i64 { left = 255i64; }
+    let mut out: u8 = 0u8;
+    let mut power: i64 = 128i64;
+    let mut same: u8 = 128u8;
+    while power > 0i64 {
+        if left >= power { left -= power; out += same; }
+        power = power / 2i64;
+        same = same / 2u8;
+    }
+    return out;
+}
+
+fn main() {
+    let speed: i64 = number(0usize, 100i64);
+    let noise: i64 = number(1usize, 3i64);
+    let frames: i64 = number(2usize, 300i64);
+    let event: i64 = number(4usize, 40i64);
+    let truth: bool = number(5usize, 0i64) == 1i64;
+    let mut f = Film { light: [0i64; 36864], x: [0i64; 150], y: [0i64; 150], b: [0i64; 150], dice: number(3usize, 1i64) };
+    // Directions whose length is a whole number.
+    let a = [3i64, 12i64, 4i64, 5i64, 15i64, 8i64];
+    let b = [4i64, 5i64, 3i64, 12i64, 8i64, 15i64];
+    let c = [5i64, 13i64, 5i64, 13i64, 17i64, 17i64];
+    let mut s: usize = 0usize;
+    while s < STARS {
+        f.x[s] = throw(&mut f, 208i64) * 1000i64 + throw(&mut f, 1000i64);
+        f.y[s] = throw(&mut f, 208i64) * 1000i64 + throw(&mut f, 1000i64);
+        f.b[s] = 3000i64 / (12i64 + throw(&mut f, 240i64));
+        s += 1usize;
+    }
+    let mut out = [0u8; 262144];
+    // The events have dice of their own, so that a film with and without them has the same noise.
+    let mut chance: i64 = f.dice;
+    let mut way: usize = 0usize;
+    let mut t: i64 = 0i64;
+    while t < frames {
+        let mut i: usize = 0usize;
+        if !truth {
+            while i < POINTS { f.light[i] = 15360i64; i += 1usize; }
+            s = 0usize;
+            while s < STARS {
+                let x: i64 = (f.x[s] + t * speed * 8i64) % ROUND - 8000i64;
+                let y: i64 = (f.y[s] + t * speed * 6i64) % ROUND - 8000i64;
+                let light: i64 = f.b[s];
+                star(&mut f, x, y, light);
+                s += 1usize;
+            }
+        }
+        if event > 0i64 && t >= 150i64 && t % 25i64 == 0i64 {
+            chance = next_dice(chance);
+            let first: i64 = 40i64 + chance / 65536i64 % 112i64;
+            chance = next_dice(chance);
+            let second: i64 = 40i64 + chance / 65536i64 % 112i64;
+            if t % 50i64 == 0i64 {
+                // The streak goes through the place just thrown.
+                let far: i64 = (a[way] * first + b[way] * second) / c[way];
+                if truth { println!("streak {} {} {} {} {}", t, a[way], b[way], c[way], far); } else {
+                    i = 0usize;
+                    let mut y: i64 = 0i64;
+                    while y < 192i64 {
+                        let mut x: i64 = 0i64;
+                        while x < 192i64 {
+                            let off: i64 = (a[way] * x + b[way] * y) * 1000i64 / c[way] - far * 1000i64;
+                            if off < 8000i64 && off > -8000i64 { f.light[i] += moffat(event, off * off); }
+                            x += 1i64;
+                            i += 1usize;
+                        }
+                        y += 1i64;
+                    }
+                }
+                way = (way + 1usize) % 6usize;
+            } else {
+                if truth { println!("flash {} {} {}", t, first, second); } else {
+                    star(&mut f, first * 1000i64, second * 1000i64, event);
+                }
+            }
+        }
+        if !truth {
+            i = 0usize;
+            while i < POINTS {
+                let mut n: i64 = 0i64;
+                if noise > 0i64 {
+                    let mut k: i64 = 0i64;
+                    while k < 4i64 { n += throw(&mut f, 2i64 * noise + 1i64) - noise; k += 1i64; }
+                }
+                out[i] = byte((f.light[i] + 128i64) / 256i64 + n);
+                i += 1usize;
+            }
+            write_stdout(&out, POINTS);
+        }
+        t += 1i64;
+    }
+}

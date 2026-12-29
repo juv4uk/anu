@@ -1,0 +1,50 @@
+// Names the five brightest spots of every picture of 192 x 192 bytes: peak PICTURE X Y LIGHT, brightest
+// first, each more than 4 points away from those before it. Pictures are counted from 0. In the
+// pictures of surprise made by next.anu these are the places where the sky did what was least expected.
+use system::read_some;
+
+struct Picture { light: [u8; 36864] }
+
+fn main() {
+    let mut p = Picture { light: [0u8; 36864] };
+    let mut bytes = [0u8; 65536];
+    let mut at: usize = 0usize;
+    let mut picture: i64 = 0i64;
+    let mut len: usize = read_some(&mut bytes);
+    while len > 0usize {
+        let mut i: usize = 0usize;
+        while i < len {
+            p.light[at] = bytes[i];
+            i += 1usize;
+            at += 1usize;
+            if at == 36864usize {
+                let mut turn: usize = 0usize;
+                while turn < 5usize {
+                    let mut place: usize = 0usize;
+                    let mut k: usize = 0usize;
+                    while k < 36864usize {
+                        if p.light[k] > p.light[place] { place = k; }
+                        k += 1usize;
+                    }
+                    let x: usize = place % 192usize;
+                    let y: usize = place / 192usize;
+                    println!("peak {} {} {} {}", picture, x, y, p.light[place]);
+                    k = 0usize;
+                    while k < 81usize {
+                        let kx: usize = x + k % 9usize;
+                        let ky: usize = y + k / 9usize;
+                        if kx >= 4usize && kx < 196usize && ky >= 4usize && ky < 196usize {
+                            p.light[(ky - 4usize) * 192usize + kx - 4usize] = 0u8;
+                        }
+                        k += 1usize;
+                    }
+                    turn += 1usize;
+                }
+                at = 0usize;
+                picture += 1i64;
+            }
+        }
+        len = read_some(&mut bytes);
+    }
+    assert!(at == 0usize);
+}
