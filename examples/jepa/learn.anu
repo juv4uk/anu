@@ -1,0 +1,251 @@
+// Four parts learn to guess the points of the sky they were not shown. The owner's design:
+//
+// - The points of a 64 x 64 piece are dealt at random into four quarters that do not overlap.
+// - Input k never sees quarter k and guesses it from the rest. Each input has a memory (weights)
+//   of its own. The four answers together cover the whole piece.
+// - The answers go to the four inputs of the teaching part of the same whole. It sees the whole
+//   picture, knows the answer and returns to each input its own error.
+//
+// An input guesses a point as the mean of the nearest points it sees plus a weighted sum of how
+// the points it sees in the 7 x 7 window differ from that mean (48 weights; an unseen point adds
+// nothing). It keeps four sets of these weights and takes one by how uneven the window is: quiet
+// sky, two steps between, and the bright edge of a star. With zero weights this is the rule without learning, so all else is learned.
+// Whole numbers only: values have 4 fraction bits, weights 20.
+//
+// Input: images of 192 x 192 bytes, first those to learn from, then those never learned from.
+// Arguments: seed, how slowly to learn, images to learn from.
+mod random;
+use crate::random::Random;
+use crate::random::seeded;
+use crate::random::below;
+use system::read_some;
+use system::usize_from_u32;
+use system::argument_byte;
+
+const PIECES: usize = 4;
+const WINDOW: usize = 49;
+
+struct Score { n: i64, sum: i64, squares: i64, near: i64, learned: [i64; 4] }
+
+fn number(which: usize) -> u32 {
+    let mut value: u32 = 0u32;
+    let mut i: usize = 0usize;
+    let mut c: u8 = argument_byte(which, i);
+    while c >= b'0' && c <= b'9' {
+        value = value * 10u32 + u32::from(c - b'0');
+        i += 1usize;
+        c = argument_byte(which, i);
+    }
+    return value;
+}
+
+// Deal the 4096 points into four quarters of 1024 in random order.
+fn deal(r: &mut Random, quarter: &mut [u32; 4096]) {
+    let mut i: usize = 0usize;
+    let mut q: u32 = 0u32;
+    while i < 4096usize {
+        quarter[i] = q;
+        q += 1u32;
+        if q == 4u32 { q = 0u32; }
+        i += 1usize;
+    }
+    let mut left: u32 = 4096u32;
+    while left > 1u32 {
+        let a: usize = usize_from_u32(below(r, left));
+        left -= 1u32;
+        let b: usize = usize_from_u32(left);
+        let x: u32 = quarter[a];
+        quarter[a] = quarter[b];
+        quarter[b] = x;
+    }
+}
+
+// The field is the piece with a margin of 3 empty points on every side: 70 x 70 = 4900.
+// What input k sees: value and 1 for a seen point, 0 and 0 for an unseen one and the margin.
+fn view(piece: &[i64; 4096], quarter: &[u32; 4096], k: u32, seen: &mut [i64; 4900], open: &mut [i64; 4900]) {
+    let mut i: usize = 0usize;
+    while i < 4096usize {
+        let at: usize = (i / 64usize + 3usize) * 70usize + i % 64usize + 3usize;
+        seen[at] = 0i64;
+        open[at] = 0i64;
+        if quarter[i] != k {
+            seen[at] = piece[i] * 16i64;
+            open[at] = 1i64;
+        }
+        i += 1usize;
+    }
+}
+
+// How the seen points of the window differ from the base.
+fn window(seen: &[i64; 4900], open: &[i64; 4900], corner: usize, base: i64, v: &mut [i64; 49]) {
+    let mut j: usize = 0usize;
+    let mut row: usize = corner;
+    while j < WINDOW {
+        let mut x: usize = 0usize;
+        while x < 7usize {
+            v[j] = seen[row + x] - base * open[row + x];
+            j += 1usize;
+            x += 1usize;
+        }
+        row += 70usize;
+    }
+}
+
+fn unevenness(v: &[i64; 49]) -> i64 {
+    let mut sum: i64 = 0i64;
+    let mut j: usize = 0usize;
+    while j < WINDOW {
+        sum += v[j] * v[j];
+        j += 1usize;
+    }
+    return sum;
+}
+
+// Which of the four sets of weights to use.
+fn kind(uneven: i64) -> usize {
+    if uneven < 3000000i64 { return 0usize; }
+    if uneven < 20000000i64 { return 1usize; }
+    if uneven < 150000000i64 { return 2usize; }
+    return 3usize;
+}
+
+fn guess(weights: &[i64; 784], part: usize, v: &[i64; 49]) -> i64 {
+    let mut sum: i64 = 0i64;
+    let mut j: usize = 0usize;
+    while j < WINDOW {
+        sum += weights[part + j] * v[j];
+        j += 1usize;
+    }
+    return sum / 1048576i64;
+}
+
+// The teaching part returned the error of one point; change the weights that made it.
+fn correct(weights: &mut [i64; 784], part: usize, v: &[i64; 49], error: i64, scale: i64) {
+    let step: i64 = error * 4294967296i64 / scale;
+    let mut j: usize = 0usize;
+    while j < WINDOW {
+        weights[part + j] += step * v[j] / 4096i64;
+        j += 1usize;
+    }
+}
+
+// The rule without learning: the mean of the seen points in the smallest window that has any.
+fn near(piece: &[i64; 4096], quarter: &[u32; 4096], at: usize) -> i64 {
+    let y: usize = at / 64usize;
+    let x: usize = at % 64usize;
+    let k: u32 = quarter[at];
+    let mut sum: i64 = 0i64;
+    let mut n: i64 = 0i64;
+    let mut d: usize = 0usize;
+    while n == 0i64 {
+        d += 1usize;
+        let mut v: usize = 0usize;
+        if y > d { v = y - d; }
+        let mut x0: usize = 0usize;
+        if x > d { x0 = x - d; }
+        while v <= y + d && v < 64usize {
+            let mut u: usize = x0;
+            while u <= x + d && u < 64usize {
+                let j: usize = v * 64usize + u;
+                if quarter[j] != k {
+                    sum += piece[j];
+                    n += 1i64;
+                }
+                u += 1usize;
+            }
+            v += 1usize;
+        }
+    }
+    return sum * 16i64 / n;
+}
+
+fn main() {
+    let mut r = seeded(number(0usize));
+    let slowness: i64 = i64::from(number(1usize));
+    let lessons: usize = usize_from_u32(number(2usize));
+    assert!(slowness > 0i64);
+    let mut at: usize = 0usize;
+    let mut len: usize = 0usize;
+    let mut filled: usize = 0usize;
+    let mut more: bool = true;
+    let mut bytes = [0u8; 4096];
+    let mut image = [0u8; 36864];
+    let mut piece = [0i64; 4096];
+    let mut quarter = [0u32; 4096];
+    let mut seen = [0i64; 4900];
+    let mut open = [0i64; 4900];
+    let mut v = [0i64; 49];
+    let mut weights = [0i64; 784];
+    let mut s = Score { n: 0i64, sum: 0i64, squares: 0i64, near: 0i64, learned: [0i64; 4] };
+    let mut images: usize = 0usize;
+    while more {
+        if at == len {
+            len = read_some(&mut bytes);
+            at = 0usize;
+            more = len > 0usize;
+        }
+        while at < len && filled < 36864usize {
+            image[filled] = bytes[at];
+            filled += 1usize;
+            at += 1usize;
+        }
+        // Four pieces of a whole image; none while it is still being read.
+        let mut p: usize = PIECES;
+        if filled == 36864usize { p = 0usize; }
+        while p < PIECES {
+            let top: usize = usize_from_u32(below(&mut r, 129u32));
+            let from: usize = usize_from_u32(below(&mut r, 129u32));
+            let mut i: usize = 0usize;
+            while i < 4096usize {
+                piece[i] = i64::from(image[(top + i / 64usize) * 192usize + from + i % 64usize]);
+                i += 1usize;
+            }
+            deal(&mut r, &mut quarter);
+            let mut k: u32 = 0u32;
+            while k < 4u32 {
+                view(&piece, &quarter, k, &mut seen, &mut open);
+                let memory: usize = usize_from_u32(k) * 4usize;
+                i = 0usize;
+                while i < 4096usize {
+                    if quarter[i] == k {
+                        let corner: usize = i / 64usize * 70usize + i % 64usize;
+                        let truth: i64 = piece[i] * 16i64;
+                        let base: i64 = near(&piece, &quarter, i);
+                        window(&seen, &open, corner, base, &mut v);
+                        let uneven: i64 = unevenness(&v);
+                        let part: usize = (memory + kind(uneven)) * WINDOW;
+                        let error: i64 = truth - base - guess(&weights, part, &v);
+                        if images < lessons {
+                            correct(&mut weights, part, &v, error, slowness * (uneven + 1000000i64));
+                        } else {
+                            let e: i64 = truth - base;
+                            s.n += 1i64;
+                            s.sum += truth;
+                            s.squares += truth * truth;
+                            s.near += e * e;
+                            s.learned[usize_from_u32(k)] += error * error;
+                        }
+                    }
+                    i += 1usize;
+                }
+                k += 1u32;
+            }
+            p += 1usize;
+        }
+        if filled == 36864usize {
+            images += 1usize;
+            filled = 0usize;
+        }
+    }
+    // Half an image at the end is an error.
+    assert!(filled == 0usize && s.n > 0i64);
+    // Errors in thousandths of the error of always answering the mean of the unseen images.
+    let mean: i64 = s.sum / s.n;
+    let spread: i64 = s.squares - 2i64 * mean * s.sum + mean * mean * s.n;
+    let all: i64 = s.learned[0] + s.learned[1] + s.learned[2] + s.learned[3];
+    println!("images {} points {}", images, s.n);
+    println!("nearest points, no learning: {}", s.near / (spread / 1000i64));
+    println!("learned, four parts together: {}", all / (spread / 1000i64));
+    let quarter_spread: i64 = spread / 4000i64;
+    println!("each part: {} {} {} {}", s.learned[0] / quarter_spread, s.learned[1] / quarter_spread, s.learned[2] / quarter_spread, s.learned[3] / quarter_spread);
+}
