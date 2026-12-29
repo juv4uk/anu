@@ -1464,6 +1464,20 @@ fn cuda_cleanup_resource(c: &mut C, resource_offset: u32, function_index: u32) {
     patch(c, okay, c.length);
 }
 
+// The address of the error flag (after the output array) and its size, as call arguments.
+fn cuda_flag_address(c: &mut C, register: u32) {
+    cuda_load_rsp(c, register, 184);
+    put2(c, b'\x48', b'\x03'); // add register, [rsp + byte length]
+    put(c, cuda_modrm_register(register));
+    put(c, b'\x24');
+    put_number(c, 128, 4);
+}
+
+fn cuda_flag_size(c: &mut C) {
+    put2(c, b'\x41', b'\xB8'); // mov r8d, 4
+    put_number(c, 4, 4);
+}
+
 // The launcher of a CUDA kernel. For xor_u32 the kernel is the embedded one, edx is the mask,
 // and the processor's loop here is the fallback. For gpu_map (map) rdx points to the kernel
 // text, and a false result leaves the array untouched for the caller to compute.
@@ -1586,10 +1600,23 @@ fn emit_cuda_helper(c: &mut C, map: bool) -> usize {
 
     cuda_lea_rsp(c, 1, 184); // allocate output device buffer
     cuda_load_rsp(c, 2, 128);
+    if map {
+        put4(c, b'\x48', b'\x83', b'\xC2', 4); // add rdx, 4: the kernel's error flag
+    }
     cuda_call_slot(c, CUDA_FUNCTION_TABLE + 40);
     put2(c, b'\x85', b'\xC0');
     failures[failure_count] = cuda_jump_hole(c, b'\x85');
     failure_count += 1;
+    if map {
+        cuda_store32_immediate(c, 408, 0);
+        cuda_flag_address(c, 1);
+        cuda_lea_rsp(c, 2, 408);
+        cuda_flag_size(c);
+        cuda_call_slot(c, CUDA_FUNCTION_TABLE + 48); // clear the flag
+        put2(c, b'\x85', b'\xC0');
+        failures[failure_count] = cuda_jump_hole(c, b'\x85');
+        failure_count += 1;
+    }
 
     cuda_load_rsp(c, 1, 176); // copy original input before any host mutation
     cuda_load_rsp(c, 2, 112);
@@ -1652,6 +1679,20 @@ fn emit_cuda_helper(c: &mut C, map: bool) -> usize {
     put2(c, b'\x85', b'\xC0');
     failures[failure_count] = cuda_jump_hole(c, b'\x85');
     failure_count += 1;
+    if map {
+        cuda_lea_rsp(c, 1, 408); // read the flag back
+        cuda_flag_address(c, 2);
+        cuda_flag_size(c);
+        cuda_call_slot(c, CUDA_FUNCTION_TABLE + 72);
+        put2(c, b'\x85', b'\xC0');
+        failures[failure_count] = cuda_jump_hole(c, b'\x85');
+        failure_count += 1;
+        put3(c, b'\x83', b'\xBC', b'\x24'); // cmp dword [flag], 0
+        put_number(c, 408, 4);
+        put(c, 0);
+        failures[failure_count] = cuda_jump_hole(c, b'\x85');
+        failure_count += 1;
+    }
     cuda_store32_immediate(c, 244, 1);
 
     let cleanup = c.length;
@@ -4141,8 +4182,8 @@ fn call_to(c: &mut C, target: usize) {
 // system::gpu_map runs the same function on a CUDA card. This second translator reads the
 // function's tokens again and writes PTX text. It takes u32 arithmetic, comparisons, bool logic,
 // let, assignment, if, while and return; every number is written with u32. Whatever the card
-// cannot finish (overflow, division by zero, a missing return, a driver time limit) is a trap,
-// and the processor then computes the whole array and stops as it always does.
+// cannot finish (overflow, division by zero, a missing return) sets a flag after the results,
+// and then, as after a driver time limit, the processor computes the whole array and stops as it always does.
 
 // Write the bytes of a fragment up to '~'.
 fn say(c: &mut C, t: &[u8; 32]) {
@@ -4311,7 +4352,7 @@ fn gpu_primary(c: &mut C) -> usize {
     return d;
 }
 
-// Checked u32 arithmetic: a result outside u32 traps.
+// Checked u32 arithmetic: a result outside u32 jumps to F.
 fn gpu_arithmetic(c: &mut C, op: u8, a: usize, b: usize) -> usize {
     let d = gpu_new(c);
     if op == b'+' {
@@ -4321,25 +4362,25 @@ fn gpu_arithmetic(c: &mut C, op: u8, a: usize, b: usize) -> usize {
         say_register(c, d);
         say(c, b",~                              ");
         say_register(c, a);
-        say(c, b"; @%p1 trap; ~                  ");
+        say(c, b"; @%p1 bra F; ~                 ");
     } else if op == b'-' {
         say(c, b"setp.lt.u32 %p1,~               ");
         say_register(c, a);
         say(c, b",~                              ");
         say_register(c, b);
-        say(c, b"; @%p1 trap; sub.u32~           ");
+        say(c, b"; @%p1 bra F; sub.u32~          ");
         gpu_three(c, d, a, b);
     } else if op == b'*' {
         say(c, b"mul.hi.u32~                     ");
         gpu_three(c, d, a, b);
         say(c, b"setp.ne.u32 %p1,~               ");
         say_register(c, d);
-        say(c, b", 0; @%p1 trap; mul.lo.u32~     ");
+        say(c, b", 0; @%p1 bra F; mul.lo.u32~    ");
         gpu_three(c, d, a, b);
     } else {
         say(c, b"setp.eq.u32 %p1,~               ");
         say_register(c, b);
-        say(c, b", 0; @%p1 trap; ~               ");
+        say(c, b", 0; @%p1 bra F; ~              ");
         if op == b'/' {
             say(c, b"div.u32~                        ");
         } else {
@@ -4580,7 +4621,7 @@ fn gpu_kernel(c: &mut C, named: usize) {
     say(c, b"ld.global.u32 %r4, [%d3]; ~     ");
     gpu_declare(c, parameter, 4);
     gpu_block(c, true);
-    say(c, b"trap; } ~                       ");
+    say(c, b"F: mul.wide.u32 %d2, %r0, 4; ad~"); say(c, b"d.u64 %d2, %d1, %d2; mov.u32 %r~"); say(c, b"1, 1; st.global.u32 [%d2], %r1;~"); say(c, b" ret; } ~                       ");
     put(c, 0);
 }
 
