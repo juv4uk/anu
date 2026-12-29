@@ -160,18 +160,35 @@ fn fixed_point_rounds_as_stated_and_the_generator_repeats() {
 #[test]
 fn the_synthetic_sky_repeats_byte_for_byte() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/jepa/sky.anu");
-    let sky = || {
-        Command::new(env!("CARGO_BIN_EXE_anu"))
-            .arg("run")
-            .arg(&path)
+    // `anu run` passes no arguments on, so the program is built first.
+    let program = std::env::temp_dir().join(format!("anu-sky-{}.exe", std::process::id()));
+    let built = Command::new(env!("CARGO_BIN_EXE_anu"))
+        .arg("build")
+        .arg(&path)
+        .arg(&program)
+        .output()
+        .expect("build the sky example");
+    assert!(built.status.success(), "{built:?}");
+    let sky = |arguments: &[&str]| {
+        let output = Command::new(&program)
+            .args(arguments)
             .output()
-            .expect("run the sky example")
+            .expect("run the sky example");
+        assert!(output.status.success(), "{output:?}");
+        assert!(output.stdout.starts_with(b"P5\n64 64\n255\n"));
+        assert_eq!(output.stdout.len(), 13 + 64 * 64);
+        output.stdout
     };
-    let first = sky();
-    assert!(first.status.success(), "{first:?}");
-    assert!(first.stdout.starts_with(b"P5\n64 64\n255\n"));
-    assert_eq!(first.stdout.len(), 13 + 64 * 64);
-    assert_eq!(first.stdout, sky().stdout);
+    let usual = sky(&[]);
+    assert_eq!(usual, sky(&["2026", "4", "1"]));
+    assert_ne!(usual, sky(&["2027"]));
+    // Without the object the stars and the noise stay where they were: a few pixels differ by
+    // at most the brightness of the object, and only upwards with it.
+    let empty = sky(&["2026", "4", "0"]);
+    assert_eq!(empty, sky(&["2026", "0", "1"]));
+    assert_ne!(usual, empty);
+    assert!(usual.iter().zip(&empty).all(|(a, b)| a >= b && a - b <= 4));
+    fs::remove_file(&program).expect("remove the built program");
 }
 
 // A built-in with two paths ends in a push that a jump skips to: it must not be folded away.

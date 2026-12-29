@@ -1,6 +1,8 @@
 // Program step 1 of the astronomy JEPA: a synthetic sky whose truth is known.
 // Brightness is 0..255. The same seed gives the same picture on every machine.
-// Writes one sky as a binary PGM picture: `anu build sky.anu sky`, then `sky > sky.pgm`.
+// Writes one sky as a binary PGM picture: `anu build sky.anu sky`, then `sky 7 4 1 > sky.pgm`.
+// The arguments, each optional, are the seed, the brightness of the object at its centre
+// (0..200) and 1 for a sky with the object or 0 for one without it. Without them: 2026 4 1.
 // Random values come from the file module in lib/random.anu.
 mod random;
 
@@ -9,6 +11,9 @@ use crate::random::below;
 use system::i32_from_i64;
 use system::usize_from_u32;
 use system::write_stdout;
+use system::argument_byte;
+use system::argument_count;
+use system::u32_from_usize;
 
 const HEADER: [u8; 13] = *b"P5\n64 64\n255\n";
 
@@ -16,8 +21,9 @@ const SIDE: usize = 64;
 const PIXELS: usize = 4096;
 const BACKGROUND: i32 = 20i32;
 const STARS: u32 = 40u32;
-// Brightness of the faint object at its centre.
-const PEAK: i64 = 14i64;
+// Default brightness of the object at its centre. From about 14 a plain filter finds it in
+// every sky; training and tests use several values around 3 to 6.
+const PEAK: usize = 4usize;
 
 struct Object {
     x: i32,
@@ -25,8 +31,8 @@ struct Object {
     radius: i32,
 }
 
-// The faint smooth object alone: PEAK * (1 - d^2 / r^2)^2 inside the radius.
-fn draw_object(object: &Object, truth: &mut [i32; 4096]) {
+// The faint smooth object alone: peak * (1 - d^2 / r^2)^2 inside the radius.
+fn draw_object(object: &Object, peak: i64, truth: &mut [i32; 4096]) {
     let r2: i64 = i64::from(object.radius) * i64::from(object.radius);
     let mut i: usize = 0usize;
     let mut y: i32 = 0i32;
@@ -38,7 +44,7 @@ fn draw_object(object: &Object, truth: &mut [i32; 4096]) {
             let inside: i64 = r2 - dx * dx - dy * dy;
             truth[i] = 0i32;
             if inside > 0i64 {
-                truth[i] = i32_from_i64(PEAK * inside * inside / (r2 * r2));
+                truth[i] = i32_from_i64(peak * inside * inside / (r2 * r2));
             }
             i += 1usize;
             x += 1i32;
@@ -76,14 +82,18 @@ fn draw_star(sky: &mut [i32; 4096], column: usize, row: usize, light: i32) {
     }
 }
 
-// Background, the object, the stars and then noise. truth gets the object alone.
-fn make(seed: u32, sky: &mut [i32; 4096], truth: &mut [i32; 4096]) -> Object {
+// Background, the object, the stars and then noise. truth gets the object alone; with peak 0
+// there is no object, and the rest of the sky is the same as with one.
+fn make(seed: u32, peak: i64, sky: &mut [i32; 4096], truth: &mut [i32; 4096]) -> Object {
     let mut r = seeded(seed);
-    let radius: i32 = 10i32 + whole(below(&mut r, 5u32));
-    let x: i32 = radius + whole(below(&mut r, 30u32));
-    let y: i32 = radius + whole(below(&mut r, 30u32));
+    let size: u32 = 10u32 + below(&mut r, 5u32);
+    let radius: i32 = whole(size);
+    // Anywhere the whole object fits.
+    let room: u32 = 64u32 - 2u32 * size;
+    let x: i32 = radius + whole(below(&mut r, room));
+    let y: i32 = radius + whole(below(&mut r, room));
     let object = Object { x: x, y: y, radius: radius };
-    draw_object(&object, truth);
+    draw_object(&object, peak, truth);
     let mut i: usize = 0usize;
     while i < PIXELS {
         sky[i] = BACKGROUND + truth[i];
@@ -129,10 +139,33 @@ fn byte(value: i32) -> u8 {
     return b;
 }
 
+// The argument at index as a decimal number, or the given value if there is none.
+fn number(index: usize, otherwise: usize) -> usize {
+    if index >= argument_count() {
+        return otherwise;
+    }
+    let mut value: usize = 0usize;
+    let mut at: usize = 0usize;
+    let mut c: u8 = argument_byte(index, at);
+    assert!(c != 0u8);
+    while c != 0u8 {
+        assert!(c >= b'0' && c <= b'9');
+        value = value * 10usize + usize::from(c - b'0');
+        at += 1usize;
+        c = argument_byte(index, at);
+    }
+    return value;
+}
+
 fn main() {
+    let seed: u32 = u32_from_usize(number(0usize, 2026usize));
+    let peak: usize = number(1usize, PEAK);
+    let present: usize = number(2usize, 1usize);
+    assert!(peak <= 200usize && present <= 1usize);
     let mut picture = [0i32; 4096];
     let mut truth = [0i32; 4096];
-    let object = make(2026u32, &mut picture, &mut truth);
+    let brightness: i64 = i64::from(u32_from_usize(peak * present));
+    let object = make(seed, brightness, &mut picture, &mut truth);
     let mut out = [0u8; 262144];
     let mut n: usize = 0usize;
     while n < 13usize {
