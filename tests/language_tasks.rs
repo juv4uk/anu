@@ -767,3 +767,33 @@ fn parallel_each_gives_every_part_what_one_core_would() {
     );
     assert!(!aliased.status.success(), "{aliased:?}");
 }
+
+#[test]
+fn one_call_does_not_borrow_to_change_what_it_also_uses() {
+    let program = |call: &str| {
+        format!(
+            "struct P {{ a: i64, b: i64 }}\nstruct S {{ p: P, q: P }}\nfn two(x: &mut P, y: &P) {{ x.a += y.a; }}\nfn one(x: &mut P, v: i64) {{ x.a += v; }}\nfn swapped(v: i64, x: &mut P) {{ x.a += v; }}\nfn get(x: &mut P) -> i64 {{ return x.a; }}\nfn main() {{\n    let mut s = S {{ p: P {{ a: 1i64, b: 2i64 }}, q: P {{ a: 3i64, b: 4i64 }} }};\n    {call}\n    println!(\"{{}} {{}}\", s.p.a, s.q.a);\n}}\n"
+        )
+    };
+    // Rust accepts these: places side by side, a value read before the borrow, a borrow that has ended.
+    let good = run(
+        "borrow-apart",
+        &program(
+            "two(&mut s.p, &s.q);\n    swapped(s.p.a, &mut s.p);\n    one(&mut s.p, s.q.a);\n    one(&mut s.q, get(&mut s.p));",
+        ),
+    );
+    assert!(good.status.success(), "{good:?}");
+    assert_eq!(String::from_utf8_lossy(&good.stdout), "11 14\n");
+    for (name, call) in [
+        ("borrow-read", "one(&mut s.p, s.p.a);"),
+        ("borrow-both", "two(&mut s.p, &s.p);"),
+        ("borrow-nested", "one(&mut s.p, get(&mut s.p));"),
+    ] {
+        let output = run(name, &program(call));
+        assert!(!output.status.success(), "{name}: {output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("borrowed twice in one call, line 9"),
+            "{name}: {output:?}"
+        );
+    }
+}

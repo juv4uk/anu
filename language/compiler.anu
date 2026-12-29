@@ -5534,6 +5534,150 @@ fn parallel_map(c: &mut C, gpu: bool) {
     push(c);
 }
 
+// ---- Borrows of one call ----
+
+fn punct(c: &C, k: usize, a: u8) -> bool {
+    return c.kind[k] == SIGN && c.span[k] == 1 && c.t[c.start[k]] == a;
+}
+
+// Do the places that begin at the names a and b overlap? A place is a name and its fields; one holds the
+// other when the fields agree as far as the shorter goes. An index ends it: the whole array is borrowed.
+fn overlap(c: &C, a: usize, b: usize) -> bool {
+    if !same_token(c, a, b) {
+        return false;
+    }
+    let mut x = a;
+    let mut y = b;
+    while punct(c, x + 1, b'.') && punct(c, y + 1, b'.') {
+        if !same_token(c, x + 2, y + 2) {
+            return false;
+        }
+        x += 2;
+        y += 2;
+    }
+    return true;
+}
+
+// How the argument that begins at k borrows: 0 not at all, 1 to read, 2 to change. A reference that is a
+// parameter and is passed on whole borrows as the procedure called takes it: `wanted` is that mode.
+fn borrows(c: &C, k: usize, wanted: u8) -> u32 {
+    if punct(c, k, b'&') {
+        if c.kind[k + 1] == NAME && name_is(c, k + 1, b"mut~                            ") {
+            return 2;
+        }
+        if c.kind[k + 1] == NAME {
+            return 1;
+        }
+        return 0;
+    }
+    if c.kind[k] != NAME || !(punct(c, k + 1, b',') || punct(c, k + 1, b')')) {
+        return 0;
+    }
+    let slot = find_local(c, c.start[k], c.span[k]);
+    if slot == 256 || !c.by_reference[slot] {
+        return 0;
+    }
+    if wanted == 2u8 {
+        return 2;
+    }
+    if wanted == 1u8 {
+        return 1;
+    }
+    return 0;
+}
+
+// The mode of the parameter that takes the argument `number` of procedure f, 0 when it is not known.
+fn mode_of(c: &C, f: usize, number: u32) -> u8 {
+    if f < c.function_count && number < c.arity[f] {
+        return c.parameter_modes[c.first[f] + system::usize_from_u32(number)];
+    }
+    return 0u8;
+}
+
+// The token after the argument that begins at k: its `,` or the `)` of the call.
+fn argument_end(c: &C, k: usize) -> usize {
+    let mut at = k;
+    let mut depth = 0u32;
+    while at < c.count {
+        if punct(c, at, b'(') || punct(c, at, b'[') || punct(c, at, b'{') {
+            depth += 1;
+        } else if punct(c, at, b')') || punct(c, at, b']') || punct(c, at, b'}') {
+            if depth == 0 {
+                return at;
+            }
+            depth -= 1;
+        } else if depth == 0 && punct(c, at, b',') {
+            return at;
+        }
+        at += 1;
+    }
+    return at;
+}
+
+// What is borrowed to be changed may not appear in a later argument, and what is borrowed to be read may
+// not be borrowed there to be changed, as in Rattle and Rust. `open` is the `(` of a call already compiled.
+fn check_borrows(c: &mut C, open: usize, f: usize) {
+    if c.failed {
+        return;
+    }
+    let mut first = open + 1;
+    let mut number = 0u32;
+    while first < c.count && !punct(c, first, b')') {
+        let end = argument_end(c, first);
+        let how = borrows(c, first, mode_of(c, f, number));
+        if how != 0 {
+            let mut place = first;
+            if punct(c, first, b'&') {
+                place = first + 1;
+                if how == 2 {
+                    place = first + 2;
+                }
+            }
+            let mut later = end;
+            let mut other = number;
+            while punct(c, later, b',') && !punct(c, later + 1, b')') {
+                let start = later + 1;
+                other += 1;
+                later = argument_end(c, start);
+                let mut k = start;
+                while k < later {
+                    let used = c.kind[k] == NAME && !punct(c, k - 1, b'.') && !punct(c, k + 1, b'(')
+                        && !punct(c, k + 1, b':');
+                    if used && overlap(c, place, k) {
+                        let changed = (c.kind[k - 1] == NAME && name_is(c, k - 1, b"mut~                            "))
+                            || (k == start && borrows(c, k, mode_of(c, f, other)) == 2);
+                        // A reference passed on whole lets later arguments read through it, as Rust does; it
+                        // still may not be borrowed again beside it.
+                        let borrowed = (k == start && borrows(c, k, mode_of(c, f, other)) != 0)
+                            || (k == start + 1 && punct(c, start, b'&'));
+                        if changed || (how == 2 && (punct(c, first, b'&') || borrowed)) {
+                            refuse_borrowed_twice(c, k);
+                            return;
+                        }
+                    }
+                    k += 1;
+                }
+            }
+        }
+        if !punct(c, end, b',') {
+            return;
+        }
+        first = end + 1;
+        number += 1;
+    }
+}
+
+fn refuse_borrowed_twice(c: &mut C, token: usize) {
+    if !c.failed {
+        c.failed = true;
+        let line = c.line[token];
+        let column = source_byte_column(c, token);
+        println!("borrowed twice in one call, line {line}, byte column {column}");
+        println!("hint: what one argument borrows with `&mut` no other argument may use; put the value in a `let` first");
+    }
+    c.at = c.count;
+}
+
 // Call a procedure; arguments remain on the stack until it returns.
 fn call(c: &mut C, k: usize) {
     let mut count = 0u32;
@@ -5543,6 +5687,7 @@ fn call(c: &mut C, k: usize) {
         i = c.first[f];
         see(c, k, c.functions[f]);
     }
+    let open = c.at;
     expect(c, b'(');
     while !sign(c, b')') && c.at < c.count {
         c.address_mode = 0;
@@ -5574,6 +5719,7 @@ fn call(c: &mut C, k: usize) {
         }
     }
     expect(c, b')');
+    check_borrows(c, open, f);
     // With a different argument count, the procedure would read unrelated data from the caller's stack.
     if f < c.function_count && c.arity[f] != count {
         refuse(c);
@@ -5593,6 +5739,7 @@ fn indirect_call(c: &mut C, slot: usize, kind: u32) -> u32 {
     let index = system::usize_from_u32(kind - FUNCTION);
     let arity = c.function_type_arity[index];
     let mut count = 0u32;
+    let open = c.at;
     expect(c, b'(');
     while !sign(c, b')') && c.at < c.count {
         c.address_mode = 0;
@@ -5617,6 +5764,7 @@ fn indirect_call(c: &mut C, slot: usize, kind: u32) -> u32 {
         }
     }
     expect(c, b')');
+    check_borrows(c, open, c.function_count);
     if count != arity {
         refuse(c);
     }

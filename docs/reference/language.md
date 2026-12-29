@@ -81,7 +81,10 @@ written without `*`: `s.v`, `a[i]`. While a value is borrowed as `&mut` in a
 call, it cannot be read in another argument: instead of `f(&mut s, s.a)` write
 `let x = s.a;` first. A parameter `s: &mut S` may be passed on (`f(s)`) and stays
 usable after the call. While a mutable borrow exists there can be no other borrow
-of the same value; a violation is rejected at compile time.
+of the same value; a violation is rejected at compile time (`borrowed twice in one
+call`). Fields side by side are apart: `f(&mut s.a, &s.b)` is allowed, two elements
+of one array are not. A reference passed on whole lets later arguments read through it:
+`f(s, s.a)` with `s: &mut S`.
 
 ## 4. Operators
 

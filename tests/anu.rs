@@ -146,6 +146,7 @@ fn assert_rejected_with_source_line(source: &Path) {
     let stderr = String::from_utf8_lossy(&output.stderr);
     let diagnostic = if stdout.starts_with("not yet supported, line ")
         || stdout.starts_with("type mismatch, line ")
+        || stdout.starts_with("borrowed twice in one call, line ")
     {
         &stdout
     } else {
@@ -157,7 +158,8 @@ fn assert_rejected_with_source_line(source: &Path) {
         .and_then(|line| {
             let line = line
                 .strip_prefix("not yet supported, line ")
-                .or_else(|| line.strip_prefix("type mismatch, line "))?;
+                .or_else(|| line.strip_prefix("type mismatch, line "))
+                .or_else(|| line.strip_prefix("borrowed twice in one call, line "))?;
             let (line, column) = line.split_once(", byte column ")?;
             Some((line.parse::<usize>().ok()?, column.parse::<usize>().ok()?))
         })
@@ -311,7 +313,7 @@ fn capability_matrix_core_fixtures() {
 #[test]
 fn capability_matrix_partial_type_checker_fixtures() {
     const EXPECTED: &[(&str, bool)] = &[
-        ("borrow-and-read.anu", true),
+        ("borrow-and-read.anu", false),
         ("borrow-without-mut.anu", false),
         ("immutable-arg.anu", false),
         ("literal.anu", true),
