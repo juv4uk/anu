@@ -644,7 +644,7 @@ fn every_element_size_is_indexed_right_and_the_end_is_guarded() {
 }
 
 // The learner names a place that surprised it: a bright point put on a dim, grainy sky is named
-// where it was put, and the same sky without it is not.
+// where it was put, a second one too, the brighter first, and the same sky without them is not.
 #[test]
 fn the_learner_names_a_bright_point_put_on_a_dim_sky() {
     use std::io::Write;
@@ -665,8 +665,9 @@ fn the_learner_names_a_bright_point_put_on_a_dim_sky() {
             40 + ((seed >> 16) % 8) as u8
         })
         .collect();
-    // Four lessons, four images for the limit, two for the exam; only the last has the point.
+    // Four lessons, four images for the limit, two for the exam; only the last has the points.
     sky[9 * 36864 + 50 * 192 + 100] = 250;
+    sky[9 * 36864 + 170 * 192 + 20] = 200;
     let mut child = Command::new(&program)
         .args(["1", "16", "4", "8", "0", "40", "4"])
         .env("ANU_FORCE_CPU", "1")
@@ -680,6 +681,7 @@ fn the_learner_names_a_bright_point_put_on_a_dim_sky() {
     let text = String::from_utf8_lossy(&output.stdout);
     let named: Vec<&str> = text.lines().filter(|l| l.starts_with("at ")).collect();
     assert!(output.status.success(), "{output:?}");
-    assert_eq!(named.len(), 1, "{text}");
+    assert_eq!(named.len(), 2, "{text}");
     assert!(named[0].starts_with("at 1 100 50 "), "{text}");
+    assert!(named[1].starts_with("at 1 20 170 "), "{text}");
 }

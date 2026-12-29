@@ -21,12 +21,11 @@
 // clipped copy of every seen point as a second feature. Finer weighing of the same 7 x 7 points
 // does not seem to be where a gain is.
 //
-// Places (calibrate 100, lessons 900, the same data): 57 of the 500 exam images passed the limit, where
-// one in twenty was meant; the limit comes from only 100 images of another part of the sky. The first
-// 8 places asked about all have a star in the Gaia catalogue: what surprises it is mostly stars.
-// With 200 images for the limit 58 are named, with 400 (600 lessons) 44. With all 1000 images both
-// learned from and then used for the limit (cat navch navch perev, lessons 1000, calibrate 1000)
-// 37 are named, the nearest to one in twenty.
+// Places. Measured on the same data, up to three places for an image (the limit is taken from
+// unseen images of training): lessons 900, calibrate 100 names 69 places on 57 of the 500 exam
+// images, where one image in twenty was meant. With all 1000 images both learned from and then used
+// for the limit (cat navch navch perev, lessons 1000, calibrate 1000) 51 places on 42 images are
+// named. The places asked about mostly have a star of the Gaia catalogue: what surprises it is stars.
 //
 // Input is that of learn.anu; the settings are below.
 mod random;
@@ -232,6 +231,36 @@ fn level(truth: i64) -> usize {
     return band;
 }
 
+// Where the map of an image is highest; the first such place.
+fn highest(map: &[i64; 36864]) -> usize {
+    let mut best: usize = 0usize;
+    let mut i: usize = 1usize;
+    while i < 36864usize {
+        if map[i] > map[best] { best = i; }
+        i += 1usize;
+    }
+    return best;
+}
+
+// Take the named point and all points nearer than 5 to it out of the map.
+fn forget(map: &mut [i64; 36864], x: usize, y: usize) {
+    let mut v: usize = 0usize;
+    while v < 9usize {
+        let mut u: usize = 0usize;
+        while u < 9usize {
+            let mut a: usize = v + 5usize;
+            if a > 9usize { a -= 9usize; } else { a = 9usize - a; }
+            let mut b: usize = u + 5usize;
+            if b > 9usize { b -= 9usize; } else { b = 9usize - b; }
+            if a * a + b * b < 25usize && x + u >= 4usize && x + u < 196usize && y + v >= 4usize && y + v < 196usize {
+                map[(y + v - 4usize) * 192usize + x + u - 4usize] = 0i64;
+            }
+            u += 1usize;
+        }
+        v += 1usize;
+    }
+}
+
 // Deal the 4096 points into four quarters of 1024 in random order.
 fn deal(r: &mut Random, quarter: &mut [u32; 4096]) {
     let mut i: usize = 0usize;
@@ -266,7 +295,8 @@ const BLACK: u32 = 40u32;      // the darkest shade, the dark of the SDSS sky
 // learns the usual error at every brightness from the second half of its lessons, looks at the whole
 // of the next `calibrate` images (unseen, not learned from) and takes as its limit the surprise that
 // only one in twenty of them passes. Then, for every later image that passes the limit, it prints
-// "at IMAGE X Y SURPRISE BRIGHTNESS" for its most surprising point. The limit is fixed before the
+// "at IMAGE X Y SURPRISE BRIGHTNESS" for up to three of its most surprising points, none nearer than
+// 5 points to another. The limit is fixed before the
 // first of those images is read. Only points brighter than expected count.
 const CALIBRATE: u32 = 0u32;
 
@@ -352,6 +382,7 @@ fn main() {
     let mut usual = [0i64; 32];
     let mut counted = [0i64; 32];
     let mut peaks = [0i64; 1000];
+    let mut map = [0i64; 36864];
     let mut limit: i64 = 0i64;
     let mut named: i64 = 0i64;
     let mut at: usize = 0usize;
@@ -456,10 +487,7 @@ fn main() {
             }
             if calibrate > 0usize && images >= lessons {
                 // The whole image in nine pieces, four at a time; the last one fills the three free parts.
-                let mut peak: i64 = 0i64;
-                let mut peak_x: usize = 0usize;
-                let mut peak_y: usize = 0usize;
-                let mut light: i64 = 0i64;
+                // The surprise at every point of the image goes into one map.
                 let mut first: usize = 0usize;
                 while first < 9usize {
                     let mut part: usize = 0usize;
@@ -477,21 +505,20 @@ fn main() {
                         let band: usize = level(truths[p]);
                         let mut common: i64 = 0i64;
                         if counted[band] > 0i64 { common = usual[band] / counted[band]; }
-                        let surprise: i64 = excess * 1000i64 / (common + 16i64);
-                        if surprise > peak {
-                            let mut tile: usize = first + p / 4096usize;
-                            if tile > 8usize { tile = 8usize; }
-                            let i: usize = usize_from_u32(spots[p]);
-                            peak = surprise;
-                            peak_x = tile % 3usize * 64usize + i % 64usize;
-                            peak_y = tile / 3usize * 64usize + i / 64usize;
-                            light = truths[p] / 16i64;
-                        }
+                        let mut tile: usize = first + p / 4096usize;
+                        if tile > 8usize { tile = 8usize; }
+                        let i: usize = usize_from_u32(spots[p]);
+                        let at_x: usize = tile % 3usize * 64usize + i % 64usize;
+                        let at_y: usize = tile / 3usize * 64usize + i / 64usize;
+                        map[at_y * 192usize + at_x] = excess * 1000i64 / (common + 16i64);
                         p += 1usize;
                     }
                     first += 4usize;
                 }
                 if images < lessons + calibrate {
+                    let best: usize = highest(&map);
+                    let mut peak: i64 = map[best];
+                    if peak < 0i64 { peak = 0i64; }
                     // Kept in order, the smallest first.
                     let mut k: usize = images - lessons;
                     while k > 0usize && peaks[k - 1usize] > peak {
@@ -504,9 +531,18 @@ fn main() {
                         println!("limit {}", limit);
                     }
                 } else {
-                    if peak > limit {
-                        named += 1i64;
-                        println!("at {} {} {} {} {}", images - lessons - calibrate, peak_x, peak_y, peak, light);
+                    // Up to three places, the most surprising first, none nearer than 5 points to another.
+                    let mut taken: u32 = 0u32;
+                    while taken < 3u32 {
+                        let best: usize = highest(&map);
+                        if map[best] > limit {
+                            named += 1i64;
+                            println!("at {} {} {} {} {}", images - lessons - calibrate, best % 192usize, best / 192usize, map[best], image[best]);
+                            forget(&mut map, best % 192usize, best / 192usize);
+                            taken += 1u32;
+                        } else {
+                            taken = 3u32;
+                        }
                     }
                 }
             }
