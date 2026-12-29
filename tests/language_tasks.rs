@@ -482,3 +482,52 @@ fn the_expert_part_computes_the_known_relations() {
         assert!(text.contains(line), "missing {line}: {text}");
     }
 }
+
+// Every output element is computed from the whole input: its own place and the far end.
+const GPU_READ: &str = r#"use system::usize_from_u32;
+fn mix(i: u32, input: &[u32; 1000]) -> u32 {
+    let near: u32 = input[usize_from_u32(i)];
+    let far: u32 = input[usize_from_u32(999u32 - i)];
+    return near * 1000u32 + far;
+}
+fn main() {
+    let mut input = [0u32; 1000];
+    let mut output = [0u32; 1000];
+    let mut i = 0usize;
+    let mut v = 1u32;
+    while i < 1000usize {
+        input[i] = v;
+        v += 1u32;
+        i += 1usize;
+    }
+    let card: bool = system::gpu_map_read(mix, &input, &mut output);
+    println!("{} {} {} {}", output[0], output[999], input[0], input[999]);
+}
+"#;
+
+#[test]
+fn gpu_map_read_gives_each_element_the_whole_input() {
+    for force_cpu in [false, true] {
+        let output = run_source("read", GPU_READ, force_cpu);
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            "2000 1000001 1 1000\n"
+        );
+    }
+}
+
+#[test]
+fn gpu_map_read_stops_on_an_index_outside_the_input() {
+    let source = "use system::usize_from_u32;\nfn f(i: u32, input: &[u32; 100]) -> u32 {\n    return input[usize_from_u32(i + 1u32)];\n}\nfn main() {\n    let input = [1u32; 100];\n    let mut output = [0u32; 100];\n    let card: bool = system::gpu_map_read(f, &input, &mut output);\n    println!(\"{} {}\", card, output[0]);\n}\n";
+    for force_cpu in [false, true] {
+        let output = run_source("read-outside", source, force_cpu);
+        assert!(!output.status.success(), "{output:?}");
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(text.contains("index out of bounds"), "{text}");
+    }
+}

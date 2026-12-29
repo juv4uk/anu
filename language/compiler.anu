@@ -155,16 +155,16 @@ struct C {
     field_lengths: [u32; 192],
     field_offsets: [u32; 192],
     field_count: usize,
-    functions: [usize; 320],
-    addresses: [usize; 320],
-    results: [u32; 320],
+    functions: [usize; 384],
+    addresses: [usize; 384],
+    results: [u32; 384],
     // Array length returned by a procedure; 0 means the result is not an array.
-    results_length: [u32; 320],
+    results_length: [u32; 384],
     // Number of parameters and result type of the procedure being compiled.
-    arity: [u32; 320],
+    arity: [u32; 384],
     // Parameters of all procedures, stored in sequence: type, array length, and passing mode:
     // 0 by value, 1 by &, 2 by &mut. first is the first parameter of the procedure.
-    first: [usize; 320],
+    first: [usize; 384],
     parameter_kinds: [u32; 1280],
     parameter_lengths: [u32; 1280],
     parameter_modes: [u8; 1280],
@@ -255,8 +255,8 @@ struct C {
     compared: u8,
     label: usize,
     function_now: usize,
-    ends: [usize; 320],
-    impure: [bool; 320],
+    ends: [usize; 384],
+    impure: [bool; 384],
     parallel_targets: [usize; 64],
     parallel_count: usize,
     // system::gpu_map: the functions, where their kernel address and helper call are written,
@@ -270,6 +270,8 @@ struct C {
     gpu_count: usize,
     gpu_register: usize,
     gpu_labels: usize,
+    // The token that names the array parameter of a gpu_map_read function, or 0.
+    gpu_input: usize,
 }
 
 const MESSAGES: [u8; 194] = *b"panicked: add overflow\npanicked: sub overflow\npanicked: mul overflow\npanicked: divide by zero\npanicked: index out of bounds\npanicked: assertion failed\npanicked: no return\npanicked: div overflow\n";
@@ -1489,6 +1491,7 @@ fn emit_cuda_helper(c: &mut C, map: bool) -> usize {
     cuda_store_rsp(c, 1, 112); // array pointer
     if map {
         cuda_store_rsp(c, 2, 400); // kernel text
+        cuda_store_rsp(c, 9, 416); // where the results go: the same array for gpu_map
     } else {
         cuda_store32_rsp(c, 2, 120); // mask
     }
@@ -1729,7 +1732,11 @@ fn emit_cuda_helper(c: &mut C, map: bool) -> usize {
     let no_result = cuda_jump_hole(c, b'\x85');
 
     // Only commit the staged result after every CUDA resource was released.
-    cuda_load_rsp(c, 0, 112);
+    let mut committed = 112u32;
+    if map {
+        committed = 416;
+    }
+    cuda_load_rsp(c, 0, committed);
     cuda_load_rsp(c, 2, 192);
     cuda_load32_rsp(c, 1, 124);
     let copy_loop = c.length;
@@ -4050,6 +4057,9 @@ fn builtin(c: &mut C, k: usize) -> u32 {
         put3(c, b'\x44', b'\x89', b'\xF0'); // mov eax, cached r14d feature flag
         push(c);
         result = BOOL;
+    } else if name_is(c, k, b"gpu_map_read~                   ") {
+        gpu_map_read(c);
+        result = BOOL;
     } else if is_text(c, k, b"gpu_map ", 7) {
         parallel_map(c, true);
         result = BOOL;
@@ -4220,6 +4230,45 @@ fn say(c: &mut C, t: &[u8; 32]) {
     }
 }
 
+// Is the token at k exactly this name, written up to '~'?
+fn name_is(c: &C, k: usize, t: &[u8; 32]) -> bool {
+    let mut i = 0usize;
+    while t[i] != b'~' {
+        if i >= c.span[k] || c.t[c.start[k] + i] != t[i] {
+            return false;
+        }
+        i += 1;
+    }
+    return i == c.span[k];
+}
+
+// input[usize_from_u32(e)] in a gpu_map_read function: an element of the array that the card
+// was given. An index outside the array sets the flag, and the processor stops as it always does.
+fn gpu_read(c: &mut C) -> usize {
+    advance(c);
+    expect(c, b'[');
+    if !name_is(c, c.at, b"usize_from_u32~                 ") {
+        refuse(c);
+        return 0;
+    }
+    advance(c);
+    expect(c, b'(');
+    let at = gpu_expression(c);
+    expect(c, b')');
+    expect(c, b']');
+    let d = gpu_new(c);
+    say(c, b"setp.ge.u32 %p1,~               ");
+    say_register(c, at);
+    say(c, b", %r0; @%p1 bra F; ~            ");
+    say(c, b"mul.wide.u32 %d2,~              ");
+    say_register(c, at);
+    say(c, b", 4; add.u64 %d3, %d0, %d2; ~   ");
+    say(c, b"ld.global.u32~                  ");
+    say_register(c, d);
+    say(c, b", [%d3]; ~                      ");
+    return d;
+}
+
 fn say_number(c: &mut C, value: usize) {
     if value >= 10 {
         say_number(c, value / 10);
@@ -4366,6 +4415,9 @@ fn gpu_primary(c: &mut C) -> usize {
     if found != 0 {
         advance(c);
         return found;
+    }
+    if c.gpu_input != 0 && c.kind[k] == NAME && same(c, c.gpu_input, k) {
+        return gpu_read(c);
     }
     let i = find_constant(c, k);
     if c.kind[k] != NAME || i == c.constant_count || c.constant_types[i] != U32 || c.constant_lengths[i] != 0 {
@@ -4630,6 +4682,16 @@ fn gpu_kernel(c: &mut C, named: usize) {
     let parameter = name(c);
     expect(c, b':');
     gpu_type(c);
+    // A second parameter, input: &[u32; N], makes this a gpu_map_read function: the first one
+    // is then the index of the element to compute, not its value.
+    c.gpu_input = 0;
+    if sign(c, b',') {
+        advance(c);
+        c.gpu_input = name(c);
+        while !sign(c, b')') && c.at < c.count {
+            advance(c);
+        }
+    }
     expect(c, b')');
     if double(c, b'-', b'>') {
         advance(c);
@@ -4645,7 +4707,11 @@ fn gpu_kernel(c: &mut C, named: usize) {
     say(c, b"mad.lo.u32 %r1, %r1, %r2, %r3; ~"); say(c, b"setp.ge.u32 %p0, %r1, %r0; @%p0~"); say(c, b" ret; ~                         ");
     say(c, b"mul.wide.u32 %d2, %r1, 4; add.u~"); say(c, b"64 %d3, %d0, %d2; add.u64 %d4, ~"); say(c, b"%d1, %d2; ~                     ");
     say(c, b"ld.global.u32 %r4, [%d3]; ~     ");
-    gpu_declare(c, parameter, 4);
+    if c.gpu_input != 0 {
+        gpu_declare(c, parameter, 1);
+    } else {
+        gpu_declare(c, parameter, 4);
+    }
     gpu_block(c, true);
     say(c, b"F: mul.wide.u32 %d2, %r0, 4; ad~"); say(c, b"d.u64 %d2, %d1, %d2; mov.u32 %r~"); say(c, b"1, 1; st.global.u32 [%d2], %r1;~"); say(c, b" ret; } ~                       ");
     put(c, 0);
@@ -4668,6 +4734,109 @@ fn emit_gpu(c: &mut C) {
         i += 1;
     }
     c.at = c.count;
+}
+
+// system::gpu_map_read(f, &input, &mut output): output[i] becomes f(i, &input). The arrays are
+// u32 of the same length. The card gets the whole input once, so f may read any element of it;
+// if the card cannot do the work, the processor does it on one thread and the output is the same.
+fn gpu_map_read(c: &mut C) {
+    let named = name(c);
+    let f = find_function(c, named);
+    if f == c.function_count {
+        refuse(c);
+        return;
+    }
+    see(c, named, c.functions[f]);
+    put3(c, b'\x48', b'\x8D', b'\x05'); // lea rax, [rip + procedure address]
+    assert!(c.function_value_count < 4096);
+    let v = c.function_value_count;
+    c.function_values[v] = hole(c);
+    c.function_value_names[v] = named;
+    c.function_value_count += 1;
+    push(c);
+    expect(c, b',');
+    let input = expression(c);
+    let count = c.address_length;
+    if c.failed || input != ADDRESS || c.address_mode == 0 || c.address_kind != U32 || count == 0 {
+        refuse(c);
+        return;
+    }
+    expect(c, b',');
+    let output = expression(c);
+    if c.failed || output != ADDRESS || c.address_mode != 2 || c.address_kind != U32 || c.address_length != count {
+        refuse(c);
+        return;
+    }
+    let first = c.first[f];
+    if c.arity[f] != 2 || c.parameter_kinds[first] != U32 || c.parameter_modes[first] != 0
+        || c.parameter_lengths[first] != 0 || c.parameter_kinds[first + 1] != U32
+        || c.parameter_modes[first + 1] != 1 || c.parameter_lengths[first + 1] != count
+        || c.results[f] != U32 || c.results_length[f] != 0 {
+        refuse(c);
+        return;
+    }
+    assert!(c.parallel_count < 64);
+    c.parallel_targets[c.parallel_count] = named;
+    c.parallel_count += 1;
+    assert!(c.gpu_map_count < 64);
+    c.gpu_targets[c.gpu_map_count] = named;
+    let mut on_card = 0usize;
+    if c.target_pe {
+        c.cuda_used = true;
+        put4(c, b'\x48', b'\x8B', b'\x4C', b'\x24');
+        put(c, 8); // mov rcx, [rsp+8]: the input
+        put4(c, b'\x4C', b'\x8B', b'\x0C', b'\x24'); // mov r9, [rsp]: the output
+        put3(c, b'\x48', b'\x8D', b'\x15'); // lea rdx, [rip + kernel]
+        c.gpu_kernel_sites[c.gpu_map_count] = hole(c);
+        put2(c, b'\x41', b'\xB8'); // mov r8d, array length
+        put_number(c, count, 4);
+        put2(c, b'\x41', b'\x55'); // save r13
+        put3(c, b'\x49', b'\x89', b'\xE5'); // preserve rsp
+        put4(c, b'\x48', b'\x83', b'\xE4', b'\xF0'); // align for Win64 call
+        put4(c, b'\x48', b'\x83', b'\xEC', b'\x20'); // shadow space
+        put(c, b'\xE8');
+        c.gpu_call_sites[c.gpu_map_count] = hole(c);
+        put3(c, b'\x4C', b'\x89', b'\xEC'); // restore rsp
+        put2(c, b'\x41', b'\x5D'); // restore r13
+        put2(c, b'\x85', b'\xC0'); // test eax
+        put2(c, b'\x0F', b'\x85'); // jnz: the card did it
+        on_card = hole(c);
+    }
+    c.gpu_map_count += 1;
+    // The processor: [rsp] index, [rsp+8] output, [rsp+16] input, [rsp+24] function.
+    put2(c, b'\x6A', 0); // push 0
+    let top = c.length;
+    put4(c, b'\x48', b'\x81', b'\x3C', b'\x24'); // cmp qword [rsp], length
+    put_number(c, count, 4);
+    put2(c, b'\x0F', b'\x83'); // jae: done
+    let done = hole(c);
+    put4(c, b'\x48', b'\x8B', b'\x04', b'\x24'); // mov rax, [rsp]
+    put(c, b'\x50'); // the index argument
+    put4(c, b'\x48', b'\x8B', b'\x44', b'\x24');
+    put(c, 24); // mov rax, [rsp+24]: the input
+    put(c, b'\x50'); // the array argument
+    put4(c, b'\xFF', b'\x54', b'\x24', 40); // call [rsp+40]
+    put4(c, b'\x48', b'\x83', b'\xC4', 16); // drop the arguments
+    put4(c, b'\x48', b'\x8B', b'\x0C', b'\x24'); // mov rcx, [rsp]: the index
+    put4(c, b'\x48', b'\x8B', b'\x54', b'\x24');
+    put(c, 8); // mov rdx, [rsp+8]: the output
+    put3(c, b'\x89', b'\x04', b'\x8A'); // mov [rdx+rcx*4], eax
+    put4(c, b'\x48', b'\xFF', b'\x04', b'\x24'); // inc qword [rsp]
+    put(c, b'\xE9');
+    let back = hole(c);
+    patch(c, back, top);
+    here(c, done);
+    put4(c, b'\x48', b'\x83', b'\xC4', 32); // drop index, output, input, function
+    put2(c, b'\x31', b'\xC0'); // xor eax, eax: false, the processor did it
+    if c.target_pe {
+        put(c, b'\xE9');
+        let join = hole(c);
+        here(c, on_card);
+        put4(c, b'\x48', b'\x83', b'\xC4', 24); // drop output, input, function
+        set_eax(c, 1);
+        here(c, join);
+    }
+    push(c);
 }
 
 // system::parallel_map(f, &mut array): every element becomes f(element). On Windows four
@@ -4717,6 +4886,7 @@ fn parallel_map(c: &mut C, gpu: bool) {
         if c.target_pe {
             c.cuda_used = true;
             put4(c, b'\x48', b'\x8B', b'\x0C', b'\x24'); // mov rcx, [rsp]: the array
+            put3(c, b'\x49', b'\x89', b'\xC9'); // mov r9, rcx: the results go back into it
             put3(c, b'\x48', b'\x8D', b'\x15'); // lea rdx, [rip + kernel]
             c.gpu_kernel_sites[c.gpu_map_count] = hole(c);
             put2(c, b'\x41', b'\xB8'); // mov r8d, array length
@@ -6875,7 +7045,7 @@ fn block(c: &mut C) {
 // A function that may run on several cores only computes: it must not reach anything that
 // prints, allocates, asks the system, or calls through a value.
 fn mark_shared_state(c: &mut C) {
-    if c.function_now < 320 {
+    if c.function_now < 384 {
         c.impure[c.function_now] = true;
     }
 }
@@ -7231,7 +7401,7 @@ fn declarations(c: &mut C) {
             if c.copy_next {
                 refuse(c);
             } else {
-                assert!(c.function_count < 320);
+                assert!(c.function_count < 384);
                 let i = c.function_count;
                 if find_function(c, c.at + 1) < i {
                     refuse(c);
@@ -7497,12 +7667,12 @@ pub fn compile_stdin() {
         field_lengths: [0u32; 192],
         field_offsets: [0u32; 192],
         field_count: 0,
-        functions: [0usize; 320],
-        addresses: [0usize; 320],
-        results: [0u32; 320],
-        results_length: [0u32; 320],
-        arity: [0u32; 320],
-        first: [0usize; 320],
+        functions: [0usize; 384],
+        addresses: [0usize; 384],
+        results: [0u32; 384],
+        results_length: [0u32; 384],
+        arity: [0u32; 384],
+        first: [0usize; 384],
         parameter_kinds: [0u32; 1280],
         parameter_lengths: [0u32; 1280],
         parameter_modes: [0u8; 1280],
@@ -7583,8 +7753,8 @@ pub fn compile_stdin() {
         compared: 0u8,
         label: 0,
         function_now: 0,
-        ends: [0usize; 320],
-        impure: [false; 320],
+        ends: [0usize; 384],
+        impure: [false; 384],
         parallel_targets: [0usize; 64],
         parallel_count: 0,
         gpu_targets: [0usize; 64],
@@ -7596,6 +7766,7 @@ pub fn compile_stdin() {
         gpu_count: 0,
         gpu_register: 0,
         gpu_labels: 0,
+        gpu_input: 0,
     };
     c.n = system::read_stdin(&mut c.t);
     tokenize(&mut c);
