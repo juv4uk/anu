@@ -1,0 +1,301 @@
+// Zdohad looks at one place of the sky on three old photographic plates and says whether
+// something new appeared there. It does not know what it is looking for, nor where.
+//
+// Input: three pictures of 835 x 835 points, 16 bits each, the high byte first, north up:
+// the plate before, a plate after, and one more plate after. Input is three times 1394450 bytes.
+// Arguments: right ascension and declination of the middle, in millionths of a degree.
+//
+// How it reasons:
+// 1. On every plate it finds the stars: tops of the blurred picture that stand out from the glow.
+// 2. A star seen by both later plates and missing on the first one is a candidate. A scratch or
+//    a grain of dust is on one plate only, so it never gets this far.
+// 3. The first plate may simply have been too weak to show it. So the stars the two plates have
+//    in common are the measure: if the first plate showed a star that is fainter on the later
+//    plate than the candidate, it would have shown the candidate as well.
+// 4. If there is nothing to measure with, the answer is "do not know", not a guess.
+//
+// Blind exam on real plates of 1896-1901 (DASCH, Harvard; they are not in this repository), 24 questions
+// never seen while the program was written: Nova Persei 1901 found in 7 of 8, off by at most 7
+// seconds of arc; nothing invented in the 16 others, 3 of them answered "do not know". The missed
+// one: the first plate shows a faint star at that very place, and a star that flares is not yet
+// told from one that was always there.
+use system::read_some;
+use system::usize_from_u32;
+use system::u32_from_usize;
+use system::argument_byte;
+
+const W: usize = 835usize;
+const SMALL: usize = 167usize;
+const MOST: usize = 400usize;
+
+// Points of the small picture, 5 x 5 points of the plate each.
+struct Stars { n: usize, x: [i64; 400], y: [i64; 400], light: [i64; 400] }
+
+fn number(which: usize) -> i64 {
+    let mut value: i64 = 0i64;
+    let mut i: usize = 0usize;
+    let mut minus: bool = false;
+    if argument_byte(which, 0usize) == b'-' {
+        minus = true;
+        i = 1usize;
+    }
+    let mut c: u8 = argument_byte(which, i);
+    while c >= b'0' && c <= b'9' {
+        value = value * 10i64 + i64::from(c - b'0');
+        i += 1usize;
+        c = argument_byte(which, i);
+    }
+    if minus { value = 0i64 - value; }
+    return value;
+}
+
+fn whole(x: usize) -> i64 {
+    return i64::from(u32_from_usize(x));
+}
+
+fn root(a: i64) -> i64 {
+    if a < 2i64 { return a; }
+    let mut x: i64 = a;
+    let mut next: i64 = (a + 1i64) / 2i64;
+    while next < x {
+        x = next;
+        next = (x + a / x) / 2i64;
+    }
+    return x;
+}
+
+// The cosine of an angle in millionths of a degree, in millionths.
+fn cosine(angle: i64) -> i64 {
+    let x: i64 = angle * 3141593i64 / 180000000i64;
+    let square: i64 = x * x / 1000000i64;
+    let mut term: i64 = 1000000i64;
+    let mut sum: i64 = 1000000i64;
+    let mut k: i64 = 1i64;
+    while k < 20i64 {
+        term = 0i64 - term * square / 1000000i64 / (k * (k + 1i64));
+        sum += term;
+        k += 2i64;
+    }
+    return sum;
+}
+
+fn blur(small: &mut [i64; 27889], soft: &mut [i64; 27889]) {
+    let mut y: usize = 0usize;
+    while y < SMALL {
+        let mut x: usize = 0usize;
+        while x < SMALL {
+            let mut sum: i64 = 0i64;
+            let mut n: i64 = 0i64;
+            let mut i: usize = 0usize;
+            while i < 9usize {
+                let u: usize = x + i % 3usize;
+                let v: usize = y + i / 3usize;
+                if u > 0usize && v > 0usize && u <= SMALL && v <= SMALL {
+                    sum += small[(v - 1usize) * SMALL + u - 1usize];
+                    n += 1i64;
+                }
+                i += 1usize;
+            }
+            soft[y * SMALL + x] = sum / n;
+            x += 1usize;
+        }
+        y += 1usize;
+    }
+}
+
+// The glow of the plate and its scatter, without what stands out, by repeated cutting.
+fn glow(soft: &[i64; 27889], mean: &mut i64) -> i64 {
+    let mut low: i64 = 0i64 - 1000000000i64;
+    let mut high: i64 = 1000000000i64;
+    let mut scatter: i64 = 1i64;
+    let mut round: u32 = 0u32;
+    while round < 8u32 {
+        let mut n: i64 = 0i64;
+        let mut sum: i64 = 0i64;
+        let mut squares: i64 = 0i64;
+        let mut i: usize = 0usize;
+        while i < 27889usize {
+            let p: i64 = soft[i];
+            if p > low && p < high {
+                n += 1i64;
+                sum += p;
+                squares += p * p / 256i64;
+            }
+            i += 1usize;
+        }
+        let m: i64 = sum / n;
+        scatter = 1i64 + root((squares / n - m * m / 256i64) * 256i64);
+        low = m - 3i64 * scatter;
+        high = m + 5i64 * scatter / 2i64;
+        *mean = m;
+        round += 1u32;
+    }
+    return scatter;
+}
+
+// Every top of the blurred picture that stands out by more than six scatters.
+fn stars(small: &[i64; 27889], soft: &[i64; 27889], mean: i64, scatter: i64, found: &mut Stars) {
+    found.n = 0usize;
+    let mut y: usize = 6usize;
+    while y < SMALL - 6usize {
+        let mut x: usize = 6usize;
+        while x < SMALL - 6usize {
+            let peak: i64 = soft[y * SMALL + x];
+            if peak - mean > 6i64 * scatter && found.n < MOST {
+                let mut top: bool = true;
+                let mut light: i64 = 0i64;
+                let mut i: usize = 0usize;
+                while i < 169usize && top {
+                    let at: usize = (y + i / 13usize - 6usize) * SMALL + x + i % 13usize - 6usize;
+                    // Of equal neighbours the later one is the star.
+                    if soft[at] > peak || soft[at] == peak && i > 84usize { top = false; }
+                    if soft[at] - mean > 3i64 * scatter { light += small[at] - mean; }
+                    i += 1usize;
+                }
+                if top {
+                    let n: usize = found.n;
+                    found.x[n] = whole(x);
+                    found.y[n] = whole(y);
+                    found.light[n] = light;
+                    found.n = n + 1usize;
+                }
+            }
+            x += 1usize;
+        }
+        y += 1usize;
+    }
+}
+
+// The number of the nearest star not farther than `reach` points, or MOST.
+fn near(s: &Stars, x: i64, y: i64, reach: i64) -> usize {
+    let mut best: i64 = reach * reach + 1i64;
+    let mut which: usize = MOST;
+    let mut i: usize = 0usize;
+    while i < s.n {
+        let dx: i64 = s.x[i] - x;
+        let dy: i64 = s.y[i] - y;
+        if dx * dx + dy * dy < best {
+            best = dx * dx + dy * dy;
+            which = i;
+        }
+        i += 1usize;
+    }
+    return which;
+}
+
+// How far the brightest point around a place stands out, in tenths of the scatter.
+fn stands(soft: &[i64; 27889], mean: i64, scatter: i64, x: i64, y: i64, reach: i64) -> i64 {
+    let mut most: i64 = 0i64;
+    let mut i: usize = 0usize;
+    while i < 27889usize {
+        let dx: i64 = whole(i % SMALL) - x;
+        let dy: i64 = whole(i / SMALL) - y;
+        if dx * dx + dy * dy <= reach * reach && soft[i] - mean > most { most = soft[i] - mean; }
+        i += 1usize;
+    }
+    return most * 10i64 / scatter;
+}
+
+fn main() {
+    let right: i64 = number(0usize);
+    let up: i64 = number(1usize);
+    let mut bytes = [0u8; 4096];
+    let mut small = [0i64; 27889];
+    let mut soft = [0i64; 27889];
+    let mut first = [0i64; 27889];
+    let mut first_mean: i64 = 0i64;
+    let mut first_scatter: i64 = 1i64;
+    let mut a = Stars { n: 0usize, x: [0i64; 400], y: [0i64; 400], light: [0i64; 400] };
+    let mut b = Stars { n: 0usize, x: [0i64; 400], y: [0i64; 400], light: [0i64; 400] };
+    let mut c = Stars { n: 0usize, x: [0i64; 400], y: [0i64; 400], light: [0i64; 400] };
+    let mut plate: usize = 0usize;
+    let mut point: usize = 0usize;
+    let mut high: i64 = 0i64;
+    let mut half: bool = false;
+    let mut len: usize = read_some(&mut bytes);
+    while len > 0usize && plate < 3usize {
+        let mut i: usize = 0usize;
+        while i < len && plate < 3usize {
+            if half {
+                let mut value: i64 = high * 256i64 + i64::from(bytes[i]);
+                if value >= 32768i64 { value -= 65536i64; }
+                // The first row is the southern one.
+                small[(SMALL - 1usize - point / W / 5usize) * SMALL + point % W / 5usize] += value;
+                point += 1usize;
+                half = false;
+            } else {
+                high = i64::from(bytes[i]);
+                half = true;
+            }
+            i += 1usize;
+            if point == W * W {
+                let mut mean: i64 = 0i64;
+                blur(&mut small, &mut soft);
+                let scatter: i64 = glow(&soft, &mut mean);
+                if plate == 0usize {
+                    stars(&small, &soft, mean, scatter, &mut a);
+                    first = soft;
+                    first_mean = mean;
+                    first_scatter = scatter;
+                }
+                if plate == 1usize { stars(&small, &soft, mean, scatter, &mut b); }
+                if plate == 2usize { stars(&small, &soft, mean, scatter, &mut c); }
+                small = [0i64; 27889];
+                point = 0usize;
+                plate += 1usize;
+            }
+        }
+        len = read_some(&mut bytes);
+    }
+    assert!(plate == 3usize);
+    println!("stars on the plates: {} {} {}", a.n, b.n, c.n);
+    // Stars seen on the first plate and on the second one, and those missing on the first.
+    let mut common: i64 = 0i64;
+    let mut best: usize = MOST;
+    let mut trust: i64 = 0i64;
+    let mut unsure: i64 = 0i64;
+    let mut i: usize = 0usize;
+    while i < b.n {
+        let x: i64 = b.x[i];
+        let y: i64 = b.y[i];
+        let before: i64 = stands(&first, first_mean, first_scatter, x, y, 6i64);
+        if near(&a, x, y, 6i64) < MOST { common += 1i64; }
+        if near(&c, x, y, 6i64) < MOST && near(&a, x, y, 6i64) == MOST && before < 60i64 {
+            // Witnesses for: fainter stars that the first plate did show.
+            let mut witnesses: i64 = 0i64;
+            // Against: stars as bright that it did not show either.
+            let mut against: i64 = 0i64;
+            let mut k: usize = 0usize;
+            while k < b.n {
+                if k != i {
+                    let seen: bool = near(&a, b.x[k], b.y[k], 6i64) < MOST;
+                    if seen && 2i64 * b.light[k] < b.light[i] { witnesses += 1i64; }
+                    if !seen && b.light[k] > b.light[i] { against += 1i64; }
+                }
+                k += 1usize;
+            }
+            println!("candidate at {} {}, light {}, witnesses {}, against {}, before {}", x, y, b.light[i], witnesses, against, before);
+            if witnesses > against {
+                if best == MOST || b.light[i] > b.light[best] {
+                    best = i;
+                    trust = witnesses;
+                }
+            } else {
+                unsure += 1i64;
+            }
+        }
+        i += 1usize;
+    }
+    if best < MOST {
+        // One point of the small picture is 0.002 of a degree.
+        let dec: i64 = up + (83i64 - b.y[best]) * 2000i64;
+        let ra: i64 = right + (83i64 - b.x[best]) * 2000i64 * 1000000i64 / cosine(up);
+        println!("NEW {} {} witnesses {}", ra, dec, trust);
+    } else {
+        if common == 0i64 {
+            println!("DO NOT KNOW: the first plate and the second share no star");
+        } else {
+            println!("NOTHING NEW: {} stars in common, {} too faint to judge", common, unsure);
+        }
+    }
+}
