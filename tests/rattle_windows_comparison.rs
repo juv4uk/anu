@@ -112,8 +112,13 @@ fn rattle_tool() -> RattleTool {
     }
 }
 
-fn rattle_windows_source(source: &str) -> String {
-    format!("#![dialect(Rust)]\n#![targets(\"x86_64-windows\")]\n{source}")
+fn rattle_windows_source(source: &str, direct_build: bool) -> String {
+    let target = if direct_build {
+        "#![targets(\"x86_64-windows\")]\n"
+    } else {
+        ""
+    };
+    format!("#![dialect(Rust)]\n{target}{source}")
 }
 
 fn invoke_rattle_builder(
@@ -583,8 +588,11 @@ fn arithmetic_fuzzer_matches_compilers(root: &Path, tool: &RattleTool, generatio
         fs::create_dir(&work).expect("create generated arithmetic Rattle work directory");
         fs::write(&anu_source, &case.source).expect("write generated Anu arithmetic source");
         fs::write(&rust_source, &case.source).expect("write generated Rust arithmetic source");
-        fs::write(&rattle_source, rattle_windows_source(&case.source))
-            .expect("write generated Rattle arithmetic source");
+        fs::write(
+            &rattle_source,
+            rattle_windows_source(&case.source, tool.direct_build),
+        )
+        .expect("write generated Rattle arithmetic source");
 
         run(
             Command::new(env!("CARGO_BIN_EXE_anu"))
@@ -801,8 +809,11 @@ fn evaluator_fuzzer_matches_compilers(root: &Path, tool: &RattleTool, generation
         fs::create_dir(&work).expect("create evaluator Rattle work directory");
         fs::write(&anu_source, &case.source).expect("write generated Anu source");
         fs::write(&rust_source, &case.source).expect("write generated Rust source");
-        fs::write(&rattle_source, rattle_windows_source(&case.source))
-            .expect("write generated Rattle source");
+        fs::write(
+            &rattle_source,
+            rattle_windows_source(&case.source, tool.direct_build),
+        )
+        .expect("write generated Rattle source");
 
         run(
             Command::new(env!("CARGO_BIN_EXE_anu"))
@@ -983,8 +994,11 @@ fn grammar_mutation_matches_checkers_and_compilers(
         fs::create_dir(&work).expect("create grammar mutation Rattle work directory");
         fs::write(&anu_source, &case.source).expect("write grammar mutation Anu source");
         fs::write(&rust_source, &case.source).expect("write grammar mutation Rust source");
-        fs::write(&rattle_source, rattle_windows_source(&case.source))
-            .expect("write grammar mutation Rattle source");
+        fs::write(
+            &rattle_source,
+            rattle_windows_source(&case.source, tool.direct_build),
+        )
+        .expect("write grammar mutation Rattle source");
 
         let checker_output = run_with_stdin(
             &checker,
@@ -1188,8 +1202,11 @@ fn compare_program(name: &str, source: &str, root: &Path, tool: &RattleTool, gen
     fs::create_dir(&work).expect("create empty Rattle work directory");
     fs::write(&anu_source, source).expect("write Anu comparison source");
     fs::write(&rust_source, source).expect("write Rust comparison source");
-    fs::write(&rattle_source, rattle_windows_source(source))
-        .expect("write Rattle comparison source");
+    fs::write(
+        &rattle_source,
+        rattle_windows_source(source, tool.direct_build),
+    )
+    .expect("write Rattle comparison source");
 
     let anu = run(
         Command::new(env!("CARGO_BIN_EXE_anu"))
