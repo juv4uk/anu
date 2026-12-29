@@ -36,4 +36,14 @@ fn main() {
     expand(0.24219);
     println!("Europa period to Io period");
     expand(3.551181 / 1.769138);
+    // Periods in days from the NASA planetary fact sheets (nssdc.gsfc.nasa.gov), read
+    // 29.12.2026. These relations are long known; a new one is to be held against them.
+    println!("Ganymede period to Europa period");
+    expand(7.154553 / 3.551181);
+    println!("Earth year to Venus year");
+    expand(365.256 / 224.701);
+    println!("Saturn year to Jupiter year");
+    expand(10755.699 / 4332.589);
+    println!("Pluto year to Neptune year");
+    expand(90560.0 / 60189.018);
 }

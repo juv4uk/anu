@@ -239,7 +239,7 @@ fn exact_fractions_find_the_calendar_cycles() {
     assert!(output.status.success(), "{output:?}");
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "synodic months in a tropical year\n12 : 1\n25 : 2\n37 : 3\n99 : 8\n136 : 11\n235 : 19\n4131 : 334\n12628 : 1021\ndays of the year beyond 365\n0 : 1\n1 : 4\n7 : 29\n8 : 33\n31 : 128\n752 : 3105\n4543 : 18758\n9838 : 40621\nEuropa period to Io period\n2 : 1\n275 : 137\n3027 : 1508\n15410 : 7677\n80077 : 39893\n495872 : 247035\n3551181 : 1769138\n"
+        "synodic months in a tropical year\n12 : 1\n25 : 2\n37 : 3\n99 : 8\n136 : 11\n235 : 19\n4131 : 334\n12628 : 1021\ndays of the year beyond 365\n0 : 1\n1 : 4\n7 : 29\n8 : 33\n31 : 128\n752 : 3105\n4543 : 18758\n9838 : 40621\nEuropa period to Io period\n2 : 1\n275 : 137\n3027 : 1508\n15410 : 7677\n80077 : 39893\n495872 : 247035\n3551181 : 1769138\nGanymede period to Europa period\n2 : 1\n137 : 68\n3153 : 1565\n3290 : 1633\n13023 : 6464\n16313 : 8097\n583978 : 289859\n600291 : 297956\nEarth year to Venus year\n1 : 1\n2 : 1\n3 : 2\n5 : 3\n13 : 8\n382 : 235\n395 : 243\n777 : 478\nSaturn year to Jupiter year\n2 : 1\n5 : 2\n67 : 27\n72 : 29\n283 : 114\n355 : 143\n2413 : 972\n2768 : 1115\nPluto year to Neptune year\n1 : 1\n2 : 1\n3 : 2\n161 : 107\n164 : 109\n2129 : 1415\n4422 : 2939\n37505 : 24927\n"
     );
 }
 
