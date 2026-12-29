@@ -111,5 +111,8 @@ fn main() {
         len = read_some(&mut bytes);
     }
     let mut q: usize = 0usize;
-    while q < 4usize { println!("part {} same {} learned {}", q, 100i64 * e.same[q] / e.n[q], 100i64 * e.wrong[q] / e.n[q] / 65536i64); q += 1usize; }
+    while q < 4usize {
+        if e.n[q] > 0i64 { println!("part {} same {} learned {}", q, 100i64 * e.same[q] / e.n[q], 100i64 * e.wrong[q] / e.n[q] / 65536i64); }
+        q += 1usize;
+    }
 }
