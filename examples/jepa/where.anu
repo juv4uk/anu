@@ -1,8 +1,14 @@
-// Zdohad finds where a camera looks, by real stars. The expert part: nothing is learned here.
+// Zdohad finds where a camera looks, by real stars, and learns how far to trust itself.
 //
 // It gets points of a photograph, without names, and compares the distances between them with
 // the distances between catalogue stars on the sphere. These stay the same however the Earth
-// or the camera is turned. When the stars do not settle the answer it says "do not know".
+// or the camera is turned. This knowledge is given, not learned.
+//
+// What it learns is its own worth. Nobody tells it how exactly the camera measures. It tries
+// several tolerances on photographs whose answer is known and counts, for every number of
+// agreeing stars, how often it was right and how often wrong. From that experience it takes the
+// tolerance and the number of stars at which it answered most and was never wrong. Then it
+// passes an examination on photographs it has not met.
 //
 // Standard input is a star file of Stellarium (hip_gaia3/stars_0_0v0_*.cat, stars to
 // magnitude 6). It holds whole X, Y, Z of every star on a sphere of radius 2 000 000 000.
@@ -15,7 +21,8 @@
 //
 // Whole numbers only. The sphere here has radius 2^20, so one unit is about 0.2 second of arc.
 //
-// Arguments: seed, views, error in tenths of a pixel, tolerance in seconds of arc.
+// Arguments: seed, photographs of each kind to learn from, the same for the examination, error
+// of the camera in tenths of a pixel (used only to make the photographs).
 mod random;
 use crate::random::Random;
 use crate::random::seeded;
@@ -27,15 +34,21 @@ use system::argument_byte;
 const R: i64 = 1048576i64;
 // 70 mm in tenths of a pixel.
 const FOCUS: i64 = 109034i64;
-// Stars used from one photograph, and how many must agree. Five were not enough: five stars
-// near one line look the same in a mirror.
+// Stars used from one photograph. Fewer than FEW agreeing stars are not worth counting.
 const SEEN: usize = 10;
-const ENOUGH: u32 = 6u32;
+const FEW: u32 = 4u32;
+// The tolerances tried: 40 seconds of arc, and each next one twice as wide.
+const TRIED: usize = 5;
 
 struct Catalogue { n: usize, x: [i64; 5200], y: [i64; 5200], z: [i64; 5200], light: [i64; 5200], hip: [i64; 5200] }
 
-// The stars near one star, and the square of the distance to each.
-struct Near { n: usize, star: [usize; 5200], far: [i64; 5200] }
+// For every star the stars within 23 degrees and the squares of the distances: those of star i
+// stand from start[i] to start[i + 1], the nearest first. The whole photograph is 21 degrees
+// from corner to corner.
+struct Near { start: [usize; 5201], star: [usize; 400000], far: [i64; 400000] }
+
+// How often it was right and wrong: 11 numbers of agreeing stars for each tolerance.
+struct Experience { right: [u32; 55], wrong: [u32; 55] }
 
 struct Photo { n: usize, x: [i64; 12], y: [i64; 12], z: [i64; 12], light: [i64; 12] }
 
@@ -226,23 +239,50 @@ fn space(v: &[i64; 9]) -> i64 {
     return (v[1] * v[5] - v[2] * v[4]) / R * v[6] + (v[2] * v[3] - v[0] * v[5]) / R * v[7] + (v[0] * v[4] - v[1] * v[3]) / R * v[8];
 }
 
+// The first star beside star i that is at least so far from it.
+fn ring(near: &Near, i: usize, far: i64) -> usize {
+    let mut low: usize = near.start[i];
+    let mut high: usize = near.start[i + 1usize];
+    while low < high {
+        let half: usize = (low + high) / 2usize;
+        if near.far[half] < far { low = half + 1usize; } else { high = half; }
+    }
+    return low;
+}
+
+// Distances between the points of one photograph, squared, and how far each may be off.
+fn measure(p: &Photo, tolerance: i64, far: &mut [i64; 144], loose: &mut [i64; 144]) {
+    let mut a: usize = 0usize;
+    while a < p.n {
+        let mut b: usize = 0usize;
+        while b < p.n {
+            let d: i64 = apart(p, a, b);
+            far[a * 12usize + b] = d;
+            loose[a * 12usize + b] = slack(d, tolerance);
+            b += 1usize;
+        }
+        a += 1usize;
+    }
+}
+
 // Points a and b of the photograph are taken for the stars i and j: how many points agree?
-fn agree(c: &Catalogue, near: &Near, p: &Photo, a: usize, b: usize, i: usize, j: usize, tolerance: i64) -> u32 {
+fn agree(c: &Catalogue, near: &Near, p: &Photo, far: &[i64; 144], loose: &[i64; 144], a: usize, b: usize, i: usize, j: usize, tolerance: i64) -> u32 {
     let mut count: u32 = 2u32;
     let mut s: usize = 0usize;
     while s < p.n {
         if s != a && s != b {
-            let da: i64 = apart(p, a, s);
-            let db: i64 = apart(p, b, s);
-            let sa: i64 = slack(da, tolerance);
-            let sb: i64 = slack(db, tolerance);
+            let da: i64 = far[a * 12usize + s];
+            let db: i64 = far[b * 12usize + s];
+            let sa: i64 = loose[a * 12usize + s];
+            let sb: i64 = loose[b * 12usize + s];
             let points = [p.x[a], p.y[a], p.z[a], p.x[b], p.y[b], p.z[b], p.x[s], p.y[s], p.z[s]];
             let own: i64 = space(&points);
             let mut found: bool = false;
-            let mut at: usize = 0usize;
-            while at < near.n && !found {
+            let end: usize = near.start[i + 1usize];
+            let mut at: usize = ring(near, i, da - sa);
+            while at < end && !found && near.far[at] <= da + sa {
                 let k: usize = near.star[at];
-                if absolute(near.far[at] - da) <= sa && absolute(between(c, j, k) - db) <= sb {
+                if absolute(between(c, j, k) - db) <= sb {
                     let stars = [c.x[i], c.y[i], c.z[i], c.x[j], c.y[j], c.z[j], c.x[k], c.y[k], c.z[k]];
                     let there: i64 = space(&stars);
                     found = absolute(there - own) <= 3i64 * tolerance * R;
@@ -272,51 +312,68 @@ fn middle(c: &Catalogue, p: &Photo, a: usize, b: usize, i: usize, j: usize, out:
     out[2] = (of_a * c.z[i] + of_b * c.z[j] + of_n * nz) / R;
 }
 
-// Every star of the catalogue is tried for every bright point, so every rival is met.
-fn recognise(c: &Catalogue, p: &Photo, tolerance: i64, near: &mut Near, best: &mut Answer) {
-    best.agree = 0u32;
-    best.rivals = 0u32;
-    let mut out = [0i64; 3];
+fn neighbours(c: &Catalogue, near: &mut Near) {
+    let mut n: usize = 0usize;
     let mut i: usize = 0usize;
     while i < c.n {
-        near.n = 0usize;
+        near.start[i] = n;
         let mut j: usize = 0usize;
         while j < c.n {
-            // Within 23 degrees: the whole photograph is 21 degrees from corner to corner.
             let far: i64 = between(c, i, j);
             if far < R * R / 6i64 {
-                near.star[near.n] = j;
-                near.far[near.n] = far;
-                near.n += 1usize;
+                // Put it in its place among the nearer ones.
+                let mut at: usize = n;
+                while at > near.start[i] && near.far[at - 1usize] > far {
+                    near.star[at] = near.star[at - 1usize];
+                    near.far[at] = near.far[at - 1usize];
+                    at -= 1usize;
+                }
+                near.star[at] = j;
+                near.far[at] = far;
+                n += 1usize;
             }
             j += 1usize;
         }
+        i += 1usize;
+    }
+    near.start[i] = n;
+}
+
+// Every star of the catalogue is tried for every bright point, so every rival is met.
+fn recognise(c: &Catalogue, p: &Photo, tolerance: i64, near: &Near, best: &mut Answer) {
+    best.agree = 0u32;
+    best.rivals = 0u32;
+    let mut out = [0i64; 3];
+    let mut far = [0i64; 144];
+    let mut loose = [0i64; 144];
+    measure(p, tolerance, &mut far, &mut loose);
+    let mut i: usize = 0usize;
+    while i < c.n {
         let mut a: usize = 0usize;
         while a + 1usize < p.n && a < 5usize {
             let mut b: usize = a + 1usize;
             while b < p.n && b < 6usize {
-                let d: i64 = apart(p, a, b);
-                let s: i64 = slack(d, tolerance);
+                let d: i64 = far[a * 12usize + b];
+                let s: i64 = loose[a * 12usize + b];
                 // Two points nearer than 3 degrees do not hold the direction well.
-                let mut at: usize = 0usize;
-                if d < 3000000000i64 { at = near.n; }
-                while at < near.n {
-                    if absolute(near.far[at] - d) <= s {
-                        j = near.star[at];
-                        let count: u32 = agree(c, near, p, a, b, i, j, tolerance);
-                        if count >= ENOUGH && count >= best.agree {
-                            middle(c, p, a, b, i, j, &mut out);
-                            let away: i64 = square(out[0] - best.x, out[1] - best.y, out[2] - best.z);
-                            // The same place found by another pair is no rival.
-                            if count > best.agree {
-                                best.rivals = 0u32;
-                                best.agree = count;
-                                best.x = out[0];
-                                best.y = out[1];
-                                best.z = out[2];
-                            } else if away > 400i64 * tolerance * tolerance {
-                                best.rivals += 1u32;
-                            }
+                let end: usize = near.start[i + 1usize];
+                let mut at: usize = ring(near, i, d - s);
+                if d < 3000000000i64 { at = end; }
+                while at < end && near.far[at] <= d + s {
+                    let j: usize = near.star[at];
+                    let count: u32 = agree(c, near, p, &far, &loose, a, b, i, j, tolerance);
+                    if count >= FEW && count >= best.agree {
+                        middle(c, p, a, b, i, j, &mut out);
+                        let away: i64 = square(out[0] - best.x, out[1] - best.y, out[2] - best.z);
+                        // The same place found by another pair is no rival.
+                        if count > best.agree {
+                            best.rivals = 0u32;
+                            best.agree = count;
+                            best.x = out[0];
+                            best.y = out[1];
+                            best.z = out[2];
+                        } else if away > 400i64 * tolerance * tolerance {
+                            best.rivals += 1u32;
                         }
                     }
                     at += 1usize;
@@ -329,40 +386,62 @@ fn recognise(c: &Catalogue, p: &Photo, tolerance: i64, near: &mut Near, best: &m
     }
 }
 
-fn trials(c: &Catalogue, kind: u32, seed: u32, views: u32, error: u32, tolerance: i64) {
-    let mut r = seeded(seed);
+fn tolerance_of(which: usize) -> i64 {
+    let mut seconds: i64 = 40i64;
+    let mut i: usize = 0usize;
+    while i < which {
+        seconds = seconds * 2i64;
+        i += 1usize;
+    }
+    return seconds;
+}
+
+// How far the answer is from the truth, in seconds of arc. The true middle of the photograph
+// is the third row of the rotation.
+fn missed(best: &Answer, t: &Turn) -> i64 {
+    let tx: i64 = t.m[6] * R / t.under;
+    let ty: i64 = t.m[7] * R / t.under;
+    let tz: i64 = t.m[8] * R / t.under;
+    return root(square(best.x - tx, best.y - ty, best.z - tz)) * 206265i64 / R;
+}
+
+// Look at photographs of all three kinds and write down every success and failure. Right means
+// within a quarter of a degree; any place given to a sky that is not there is wrong.
+fn live(c: &Catalogue, near: &Near, r: &mut Random, views: u32, error: u32, from: usize, to: usize, e: &mut Experience) {
     let mut t = Turn { m: [0i64; 9], under: 1i64 };
     let mut p = Photo { n: 0usize, x: [0i64; 12], y: [0i64; 12], z: [0i64; 12], light: [0i64; 12] };
     let mut best = Answer { agree: 0u32, rivals: 0u32, x: 0i64, y: 0i64, z: 0i64 };
-    let mut near = Near { n: 0usize, star: [0usize; 5200], far: [0i64; 5200] };
-    let mut right: u32 = 0u32;
-    let mut wrong: u32 = 0u32;
-    let mut unknown: u32 = 0u32;
-    let mut furthest: i64 = 0i64;
     let mut view: u32 = 0u32;
-    while view < views {
-        turn(&mut r, &mut t);
-        photograph(&mut r, c, &t, kind, error, &mut p);
-        recognise(c, &p, tolerance, &mut near, &mut best);
-        if best.agree < ENOUGH || best.rivals > 0u32 {
-            unknown += 1u32;
-        } else {
-            // The true middle is the third row of the rotation.
-            let tx: i64 = t.m[6] * R / t.under;
-            let ty: i64 = t.m[7] * R / t.under;
-            let tz: i64 = t.m[8] * R / t.under;
-            let seconds: i64 = root(square(best.x - tx, best.y - ty, best.z - tz)) * 206265i64 / R;
-            // Right means within a quarter of a degree.
-            if seconds < 900i64 {
-                right += 1u32;
-                if seconds > furthest { furthest = seconds; }
-            } else {
-                wrong += 1u32;
+    while view < views * 3u32 {
+        let kind: u32 = view % 3u32;
+        turn(r, &mut t);
+        photograph(r, c, &t, kind, error, &mut p);
+        let mut which: usize = from;
+        while which < to {
+            recognise(c, &p, tolerance_of(which) * R / 206265i64, near, &mut best);
+            if best.agree >= FEW && best.rivals == 0u32 {
+                let at: usize = which * 11usize + usize_from_u32(best.agree);
+                if kind == 0u32 && missed(&best, &t) < 900i64 {
+                    e.right[at] += 1u32;
+                } else {
+                    e.wrong[at] += 1u32;
+                }
             }
+            which += 1usize;
         }
         view += 1u32;
     }
-    println!("kind {}: right {}, wrong {}, do not know {}, furthest right answer {} seconds of arc", kind, right, wrong, unknown, furthest);
+}
+
+// Successes or failures at one tolerance with at least so many agreeing stars.
+fn total(counts: &[u32; 55], which: usize, least: usize) -> u32 {
+    let mut sum: u32 = 0u32;
+    let mut agreeing: usize = least;
+    while agreeing < 11usize {
+        sum += counts[which * 11usize + agreeing];
+        agreeing += 1usize;
+    }
+    return sum;
 }
 
 fn main() {
@@ -370,18 +449,38 @@ fn main() {
     let len: usize = read_stdin(&mut file);
     let mut c = Catalogue { n: 0usize, x: [0i64; 5200], y: [0i64; 5200], z: [0i64; 5200], light: [0i64; 5200], hip: [0i64; 5200] };
     load(&file, len, 5500i64, &mut c);
-    let mut i: usize = 1usize;
-    let mut first: usize = 0usize;
-    while i < c.n {
-        if c.light[i] < c.light[first] { first = i; }
-        i += 1usize;
+    let mut near = Near { start: [0usize; 5201], star: [0usize; 400000], far: [0i64; 400000] };
+    neighbours(&c, &mut near);
+    let mut r = seeded(number(0usize));
+    let lessons: u32 = number(1usize);
+    let questions: u32 = number(2usize);
+    let error: u32 = number(3usize);
+
+    let mut e = Experience { right: [0u32; 55], wrong: [0u32; 55] };
+    live(&c, &near, &mut r, lessons, error, 0usize, TRIED, &mut e);
+    let mut chosen: usize = 0usize;
+    let mut need: usize = 11usize;
+    let mut most: u32 = 0u32;
+    let mut which: usize = 0usize;
+    while which < TRIED {
+        // The fewest agreeing stars at which it was never wrong.
+        let mut least: usize = 11usize;
+        while least > usize_from_u32(FEW) && e.wrong[which * 11usize + least - 1usize] == 0u32 {
+            least -= 1usize;
+        }
+        let right: u32 = total(&e.right, which, least);
+        println!("tolerance {}: never wrong from {} agreeing stars, right {} of {}; from 6 stars wrong {}", tolerance_of(which), least, right, lessons, total(&e.wrong, which, 6usize));
+        if right > most {
+            most = right;
+            chosen = which;
+            need = least;
+        }
+        which += 1usize;
     }
-    println!("stars {}, the brightest is HIP {}", c.n, c.hip[first]);
-    let seed: u32 = number(0usize);
-    let views: u32 = number(1usize);
-    let error: u32 = number(2usize);
-    let tolerance: i64 = i64::from(number(3usize)) * R / 206265i64;
-    trials(&c, 0u32, seed, views, error, tolerance);
-    trials(&c, 1u32, seed, views, error, tolerance);
-    trials(&c, 2u32, seed, views, error, tolerance);
+    // Laplace's rule: after s successes and no failure the next one is worth (s + 1) / (s + 2).
+    println!("learned: tolerance {}, at least {} stars, trust {} / {}", tolerance_of(chosen), need, most + 1u32, most + 2u32);
+
+    let mut exam = Experience { right: [0u32; 55], wrong: [0u32; 55] };
+    live(&c, &near, &mut r, questions, error, chosen, chosen + 1usize, &mut exam);
+    println!("examination: right {} of {}, wrong {} of {}", total(&exam.right, chosen, need), questions, total(&exam.wrong, chosen, need), questions * 3u32);
 }
