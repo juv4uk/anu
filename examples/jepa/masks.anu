@@ -1,0 +1,169 @@
+// Which quarter of a 64 x 64 piece of real sky is harder to guess: scattered points,
+// scattered 8 x 8 blocks, or one square?
+//
+// Input: images of 192 x 192 bytes, one after another, at most 14 (stdin limit).
+// Argument 1: the seed. From every image TRIALS pieces are cut at random places.
+// Each hidden point is guessed from the visible points of its own piece in two ways:
+//   near  - the mean of the visible points in the smallest square window that has any;
+//   piece - the mean of all visible points of the piece.
+// Output, for each mask: points, sum, sum of squares, squared error of near and of piece.
+// The errors are in units of 1/65536 (guesses have 8 fraction bits), so runs can be added up.
+mod random;
+use crate::random::Random;
+use crate::random::seeded;
+use crate::random::below;
+use system::read_stdin;
+use system::usize_from_u32;
+use system::u32_from_usize;
+use system::argument_byte;
+
+const IMAGE: usize = 36864;
+const TRIALS: usize = 4;
+
+struct Sums { n: i64, sum: i64, squares: i64, near: i64, piece: i64 }
+
+fn number(which: usize) -> u32 {
+    let mut value: u32 = 0u32;
+    let mut i: usize = 0usize;
+    let mut c: u8 = argument_byte(which, i);
+    while c >= b'0' && c <= b'9' {
+        value = value * 10u32 + u32::from(c - b'0');
+        i += 1usize;
+        c = argument_byte(which, i);
+    }
+    return value;
+}
+
+// Hide 1024 scattered points: the first quarter of a shuffle.
+fn scatter(r: &mut Random, hidden: &mut [bool; 4096]) {
+    let mut left: u32 = 1024u32;
+    let mut i: usize = 0usize;
+    while i < 4096usize {
+        // Choose each point with the chance (still to hide) / (still to visit): exactly 1024 in all.
+        let x: u32 = below(r, 4096u32 - u32_from_usize(i));
+        hidden[i] = x < left;
+        if x < left { left -= 1u32; }
+        i += 1usize;
+    }
+    assert!(left == 0u32);
+}
+
+// Hide 16 of the 64 blocks of 8 x 8 points.
+fn scatter_blocks(r: &mut Random, hidden: &mut [bool; 4096]) {
+    let mut chosen = [false; 64];
+    let mut left: u32 = 16u32;
+    let mut i: usize = 0usize;
+    while i < 64usize {
+        let x: u32 = below(r, 64u32 - u32_from_usize(i));
+        chosen[i] = x < left;
+        if x < left { left -= 1u32; }
+        i += 1usize;
+    }
+    assert!(left == 0u32);
+    i = 0usize;
+    while i < 4096usize {
+        hidden[i] = chosen[i / 512usize * 8usize + i % 64usize / 8usize];
+        i += 1usize;
+    }
+}
+
+fn square(r: &mut Random, hidden: &mut [bool; 4096]) {
+    let top: usize = usize_from_u32(below(r, 33u32));
+    let from: usize = usize_from_u32(below(r, 33u32));
+    let mut i: usize = 0usize;
+    while i < 4096usize {
+        let y: usize = i / 64usize;
+        let x: usize = i % 64usize;
+        hidden[i] = y >= top && y < top + 32usize && x >= from && x < from + 32usize;
+        i += 1usize;
+    }
+}
+
+// The mean of the nearest visible points, times 256.
+fn near(piece: &[i64; 4096], hidden: &[bool; 4096], at: usize) -> i64 {
+    let y: usize = at / 64usize;
+    let x: usize = at % 64usize;
+    let mut sum: i64 = 0i64;
+    let mut n: i64 = 0i64;
+    let mut d: usize = 0usize;
+    while n == 0i64 {
+        d += 1usize;
+        let mut y0: usize = 0usize;
+        if y > d { y0 = y - d; }
+        let mut x0: usize = 0usize;
+        if x > d { x0 = x - d; }
+        let mut v: usize = y0;
+        while v <= y + d && v < 64usize {
+            let mut u: usize = x0;
+            while u <= x + d && u < 64usize {
+                let j: usize = v * 64usize + u;
+                if !hidden[j] {
+                    sum += piece[j];
+                    n += 1i64;
+                }
+                u += 1usize;
+            }
+            v += 1usize;
+        }
+    }
+    return sum * 256i64 / n;
+}
+
+fn measure(piece: &[i64; 4096], hidden: &[bool; 4096], s: &mut Sums) {
+    let mut all: i64 = 0i64;
+    let mut i: usize = 0usize;
+    while i < 4096usize {
+        if !hidden[i] { all += piece[i]; }
+        i += 1usize;
+    }
+    let mean: i64 = all * 256i64 / 3072i64;
+    i = 0usize;
+    while i < 4096usize {
+        if hidden[i] {
+            let t: i64 = piece[i];
+            let a: i64 = near(piece, hidden, i) - t * 256i64;
+            let b: i64 = mean - t * 256i64;
+            s.n += 1i64;
+            s.sum += t;
+            s.squares += t * t;
+            s.near += a * a;
+            s.piece += b * b;
+        }
+        i += 1usize;
+    }
+}
+
+fn main() {
+    let mut input = [0u8; 524288];
+    let bytes: usize = read_stdin(&mut input);
+    let images: usize = bytes / IMAGE;
+    assert!(images > 0usize && images * IMAGE == bytes);
+    let mut r = seeded(number(0usize));
+    let mut points = Sums { n: 0i64, sum: 0i64, squares: 0i64, near: 0i64, piece: 0i64 };
+    let mut blocks = Sums { n: 0i64, sum: 0i64, squares: 0i64, near: 0i64, piece: 0i64 };
+    let mut block = Sums { n: 0i64, sum: 0i64, squares: 0i64, near: 0i64, piece: 0i64 };
+    let mut hidden = [false; 4096];
+    let mut piece = [0i64; 4096];
+    let mut k: usize = 0usize;
+    while k < images * TRIALS {
+        let top: usize = usize_from_u32(below(&mut r, 129u32));
+        let from: usize = usize_from_u32(below(&mut r, 129u32));
+        let start: usize = k / TRIALS * IMAGE;
+        let mut i: usize = 0usize;
+        while i < 4096usize {
+            let at: usize = start + (top + i / 64usize) * 192usize + from + i % 64usize;
+            piece[i] = i64::from(input[at]);
+            i += 1usize;
+        }
+        scatter(&mut r, &mut hidden);
+        measure(&piece, &hidden, &mut points);
+        scatter_blocks(&mut r, &mut hidden);
+        measure(&piece, &hidden, &mut blocks);
+        square(&mut r, &mut hidden);
+        measure(&piece, &hidden, &mut block);
+        k += 1usize;
+    }
+    println!("points {} {} {} {} {}", points.n, points.sum, points.squares, points.near, points.piece);
+    println!("blocks {} {} {} {} {}", blocks.n, blocks.sum, blocks.squares, blocks.near, blocks.piece);
+    println!("square {} {} {} {} {}", block.n, block.sum, block.squares, block.near, block.piece);
+}
