@@ -620,3 +620,25 @@ fn gpu_map_read_fills_a_shorter_output() {
     assert_eq!(seen[0], "32118 1 703\n");
     assert_eq!(seen[0], seen[1]);
 }
+
+// An element is addressed with one instruction for sizes 1, 2, 4 and 8 and with a product for
+// the others; the index may be a constant, a local or a sum. Past the end the program stops.
+#[test]
+fn every_element_size_is_indexed_right_and_the_end_is_guarded() {
+    let source = "struct Three {\n    a: u32,\n    b: u32,\n    c: u32,\n}\nfn main() {\n    let mut x = [0u8; 5];\n    let mut y = [0u16; 5];\n    let mut z = [0u32; 5];\n    let mut w = [0i64; 5];\n    let one = Three { a: 1u32, b: 2u32, c: 3u32 };\n    let mut t = [one, one, one, one, one];\n    let mut i = 0usize;\n    while i < 4usize {\n        x[i + 1usize] = 10u8;\n        y[i + 1usize] = 20u16;\n        z[i + 1usize] = 30u32;\n        w[i + 1usize] = -40i64;\n        t[i + 1usize].c += 4u32;\n        i += 1usize;\n    }\n    i = 4usize;\n    println!(\"{} {} {} {} {} {} {}\", x[0], x[i], y[i], z[4usize], w[i], t[i].c, t[0].c + t[1].a);\n}\n";
+    let output = run_source("element_sizes", source, true);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "0 10 20 30 -40 7 4\n"
+    );
+    for kind in ["u8", "u16", "u32", "u64"] {
+        let kind = if kind == "u64" { "i64" } else { kind };
+        let source = format!(
+            "fn main() {{\n    let a = [1{kind}; 5];\n    let mut i = 2usize;\n    i += 3usize;\n    println!(\"{{}}\", a[i]);\n}}\n"
+        );
+        let output = run_source("element_end", &source, true);
+        assert!(!output.status.success(), "{kind}: {output:?}");
+        assert!(output.stdout.is_empty(), "{kind}: {output:?}");
+    }
+}

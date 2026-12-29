@@ -947,6 +947,12 @@ fn pop_operands(c: &mut C) {
         c.length = end - 1;
         c.pushed_at = 0;
         c.simple_at = 0;
+    } else if c.pushed_at == c.length && c.length != 0 && c.label < c.length {
+        // The right operand has just been pushed: hand it over in a register, not through memory.
+        c.length -= 1;
+        c.pushed_at = 0;
+        c.simple_at = 0;
+        put4(c, b'\x48', b'\x89', b'\xC1', b'\x58'); // mov rcx, rax; pop rax
     } else {
         put2(c, b'\x59', b'\x58'); // pop rcx; pop rax
         c.simple_at = 0;
@@ -3279,7 +3285,7 @@ fn load(c: &mut C, kind: u32) {
 
 // From the stack: value and address.
 fn store(c: &mut C, kind: u32) {
-    put2(c, b'\x59', b'\x58'); // pop rcx; pop rax
+    pop_operands(c);
     move_to(c, kind);
 }
 
@@ -3352,14 +3358,25 @@ fn place(c: &mut C, k: usize) {
             c.expected_kind = previous_expected;
             need(c, USIZE, index);
             expect(c, b']');
-            pop(c);
-            put2(c, b'\x48', b'\x3D'); // cmp rax, length
+            // rax: the address of the array, rcx: the index.
+            pop_operands(c);
+            put3(c, b'\x48', b'\x81', b'\xF9'); // cmp rcx, length
             put_number(c, length, 4);
             jump_if(c, b'\x83', c.bounds_stop); // jae
-            put3(c, b'\x48', b'\x69', b'\xC0'); // imul rax, rax, size
-            put_number(c, element_size(c, kind), 4);
-            put(c, b'\x59'); // pop rcx
-            put3(c, b'\x48', b'\x01', b'\xC8'); // add rax, rcx
+            let size = element_size(c, kind);
+            if size == 1 {
+                put4(c, b'\x48', b'\x8D', b'\x04', b'\x08'); // lea rax, [rax + rcx]
+            } else if size == 2 {
+                put4(c, b'\x48', b'\x8D', b'\x04', b'\x48'); // lea rax, [rax + rcx * 2]
+            } else if size == 4 {
+                put4(c, b'\x48', b'\x8D', b'\x04', b'\x88'); // lea rax, [rax + rcx * 4]
+            } else if size == 8 {
+                put4(c, b'\x48', b'\x8D', b'\x04', b'\xC8'); // lea rax, [rax + rcx * 8]
+            } else {
+                put3(c, b'\x48', b'\x69', b'\xC9'); // imul rcx, rcx, size
+                put_number(c, size, 4);
+                put3(c, b'\x48', b'\x01', b'\xC8'); // add rax, rcx
+            }
             push(c);
             if kind >= ARRAY {
                 // The element is an array: its kind and length come from the type table.
@@ -7141,7 +7158,8 @@ fn assignment(c: &mut C, k: usize) {
             need_number(c, kind);
         }
     }
-    put2(c, b'\x58', b'\x59'); // pop rax: address; pop rcx: value
+    pop(c); // rax: address
+    put(c, b'\x59'); // pop rcx: value
     if aggregate && !plain {
         let mut operation = 1u8;
         if op == b'-' {
