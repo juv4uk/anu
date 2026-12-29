@@ -2661,11 +2661,26 @@ fn stopped_programs_print_the_exact_panic_message() {
     let directory = test_directory("panic-messages");
     // Each body stops in a different stop routine of the compiler.
     let cases = [
-        ("add overflow", "let a: u32 = 4294967295u32; println!(\"{}\", a + 1u32);"),
-        ("sub overflow", "let a: u32 = 0u32; println!(\"{}\", a - 1u32);"),
-        ("mul overflow", "let a: u32 = 65536u32; println!(\"{}\", a * a);"),
-        ("divide by zero", "let a: u32 = 0u32; println!(\"{}\", 1u32 / a);"),
-        ("index out of bounds", "let a = [0u32; 2]; let i: usize = 2usize; println!(\"{}\", a[i]);"),
+        (
+            "add overflow",
+            "let a: u32 = 4294967295u32; println!(\"{}\", a + 1u32);",
+        ),
+        (
+            "sub overflow",
+            "let a: u32 = 0u32; println!(\"{}\", a - 1u32);",
+        ),
+        (
+            "mul overflow",
+            "let a: u32 = 65536u32; println!(\"{}\", a * a);",
+        ),
+        (
+            "divide by zero",
+            "let a: u32 = 0u32; println!(\"{}\", 1u32 / a);",
+        ),
+        (
+            "index out of bounds",
+            "let a = [0u32; 2]; let i: usize = 2usize; println!(\"{}\", a[i]);",
+        ),
         ("assertion failed", "assert!(1u32 == 2u32);"),
         ("no return", "println!(\"{}\", pick(0u32));"),
         (
