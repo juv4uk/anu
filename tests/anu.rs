@@ -3145,7 +3145,7 @@ fn stopped_programs_print_the_exact_panic_message() {
             "let a: u32 = 0u32; println!(\"{}\", 1u32 / a);",
         ),
         (
-            "index out of bounds",
+            "index out of bounds, line 2, index 2, length 2",
             "let a = [0u32; 2]; let i: usize = 2usize; println!(\"{}\", a[i]);",
         ),
         ("assertion failed", "assert!(1u32 == 2u32);"),

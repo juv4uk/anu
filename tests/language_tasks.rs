@@ -797,3 +797,24 @@ fn one_call_does_not_borrow_to_change_what_it_also_uses() {
         );
     }
 }
+
+#[test]
+fn an_index_out_of_range_says_where_and_what() {
+    for (index, shown) in [
+        ("4usize", "4"),
+        ("18446744073709551615usize", "18446744073709551615"),
+    ] {
+        let output = run(
+            "index-stop",
+            &format!(
+                "fn pick(a: &[u32; 4], i: usize) -> u32 {{\n    return a[i];\n}}\nfn main() {{\n    let a = [5u32; 4];\n    println!(\"{{}}\", pick(&a, 3usize));\n    println!(\"{{}}\", pick(&a, {index}));\n}}\n"
+            ),
+        );
+        assert_eq!(output.status.code(), Some(101), "{output:?}");
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "5\n");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stderr),
+            format!("panicked: index out of bounds, line 2, index {shown}, length 4\n")
+        );
+    }
+}

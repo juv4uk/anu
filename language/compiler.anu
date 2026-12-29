@@ -201,8 +201,8 @@ struct C {
     result: u32,
     result_length: u32,
     function_count: usize,
-    calls: [usize; 4096],
-    called: [usize; 4096],
+    calls: [usize; 8192],
+    called: [usize; 8192],
     call_count: usize,
     function_values: [usize; 4096],
     function_value_names: [usize; 4096],
@@ -232,6 +232,7 @@ struct C {
     mul_stop: usize,
     div_stop: usize,
     bounds_stop: usize,
+    index_stop: usize,
     assert_stop: usize,
     return_stop: usize,
     over_stop: usize,
@@ -2569,6 +2570,65 @@ fn stop_routine(c: &mut C, from_at: usize, length: usize) -> usize {
     return start;
 }
 
+// The words of the message about an index out of range.
+const INDEX_WORDS: [u8; 53] = *b"panicked: index out of bounds, line , index , length ";
+
+// Put the words from_at .. from_at + length before the text that rsi points at.
+fn words_before(c: &mut C, from_at: usize, length: usize) {
+    let mut i = length;
+    while i > 0 {
+        i -= 1;
+        put3(c, b'\x48', b'\xFF', b'\xCE'); // dec rsi
+        put3(c, b'\xC6', b'\x06', INDEX_WORDS[from_at + i]); // mov byte [rsi], the character
+    }
+}
+
+// Put rax in decimal before the text that rsi points at.
+fn number_before(c: &mut C) {
+    put(c, b'\xB9'); // mov ecx, 10
+    put_number(c, 10, 4);
+    put2(c, b'\x31', b'\xD2'); // loop: xor edx, edx
+    put3(c, b'\x48', b'\xF7', b'\xF1'); // div rcx
+    put3(c, b'\x80', b'\xC2', b'0'); // add dl, '0'
+    put3(c, b'\x48', b'\xFF', b'\xCE'); // dec rsi
+    put2(c, b'\x88', b'\x16'); // mov [rsi], dl
+    test_rax(c);
+    put2(c, b'\x75', b'\xEE'); // jnz to the start of the loop
+}
+
+// Say which index of which line left an array of what length, and stop. On entry rcx is the index,
+// edx the length, r8d the line.
+fn index_stop_routine(c: &mut C) -> usize {
+    let start = c.length;
+    put4(c, b'\x48', b'\x81', b'\xEC', 128); // sub rsp, 128
+    zeros(c, 3);
+    put4(c, b'\x48', b'\x8D', b'\xB4', b'\x24'); // lea rsi, [rsp+128]
+    put_number(c, 128, 4);
+    put3(c, b'\x49', b'\x89', b'\xCA'); // mov r10, rcx
+    put3(c, b'\x41', b'\x89', b'\xD1'); // mov r9d, edx
+    put3(c, b'\x48', b'\xFF', b'\xCE'); // dec rsi
+    put3(c, b'\xC6', b'\x06', 10); // mov byte [rsi], newline
+    put3(c, b'\x4C', b'\x89', b'\xC8'); // mov rax, r9
+    number_before(c);
+    words_before(c, 44, 9); // ", length "
+    put3(c, b'\x4C', b'\x89', b'\xD0'); // mov rax, r10
+    number_before(c);
+    words_before(c, 36, 8); // ", index "
+    put3(c, b'\x4C', b'\x89', b'\xC0'); // mov rax, r8
+    number_before(c);
+    words_before(c, 0, 36);
+    put4(c, b'\x48', b'\x8D', b'\x94', b'\x24'); // lea rdx, [rsp+128]
+    put_number(c, 128, 4);
+    put3(c, b'\x48', b'\x29', b'\xF2'); // sub rdx, rsi
+    set_eax(c, 1);
+    set_edi(c, 2);
+    syscall(c);
+    set_edi(c, 101);
+    set_eax(c, 60);
+    syscall(c);
+    return start;
+}
+
 // Print rax as a decimal number.
 fn print_routine(c: &mut C) {
     c.print = c.length;
@@ -3392,6 +3452,7 @@ fn place(c: &mut C, k: usize) {
                 refuse(c);
             }
         } else {
+            let line = c.line[c.at];
             advance(c);
             let kind = c.type_kind;
             let length = c.type_length;
@@ -3408,7 +3469,15 @@ fn place(c: &mut C, k: usize) {
             pop_operands(c);
             put3(c, b'\x48', b'\x81', b'\xF9'); // cmp rcx, length
             put_number(c, length, 4);
-            jump_if(c, b'\x83', c.bounds_stop); // jae
+            // Inside the array the jump goes over the call of the routine that reports the rest.
+            put2(c, b'\x72', 16); // jb
+            put(c, b'\xBA'); // mov edx, length
+            put_number(c, length, 4);
+            put2(c, b'\x41', b'\xB8'); // mov r8d, line
+            put_number(c, line, 4);
+            put(c, b'\xE9');
+            jump_to(c, c.index_stop);
+            c.label = c.length;
             let size = element_size(c, kind);
             if size == 1 {
                 put4(c, b'\x48', b'\x8D', b'\x04', b'\x08'); // lea rax, [rax + rcx]
@@ -5725,7 +5794,7 @@ fn call(c: &mut C, k: usize) {
         refuse(c);
     }
     put(c, b'\xE8');
-    assert!(c.call_count < 4096);
+    assert!(c.call_count < 8192);
     let i = c.call_count;
     c.calls[i] = hole(c);
     c.called[i] = k;
@@ -5897,7 +5966,7 @@ fn fraction_function(c: &C, operation: u8) -> usize {
 fn emit_linked_call(c: &mut C, token: usize, argument_count: u32) {
     mark_shared_state(c);
     put(c, b'\xE8');
-    assert!(c.call_count < 4096);
+    assert!(c.call_count < 8192);
     let i = c.call_count;
     c.calls[i] = hole(c);
     c.called[i] = token;
@@ -8301,6 +8370,7 @@ fn program(c: &mut C) {
     c.mul_stop = stop_routine(c, 46, 23);
     c.div_stop = stop_routine(c, 69, 25);
     c.bounds_stop = stop_routine(c, 94, 30);
+    c.index_stop = index_stop_routine(c);
     c.assert_stop = stop_routine(c, 124, 27);
     c.return_stop = stop_routine(c, 151, 20);
     c.over_stop = stop_routine(c, 171, 23);
@@ -8470,8 +8540,8 @@ pub fn compile_stdin() {
         result: 0,
         result_length: 0,
         function_count: 0,
-        calls: [0usize; 4096],
-        called: [0usize; 4096],
+        calls: [0usize; 8192],
+        called: [0usize; 8192],
         call_count: 0,
         function_values: [0usize; 4096],
         function_value_names: [0usize; 4096],
@@ -8496,6 +8566,7 @@ pub fn compile_stdin() {
         mul_stop: 0,
         div_stop: 0,
         bounds_stop: 0,
+        index_stop: 0,
         assert_stop: 0,
         return_stop: 0,
         over_stop: 0,
