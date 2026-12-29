@@ -1,0 +1,351 @@
+// Zdohad looks for flashes: light that lived for a moment while two cameras watched the same sky.
+//
+// A flash is on both plates of a pair, a scratch on one. So on every plate it finds the bright
+// points, throws away those near a star known to Gaia, and asks how often what is left stands at
+// the same place on both plates of a pair.
+//
+// Chance puts scratches at the same place too. How often, is measured with the same plates: the
+// first plate of every pair is compared with the second plate of other pairs, taken on other
+// nights. No flash can be on both, so whatever agrees there is chance, or a star missing from the
+// list. Only an excess over that number means anything.
+// Even then look at the plates: two exposures on one plate give every star a twin, and two cameras
+// worked together give the same twin on both. That was all it found on 110 pairs from 1900 to 1957.
+//
+// Input: the known stars, one a line: right ascension and declination in millionths of a degree
+// from the middle, the first already multiplied by the cosine; a line "#"; then the plates, two by
+// two, 835 x 835 points of 16 bits, high byte first. Argument: 1 to show every spot.
+use system::read_some;
+use system::u32_from_usize;
+use system::argument_byte;
+
+const W: usize = 835usize;
+const SMALL: usize = 167usize;
+const MOST: usize = 400usize;
+const PLATES: usize = 400usize;
+const KEPT: usize = 40usize;
+
+struct Stars { n: usize, x: [i64; 400], y: [i64; 400], light: [i64; 400] }
+// What is left on every plate, at most 40 spots.
+struct Spots { n: [usize; 400], x: [i64; 16000], y: [i64; 16000], light: [i64; 16000] }
+
+fn whole(x: usize) -> i64 {
+    return i64::from(u32_from_usize(x));
+}
+
+fn root(a: i64) -> i64 {
+    if a < 2i64 { return a; }
+    let mut x: i64 = a;
+    let mut next: i64 = (a + 1i64) / 2i64;
+    while next < x {
+        x = next;
+        next = (x + a / x) / 2i64;
+    }
+    return x;
+}
+
+fn blur(small: &mut [i64; 27889], soft: &mut [i64; 27889]) {
+    let mut y: usize = 0usize;
+    while y < SMALL {
+        let mut x: usize = 0usize;
+        while x < SMALL {
+            let mut sum: i64 = 0i64;
+            let mut n: i64 = 0i64;
+            let mut i: usize = 0usize;
+            while i < 9usize {
+                let u: usize = x + i % 3usize;
+                let v: usize = y + i / 3usize;
+                if u > 0usize && v > 0usize && u <= SMALL && v <= SMALL {
+                    sum += small[(v - 1usize) * SMALL + u - 1usize];
+                    n += 1i64;
+                }
+                i += 1usize;
+            }
+            soft[y * SMALL + x] = sum / n;
+            x += 1usize;
+        }
+        y += 1usize;
+    }
+}
+
+// The glow of the plate and its scatter, without what stands out, by repeated cutting.
+fn glow(soft: &[i64; 27889], mean: &mut i64) -> i64 {
+    let mut low: i64 = 0i64 - 1000000000i64;
+    let mut high: i64 = 1000000000i64;
+    let mut scatter: i64 = 1i64;
+    let mut round: u32 = 0u32;
+    while round < 8u32 {
+        let mut n: i64 = 0i64;
+        let mut sum: i64 = 0i64;
+        let mut squares: i64 = 0i64;
+        let mut i: usize = 0usize;
+        while i < 27889usize {
+            let p: i64 = soft[i];
+            if p > low && p < high {
+                n += 1i64;
+                sum += p;
+                squares += p * p / 256i64;
+            }
+            i += 1usize;
+        }
+        let m: i64 = sum / n;
+        scatter = 1i64 + root((squares / n - m * m / 256i64) * 256i64);
+        low = m - 3i64 * scatter;
+        high = m + 5i64 * scatter / 2i64;
+        *mean = m;
+        round += 1u32;
+    }
+    return scatter;
+}
+
+// The glow is not even: a plate is darker at one side, a street lamp lights another. So the glow
+// around every point is taken away: the mean of 25 x 25 small points, where whatever stands out
+// from the whole plate counts only as much as the cut.
+fn level(small: &mut [i64; 27889], soft: &mut [i64; 27889]) {
+    let mut mean: i64 = 0i64;
+    let scatter: i64 = glow(soft, &mut mean);
+    // sums[y * 168 + x]: everything above and to the left.
+    let mut sums = [0i64; 28224];
+    let mut y: usize = 0usize;
+    while y < SMALL {
+        let mut row: i64 = 0i64;
+        let mut x: usize = 0usize;
+        while x < SMALL {
+            let mut p: i64 = soft[y * SMALL + x];
+            if p > mean + 2i64 * scatter { p = mean + 2i64 * scatter; }
+            if p < mean - 4i64 * scatter { p = mean - 4i64 * scatter; }
+            row += p;
+            sums[(y + 1usize) * 168usize + x + 1usize] = sums[y * 168usize + x + 1usize] + row;
+            x += 1usize;
+        }
+        y += 1usize;
+    }
+    y = 0usize;
+    while y < SMALL {
+        let mut top: usize = 0usize;
+        if y > 12usize { top = y - 12usize; }
+        let mut bottom: usize = y + 13usize;
+        if bottom > SMALL { bottom = SMALL; }
+        let mut x: usize = 0usize;
+        while x < SMALL {
+            let mut left: usize = 0usize;
+            if x > 12usize { left = x - 12usize; }
+            let mut right: usize = x + 13usize;
+            if right > SMALL { right = SMALL; }
+            let sum: i64 = sums[bottom * 168usize + right] - sums[top * 168usize + right] - sums[bottom * 168usize + left] + sums[top * 168usize + left];
+            let around: i64 = sum / whole((bottom - top) * (right - left));
+            soft[y * SMALL + x] -= around;
+            small[y * SMALL + x] -= around;
+            x += 1usize;
+        }
+        y += 1usize;
+    }
+}
+
+// Every top of the blurred picture that stands out by more than six scatters.
+fn stars(small: &[i64; 27889], soft: &[i64; 27889], mean: i64, scatter: i64, found: &mut Stars) {
+    found.n = 0usize;
+    let mut y: usize = 6usize;
+    while y < SMALL - 6usize {
+        let mut x: usize = 6usize;
+        while x < SMALL - 6usize {
+            let peak: i64 = soft[y * SMALL + x];
+            if peak - mean > 6i64 * scatter && found.n < MOST {
+                let mut top: bool = true;
+                let mut light: i64 = 0i64;
+                let mut i: usize = 0usize;
+                while i < 169usize && top {
+                    let at: usize = (y + i / 13usize - 6usize) * SMALL + x + i % 13usize - 6usize;
+                    // Of equal neighbours the later one is the star.
+                    if soft[at] > peak || soft[at] == peak && i > 84usize { top = false; }
+                    if soft[at] - mean > 3i64 * scatter { light += small[at] - mean; }
+                    i += 1usize;
+                }
+                if top {
+                    let n: usize = found.n;
+                    found.x[n] = whole(x);
+                    found.y[n] = whole(y);
+                    found.light[n] = light;
+                    found.n = n + 1usize;
+                }
+            }
+            x += 1usize;
+        }
+        y += 1usize;
+    }
+}
+
+// The number of the nearest star not farther than `reach` points, or MOST.
+fn near(s: &Stars, x: i64, y: i64, reach: i64) -> usize {
+    let mut best: i64 = reach * reach + 1i64;
+    let mut which: usize = MOST;
+    let mut i: usize = 0usize;
+    while i < s.n {
+        let dx: i64 = s.x[i] - x;
+        let dy: i64 = s.y[i] - y;
+        if dx * dx + dy * dy < best {
+            best = dx * dx + dy * dy;
+            which = i;
+        }
+        i += 1usize;
+    }
+    return which;
+}
+
+fn step(a: i64) -> usize {
+    let mut n: usize = 0usize;
+    while whole(n) < a && n < 7usize { n += 1usize; }
+    return n;
+}
+
+// Do two plates agree somewhere? The number of places nearer than `reach`, at most one per spot.
+fn agree(s: &Spots, a: usize, b: usize, reach: i64, show: bool) -> i64 {
+    let mut count: i64 = 0i64;
+    let mut i: usize = 0usize;
+    while i < s.n[a] {
+        let mut hit: bool = false;
+        let mut k: usize = 0usize;
+        while k < s.n[b] {
+            let dx: i64 = s.x[a * KEPT + i] - s.x[b * KEPT + k];
+            let dy: i64 = s.y[a * KEPT + i] - s.y[b * KEPT + k];
+            if dx * dx + dy * dy <= reach * reach {
+                hit = true;
+                if show { println!("pair {}: {} {} and {} {}, light {} {}", a / 2usize + 1usize, s.x[a * KEPT + i], s.y[a * KEPT + i], s.x[b * KEPT + k], s.y[b * KEPT + k], s.light[a * KEPT + i], s.light[b * KEPT + k]); }
+            }
+            k += 1usize;
+        }
+        if hit { count += 1i64; }
+        i += 1usize;
+    }
+    return count;
+}
+
+fn main() {
+    let show: bool = argument_byte(0usize, 0usize) == b'1';
+    let mut bytes = [0u8; 4096];
+    let mut small = [0i64; 27889];
+    let mut soft = [0i64; 27889];
+    let mut known = Stars { n: 0usize, x: [0i64; 400], y: [0i64; 400], light: [0i64; 400] };
+    let mut seen = Stars { n: 0usize, x: [0i64; 400], y: [0i64; 400], light: [0i64; 400] };
+    let mut left = Spots { n: [0usize; 400], x: [0i64; 16000], y: [0i64; 16000], light: [0i64; 16000] };
+    let mut plate: usize = 0usize;
+    let mut point: usize = 0usize;
+    let mut high: i64 = 0i64;
+    let mut half: bool = false;
+    let mut listing: bool = true;
+    let mut value: i64 = 0i64;
+    let mut minus: bool = false;
+    let mut digits: bool = false;
+    let mut across: i64 = 0i64;
+    let mut all: i64 = 0i64;
+    let mut stood: i64 = 0i64;
+    let mut far = [0i64; 8];
+    let mut len: usize = read_some(&mut bytes);
+    while len > 0usize {
+        let mut i: usize = 0usize;
+        while i < len {
+            if listing {
+                let c: u8 = bytes[i];
+                if c == b'-' { minus = true; }
+                if c >= b'0' && c <= b'9' {
+                    value = value * 10i64 + i64::from(c - b'0');
+                    digits = true;
+                }
+                if c == b' ' && digits || c == b'\n' && digits {
+                    if minus { value = 0i64 - value; }
+                    if c == b' ' {
+                        across = value;
+                    } else {
+                        // East is on the left; one point of the small picture is 0.002 of a degree.
+                        assert!(known.n < MOST);
+                        let n: usize = known.n;
+                        known.x[n] = 83i64 - across / 2000i64;
+                        known.y[n] = 83i64 - value / 2000i64;
+                        known.n = n + 1usize;
+                    }
+                    value = 0i64;
+                    minus = false;
+                    digits = false;
+                }
+                if c == b'\n' && known.n > 0usize && i + 1usize < len && bytes[i + 1usize] == b'#' {
+                    listing = false;
+                    // The mark and the end of its line.
+                    i += 2usize;
+                    assert!(i < len);
+                }
+            } else {
+                if half {
+                    let mut p: i64 = high * 256i64 + i64::from(bytes[i]);
+                    if p >= 32768i64 { p -= 65536i64; }
+                    // The first row is the southern one.
+                    small[(SMALL - 1usize - point / W / 5usize) * SMALL + point % W / 5usize] += p;
+                    point += 1usize;
+                    half = false;
+                } else {
+                    high = i64::from(bytes[i]);
+                    half = true;
+                }
+                if point == W * W {
+                    assert!(plate < PLATES);
+                    let mut mean: i64 = 0i64;
+                    blur(&mut small, &mut soft);
+                    level(&mut small, &mut soft);
+                    level(&mut small, &mut soft);
+                    let scatter: i64 = glow(&soft, &mut mean);
+                    stars(&small, &soft, mean, scatter, &mut seen);
+                    let mut k: usize = 0usize;
+                    let mut n: usize = 0usize;
+                    while k < seen.n {
+                        all += 1i64;
+                        let star: usize = near(&known, seen.x[k], seen.y[k], 5i64);
+                        if star < MOST {
+                            stood += 1i64;
+                            let dx: i64 = known.x[star] - seen.x[k];
+                            let dy: i64 = known.y[star] - seen.y[k];
+                            far[step(root(dx * dx + dy * dy))] += 1i64;
+                        } else {
+                            if n < KEPT {
+                                left.x[plate * KEPT + n] = seen.x[k];
+                                left.y[plate * KEPT + n] = seen.y[k];
+                                left.light[plate * KEPT + n] = seen.light[k];
+                                n += 1usize;
+                                if show { println!("plate {} spot {} {} light {}", plate, seen.x[k], seen.y[k], seen.light[k]); }
+                            }
+                        }
+                        k += 1usize;
+                    }
+                    left.n[plate] = n;
+                    small = [0i64; 27889];
+                    point = 0usize;
+                    plate += 1usize;
+                }
+            }
+            i += 1usize;
+        }
+        len = read_some(&mut bytes);
+    }
+    assert!(point == 0usize && !half && plate % 2usize == 0usize && plate > 2usize);
+    println!("known stars {}, plates {}, points found {}, of them known stars {}", known.n, plate, all, stood);
+    println!("known stars off by 0 to 7 small points: {} {} {} {} {} {} {} {}", far[0], far[1], far[2], far[3], far[4], far[5], far[6], far[7]);
+    let pairs: usize = plate / 2usize;
+    let mut reach: i64 = 3i64;
+    while reach <= 6i64 {
+        let mut same: i64 = 0i64;
+        let mut chance: i64 = 0i64;
+        let mut trials: i64 = 0i64;
+        let mut p: usize = 0usize;
+        while p < pairs {
+            same += agree(&left, 2usize * p, 2usize * p + 1usize, reach, show && reach == 6i64);
+            let mut q: usize = 0usize;
+            while q < pairs {
+                if q != p {
+                    chance += agree(&left, 2usize * p, 2usize * q + 1usize, reach, false);
+                    trials += 1i64;
+                }
+                q += 1usize;
+            }
+            p += 1usize;
+        }
+        println!("nearer than {} small points: {} on the same night; by chance {} hundredths for as many pairs", reach, same, chance * 100i64 * whole(pairs) / trials);
+        reach += 1i64;
+    }
+}
