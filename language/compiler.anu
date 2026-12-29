@@ -236,6 +236,11 @@ struct C {
     assert_stop: usize,
     return_stop: usize,
     over_stop: usize,
+    line_stops: [usize; 8],
+    stop_count: usize,
+    stop_sites: [usize; 32768],
+    stop_lines: [u32; 32768],
+    stop_targets: [usize; 32768],
     avx2_init_slot: usize,
     avx2_used: bool,
     target_pe: bool,
@@ -1088,7 +1093,7 @@ fn pe_patch_relative(c: &mut C, at: usize, next_rva: u32, target_rva: u32) {
 // Conditional jump (second opcode byte) to a known location.
 fn jump_if(c: &mut C, condition: u8, target: usize) {
     put2(c, b'\x0F', condition);
-    jump_to(c, target);
+    to_stop(c, target);
 }
 
 fn emit_pe_stack_frame(c: &mut C, size: u32) {
@@ -2627,6 +2632,84 @@ fn index_stop_routine(c: &mut C) -> usize {
     set_eax(c, 60);
     syscall(c);
     return start;
+}
+
+// The same stop, saying the line: "panicked: add overflow, line 5". r8d is the line on entry.
+fn line_stop_routine(c: &mut C, from_at: usize, length: usize) -> usize {
+    let start = c.length;
+    put4(c, b'\x48', b'\x81', b'\xEC', 128); // sub rsp, 128
+    zeros(c, 3);
+    put4(c, b'\x48', b'\x8D', b'\xB4', b'\x24'); // lea rsi, [rsp+128]
+    put_number(c, 128, 4);
+    put3(c, b'\x48', b'\xFF', b'\xCE'); // dec rsi
+    put3(c, b'\xC6', b'\x06', 10); // mov byte [rsi], newline
+    put3(c, b'\x4C', b'\x89', b'\xC0'); // mov rax, r8
+    number_before(c);
+    words_before(c, 29, 7); // ", line "
+    let mut i = length - 1; // the message without its newline
+    while i > 0 {
+        i -= 1;
+        put3(c, b'\x48', b'\xFF', b'\xCE'); // dec rsi
+        put3(c, b'\xC6', b'\x06', MESSAGES[from_at + i]); // mov byte [rsi], the character
+    }
+    put4(c, b'\x48', b'\x8D', b'\x94', b'\x24'); // lea rdx, [rsp+128]
+    put_number(c, 128, 4);
+    put3(c, b'\x48', b'\x29', b'\xF2'); // sub rdx, rsi
+    set_eax(c, 1);
+    set_edi(c, 2);
+    syscall(c);
+    set_edi(c, 101);
+    set_eax(c, 60);
+    syscall(c);
+    return start;
+}
+
+// Point the jump written here at a stop. Inside a procedure the line is kept, and `stop_stubs` leads the
+// jump through a piece that says it; the checked path itself is as short as without it.
+fn to_stop(c: &mut C, target: usize) {
+    if c.at != 0 && c.stop_count < 32768 && line_stop_of(c, target) != 0 {
+        let i = c.stop_count;
+        c.stop_lines[i] = c.line[c.at - 1];
+        c.stop_targets[i] = line_stop_of(c, target);
+        c.stop_sites[i] = hole(c);
+        c.stop_count += 1;
+    } else {
+        jump_to(c, target);
+    }
+}
+
+fn line_stop_of(c: &C, target: usize) -> usize {
+    if target == c.add_stop {
+        return c.line_stops[0];
+    } else if target == c.sub_stop {
+        return c.line_stops[1];
+    } else if target == c.mul_stop {
+        return c.line_stops[2];
+    } else if target == c.div_stop {
+        return c.line_stops[3];
+    } else if target == c.bounds_stop {
+        return c.line_stops[4];
+    } else if target == c.assert_stop {
+        return c.line_stops[5];
+    } else if target == c.return_stop {
+        return c.line_stops[6];
+    } else if target == c.over_stop {
+        return c.line_stops[7];
+    }
+    return 0;
+}
+
+// After the procedures: for every check, the piece that names its line and stops.
+fn stop_stubs(c: &mut C) {
+    let mut i = 0usize;
+    while i < c.stop_count {
+        here(c, c.stop_sites[i]);
+        put2(c, b'\x41', b'\xB8'); // mov r8d, line
+        put_number(c, c.stop_lines[i], 4);
+        put(c, b'\xE9');
+        jump_to(c, c.stop_targets[i]);
+        i += 1;
+    }
 }
 
 // Print rax as a decimal number.
@@ -7982,7 +8065,7 @@ fn function(c: &mut C) {
     // Reaching the end without return must stop, not return an arbitrary value.
     if c.result != ANY {
         put(c, b'\xE9');
-        jump_to(c, c.return_stop);
+        to_stop(c, c.return_stop);
     }
     leave(c);
     let end = c.length;
@@ -8374,6 +8457,14 @@ fn program(c: &mut C) {
     c.assert_stop = stop_routine(c, 124, 27);
     c.return_stop = stop_routine(c, 151, 20);
     c.over_stop = stop_routine(c, 171, 23);
+    c.line_stops[0] = line_stop_routine(c, 0, 23);
+    c.line_stops[1] = line_stop_routine(c, 23, 23);
+    c.line_stops[2] = line_stop_routine(c, 46, 23);
+    c.line_stops[3] = line_stop_routine(c, 69, 25);
+    c.line_stops[4] = line_stop_routine(c, 94, 30);
+    c.line_stops[5] = line_stop_routine(c, 124, 27);
+    c.line_stops[6] = line_stop_routine(c, 151, 20);
+    c.line_stops[7] = line_stop_routine(c, 171, 23);
     print_routine(c);
     print_signed_routine(c);
     bool_routine(c);
@@ -8392,6 +8483,7 @@ fn program(c: &mut C) {
             skip(c);
         }
     }
+    stop_stubs(c);
     // After the bodies: a broken body hides later declarations, and must be reported itself.
     check_imports(c);
     check_parallel(c);
@@ -8570,6 +8662,11 @@ pub fn compile_stdin() {
         assert_stop: 0,
         return_stop: 0,
         over_stop: 0,
+        line_stops: [0usize; 8],
+        stop_count: 0,
+        stop_sites: [0usize; 32768],
+        stop_lines: [0u32; 32768],
+        stop_targets: [0usize; 32768],
         avx2_init_slot: 0,
         avx2_used: false,
         target_pe: TARGET_PE != 0,

@@ -3169,7 +3169,12 @@ fn stopped_programs_print_the_exact_panic_message() {
         assert!(output.stdout.is_empty(), "{message}: {output:?}");
         assert_eq!(
             String::from_utf8_lossy(&output.stderr),
-            format!("panicked: {message}\n"),
+            if message.starts_with("index") {
+                format!("panicked: {message}\n")
+            } else {
+                let line = if *message == "no return" { 1 } else { 2 };
+                format!("panicked: {message}, line {line}\n")
+            },
         );
     }
     fs::remove_dir_all(directory).expect("remove panic fixtures");

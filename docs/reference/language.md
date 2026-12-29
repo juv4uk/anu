@@ -126,7 +126,7 @@ program, `anu run` says so on stderr; on Windows a full stack prints
 `program stopped: stack overflow`. A built executable started directly prints
 nothing of its own.
 
-A program stopped by a run-time check prints `panicked:` and the reason on standard error and ends with code 101. An index out of range also says where it happened and with what: `panicked: index out of bounds, line 2, index 7, length 4`.
+A program stopped by a run-time check prints `panicked:`, the reason and the line on standard error (`panicked: add overflow, line 3`) and ends with code 101. An index out of range also says the index and the length: `panicked: index out of bounds, line 2, index 7, length 4`.
 
 ## 5. Converting numbers
 
