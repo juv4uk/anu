@@ -24,6 +24,9 @@
 // Places (calibrate 100, lessons 900, the same data): 57 of the 500 exam images passed the limit, where
 // one in twenty was meant; the limit comes from only 100 images of another part of the sky. The first
 // 8 places asked about all have a star in the Gaia catalogue: what surprises it is mostly stars.
+// With 200 images for the limit 58 are named, with 400 (600 lessons) 44. With all 1000 images both
+// learned from and then used for the limit (cat navch navch perev, lessons 1000, calibrate 1000)
+// 37 are named, the nearest to one in twenty.
 //
 // Input is that of learn.anu; the settings are below.
 mod random;
