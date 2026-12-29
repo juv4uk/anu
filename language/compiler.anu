@@ -3950,7 +3950,20 @@ fn builtin(c: &mut C, k: usize) -> u32 {
     } else if length == 9 && token_part(c, k, 0, b"read_som", 8)
         && c.t[c.start[k] + 8] == b'e'
     {
-        borrow(c);
+        if sign(c, b'&') {
+            borrow(c);
+        } else {
+            let buffer = name(c);
+            let slot = find_local(c, c.start[buffer], c.span[buffer]);
+            if slot == 256 || !c.by_reference[slot] || !c.writable[slot] {
+                refuse(c);
+            } else {
+                place(c, buffer);
+                c.address_kind = c.type_kind;
+                c.address_length = c.type_length;
+                c.address_mode = 2;
+            }
+        }
         let capacity = c.address_length;
         if c.address_kind != U8 || c.address_mode < 2 || capacity == 0 {
             refuse(c);

@@ -1294,6 +1294,73 @@ fn windows_program_enforces_stdin_limit() {
 }
 
 #[test]
+fn read_some_accepts_mutable_reference_parameters() {
+    let source = "use system::read_some;\
+                  fn read_chunk(bytes: &mut [u8; 4]) -> usize { return read_some(bytes); }\
+                  fn main() { let mut bytes = [0u8; 4]; let count = read_chunk(&mut bytes); println!(\"{} {} {}\", count, u32::from(bytes[0]), u32::from(bytes[3])); }\n";
+    assert_read_some_program_runs("read-some-mutable-parameter", source);
+}
+
+#[test]
+fn read_some_accepts_mutable_array_struct_fields() {
+    let source = "use system::read_some;\
+                  struct Input { bytes: [u8; 4] }\
+                  fn main() { let mut input = Input { bytes: [0u8; 4] }; let count = read_some(&mut input.bytes); println!(\"{} {} {}\", count, u32::from(input.bytes[0]), u32::from(input.bytes[3])); }\n";
+    assert_read_some_program_runs("read-some-mutable-struct-field", source);
+}
+
+#[test]
+fn read_some_rejects_immutable_reference_parameters() {
+    let source = "use system::read_some;\
+                  fn read_chunk(bytes: &[u8; 4]) -> usize { return read_some(bytes); }\
+                  fn main() { let bytes = [0u8; 4]; println!(\"{}\", read_chunk(&bytes)); }\n";
+    let output = anu_with_stdin(&["check", "-"], source.as_bytes());
+    assert!(!output.status.success());
+}
+
+fn assert_read_some_program_runs(name: &str, source: &str) {
+    let directory = test_directory(name);
+    let source_path = directory.join("main.anu");
+    let executable = directory.join("main.exe");
+    fs::write(&source_path, source).expect("write read_some regression program");
+    let build = anu(&[
+        "build",
+        source_path.to_str().expect("UTF-8 source path"),
+        executable.to_str().expect("UTF-8 executable path"),
+    ]);
+    assert!(
+        build.status.success(),
+        "build failed\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&build.stdout),
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let mut child = Command::new(&executable)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("run generated read_some program with input");
+    let write_result = child
+        .stdin
+        .take()
+        .expect("open generated-program stdin")
+        .write_all(b"ABCD");
+    let output = child
+        .wait_with_output()
+        .expect("wait for generated read_some program");
+    assert!(write_result.is_ok(), "stdin write failed: {write_result:?}");
+    assert!(
+        output.status.success(),
+        "generated program failed\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.stdout, b"4 65 68\n");
+    assert!(output.stderr.is_empty());
+    fs::remove_dir_all(directory).expect("remove read_some regression directory");
+}
+
+#[test]
 fn read_some_repeats_until_eof_beyond_the_old_input_limit() {
     const INPUT_LENGTH: usize = 600_001;
     let directory = test_directory("read-some-over-old-limit");
