@@ -1,8 +1,9 @@
 pub mod cli_system {
     #![dialect(Rust)]
+    use std::collections::HashSet;
     use std::fs;
     use std::io::{self, Read, Write};
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
     use std::process::{self, Command, Stdio};
     use std::sync::Mutex;
     use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -18,6 +19,22 @@ pub mod cli_system {
     enum ChildOutcome {
         Exited(process::ExitStatus),
         TimedOut,
+    }
+
+    #[derive(Clone, Copy)]
+    struct ModuleToken {
+        start: usize,
+        end: usize,
+        depth: usize,
+        punctuation: u8,
+    }
+
+    struct ModuleDeclaration {
+        name: String,
+        start: usize,
+        end: usize,
+        line: usize,
+        external: bool,
     }
 
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -340,9 +357,16 @@ pub mod cli_system {
             eprintln!("ANU_COMPILE_MEMORY_LIMIT_BYTES is supported only on native Linux x86-64");
             return None;
         }
-        let source = if &source_path[..source_length] == b"-" {
+        let (source, source_directory, source_label) = if &source_path[..source_length] == b"-" {
+            let directory = match std::env::current_dir() {
+                Ok(directory) => directory,
+                Err(error) => {
+                    eprintln!("cannot locate current directory for stdin modules: {error}");
+                    return None;
+                }
+            };
             match read_limited_source(io::stdin().lock()) {
-                Ok(source) => source,
+                Ok(source) => (source, directory, String::from("<stdin>")),
                 Err(error) => {
                     eprintln!("cannot read stdin: {error}");
                     return None;
@@ -353,8 +377,14 @@ pub mod cli_system {
                 eprintln!("source path is not valid UTF-8");
                 return None;
             };
+            let path_buf = PathBuf::from(path);
+            let source_directory = path_buf
+                .parent()
+                .filter(|directory| !directory.as_os_str().is_empty())
+                .unwrap_or_else(|| Path::new("."))
+                .to_path_buf();
             match fs::File::open(path).and_then(read_limited_source) {
-                Ok(source) => source,
+                Ok(source) => (source, source_directory, path.to_owned()),
                 Err(error) => {
                     eprintln!("cannot read {path}: {error}");
                     return None;
@@ -365,7 +395,18 @@ pub mod cli_system {
             super::cli_write_source_size_error(write_stderr_byte);
             return None;
         }
+        let source = match expand_file_modules(&source, &source_directory, &source_label) {
+            Ok(source) => source,
+            Err(error) => {
+                eprintln!("{error}");
+                return None;
+            }
+        };
         let source = source_with_default_fraction(&source);
+        if source.len() > 524288 {
+            eprintln!("expanded source exceeds compiler input limit of 524288 bytes");
+            return None;
+        }
         let executable = match std::env::current_exe() {
             Ok(executable) => executable,
             Err(error) => {
@@ -412,6 +453,210 @@ pub mod cli_system {
             bytes: result.stdout,
             status: result.status.code().unwrap_or(-1),
         })
+    }
+
+    fn module_tokens(source: &[u8]) -> Vec<ModuleToken> {
+        let mut tokens = Vec::new();
+        let mut index = 0usize;
+        let mut depth = 0usize;
+        let mut comment_depth = 0usize;
+        while index < source.len() {
+            if comment_depth > 0 {
+                if index + 1 < source.len() && source[index] == b'/' && source[index + 1] == b'*' {
+                    comment_depth += 1;
+                    index += 2;
+                } else if index + 1 < source.len()
+                    && source[index] == b'*'
+                    && source[index + 1] == b'/'
+                {
+                    comment_depth -= 1;
+                    index += 2;
+                } else {
+                    index += 1;
+                }
+                continue;
+            }
+            if index + 1 < source.len() && source[index] == b'/' && source[index + 1] == b'/' {
+                while index < source.len() && source[index] != b'\n' {
+                    index += 1;
+                }
+                continue;
+            }
+            if index + 1 < source.len() && source[index] == b'/' && source[index + 1] == b'*' {
+                comment_depth = 1;
+                index += 2;
+                continue;
+            }
+            if source[index] == b'"' || source[index] == b'\'' {
+                let quote = source[index];
+                index += 1;
+                while index < source.len() {
+                    if source[index] == b'\\' {
+                        index = (index + 2).min(source.len());
+                    } else if source[index] == quote {
+                        index += 1;
+                        break;
+                    } else {
+                        index += 1;
+                    }
+                }
+                continue;
+            }
+            if source[index].is_ascii_whitespace() {
+                index += 1;
+                continue;
+            }
+            let start = index;
+            if source[index].is_ascii_alphabetic() || source[index] == b'_' {
+                index += 1;
+                while index < source.len()
+                    && (source[index].is_ascii_alphanumeric() || source[index] == b'_')
+                {
+                    index += 1;
+                }
+                tokens.push(ModuleToken {
+                    start,
+                    end: index,
+                    depth,
+                    punctuation: 0,
+                });
+            } else {
+                let punctuation = source[index];
+                index += 1;
+                if punctuation == b'}' {
+                    depth = depth.saturating_sub(1);
+                }
+                tokens.push(ModuleToken {
+                    start,
+                    end: index,
+                    depth,
+                    punctuation,
+                });
+                if punctuation == b'{' {
+                    depth += 1;
+                }
+            }
+        }
+        tokens
+    }
+
+    fn module_declarations(source: &[u8]) -> Vec<ModuleDeclaration> {
+        let tokens = module_tokens(source);
+        let mut declarations = Vec::new();
+        let mut index = 0usize;
+        while index + 2 < tokens.len() {
+            let keyword = tokens[index];
+            let name = tokens[index + 1];
+            let ending = tokens[index + 2];
+            if keyword.depth == 0
+                && keyword.punctuation == 0
+                && &source[keyword.start..keyword.end] == b"mod"
+                && name.depth == 0
+                && name.punctuation == 0
+                && (ending.punctuation == b';' || ending.punctuation == b'{')
+                && ending.depth == 0
+            {
+                let name = String::from_utf8(source[name.start..name.end].to_vec())
+                    .expect("module names are ASCII");
+                declarations.push(ModuleDeclaration {
+                    name,
+                    start: keyword.start,
+                    end: ending.end,
+                    line: source[..keyword.start]
+                        .iter()
+                        .filter(|byte| **byte == b'\n')
+                        .count()
+                        + 1,
+                    external: ending.punctuation == b';',
+                });
+                index += 3;
+            } else {
+                index += 1;
+            }
+        }
+        declarations
+    }
+
+    fn expand_file_modules(
+        source: &[u8],
+        source_directory: &Path,
+        source_label: &str,
+    ) -> Result<Vec<u8>, String> {
+        let declarations = module_declarations(source);
+        let mut names = HashSet::new();
+        for declaration in &declarations {
+            if !names.insert(declaration.name.clone()) {
+                return Err(format!(
+                    "{source_label}:{}: duplicate module '{}'",
+                    declaration.line, declaration.name
+                ));
+            }
+            if names.len() > 7 {
+                return Err(format!(
+                    "{source_label}:{}: at most seven user modules are supported",
+                    declaration.line
+                ));
+            }
+        }
+        if declarations.iter().all(|declaration| !declaration.external) {
+            return Ok(source.to_vec());
+        }
+
+        let mut expanded = Vec::with_capacity(source.len());
+        let mut copied_until = 0usize;
+        for declaration in declarations.iter().filter(|declaration| declaration.external) {
+            let local = source_directory.join(format!("{}.anu", declaration.name));
+            let library = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("lib")
+                .join(format!("{}.anu", declaration.name));
+            let module_path = if local.is_file() {
+                local
+            } else if library.is_file() {
+                library
+            } else {
+                return Err(format!(
+                    "{source_label}:{}: module '{}' not found (searched the program directory, then lib/)",
+                    declaration.line, declaration.name
+                ));
+            };
+            let module_source = read_limited_source(
+                fs::File::open(&module_path).map_err(|error| {
+                    format!(
+                        "{}:{}: cannot open module '{}': {error}",
+                        module_path.display(), declaration.line, declaration.name
+                    )
+                })?,
+            )
+            .map_err(|error| {
+                format!(
+                    "{}:{}: cannot read module '{}': {error}",
+                    module_path.display(), declaration.line, declaration.name
+                )
+            })?;
+            if !super::cli_source_is_supported(module_source.len()) {
+                return Err(format!(
+                    "{}:{}: module '{}' exceeds the source limit of 262144 bytes",
+                    module_path.display(), declaration.line, declaration.name
+                ));
+            }
+            if let Some(nested) = module_declarations(&module_source).first() {
+                return Err(format!(
+                    "{}:{}: nested module '{}' is not supported yet",
+                    module_path.display(), nested.line, nested.name
+                ));
+            }
+            expanded.extend_from_slice(&source[copied_until..declaration.start]);
+            expanded.extend_from_slice(&source[declaration.start..declaration.end - 1]);
+            expanded.extend_from_slice(b" {\n");
+            expanded.extend_from_slice(&module_source);
+            if !module_source.ends_with(b"\n") {
+                expanded.push(b'\n');
+            }
+            expanded.extend_from_slice(b"}\n");
+            copied_until = declaration.end;
+        }
+        expanded.extend_from_slice(&source[copied_until..]);
+        Ok(expanded)
     }
 
     fn source_with_default_fraction(source: &[u8]) -> Vec<u8> {

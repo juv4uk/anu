@@ -503,6 +503,92 @@ fn check_accepts_a_supported_integer_program() {
 }
 
 #[test]
+fn run_loads_a_module_file_beside_the_program() {
+    let directory = test_directory("file-module-sibling");
+    let source = directory.join("main.anu");
+    let module = directory.join("numbers.anu");
+    fs::write(
+        &source,
+        "mod numbers;\nuse numbers::value;\nfn main() { println!(\"{}\", value()); }\n",
+    )
+    .expect("write program with file module");
+    fs::write(&module, "pub fn value() -> u32 { return 73u32; }\n")
+        .expect("write sibling module that shadows lib/numbers.anu");
+
+    let output = anu(&["run", source.to_str().expect("UTF-8 test path")]);
+    fs::remove_dir_all(directory).expect("remove file module test directory");
+    assert!(
+        output.status.success(),
+        "status: {:?}\nstdout: {}\nstderr: {}",
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "73\n");
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn check_loads_a_module_from_lib_when_no_sibling_exists() {
+    let directory = test_directory("file-module-library");
+    let source = directory.join("main.anu");
+    fs::write(
+        &source,
+        "mod numbers;\nuse numbers::number;\nfn main() {}\n",
+    )
+    .expect("write program with library module");
+
+    let output = anu(&["check", source.to_str().expect("UTF-8 test path")]);
+    fs::remove_dir_all(directory).expect("remove library module test directory");
+    assert!(
+        output.status.success(),
+        "status: {:?}\nstdout: {}\nstderr: {}",
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "ok\n");
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn missing_file_module_reports_its_declaration() {
+    let directory = test_directory("file-module-missing");
+    let source = directory.join("main.anu");
+    fs::write(&source, "mod absent_module;\nfn main() {}\n")
+        .expect("write program with missing module");
+
+    let output = anu(&["check", source.to_str().expect("UTF-8 test path")]);
+    fs::remove_dir_all(directory).expect("remove missing module test directory");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        format!(
+            "{}:1: module 'absent_module' not found (searched the program directory, then lib/)\n",
+            source.display()
+        )
+    );
+}
+
+#[test]
+fn duplicate_file_modules_are_rejected_at_the_second_declaration() {
+    let directory = test_directory("file-module-duplicate");
+    let source = directory.join("main.anu");
+    fs::write(&source, "mod numbers;\nmod numbers;\nfn main() {}\n")
+        .expect("write program with duplicate modules");
+
+    let output = anu(&["check", source.to_str().expect("UTF-8 test path")]);
+    fs::remove_dir_all(directory).expect("remove duplicate module test directory");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        format!("{}:2: duplicate module 'numbers'\n", source.display())
+    );
+}
+
+#[test]
 fn explicit_integer_array_context_types_unsuffixed_elements() {
     let output = anu(&["run", "tests/rattle/typed_array_context.anu"]);
     assert!(
