@@ -1,0 +1,46 @@
+// Repeatable pseudo-random numbers from a seed: the same seed gives the same numbers on every
+// machine. The combined generator of P. L'Ecuyer (1988); no step overflows usize.
+// Not for secrets.
+
+// next() gives 0 .. RANGE - 1.
+use crate::system::u32_from_usize;
+use crate::system::usize_from_u32;
+
+pub const RANGE: u32 = 2147483562u32;
+
+pub struct Random {
+    first: usize,
+    second: usize,
+}
+
+pub fn next(r: &mut Random) -> u32 {
+    r.first = r.first * 40014usize % 2147483563usize;
+    r.second = r.second * 40692usize % 2147483399usize;
+    let mut a: usize = r.first;
+    if a <= r.second {
+        a += 2147483562usize;
+    }
+    return u32_from_usize(a - r.second - 1usize);
+}
+
+pub fn seeded(seed: u32) -> Random {
+    let start: usize = usize_from_u32(seed);
+    let mut r = Random { first: start % 2147483562usize + 1usize, second: start % 2147483398usize + 1usize };
+    let mut i: u32 = 0u32;
+    while i < 8u32 {
+        let skipped = next(&mut r);
+        i += 1u32;
+    }
+    return r;
+}
+
+// An unbiased number 0 .. n - 1; n is 1 .. RANGE.
+pub fn below(r: &mut Random, n: u32) -> u32 {
+    assert!(n > 0u32 && n <= RANGE);
+    let limit: u32 = RANGE - RANGE % n;
+    let mut x: u32 = next(r);
+    while x >= limit {
+        x = next(r);
+    }
+    return x % n;
+}

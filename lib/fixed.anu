@@ -1,0 +1,34 @@
+// Fixed point in integers: an i32 holds a number scaled by ONE (16 fraction bits).
+// Add and subtract with the usual + and -: they stop on overflow.
+// Rounding is to the nearest value, halves away from zero.
+use crate::system::i32_from_i64;
+
+pub const ONE: i32 = 65536i32;
+
+// A sum of products of two fixed values is scaled by ONE twice; this brings it back to once.
+pub fn scale_down(products: i64) -> i64 {
+    if products >= 0i64 {
+        return (products + 32768i64) / 65536i64;
+    }
+    return (products - 32768i64) / 65536i64;
+}
+
+// Stops the program if the result does not fit.
+pub fn from_products(products: i64) -> i32 {
+    return i32_from_i64(scale_down(products));
+}
+
+pub fn mul(a: i32, b: i32) -> i32 {
+    return from_products(i64::from(a) * i64::from(b));
+}
+
+// The nearest i32 to a value that is already scaled once.
+pub fn saturate(wide: i64) -> i32 {
+    if wide > 2147483647i64 {
+        return 2147483647i32;
+    }
+    if wide < -2147483648i64 {
+        return -2147483647i32 - 1i32;
+    }
+    return i32_from_i64(wide);
+}

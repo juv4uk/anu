@@ -3650,7 +3650,7 @@ fn builtin(c: &mut C, k: usize) -> u32 {
     let length = c.span[k];
     let first = c.t[c.start[k]];
     expect(c, b'(');
-    if !(length == 14 && first == b'u') && !is_text(c, k, b"avx2    ", 4) {
+    if !(length == 14 && first == b'u') && !(length == 12 && first == b'i') && !is_text(c, k, b"avx2    ", 4) {
         mark_shared_state(c);
     }
     let mut result = ANY;
@@ -3830,6 +3830,14 @@ fn builtin(c: &mut C, k: usize) -> u32 {
         put4(c, b'\x48', b'\xC1', b'\xE8', b'\x20'); // shr rax, 32
         jump_if(c, b'\x85', c.assert_stop);
         result = U32;
+    } else if length == 12 && first == b'i' && c.t[c.start[k] + 1] == b'3' {
+        let wide = expression(c);
+        need(c, I64, wide);
+        put4(c, b'\x48', b'\x8B', b'\x04', b'\x24'); // mov rax, [rsp]
+        put3(c, b'\x48', b'\x63', b'\xC8'); // movsxd rcx, eax
+        put3(c, b'\x48', b'\x39', b'\xC8'); // cmp rax, rcx
+        jump_if(c, b'\x85', c.assert_stop); // jne: the value does not fit
+        result = I32;
     } else if length == 14 && first == b'u' {
         let narrow = expression(c);
         need(c, U32, narrow);

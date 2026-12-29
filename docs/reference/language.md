@@ -251,3 +251,13 @@ limits and compare the output with an answer you got another way.
 On Windows four threads run, and each takes the next portion of the array when it is free. On Linux one thread does all the work for now.
 
 `f` may only compute. The compiler refuses a function that prints, uses rational numbers, calls a `system::` operation other than an integer conversion or `system::avx2`, or calls through a function value, directly or through the functions it calls. Overflow, division by zero and an out-of-range index stop the program as they do on one core.
+
+## Libraries for numeric programs
+
+`mod fixed;` gives fixed point in integers: an `i32` holds a number scaled by `ONE` (65536). `mul(a, b)` multiplies two such values; `from_products(sum)` turns an `i64` sum of raw products back into one value; `scale_down` does the same and keeps `i64`; `saturate` takes the nearest `i32`. Rounding is to the nearest value, halves away from zero. A result that does not fit stops the program. Add and subtract with `+` and `-`.
+
+`mod random;` gives repeatable numbers from a seed (L'Ecuyer's combined generator, not for secrets): `seeded(seed)`, `next(&mut r)` in `0 .. RANGE`, and `below(&mut r, n)` without bias.
+
+`system::i32_from_i64(x)` converts `i64` to `i32` and stops the program if the value does not fit.
+
+Known limits: `println!` takes at most eight values, and the literal `-2147483648i32` is refused.
