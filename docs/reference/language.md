@@ -219,6 +219,11 @@ program. The module is added automatically; do not declare it. There are no
 characters or strings as values: compare bytes with `b'x'` or take a byte string
 `b"..."` (its value is a `[u8; N]` behind `*`).
 
+`use system::read_some;` - `read_some(&mut buf)`, where `buf: [u8; N]` and `N > 0`,
+reads at most one chunk and returns the number of bytes (`usize`). It may return
+fewer than `N`; process that chunk before calling again because the next call reuses
+the buffer. Zero means EOF. Unlike `read_stdin`, it has no total-input-size limit.
+
 `use system::write_stdout;` - `write_stdout(&buf, n)` prints the first `n` bytes
 of a `[u8; 262144]` buffer as they are, with no newline; `n` above the buffer
 length stops the program. Print text with it: put the bytes into an array and
