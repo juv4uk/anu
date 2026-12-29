@@ -438,3 +438,18 @@ fn every_piece_of_the_sphere_returns_to_its_own_address() {
         "pieces 49152 lost 0 sum of heights 0\nlost at the poles 0 at the corners 0\nface 0 pixel 1000 2000: height 24584192 / 50331648, turn 3096 / 32768\nsteps that do not lead back 0; straight ahead returns after 384 to 384 steps\nfrom face 4 piece 10 20, 100 steps ahead: face 0 piece 46 20\n"
     );
 }
+
+#[test]
+fn the_piece_of_the_sky_is_named_by_the_angles_between_stars() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/jepa/stars.anu");
+    let output = Command::new(env!("CARGO_BIN_EXE_anu"))
+        .arg("run")
+        .arg(&path)
+        .output()
+        .expect("run the star example");
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "face 0 pixel 1000 2000 points to 23701 15994 16005\nshake 0 strangers false: right 100, wrong 0, do not know 0\nshake 2 strangers false: right 100, wrong 0, do not know 0\nshake 8 strangers false: right 100, wrong 0, do not know 0\nshake 2 strangers true: right 0, wrong 0, do not know 100\n"
+    );
+}
