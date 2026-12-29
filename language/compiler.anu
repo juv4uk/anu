@@ -6266,6 +6266,10 @@ fn primary(c: &mut C) -> u32 {
         if target == ANY {
             return builtin(c, f); // system::...
         }
+        if is_bound(c, f, target) {
+            push_wide(c, bound(c, f, target));
+            return target;
+        }
         // u32::from(x), usize::from(x): the value remains unchanged.
         expect(c, b'(');
         let source = expression(c);
@@ -8177,6 +8181,21 @@ fn constant_integer_array(c: &mut C, slot: usize) {
 }
 
 // const NAME: type = number, *b"...", or an integer array literal.
+// Is the name after `T::` one of the two bounds of an integer type?
+fn is_bound(c: &C, k: usize, target: u32) -> bool {
+    return is_integer(target) && (is_text(c, k, b"MAX     ", 3) || is_text(c, k, b"MIN     ", 3));
+}
+
+// `T::MAX` or `T::MIN` as a 64-bit word; a negative one is in two's complement.
+fn bound(c: &C, k: usize, target: u32) -> usize {
+    if is_text(c, k, b"MAX     ", 3) {
+        return largest(target);
+    } else if is_signed(target) {
+        return 18446744073709551615 - largest(target);
+    }
+    return 0;
+}
+
 fn constant(c: &mut C) {
     advance(c);
     let k = name(c);
@@ -8215,6 +8234,15 @@ fn constant(c: &mut C) {
         if value > 0 {
             c.values[i] = 18446744073709551615 - value + 1;
         }
+    } else if c.kind[c.at] == NAME && c.type_length == 0 && type_at(c, c.at) == c.type_kind && mark(c, c.at + 1, b':') {
+        advance(c);
+        advance(c);
+        expect(c, b':');
+        let which = name(c);
+        if !is_bound(c, which, c.type_kind) {
+            refuse(c);
+        }
+        c.values[i] = bound(c, which, c.type_kind);
     } else if (c.kind[c.at] == NUMBER || c.kind[c.at] == BYTE) && c.type_length == 0 {
         c.values[i] = number(c);
     } else {

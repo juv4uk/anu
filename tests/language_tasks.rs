@@ -818,3 +818,16 @@ fn an_index_out_of_range_says_where_and_what() {
         );
     }
 }
+
+#[test]
+fn the_bounds_of_the_integer_types_have_their_names() {
+    let output = run(
+        "type-bounds",
+        "const TOP: i64 = i64::MAX;\nconst LOW: i32 = i32::MIN;\nfn main() {\n    println!(\"{} {} {} {}\", u8::MAX, i8::MIN, u16::MAX, u32::MAX);\n    println!(\"{} {} {}\", u64::MAX, TOP, i64::MIN);\n    println!(\"{} {}\", LOW, i16::MAX - 1i16);\n}\n",
+    );
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "255 -128 65535 4294967295\n18446744073709551615 9223372036854775807 -9223372036854775808\n-2147483648 32766\n"
+    );
+}
