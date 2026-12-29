@@ -1,0 +1,254 @@
+// Zdohad finds the stars in a photograph: where every bright point stands and how bright it is.
+// Its answers are what where.anu needs to say which part of the sky it is.
+//
+// 1. The sky glow is measured in squares of 32 x 32 points: the mean and the usual scatter,
+//    four times, each time without what stood out the time before.
+// 2. A star is a point brighter than all its neighbours that stands out from the glow by more
+//    than five scatters.
+// 3. A star is blurred over several points by the lens and the air. A spoiled point of the
+//    camera is alone, so a point whose neighbours hold too little light is thrown away.
+// 4. The place is the middle of the light in 5 x 5 points, in hundredths of a point.
+//
+// Whole numbers only. This program makes its own photographs, with stars at known places, sky
+// glow, noise and spoiled points, and counts what it found, missed and invented. They are not
+// real photographs yet.
+//
+// Arguments: seed, photographs, stars in each, spoiled points in each, noise.
+mod random;
+use crate::random::Random;
+use crate::random::seeded;
+use crate::random::below;
+use system::usize_from_u32;
+use system::u32_from_usize;
+use system::argument_byte;
+
+const WIDE: usize = 1152usize;
+const HIGH: usize = 768usize;
+const MOST: usize = 2000usize;
+
+struct Points { n: usize, x: [i64; 2000], y: [i64; 2000], light: [i64; 2000] }
+
+fn number(which: usize) -> u32 {
+    let mut value: u32 = 0u32;
+    let mut i: usize = 0usize;
+    let mut c: u8 = argument_byte(which, i);
+    while c >= b'0' && c <= b'9' {
+        value = value * 10u32 + u32::from(c - b'0');
+        i += 1usize;
+        c = argument_byte(which, i);
+    }
+    return value;
+}
+
+// The whole square root, rounded down.
+fn root(a: i64) -> i64 {
+    if a < 2i64 { return a; }
+    let mut x: i64 = a;
+    let mut next: i64 = (a + 1i64) / 2i64;
+    while next < x {
+        x = next;
+        next = (x + a / x) / 2i64;
+    }
+    return x;
+}
+
+// Noise with the shape of a bell: the sum of four even draws.
+fn noise(r: &mut Random, size: u32) -> i64 {
+    let mut sum: i64 = 0i64;
+    let mut i: u32 = 0u32;
+    while i < 4u32 {
+        sum += i64::from(below(r, 2u32 * size + 1u32)) - i64::from(size);
+        i += 1u32;
+    }
+    return sum / 2i64;
+}
+
+fn whole(x: usize) -> i64 {
+    return i64::from(u32_from_usize(x));
+}
+
+// Light of a star falls off as 1 / (1 + d^2 / 2)^2, d in points: a blur about 1.8 points wide.
+fn photograph(r: &mut Random, stars: usize, spoiled: u32, size: u32, picture: &mut [i64; 884736], truth: &mut Points) {
+    let mut i: usize = 0usize;
+    while i < WIDE * HIGH {
+        // The glow grows towards one corner, as over a town.
+        picture[i] = 400i64 + whole(i / WIDE) / 4i64 + whole(i % WIDE) / 8i64 + noise(r, size);
+        i += 1usize;
+    }
+    truth.n = 0usize;
+    while truth.n < stars {
+        // The place in hundredths of a point, not near the edge.
+        let x: u32 = 1000u32 + below(r, 113000u32);
+        let y: u32 = 1000u32 + below(r, 74600u32);
+        // Faint stars are many, bright ones few.
+        let peak: i64 = 60000i64 / (1i64 + i64::from(below(r, 1000u32)));
+        let n: usize = truth.n;
+        truth.x[n] = i64::from(x);
+        truth.y[n] = i64::from(y);
+        truth.light[n] = peak;
+        truth.n = n + 1usize;
+        let left: usize = usize_from_u32(x / 100u32) - 8usize;
+        let top: usize = usize_from_u32(y / 100u32) - 8usize;
+        let mut v: usize = top;
+        while v < top + 17usize {
+            let mut u: usize = left;
+            while u < left + 17usize {
+                let dx: i64 = whole(u) * 100i64 - i64::from(x);
+                let dy: i64 = whole(v) * 100i64 - i64::from(y);
+                let fall: i64 = 20000i64 + dx * dx + dy * dy;
+                picture[v * WIDE + u] += peak * 20000i64 / fall * 20000i64 / fall;
+                u += 1usize;
+            }
+            v += 1usize;
+        }
+    }
+    let mut s: u32 = 0u32;
+    while s < spoiled {
+        let at: usize = usize_from_u32(below(r, 884736u32));
+        picture[at] += 300i64 + i64::from(below(r, 3000u32));
+        s += 1u32;
+    }
+}
+
+// The glow and its scatter in every square of 32 x 32 points.
+fn sky(picture: &[i64; 884736], mean: &mut [i64; 864], scatter: &mut [i64; 864]) {
+    let mut cell: usize = 0usize;
+    while cell < 864usize {
+        let corner: usize = cell / 36usize * 32usize * WIDE + cell % 36usize * 32usize;
+        let mut most: i64 = 1000000000i64;
+        let mut round: u32 = 0u32;
+        while round < 4u32 {
+            let mut n: i64 = 0i64;
+            let mut sum: i64 = 0i64;
+            let mut squares: i64 = 0i64;
+            let mut i: usize = 0usize;
+            while i < 1024usize {
+                let p: i64 = picture[corner + i / 32usize * WIDE + i % 32usize];
+                if p < most {
+                    n += 1i64;
+                    sum += p;
+                    squares += p * p;
+                }
+                i += 1usize;
+            }
+            mean[cell] = sum / n;
+            scatter[cell] = 1i64 + root((squares * n - sum * sum) / (n * n));
+            most = mean[cell] + 3i64 * scatter[cell];
+            round += 1u32;
+        }
+        cell += 1usize;
+    }
+}
+
+fn find(picture: &[i64; 884736], mean: &[i64; 864], scatter: &[i64; 864], found: &mut Points) {
+    found.n = 0usize;
+    let mut y: usize = 3usize;
+    while y < HIGH - 3usize {
+        let mut x: usize = 3usize;
+        while x < WIDE - 3usize {
+            let cell: usize = y / 32usize * 36usize + x / 32usize;
+            let at: usize = y * WIDE + x;
+            let peak: i64 = picture[at] - mean[cell];
+            if peak > 5i64 * scatter[cell] && found.n < MOST {
+                // Of two equal neighbours the later one is the star.
+                let mut top: bool = true;
+                let mut around: i64 = 0i64;
+                let mut i: usize = 0usize;
+                while i < 9usize {
+                    let q: i64 = picture[at - WIDE - 1usize + i / 3usize * WIDE + i % 3usize] - mean[cell];
+                    if q > peak || q == peak && i > 4usize { top = false; }
+                    if i != 4usize { around += q; }
+                    i += 1usize;
+                }
+                if top && around > peak {
+                    let mut light: i64 = 0i64;
+                    let mut mx: i64 = 0i64;
+                    let mut my: i64 = 0i64;
+                    i = 0usize;
+                    while i < 25usize {
+                        let u: usize = x - 2usize + i % 5usize;
+                        let v: usize = y - 2usize + i / 5usize;
+                        let q: i64 = picture[v * WIDE + u] - mean[cell];
+                        if q > scatter[cell] {
+                            light += q;
+                            mx += q * whole(u);
+                            my += q * whole(v);
+                        }
+                        i += 1usize;
+                    }
+                    let n: usize = found.n;
+                    found.x[n] = mx * 100i64 / light;
+                    found.y[n] = my * 100i64 / light;
+                    found.light[n] = light;
+                    found.n = n + 1usize;
+                }
+            }
+            x += 1usize;
+        }
+        y += 1usize;
+    }
+}
+
+// The square of the distance to the nearest of the points, in hundredths of a point.
+fn nearest(p: &Points, x: i64, y: i64) -> i64 {
+    let mut best: i64 = 1000000000000i64;
+    let mut i: usize = 0usize;
+    while i < p.n {
+        let dx: i64 = p.x[i] - x;
+        let dy: i64 = p.y[i] - y;
+        if dx * dx + dy * dy < best { best = dx * dx + dy * dy; }
+        i += 1usize;
+    }
+    return best;
+}
+
+fn main() {
+    let mut r = seeded(number(0usize));
+    let photographs: u32 = number(1usize);
+    let stars: usize = usize_from_u32(number(2usize));
+    let spoiled: u32 = number(3usize);
+    let size: u32 = number(4usize);
+    let mut picture = [0i64; 884736];
+    let mut mean = [0i64; 864];
+    let mut scatter = [0i64; 864];
+    let mut truth = Points { n: 0usize, x: [0i64; 2000], y: [0i64; 2000], light: [0i64; 2000] };
+    let mut found = Points { n: 0usize, x: [0i64; 2000], y: [0i64; 2000], light: [0i64; 2000] };
+    // Bright stars stand out by ten scatters of the noise or more, faint ones by five to ten.
+    let mut all = [0i64; 2];
+    let mut met = [0i64; 2];
+    let mut off = [0i64; 2];
+    let mut invented: i64 = 0i64;
+    let mut points: i64 = 0i64;
+    let mut p: u32 = 0u32;
+    while p < photographs {
+        photograph(&mut r, stars, spoiled, size, &mut picture, &mut truth);
+        sky(&picture, &mut mean, &mut scatter);
+        find(&picture, &mean, &scatter, &mut found);
+        let mut i: usize = 0usize;
+        while i < truth.n {
+            // The scatter of this noise is its size divided by the root of 3.
+            let stands: i64 = truth.light[i] * 1732i64 / (1000i64 * i64::from(size));
+            if stands >= 5i64 {
+                let mut class: usize = 0usize;
+                if stands < 10i64 { class = 1usize; }
+                all[class] += 1i64;
+                let d: i64 = root(nearest(&found, truth.x[i], truth.y[i]));
+                if d < 150i64 {
+                    met[class] += 1i64;
+                    off[class] += d;
+                }
+            }
+            i += 1usize;
+        }
+        i = 0usize;
+        while i < found.n {
+            if nearest(&truth, found.x[i], found.y[i]) > 40000i64 { invented += 1i64; }
+            i += 1usize;
+        }
+        points += whole(found.n);
+        p += 1u32;
+    }
+    println!("bright stars {}, found {}, mean error {} hundredths of a point", all[0], met[0], off[0] / (met[0] + 1i64));
+    println!("faint stars {}, found {}, mean error {} hundredths of a point", all[1], met[1], off[1] / (met[1] + 1i64));
+    println!("found in all {}, of them invented {}; spoiled points shown {}", points, invented, i64::from(spoiled * photographs));
+}
