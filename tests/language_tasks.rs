@@ -581,3 +581,42 @@ fn gpu_map_read_sees_every_change_of_its_input_between_calls() {
     assert!(seen[0].ends_with(" 4 7 4\n"), "{}", seen[0]);
     assert_eq!(seen[0], seen[1]);
 }
+
+// x += y, x -= y and signed division by a power of two have short machine forms of their own:
+// their results must be those of the long forms, and an overflow must still stop the program.
+#[test]
+fn short_forms_give_the_results_of_the_long_ones() {
+    let source = "fn main() {\n    let mut bad = 0u32;\n    let mut x = -70000i64;\n    while x <= 70000i64 {\n        let sixteen: i64 = 8i64 + 8i64;\n        let k: i64 = 500i64 + 524i64 - 0i64;\n        let one: i64 = 2i64 - 1i64;\n        if x / 16i64 != x / sixteen { bad += 1u32; }\n        if x % 1024i64 != x % k { bad += 1u32; }\n        if x / 1i64 != x / one || x % 1i64 != 0i64 { bad += 1u32; }\n        x += 7i64;\n    }\n    let low: i32 = -2147483647i32 - 1i32;\n    let four: i32 = 2i32 + 2i32;\n    let n: i32 = -13i32;\n    if low / 4i32 != low / four || low % 4i32 != 0i32 || n / 4i32 != -3i32 || n % 4i32 != -1i32 { bad += 1u32; }\n    let mut a = [10u32; 2];\n    a[1] += 5u32;\n    a[0] -= 10u32;\n    let mut w: usize = 3usize;\n    w += 4usize;\n    println!(\"{} {} {} {}\", bad, a[0], a[1], w);\n}\n";
+    let output = run_source("short_forms", source, true);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "0 0 15 7\n");
+    for body in [
+        "let mut a = 4294967295u32; a += 1u32; println!(\"{}\", a);",
+        "let mut a = 0u32; a -= 1u32; println!(\"{}\", a);",
+        "let mut a = 2147483647i32; a += 1i32; println!(\"{}\", a);",
+        "let mut a = [0usize; 1]; a[0] -= 1usize; println!(\"{}\", a[0]);",
+    ] {
+        let output = run_source(
+            "short_overflow",
+            &format!("fn main() {{\n    {body}\n}}\n"),
+            true,
+        );
+        assert!(!output.status.success(), "{body}: {output:?}");
+        assert!(output.stdout.is_empty(), "{body}: {output:?}");
+    }
+}
+
+// A shorter output asks only for the first results: f still sees the whole input, the rest of
+// the input is not computed, and a second site with its own length keeps its own count.
+#[test]
+fn gpu_map_read_fills_a_shorter_output() {
+    let source = "use system::usize_from_u32;\nfn ahead(i: u32, input: &[u32; 40000]) -> u32 {\n    return input[usize_from_u32(i + 30000u32)] + i;\n}\nfn main() {\n    let mut input = [1u32; 40000];\n    let mut short = [9u32; 700];\n    let mut long = [9u32; 10000];\n    let mut total = 0u32;\n    let mut round = 0u32;\n    while round < 3u32 {\n        input[30699] += 1u32;\n        input[39999] += 2u32;\n        let a: bool = system::gpu_map_read(ahead, &input, &mut short);\n        let b: bool = system::gpu_map_read(ahead, &input, &mut long);\n        total += short[699] + long[9999];\n        round += 1u32;\n    }\n    println!(\"{} {} {}\", total, short[0], long[699]);\n}\n";
+    let mut seen = Vec::new();
+    for force_cpu in [true, false] {
+        let output = run_source("shorter", source, force_cpu);
+        assert!(output.status.success(), "{output:?}");
+        seen.push(String::from_utf8_lossy(&output.stdout).into_owned());
+    }
+    assert_eq!(seen[0], "32118 1 703\n");
+    assert_eq!(seen[0], seen[1]);
+}

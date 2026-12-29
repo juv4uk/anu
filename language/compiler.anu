@@ -263,6 +263,8 @@ struct C {
     // and the translator's variables.
     gpu_targets: [usize; 64],
     gpu_kernel_sites: [usize; 64],
+    // How many results a gpu_map site wants: the threads its kernel runs.
+    gpu_limits: [u32; 64],
     gpu_call_sites: [usize; 64],
     gpu_map_count: usize,
     gpu_names: [usize; 64],
@@ -1609,6 +1611,9 @@ fn emit_cuda_helper(c: &mut C, map: bool) -> usize {
         cuda_store32_rsp(c, 2, 120); // mask
     }
     cuda_store32_rsp(c, 8, 124); // array length
+    if map {
+        cuda_store_rsp(c, 8, 472); // [476]: how many results
+    }
     cuda_store32_immediate(c, 240, 0); // environment buffer and cleanup status
     cuda_store32_immediate(c, 244, 0); // completed GPU result
     cuda_store32_immediate(c, 248, 0); // cleanup failure
@@ -1796,7 +1801,11 @@ fn emit_cuda_helper(c: &mut C, map: bool) -> usize {
     cuda_store_rsp(c, 0, 224);
 
     cuda_load_rsp(c, 1, 168); // cuLaunchKernel
-    cuda_load32_rsp(c, 0, 124);
+    if map {
+        cuda_load32_rsp(c, 0, 476);
+    } else {
+        cuda_load32_rsp(c, 0, 124);
+    }
     put(c, b'\x05');
     put_number(c, 255, 4); // add 255 before dividing by the 256-thread block width
     put3(c, b'\xC1', b'\xE8', 8); // grid x = ceil(length / 256)
@@ -1825,7 +1834,12 @@ fn emit_cuda_helper(c: &mut C, map: bool) -> usize {
 
     cuda_load_rsp(c, 1, 192); // cuMemcpyDtoH_v2 into temporary host output
     cuda_load_rsp(c, 2, 184);
-    cuda_load_rsp(c, 8, 128);
+    if map {
+        cuda_load32_rsp(c, 8, 476);
+        put4(c, b'\x49', b'\xC1', b'\xE0', 2); // shl r8, 2: only the results come back
+    } else {
+        cuda_load_rsp(c, 8, 128);
+    }
     cuda_call_slot(c, CUDA_FUNCTION_TABLE + 72);
     put2(c, b'\x85', b'\xC0');
     failures[failure_count] = cuda_jump_hole(c, b'\x85');
@@ -1938,7 +1952,11 @@ fn emit_cuda_helper(c: &mut C, map: bool) -> usize {
     }
     cuda_load_rsp(c, 0, committed);
     cuda_load_rsp(c, 2, 192);
-    cuda_load32_rsp(c, 1, 124);
+    if map {
+        cuda_load32_rsp(c, 1, 476);
+    } else {
+        cuda_load32_rsp(c, 1, 124);
+    }
     let copy_loop = c.length;
     put3(c, b'\x44', b'\x8B', b'\x02'); // r8d = [rdx]
     put3(c, b'\x44', b'\x89', b'\x00'); // [rax] = r8d
@@ -4982,7 +5000,7 @@ fn gpu_block(c: &mut C, last_value: bool) {
 
 // The kernel for one function, ending with a zero byte. The helper looks up the entry
 // anu_xor_u32, so this kernel has that name too.
-fn gpu_kernel(c: &mut C, named: usize) {
+fn gpu_kernel(c: &mut C, named: usize, limit: u32) {
     c.gpu_register = 4;
     c.gpu_labels = 0;
     c.gpu_count = 0;
@@ -5021,7 +5039,7 @@ fn gpu_kernel(c: &mut C, named: usize) {
     say(c, b".reg .pred %p<2>; .reg .b64 %d<~"); say(c, b"8>; .reg .b32 %r<4096>; ~       ");
     say(c, b"ld.param.u64 %d0, [i]; ld.param~"); say(c, b".u64 %d1, [o]; ld.param.u32 %r0~"); say(c, b", [n]; ~                        ");
     say(c, b"mov.u32 %r1, %ctaid.x; mov.u32 ~"); say(c, b"%r2, %ntid.x; mov.u32 %r3, %tid~"); say(c, b".x; ~                           ");
-    say(c, b"mad.lo.u32 %r1, %r1, %r2, %r3; ~"); say(c, b"setp.ge.u32 %p0, %r1, %r0; @%p0~"); say(c, b" ret; ~                         ");
+    say(c, b"mad.lo.u32 %r1, %r1, %r2, %r3; ~"); say(c, b"setp.ge.u32 %p0, %r1,~          "); say_number(c, system::usize_from_u32(limit)); say(c, b"; @%p0 ret; ~                   ");
     say(c, b"mul.wide.u32 %d2, %r1, 4; add.u~"); say(c, b"64 %d3, %d0, %d2; add.u64 %d4, ~"); say(c, b"%d1, %d2; ~                     ");
     say(c, b"ld.global.u32 %r4, [%d3]; ~     ");
     if c.gpu_input != 0 {
@@ -5043,7 +5061,7 @@ fn emit_gpu(c: &mut C) {
     let mut i = 0usize;
     while i < c.gpu_map_count && !c.failed {
         let kernel = c.length;
-        gpu_kernel(c, c.gpu_targets[i]);
+        gpu_kernel(c, c.gpu_targets[i], c.gpu_limits[i]);
         if c.target_pe {
             patch(c, c.gpu_call_sites[i], helper);
             patch(c, c.gpu_kernel_sites[i], kernel);
@@ -5054,7 +5072,8 @@ fn emit_gpu(c: &mut C) {
 }
 
 // system::gpu_map_read(f, &input, &mut output): output[i] becomes f(i, &input). The arrays are both
-// u32, or both i32, and of the same length. The card gets the whole input once, so f may read any element;
+// u32, or both i32; the output is as long as the input or shorter, and f(i, &input) is computed for
+// the i it has room for. The card gets the whole input, so f may read any element;
 // if the card cannot do the work, the processor does it on one thread and the output is the same.
 fn gpu_map_read(c: &mut C) {
     let named = name(c);
@@ -5081,10 +5100,11 @@ fn gpu_map_read(c: &mut C) {
     }
     expect(c, b',');
     let output = expression(c);
-    if c.failed || output != ADDRESS || c.address_mode != 2 || c.address_kind != kind || c.address_length != count {
+    if c.failed || output != ADDRESS || c.address_mode != 2 || c.address_kind != kind || c.address_length == 0 || c.address_length > count {
         refuse(c);
         return;
     }
+    let results = c.address_length;
     let first = c.first[f];
     if c.arity[f] != 2 || c.parameter_kinds[first] != U32 || c.parameter_modes[first] != 0
         || c.parameter_lengths[first] != 0 || c.parameter_kinds[first + 1] != kind
@@ -5106,8 +5126,10 @@ fn gpu_map_read(c: &mut C) {
         put4(c, b'\x4C', b'\x8B', b'\x0C', b'\x24'); // mov r9, [rsp]: the output
         put3(c, b'\x48', b'\x8D', b'\x15'); // lea rdx, [rip + kernel]
         c.gpu_kernel_sites[c.gpu_map_count] = hole(c);
-        put2(c, b'\x41', b'\xB8'); // mov r8d, array length
+        put2(c, b'\x49', b'\xB8'); // mov r8, input length below, result count above
         put_number(c, count, 4);
+        put_number(c, results, 4);
+        c.gpu_limits[c.gpu_map_count] = results;
         put2(c, b'\x41', b'\x55'); // save r13
         put3(c, b'\x49', b'\x89', b'\xE5'); // preserve rsp
         put4(c, b'\x48', b'\x83', b'\xE4', b'\xF0'); // align for Win64 call
@@ -5126,7 +5148,7 @@ fn gpu_map_read(c: &mut C) {
     put2(c, b'\x6A', 0); // push 0
     let top = c.length;
     put4(c, b'\x48', b'\x81', b'\x3C', b'\x24'); // cmp qword [rsp], length
-    put_number(c, count, 4);
+    put_number(c, results, 4);
     put2(c, b'\x0F', b'\x83'); // jae: done
     let done = hole(c);
     put4(c, b'\x48', b'\x8B', b'\x04', b'\x24'); // mov rax, [rsp]
@@ -5208,8 +5230,10 @@ fn parallel_map(c: &mut C, gpu: bool) {
             put3(c, b'\x49', b'\x89', b'\xC9'); // mov r9, rcx: the results go back into it
             put3(c, b'\x48', b'\x8D', b'\x15'); // lea rdx, [rip + kernel]
             c.gpu_kernel_sites[c.gpu_map_count] = hole(c);
-            put2(c, b'\x41', b'\xB8'); // mov r8d, array length
+            put2(c, b'\x49', b'\xB8'); // mov r8, array length in both halves
             put_number(c, count, 4);
+            put_number(c, count, 4);
+            c.gpu_limits[c.gpu_map_count] = count;
             put2(c, b'\x41', b'\x55'); // save r13
             put3(c, b'\x49', b'\x89', b'\xE5'); // preserve rsp
             put4(c, b'\x48', b'\x83', b'\xE4', b'\xF0'); // align for Win64 call
@@ -5917,6 +5941,60 @@ fn arithmetic(c: &mut C, op: u8, kind: u32, power_shift: u32) {
             push(c);
             return;
         }
+    }
+    // Signed division by a power of two rounds toward zero: add divisor - 1 to a negative number,
+    // then shift.
+    if power_shift != 0 && signed && bytes_of(kind) >= 4 && (op == b'/' || op == b'%') {
+        let shift = power_shift - 1;
+        let width = bytes_of(kind) * 8;
+        pop_operands(c);
+        if shift != 0 {
+            if wide {
+                put(c, b'\x48');
+            }
+            put2(c, b'\x89', b'\xC2'); // mov rdx, rax
+            if wide {
+                put(c, b'\x48');
+            }
+            put3(c, b'\xC1', b'\xFA', low(width - 1)); // sar rdx: all ones if negative
+            if wide {
+                put(c, b'\x48');
+            }
+            put3(c, b'\xC1', b'\xEA', low(width - shift)); // shr rdx: divisor - 1, or 0
+        }
+        if op == b'/' {
+            if shift != 0 {
+                if wide {
+                    put(c, b'\x48');
+                }
+                put2(c, b'\x01', b'\xD0'); // add rax, rdx
+                if wide {
+                    put(c, b'\x48');
+                }
+                put3(c, b'\xC1', b'\xF8', low(shift)); // sar rax, shift
+            }
+        } else if shift == 0 {
+            put2(c, b'\x31', b'\xC0'); // xor eax, eax: nothing remains after dividing by 1
+        } else {
+            if wide {
+                put(c, b'\x48');
+            }
+            put2(c, b'\x01', b'\xC2'); // add rdx, rax
+            if wide {
+                put(c, b'\x48');
+            }
+            put3(c, b'\xC1', b'\xEA', low(shift)); // shr rdx, shift
+            if wide {
+                put(c, b'\x48');
+            }
+            put3(c, b'\xC1', b'\xE2', low(shift)); // shl rdx, shift: the multiple of the divisor
+            if wide {
+                put(c, b'\x48');
+            }
+            put2(c, b'\x29', b'\xD0'); // sub rax, rdx
+        }
+        push(c);
+        return;
     }
     if power_shift != 0 && !signed && bytes_of(kind) <= 8 && (op == b'/' || op == b'%') {
         let shift = power_shift - 1;
@@ -7095,6 +7173,22 @@ fn assignment(c: &mut C, k: usize) {
         put2(c, b'\xF3', b'\xA4'); // rep movsb
     } else if plain {
         move_to(c, kind);
+    } else if kind == U32 || kind == I32 || kind == I64 || kind == USIZE {
+        // x += y and x -= y on a full word change the memory directly. On overflow the program
+        // stops, so what is left in the variable does not matter.
+        if bytes_of(kind) == 8 {
+            put(c, b'\x48');
+        }
+        if op == b'+' {
+            put2(c, b'\x01', b'\x08'); // add [rax], ecx or rcx
+        } else {
+            put2(c, b'\x29', b'\x08'); // sub [rax], ecx or rcx
+        }
+        if is_signed(kind) {
+            jump_if(c, b'\x80', stop_of(c, op)); // jo
+        } else {
+            jump_if(c, b'\x82', stop_of(c, op)); // jc
+        }
     } else {
         push(c);
         push(c);
@@ -8083,6 +8177,7 @@ pub fn compile_stdin() {
         parallel_count: 0,
         gpu_targets: [0usize; 64],
         gpu_kernel_sites: [0usize; 64],
+        gpu_limits: [0u32; 64],
         gpu_call_sites: [0usize; 64],
         gpu_map_count: 0,
         gpu_names: [0usize; 64],
