@@ -1,6 +1,6 @@
 // panic: assertion failed
 mod fraction;
-use fraction::fraction_from_decimal;
+use crate::fraction::fraction_from_decimal;
 
 fn main() {
     let mut input = [0u8; 262144];

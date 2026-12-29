@@ -1,7 +1,7 @@
 // Fixed point in integers: an i32 holds a number scaled by ONE (16 fraction bits).
 // Add and subtract with the usual + and -: they stop on overflow.
 // Rounding is to the nearest value, halves away from zero.
-use crate::system::i32_from_i64;
+use system::i32_from_i64;
 
 pub const ONE: i32 = 65536i32;
 

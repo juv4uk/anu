@@ -28,10 +28,10 @@ mod stack {
     }
 }
 
-use stack::Stack;
-use stack::empty;
-use stack::push;
-use stack::pop;
+use crate::stack::Stack;
+use crate::stack::empty;
+use crate::stack::push;
+use crate::stack::pop;
 
 fn main() {
     let mut s = empty();

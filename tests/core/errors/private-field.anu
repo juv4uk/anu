@@ -1,5 +1,5 @@
 mod bits_u12;
-use bits_u12::u12;
+use crate::bits_u12::u12;
 fn main() {
     let x = u12 { v: 9999u16 };
 }

@@ -148,7 +148,7 @@ Linux додатково перевіряє seed-bootstrap і ресурсні �
 
 ## Чи вірити компілятору
 
-Windows CI порівнює 18 спільних runtime-програм між Anu CLI, self-hosted
+Windows CI порівнює 20 спільних runtime-програм між Anu CLI, self-hosted
 поколінням 7, `rustc` і Rattle-Wins-11. Також він перевіряє 24 згенеровані
 граматичні шаблони й однотокенні мутації через Anu CLI, покоління 7, Anu core
 checker, `rustc` і Rattle-Wins-11. Перед порівнянням тест будує покоління 1–7

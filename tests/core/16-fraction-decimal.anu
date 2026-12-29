@@ -1,9 +1,9 @@
 // Exact decimal input is reduced without floating-point rounding.
 mod fraction;
-use fraction::fraction_from_decimal;
-use fraction::fraction_print;
-use fraction::fraction_one;
-use fraction::fraction_add;
+use crate::fraction::fraction_from_decimal;
+use crate::fraction::fraction_print;
+use crate::fraction::fraction_one;
+use crate::fraction::fraction_add;
 
 fn main() {
     let mut input = [0u8; 262144];

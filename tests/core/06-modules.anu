@@ -3,7 +3,7 @@ mod geometry {
         return a * b;
     }
 }
-use geometry::area;
+use crate::geometry::area;
 fn main() {
     println!("{}", area(6, 7));
 }

@@ -48,6 +48,7 @@ const PROGRAMS: &[(&str, &str)] = &[
         "mutable_array_and_procedure",
         include_str!("rattle/mutable_array_and_procedure.anu"),
     ),
+    ("crate_import", include_str!("rattle/crate_import.anu")),
 ];
 
 #[cfg(target_os = "linux")]
@@ -290,7 +291,7 @@ fn self_hosted_compilers(directory: &Path) -> Vec<(String, PathBuf)> {
         fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("lib/fraction.anu"))
             .expect("read Anu default fraction module");
     let compiler_source = format!(
-        "{compiler_source}\nmod __anu_default_fraction {{\n{fraction_source}\n}}\nuse __anu_default_fraction::Fraction;\n"
+        "{compiler_source}\nmod __anu_default_fraction {{\n{fraction_source}\n}}\nuse crate::__anu_default_fraction::Fraction;\n"
     );
     let mut compilers = vec![("seed".to_owned(), seed)];
     let mut previous = compilers[0].1.clone();

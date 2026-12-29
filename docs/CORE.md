@@ -115,7 +115,7 @@ the maintained build and test path uses Rust.
 
 ## Compiler confidence
 
-Windows CI compares 18 shared runtime programs between the Anu CLI, self-hosted
+Windows CI compares 20 shared runtime programs between the Anu CLI, self-hosted
 generation 7, `rustc`, and Rattle-Wins-11. It also checks 24 generated grammar
 templates and one-token mutations with the Anu CLI, generation 7, the Anu core
 checker, `rustc`, and Rattle-Wins-11. The comparison builds generations 1–7 and

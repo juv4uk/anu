@@ -509,7 +509,7 @@ fn run_loads_a_module_file_beside_the_program() {
     let module = directory.join("numbers.anu");
     fs::write(
         &source,
-        "mod numbers;\nuse numbers::value;\nfn main() { println!(\"{}\", value()); }\n",
+        "mod numbers;\nuse crate::numbers::value;\nfn main() { println!(\"{}\", value()); }\n",
     )
     .expect("write program with file module");
     fs::write(&module, "pub fn value() -> u32 { return 73u32; }\n")
@@ -534,7 +534,7 @@ fn check_loads_a_module_from_lib_when_no_sibling_exists() {
     let source = directory.join("main.anu");
     fs::write(
         &source,
-        "mod numbers;\nuse numbers::number;\nfn main() {}\n",
+        "mod numbers;\nuse crate::numbers::number;\nfn main() {}\n",
     )
     .expect("write program with library module");
 
@@ -549,6 +549,144 @@ fn check_loads_a_module_from_lib_when_no_sibling_exists() {
     );
     assert_eq!(String::from_utf8_lossy(&output.stdout), "ok\n");
     assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn semantics_fixture_runs_with_its_file_module_from_lib() {
+    let output = anu_with_stdin(
+        &["run", "tests/semantics/7-module-from-file.anu"],
+        b"12 30\n",
+    );
+    assert!(
+        output.status.success(),
+        "status: {:?}\nstdout: {}\nstderr: {}",
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "42\n");
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn modules_can_import_public_items_through_the_crate_root() {
+    let source = b"mod types {\n    pub struct Pair { pub value: u32 }\n}\nmod updater {\n    use crate::types::Pair;\n    pub fn twice(pair: &mut Pair) { pair.value = pair.value * 2u32; }\n}\nuse crate::types::Pair;\nuse crate::updater::twice;\nfn main() {\n    let mut pair: Pair = Pair { value: 21u32 };\n    twice(&mut pair);\n    println!(\"{}\", pair.value);\n}\n";
+    let output = anu_with_stdin(&["run", "-"], source);
+    assert!(
+        output.status.success(),
+        "status: {:?}\nstdout: {}\nstderr: {}",
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "42\n");
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn unqualified_module_imports_are_rejected() {
+    let source = b"mod helper { pub fn value() -> u32 { return 73u32; } }\nuse helper::value;\nfn main() { println!(\"{}\", value()); }\n";
+    let output = anu_with_stdin(&["check", "-"], source);
+    assert_eq!(output.status.code(), Some(1));
+    let diagnostic = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        diagnostic.contains("not yet supported, line 2, byte column 1"),
+        "{diagnostic}"
+    );
+}
+
+#[test]
+fn imports_inside_function_bodies_are_rejected() {
+    let source = b"mod helper { pub fn value() -> u32 { return 73u32; } }\nfn main() { use crate::helper::value; }\n";
+    let output = anu_with_stdin(&["check", "-"], source);
+    assert_eq!(output.status.code(), Some(1));
+    let diagnostic = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        diagnostic.contains("not yet supported, line 2, byte column 13"),
+        "{diagnostic}"
+    );
+}
+
+#[test]
+fn modules_cannot_import_private_items() {
+    let source = b"mod source {\n    fn hidden() {}\n}\nmod destination {\n    use crate::source::hidden;\n    pub fn call() { hidden(); }\n}\nfn main() {}\n";
+    let output = anu_with_stdin(&["check", "-"], source);
+    assert!(!output.status.success());
+    let diagnostic = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(diagnostic.contains("not yet supported"), "{diagnostic}");
+}
+
+#[test]
+fn module_imports_are_scoped_to_the_importing_module() {
+    let source = b"mod source { pub fn visible() {} }\nmod importer { use crate::source::visible; pub fn call() { visible(); } }\nmod other { pub fn call() { visible(); } }\nfn main() {}\n";
+    let output = anu_with_stdin(&["check", "-"], source);
+    assert!(!output.status.success());
+    let diagnostic = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(diagnostic.contains("not yet supported"), "{diagnostic}");
+}
+
+#[test]
+fn module_import_cycles_are_rejected_with_a_clear_diagnostic() {
+    let source = b"mod left { use crate::right::right; pub fn left() { right(); } }\nmod right { use crate::left::left; pub fn right() { left(); } }\nfn main() {}\n";
+    let output = anu_with_stdin(&["check", "-"], source);
+    assert!(!output.status.success());
+    let diagnostic = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(diagnostic.contains("import cycle"), "{diagnostic}");
+}
+
+#[test]
+fn file_module_cycle_diagnostic_names_the_original_file_and_line() {
+    let directory = test_directory("file-module-cycle");
+    let source = directory.join("main.anu");
+    let left = directory.join("left.anu");
+    let right = directory.join("right.anu");
+    fs::write(&source, "mod left;\nmod right;\nfn main() {}\n")
+        .expect("write program with cyclic file modules");
+    fs::write(
+        &left,
+        "use crate::right::right;\npub fn left() { right(); }\n",
+    )
+    .expect("write left module");
+    fs::write(
+        &right,
+        "use crate::left::left;\npub fn right() { left(); }\n",
+    )
+    .expect("write right module");
+
+    let output = anu(&["check", source.to_str().expect("UTF-8 test path")]);
+    fs::remove_dir_all(directory).expect("remove cyclic module test directory");
+    assert_eq!(output.status.code(), Some(1));
+    let diagnostic = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(diagnostic.contains("import cycle"), "{diagnostic}");
+    assert!(
+        diagnostic.contains(&format!("in {}, line 1, byte column 1", left.display()))
+            || diagnostic.contains(&format!("in {}, line 1, byte column 1", right.display())),
+        "{diagnostic}"
+    );
 }
 
 #[test]
@@ -585,6 +723,36 @@ fn duplicate_file_modules_are_rejected_at_the_second_declaration() {
     assert_eq!(
         String::from_utf8_lossy(&output.stderr),
         format!("{}:2: duplicate module 'numbers'\n", source.display())
+    );
+}
+
+#[test]
+fn file_module_diagnostics_name_the_module_file_and_original_line() {
+    let directory = test_directory("file-module-diagnostic");
+    let source = directory.join("main.anu");
+    let module = directory.join("helper.anu");
+    fs::write(&source, "mod helper;\nfn main() {}\n")
+        .expect("write program with invalid module source");
+    fs::write(&module, "pub fn value() {\n    for index in 0..1 {}\n}\n")
+        .expect("write module with unsupported syntax");
+
+    let output = anu(&["check", source.to_str().expect("UTF-8 test path")]);
+    fs::remove_dir_all(directory).expect("remove module diagnostic test directory");
+    assert_eq!(output.status.code(), Some(1));
+    let diagnostic = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        diagnostic.contains("not yet supported, line 1, byte column 1"),
+        "stdout: {:?}\nstderr: {:?}",
+        output.stdout,
+        output.stderr
+    );
+    assert!(
+        diagnostic.contains(&format!("in {}, line 2, byte column 9", module.display())),
+        "{diagnostic}"
     );
 }
 
@@ -1796,7 +1964,7 @@ fn windows_pe_self_hosted_generations_are_byte_identical() {
     source = source.replacen(elf_target, "const TARGET_PE: u32 = 1;", 1);
     source.push_str("\nmod __anu_default_fraction {\n");
     source.push_str(include_str!("../lib/fraction.anu"));
-    source.push_str("\n}\nuse __anu_default_fraction::Fraction;\n");
+    source.push_str("\n}\nuse crate::__anu_default_fraction::Fraction;\n");
 
     let mut compiler_path = PathBuf::from(env!("CARGO_BIN_EXE_anu"));
     let mut previous_generation: Option<Vec<u8>> = None;
@@ -1836,7 +2004,7 @@ fn windows_pe_self_hosted_generations_are_byte_identical() {
     let mut rational_source = include_bytes!("self-hosting/rational.anu").to_vec();
     rational_source.extend_from_slice(b"\nmod __anu_default_fraction {\n");
     rational_source.extend_from_slice(include_str!("../lib/fraction.anu").as_bytes());
-    rational_source.extend_from_slice(b"\n}\nuse __anu_default_fraction::Fraction;\n");
+    rational_source.extend_from_slice(b"\n}\nuse crate::__anu_default_fraction::Fraction;\n");
     let programs: [(&str, &[u8], &[u8]); 5] = [
         ("control", include_bytes!("core/03-control.anu"), b"120 5\n"),
         ("arrays", include_bytes!("core/05-arrays.anu"), b"42\n"),
@@ -1905,7 +2073,7 @@ fn self_hosted_compiler_generations_are_byte_identical() {
     let mut source = fs::read(&source_path).expect("read self-hosted compiler source");
     source.extend_from_slice(b"\nmod __anu_default_fraction {\n");
     source.extend_from_slice(include_str!("../lib/fraction.anu").as_bytes());
-    source.extend_from_slice(b"\n}\nuse __anu_default_fraction::Fraction;\n");
+    source.extend_from_slice(b"\n}\nuse crate::__anu_default_fraction::Fraction;\n");
     let compiler_seed = root().join("generated").join("anu-seed-linux-x86_64");
     let seed_bytes = fs::read(&compiler_seed).expect("read checked-in compiler seed");
     assert!(seed_bytes.starts_with(b"\x7fELF"));
@@ -2246,7 +2414,7 @@ fn self_hosted_compiler_generations_are_byte_identical() {
                 program.as_bytes(),
                 b"\nmod __anu_default_fraction {\n",
                 include_str!("../lib/fraction.anu").as_bytes(),
-                b"\n}\nuse __anu_default_fraction::Fraction;\n",
+                b"\n}\nuse crate::__anu_default_fraction::Fraction;\n",
             ]
             .concat()
         } else {

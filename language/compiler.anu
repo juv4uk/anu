@@ -190,10 +190,13 @@ struct C {
     module_start: [usize; 9],
     module_span: [usize; 9],
     module_count: usize,
-    // use module::name; at the top level: what is imported and from where.
+    // Imports record the owner module, target module, and imported name.
     import_start: [usize; 65],
     import_span: [usize; 65],
     import_from: [u8; 65],
+    import_in: [u8; 65],
+    import_line: [u32; 65],
+    import_column: [usize; 65],
     import_count: usize,
     result: u32,
     result_length: u32,
@@ -443,6 +446,14 @@ fn refuse(c: &mut C) {
     c.at = c.count;
 }
 
+fn refuse_import_cycle(c: &mut C, line: u32, column: usize) {
+    if !c.failed {
+        c.failed = true;
+        println!("import cycle, line {line}, byte column {column}");
+    }
+    c.at = c.count;
+}
+
 fn is_text(c: &C, k: usize, word: &[u8; 8], length: usize) -> bool {
     if c.span[k] != length {
         return false;
@@ -558,22 +569,42 @@ fn modules(c: &mut C) {
         } else if is_text(c, r, b"pub     ", 3) {
             public = true;
             r += 1;
-        } else if inside != 0 && (q != 0 || (is_text(c, r, b"use     ", 3) && r + 1 < c.count && module_named(c, r + 1) != 0)) {
-            // rustc does not resolve foreign module names this way: use crate:: or super::.
+        } else if inside != 0 && q != 0 {
             c.at = r;
             refuse(c);
-        } else if is_text(c, r, b"use     ", 3) && r + 5 < c.count && module_named(c, r + 1) != 0 {
+        } else if depth != 0 && is_text(c, r, b"use     ", 3) {
+            c.at = r;
+            refuse(c);
+        } else if is_text(c, r, b"use     ", 3)
+            && r + 1 < c.count
+            && module_named(c, r + 1) != 0
+        {
+            c.at = r;
+            refuse(c);
+        } else if is_text(c, r, b"use     ", 3)
+            && r + 8 < c.count
+            && is_text(c, r + 1, b"crate   ", 5)
+            && module_named(c, r + 4) != 0
+        {
             assert!(c.import_count < 64);
             let i = c.import_count;
-            c.import_from[i] = module_named(c, r + 1);
-            c.import_start[i] = c.start[r + 4];
-            c.import_span[i] = c.span[r + 4];
+            c.import_from[i] = module_named(c, r + 4);
+            c.import_in[i] = inside;
+            c.import_line[i] = c.line[r];
+            c.import_column[i] = source_byte_column(c, r);
+            c.import_start[i] = c.start[r + 7];
+            c.import_span[i] = c.span[r + 7];
             c.import_count += 1;
-            if !mark(c, r + 2, b':') || !mark(c, r + 3, b':') || !mark(c, r + 5, b';') {
+            if !mark(c, r + 2, b':')
+                || !mark(c, r + 3, b':')
+                || !mark(c, r + 5, b':')
+                || !mark(c, r + 6, b':')
+                || !mark(c, r + 8, b';')
+            {
                 c.at = r;
                 refuse(c);
             }
-            r += 6;
+            r += 9;
         } else if q != 0 {
             through = q;
             r += 3;
@@ -617,12 +648,15 @@ fn see(c: &mut C, k: usize, d: usize) {
         let mut known = through == home;
         let mut i = 0usize;
         while i < c.import_count {
-            if c.import_from[i] == home && same_bytes(c, k, c.import_start[i], c.import_span[i]) {
+            if c.import_in[i] == here
+                && c.import_from[i] == home
+                && same_bytes(c, k, c.import_start[i], c.import_span[i])
+            {
                 known = true;
             }
             i += 1;
         }
-        if home == 0 || here != 0 || !c.exported[d - 1] || !known {
+        if home == 0 || !c.exported[d - 1] || !known {
             refuse(c);
         }
     }
@@ -641,9 +675,54 @@ fn declared(c: &C, d: usize, home: u8, start: usize, span: usize) -> bool {
 }
 
 // rustc would reject use of a missing or private item.
-fn check_imports(c: &mut C) {
+fn check_import_cycles(c: &mut C) {
+    let mut reaches: [[bool; 8]; 8] = [[false; 8]; 8];
     let mut i = 0usize;
     while i < c.import_count {
+        let owner = c.import_in[i];
+        let target = c.import_from[i];
+        if owner > 0 && target > 0 {
+            let owner_index = usize::from(owner) - 1;
+            let target_index = usize::from(target) - 1;
+            reaches[owner_index][target_index] = true;
+        }
+        i += 1;
+    }
+    let mut middle = 0usize;
+    while middle < 8 {
+        i = 0;
+        while i < 8 {
+            let mut j = 0usize;
+            while j < 8 {
+                if reaches[i][middle] && reaches[middle][j] {
+                    reaches[i][j] = true;
+                }
+                j += 1;
+            }
+            i += 1;
+        }
+        middle += 1;
+    }
+    i = 0;
+    while i < c.import_count {
+        let owner = c.import_in[i];
+        let target = c.import_from[i];
+        if owner > 0 && target > 0 {
+            let owner_index = usize::from(owner) - 1;
+            let target_index = usize::from(target) - 1;
+            if reaches[target_index][owner_index] {
+                refuse_import_cycle(c, c.import_line[i], c.import_column[i]);
+                return;
+            }
+        }
+        i += 1;
+    }
+}
+
+fn check_imports(c: &mut C) {
+    check_import_cycles(c);
+    let mut i = 0usize;
+    while i < c.import_count && !c.failed {
         let home = c.import_from[i];
         let start = c.import_start[i];
         let span = c.import_span[i];
@@ -6708,6 +6787,9 @@ pub fn compile_stdin() {
         import_start: [0usize; 65],
         import_span: [0usize; 65],
         import_from: [0u8; 65],
+        import_in: [0u8; 65],
+        import_line: [0u32; 65],
+        import_column: [0usize; 65],
         import_count: 0,
         result: 0,
         result_length: 0,

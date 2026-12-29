@@ -46,6 +46,7 @@ pub mod cli_system {
         external: bool,
     }
 
+
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     #[repr(C)]
     struct LinuxRLimit {
@@ -452,8 +453,9 @@ pub mod cli_system {
                 return None;
             }
         };
-        if !result.stderr.is_empty() {
-            if let Err(error) = io::stderr().write_all(&result.stderr) {
+        let compiler_stderr = restore_positions(&result.stderr, &spans);
+        if !compiler_stderr.is_empty() {
+            if let Err(error) = io::stderr().write_all(&compiler_stderr) {
                 eprintln!("cannot write compiler diagnostics: {error}");
                 return None;
             }
@@ -466,10 +468,7 @@ pub mod cli_system {
         } else {
             restore_positions(&result.stdout, &spans)
         };
-        Some(CompiledOutput {
-            bytes,
-            status,
-        })
+        Some(CompiledOutput { bytes, status })
     }
 
     fn module_tokens(source: &[u8]) -> Vec<ModuleToken> {
@@ -780,7 +779,7 @@ pub mod cli_system {
         expanded.extend_from_slice(source);
         expanded.extend_from_slice(b"\nmod __anu_default_fraction {\n");
         expanded.extend_from_slice(DEFAULT_FRACTION_MODULE.as_bytes());
-        expanded.extend_from_slice(b"\n}\nuse __anu_default_fraction::Fraction;\n");
+        expanded.extend_from_slice(b"\n}\nuse crate::__anu_default_fraction::Fraction;\n");
         expanded
     }
 

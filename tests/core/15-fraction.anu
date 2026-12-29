@@ -1,22 +1,22 @@
 // Exact fractions after SENS D12+: reduced, positive denominator, exact actions.
 mod fraction;
-use fraction::i12_new;
-use fraction::i12_get;
-use fraction::u12_get;
-use fraction::fraction_new;
-use fraction::fraction_add;
-use fraction::fraction_sub;
-use fraction::fraction_mul;
-use fraction::fraction_div;
-use fraction::fraction_cmp;
-use fraction::fraction_eq;
-use fraction::fraction_is_int;
-use fraction::fraction_num;
-use fraction::fraction_den;
-use fraction::fraction_one;
-use fraction::fraction_print;
-use fraction::fraction_bits;
-use fraction::fraction_num_limb;
+use crate::fraction::i12_new;
+use crate::fraction::i12_get;
+use crate::fraction::u12_get;
+use crate::fraction::fraction_new;
+use crate::fraction::fraction_add;
+use crate::fraction::fraction_sub;
+use crate::fraction::fraction_mul;
+use crate::fraction::fraction_div;
+use crate::fraction::fraction_cmp;
+use crate::fraction::fraction_eq;
+use crate::fraction::fraction_is_int;
+use crate::fraction::fraction_num;
+use crate::fraction::fraction_den;
+use crate::fraction::fraction_one;
+use crate::fraction::fraction_print;
+use crate::fraction::fraction_bits;
+use crate::fraction::fraction_num_limb;
 
 fn main() {
     let a = fraction_new(i12_new(1i16), i12_new(3i16));

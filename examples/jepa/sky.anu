@@ -1,11 +1,11 @@
 // Program step 1 of the astronomy JEPA: a synthetic sky whose truth is known.
 // Brightness is 0..255. The same seed gives the same picture on every machine.
 // Writes one sky as a binary PGM picture: `anu build sky.anu sky`, then `sky > sky.pgm`.
-// It is one file because a module cannot yet use another module (issue 783).
+// Random values come from the file module in lib/random.anu.
 mod random;
 
-use random::seeded;
-use random::below;
+use crate::random::seeded;
+use crate::random::below;
 use system::i32_from_i64;
 use system::usize_from_u32;
 use system::write_stdout;

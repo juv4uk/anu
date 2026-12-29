@@ -2,10 +2,10 @@
 // output: 42
 use system::read_stdin;
 mod numbers;
-use numbers::number;
+use crate::numbers::number;
 
 fn main() {
-    let mut input_data = [0u8; 262144];
+    let mut input_data = [0u8; 524288];
     let n = read_stdin(&mut input_data);
     let mut de = 0usize;
     let a = number(&input_data, n, &mut de);

@@ -2,13 +2,14 @@
    "x" - punctuation or keyword;  NAME NUMBER STRING BYTE BYTES - token kinds;
    [x] - optional;  {x} - zero or more;  | - alternative (first match wins);
    ~x - struct literals are forbidden here (conditions);  +x - allowed again inside parentheses;
-   def - name declaration;  ref - name use that must be declared in the file;
+   def - name declaration;  ref - name use declared in the program or imported module;
    NUMBER is a decimal integer or decimal-point literal. Unsuffixed literals
    are exact rational values by default; integer suffixes select integer types. *)
 
 program  = {item} .
 item     = derive ["pub"] struct | ["pub"] (const | struct | function | module)
-         | "use" ["crate" "::"] ref {"::" ref} ";" .
+         | use_decl .
+use_decl = "use" ("crate" "::" ref {"::" ref} | "system" "::" ref) ";" .
 derive   = "#" "[" "derive" "(" trait {"," trait} ")" "]" .
 trait    = "Clone" | "Copy" .
 const    = "const" def ":" type "=" expr ";" .
@@ -16,7 +17,7 @@ struct   = "struct" def "{" [field {"," field} [","]] "}" .
 field    = ["pub"] NAME ":" type .
 function = "fn" def "(" [param {"," param} [","]] ")" ["->" type] block .
 param    = def ":" type .
-module   = "mod" def "{" {item} "}" .
+module   = "mod" def (";" | "{" {item} "}") .
 
 type     = "&" ["mut"] type | "[" type ";" expr "]"
          | "fn" "(" [type {"," type} [","]] ")" ["->" type]

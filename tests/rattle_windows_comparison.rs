@@ -45,6 +45,7 @@ const PROGRAMS: &[(&str, &str)] = &[
         "mutable_array_and_procedure",
         include_str!("rattle/mutable_array_and_procedure.anu"),
     ),
+    ("crate_import", include_str!("rattle/crate_import.anu")),
 ];
 
 const EVALUATOR_GENERATOR: &str = include_str!("generators/evaluator_fuzz.anu");
@@ -76,11 +77,27 @@ struct ArithmeticFuzzCase {
     source: String,
 }
 
+struct RattleTool {
+    script: PathBuf,
+    direct_build: bool,
+}
+
 fn project_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
-fn runner_path() -> PathBuf {
+fn rattle_tool() -> RattleTool {
+    let path = env::var_os("PATH").unwrap_or_default();
+    for directory in env::split_paths(&path) {
+        let compiler = directory.join("rattle.exe");
+        let builder = directory.join("build.ps1");
+        if compiler.is_file() && builder.is_file() {
+            return RattleTool {
+                script: builder,
+                direct_build: true,
+            };
+        }
+    }
     let path = env::var_os("RATTLE_WINDOWS_RUNNER")
         .map(PathBuf::from)
         .expect("set RATTLE_WINDOWS_RUNNER to the pinned rattle-run.ps1 path");
@@ -89,7 +106,64 @@ fn runner_path() -> PathBuf {
         "RATTLE_WINDOWS_RUNNER does not name a file: {}",
         path.display()
     );
-    path
+    RattleTool {
+        script: path,
+        direct_build: false,
+    }
+}
+
+fn rattle_windows_source(source: &str) -> String {
+    format!("#![dialect(Rust)]\n#![targets(\"x86_64-windows\")]\n{source}")
+}
+
+fn invoke_rattle_builder(
+    tool: &RattleTool,
+    source: &Path,
+    executable: &Path,
+    work: &Path,
+    description: &str,
+) -> Output {
+    let mut command = Command::new("powershell.exe");
+    command
+        .args([
+            "-NoLogo",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+        ])
+        .arg(&tool.script);
+    if tool.direct_build {
+        command.arg(source).arg(executable.with_extension(""));
+    } else {
+        command
+            .args(["--portable", "--unproved", "--build-only", "--work"])
+            .arg(work)
+            .args(["--output"])
+            .arg(executable)
+            .arg(source);
+    }
+    command
+        .output()
+        .unwrap_or_else(|error| panic!("cannot start {description}: {error}"))
+}
+
+fn build_rattle_executable(
+    tool: &RattleTool,
+    source: &Path,
+    executable: &Path,
+    work: &Path,
+    description: &str,
+) -> Output {
+    let output = invoke_rattle_builder(tool, source, executable, work, description);
+    assert!(
+        output.status.success(),
+        "{description} failed with {}\nstdout: {}\nstderr: {}",
+        output.status,
+        render(&output.stdout),
+        render(&output.stderr)
+    );
+    output
 }
 
 fn temporary_directory() -> PathBuf {
@@ -126,7 +200,7 @@ fn source_with_default_fraction(source: &str) -> Vec<u8> {
     expanded.extend_from_slice(source.as_bytes());
     expanded.extend_from_slice(b"\nmod __anu_default_fraction {\n");
     expanded.extend_from_slice(fraction.as_bytes());
-    expanded.extend_from_slice(b"\n}\nuse __anu_default_fraction::Fraction;\n");
+    expanded.extend_from_slice(b"\n}\nuse crate::__anu_default_fraction::Fraction;\n");
     expanded
 }
 
@@ -428,7 +502,7 @@ fn assert_arithmetic_output(label: &str, case: &ArithmeticFuzzCase, output: &Out
     );
 }
 
-fn arithmetic_fuzzer_matches_compilers(root: &Path, runner: &Path, generation: &Path) {
+fn arithmetic_fuzzer_matches_compilers(root: &Path, tool: &RattleTool, generation: &Path) {
     let generator_source = root.join("arithmetic-generator.anu");
     let cli_generator = root.join("arithmetic-generator-cli.exe");
     let generation_generator = root.join("arithmetic-generator-generation-seven.exe");
@@ -509,11 +583,8 @@ fn arithmetic_fuzzer_matches_compilers(root: &Path, runner: &Path, generation: &
         fs::create_dir(&work).expect("create generated arithmetic Rattle work directory");
         fs::write(&anu_source, &case.source).expect("write generated Anu arithmetic source");
         fs::write(&rust_source, &case.source).expect("write generated Rust arithmetic source");
-        fs::write(
-            &rattle_source,
-            format!("#![dialect(Rust)]\n{}", case.source),
-        )
-        .expect("write generated Rattle arithmetic source");
+        fs::write(&rattle_source, rattle_windows_source(&case.source))
+            .expect("write generated Rattle arithmetic source");
 
         run(
             Command::new(env!("CARGO_BIN_EXE_anu"))
@@ -569,27 +640,12 @@ fn arithmetic_fuzzer_matches_compilers(root: &Path, runner: &Path, generation: &
         );
         assert_arithmetic_output("rustc", case, &rustc_output);
 
-        let rattle = Command::new("powershell.exe")
-            .args([
-                "-NoLogo",
-                "-NoProfile",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-File",
-            ])
-            .arg(runner)
-            .args(["--portable", "--unproved", "--build-only", "--work"])
-            .arg(&work)
-            .args(["--output"])
-            .arg(&rattle_executable)
-            .arg(&rattle_source)
-            .output()
-            .expect("compile generated arithmetic with Rattle-Wins-11");
-        assert!(
-            rattle.status.success(),
-            "Rattle failed to compile {name}\nstdout: {}\nstderr: {}",
-            render(&rattle.stdout),
-            render(&rattle.stderr)
+        build_rattle_executable(
+            tool,
+            &rattle_source,
+            &rattle_executable,
+            &work,
+            &format!("compile generated arithmetic with Rattle-Wins-11: {name}"),
         );
         let rattle_output = run(
             &mut Command::new(&rattle_executable),
@@ -645,7 +701,7 @@ fn build_self_hosted_program(compiler: &Path, source: &str, executable: &Path, d
     fs::write(executable, output.stdout).expect("write self-hosted evaluator case");
 }
 
-fn evaluator_fuzzer_matches_compilers(root: &Path, runner: &Path, generation: &Path) {
+fn evaluator_fuzzer_matches_compilers(root: &Path, tool: &RattleTool, generation: &Path) {
     let generator_source = root.join("evaluator-fuzzer.anu");
     let anu_generator = root.join("evaluator-anu.exe");
     let generation_generator = root.join("evaluator-generation-seven.exe");
@@ -745,11 +801,8 @@ fn evaluator_fuzzer_matches_compilers(root: &Path, runner: &Path, generation: &P
         fs::create_dir(&work).expect("create evaluator Rattle work directory");
         fs::write(&anu_source, &case.source).expect("write generated Anu source");
         fs::write(&rust_source, &case.source).expect("write generated Rust source");
-        fs::write(
-            &rattle_source,
-            format!("#![dialect(Rust)]\n{}", case.source),
-        )
-        .expect("write generated Rattle source");
+        fs::write(&rattle_source, rattle_windows_source(&case.source))
+            .expect("write generated Rattle source");
 
         run(
             Command::new(env!("CARGO_BIN_EXE_anu"))
@@ -777,25 +830,14 @@ fn evaluator_fuzzer_matches_compilers(root: &Path, runner: &Path, generation: &P
         assert!(rust_executable.is_file());
         assert!(rustc_build.status.success());
 
-        let rattle_build = run(
-            Command::new("powershell.exe")
-                .args([
-                    "-NoLogo",
-                    "-NoProfile",
-                    "-ExecutionPolicy",
-                    "Bypass",
-                    "-File",
-                ])
-                .arg(runner)
-                .args(["--portable", "--unproved", "--build-only", "--work"])
-                .arg(&work)
-                .args(["--output"])
-                .arg(&rattle_executable)
-                .arg(&rattle_source),
+        build_rattle_executable(
+            tool,
+            &rattle_source,
+            &rattle_executable,
+            &work,
             &format!("build Rattle evaluator case {} (--unproved)", case.id),
         );
         assert!(rattle_executable.is_file());
-        assert!(rattle_build.status.success());
 
         let anu_output = Command::new(&anu_executable)
             .output()
@@ -832,7 +874,11 @@ fn grammar_mutation_generator(executable: &Path, seed: &str, count: &str) -> Out
         .expect("run Anu grammar mutation generator")
 }
 
-fn grammar_mutation_matches_checkers_and_compilers(root: &Path, runner: &Path, generation: &Path) {
+fn grammar_mutation_matches_checkers_and_compilers(
+    root: &Path,
+    tool: &RattleTool,
+    generation: &Path,
+) {
     let generator_source = root.join("grammar-mutation-generator.anu");
     let anu_generator = root.join("grammar-mutation-anu.exe");
     let generation_generator = root.join("grammar-mutation-generation-seven.exe");
@@ -937,11 +983,8 @@ fn grammar_mutation_matches_checkers_and_compilers(root: &Path, runner: &Path, g
         fs::create_dir(&work).expect("create grammar mutation Rattle work directory");
         fs::write(&anu_source, &case.source).expect("write grammar mutation Anu source");
         fs::write(&rust_source, &case.source).expect("write grammar mutation Rust source");
-        fs::write(
-            &rattle_source,
-            format!("#![dialect(Rust)]\n{}", case.source),
-        )
-        .expect("write grammar mutation Rattle source");
+        fs::write(&rattle_source, rattle_windows_source(&case.source))
+            .expect("write grammar mutation Rattle source");
 
         let checker_output = run_with_stdin(
             &checker,
@@ -1054,22 +1097,13 @@ fn grammar_mutation_matches_checkers_and_compilers(root: &Path, runner: &Path, g
             case.source
         );
 
-        let rattle = Command::new("powershell.exe")
-            .args([
-                "-NoLogo",
-                "-NoProfile",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-File",
-            ])
-            .arg(runner)
-            .args(["--portable", "--unproved", "--build-only", "--work"])
-            .arg(&work)
-            .args(["--output"])
-            .arg(&rattle_executable)
-            .arg(&rattle_source)
-            .output()
-            .expect("compile Rattle grammar mutation case");
+        let rattle = invoke_rattle_builder(
+            tool,
+            &rattle_source,
+            &rattle_executable,
+            &work,
+            "compile Rattle grammar mutation case",
+        );
         assert_eq!(
             rattle.status.success(),
             case.should_accept,
@@ -1106,7 +1140,7 @@ fn build_self_hosted_generation_seven(directory: &Path) -> PathBuf {
     source = source.replacen(target_pe, "const TARGET_PE: u32 = 1;", 1);
     source.push_str("\nmod __anu_default_fraction {\n");
     source.push_str(include_str!("../lib/fraction.anu"));
-    source.push_str("\n}\nuse __anu_default_fraction::Fraction;\n");
+    source.push_str("\n}\nuse crate::__anu_default_fraction::Fraction;\n");
 
     let mut compiler = PathBuf::from(env!("CARGO_BIN_EXE_anu"));
     let mut previous_generation: Option<Vec<u8>> = None;
@@ -1144,7 +1178,7 @@ fn build_self_hosted_generation_seven(directory: &Path) -> PathBuf {
     compiler
 }
 
-fn compare_program(name: &str, source: &str, root: &Path, runner: &Path, generation: &Path) {
+fn compare_program(name: &str, source: &str, root: &Path, tool: &RattleTool, generation: &Path) {
     let anu_source = root.join(format!("{name}.anu"));
     let rust_source = root.join(format!("{name}.rs"));
     let rattle_source = root.join(format!("{name}.rt"));
@@ -1154,7 +1188,7 @@ fn compare_program(name: &str, source: &str, root: &Path, runner: &Path, generat
     fs::create_dir(&work).expect("create empty Rattle work directory");
     fs::write(&anu_source, source).expect("write Anu comparison source");
     fs::write(&rust_source, source).expect("write Rust comparison source");
-    fs::write(&rattle_source, format!("#![dialect(Rust)]\n{source}"))
+    fs::write(&rattle_source, rattle_windows_source(source))
         .expect("write Rattle comparison source");
 
     let anu = run(
@@ -1185,21 +1219,11 @@ fn compare_program(name: &str, source: &str, root: &Path, runner: &Path, generat
         &format!("rustc executable {name}"),
     );
 
-    let rattle_build = run(
-        Command::new("powershell.exe")
-            .args([
-                "-NoLogo",
-                "-NoProfile",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-File",
-            ])
-            .arg(runner)
-            .args(["--portable", "--unproved", "--build-only", "--work"])
-            .arg(&work)
-            .args(["--output"])
-            .arg(&executable)
-            .arg(&rattle_source),
+    let rattle_build = build_rattle_executable(
+        tool,
+        &rattle_source,
+        &executable,
+        &work,
         &format!("Rattle-Wins-11 build for {name} (--unproved)"),
     );
     assert!(
@@ -1301,18 +1325,23 @@ fn compare_program(name: &str, source: &str, root: &Path, runner: &Path, generat
 
 #[test]
 fn shared_fixtures_match_rattle_windows() {
-    let runner = runner_path();
+    let tool = rattle_tool();
     let root = temporary_directory();
     let generation_seven = build_self_hosted_generation_seven(&root);
     for (name, source) in PROGRAMS {
-        compare_program(name, source, &root, &runner, &generation_seven);
+        compare_program(name, source, &root, &tool, &generation_seven);
     }
-    arithmetic_fuzzer_matches_compilers(&root, &runner, &generation_seven);
-    evaluator_fuzzer_matches_compilers(&root, &runner, &generation_seven);
-    grammar_mutation_matches_checkers_and_compilers(&root, &runner, &generation_seven);
+    arithmetic_fuzzer_matches_compilers(&root, &tool, &generation_seven);
+    evaluator_fuzzer_matches_compilers(&root, &tool, &generation_seven);
+    grammar_mutation_matches_checkers_and_compilers(&root, &tool, &generation_seven);
+    let mode = if tool.direct_build {
+        "PATH-direct-unproved"
+    } else {
+        "pinned-portable-unproved"
+    };
     println!(
-        "WINDOWS-COMPARISON SUMMARY fixtures={} compilers=anu-cli,anu-generation-7,rustc,rattle mode=portable-unproved",
-        PROGRAMS.len()
+        "WINDOWS-COMPARISON SUMMARY fixtures={} compilers=anu-cli,anu-generation-7,rustc,rattle mode={mode}",
+        PROGRAMS.len(),
     );
     fs::remove_dir_all(root).expect("remove Windows Rattle comparison directory");
 }

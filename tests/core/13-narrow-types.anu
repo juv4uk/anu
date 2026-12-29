@@ -4,12 +4,12 @@
 mod bits_u12;
 mod bits_i1;
 
-use bits_u12::u12;
-use bits_u12::u12_new;
-use bits_u12::u12_add;
-use bits_u12::u12_get;
-use bits_i1::i1_new;
-use bits_i1::i1_get;
+use crate::bits_u12::u12;
+use crate::bits_u12::u12_new;
+use crate::bits_u12::u12_add;
+use crate::bits_u12::u12_get;
+use crate::bits_i1::i1_new;
+use crate::bits_i1::i1_get;
 
 fn main() {
     let a: u12 = u12_new(4000u16);

@@ -185,19 +185,27 @@ in every function, and an out-of-range index still stops the program at run time
 
 ## 7. Modules
 
-`mod m { pub fn f() {} }` hides everything not marked `pub`. `use m::f;` makes a
-name available; `use crate::m::f;` names an item from the crate root. Every name
-used must be declared in the same file or belong to the automatic `system` module.
-`use` is written only at the top level of the file, not inside functions.
+`mod m { pub fn f() {} }` hides everything not marked `pub`. Import a public item
+with `use crate::m::f;`; the import is visible only in the module that contains
+it. The path always starts at the crate root, including inside another module.
+Write `use` at the top level of a module, not inside a function. The automatic
+system module keeps its direct form, such as `use system::read_stdin;`.
 
 A module may hold `const` and `pub const`, and a `const` may be an array length.
 `pub struct S { a: u32 }` shows the type but hides the field `a`: give a `pub fn`
 that builds the struct (see example 12-module-state.anu).
 
-`mod numbers;` at the start of a line adds the file `numbers.anu` from the
-program's folder or from `lib/`. Then `use numbers::number;`. Only `pub` names are
-visible. A module from a file does not add other files or import `system` by
-default; it can name the root system module with `use crate::system::write_stdout;`.
+`mod numbers;` loads `numbers.anu` from the program's folder first, then from
+`lib/`. Use `use crate::numbers::number;` to import a public item. A local file
+takes precedence over a file with the same name in `lib/`. A file module cannot
+declare nested modules yet. Cyclic module imports are rejected. The standard
+CLI expands file modules before it appends the default rational module; this
+preserves the source locations used for diagnostics.
+
+The compiler still rejects `mod bits_uN;`, `mod bits_iN;`, and
+`mod packed_uNxK;` with `not yet supported`; the CLI does not load files for
+these compiler-specific module names. Examples 13 and 14 in `tests/core/`
+describe the intended interfaces but are not accepted by the current compiler.
 
 ## 8. Input and output
 

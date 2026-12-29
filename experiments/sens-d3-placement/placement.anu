@@ -3,7 +3,7 @@
 // ratify anything. Functions and pairs are read at runtime from a SENS record.
 use system::read_stdin;
 mod numbers;
-use numbers::number;
+use crate::numbers::number;
 
 #[derive(Clone, Copy)]
 struct Laws {
