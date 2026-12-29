@@ -1,0 +1,115 @@
+// The sky as a stream, not as pictures: four parts take turns, each takes its own random quarter of the
+// points, and while one takes them time goes on. So what is hidden is hidden by time: it has not come yet.
+// Input: pictures of 192 x 192 bytes in order of time; of each only one quarter of the points is used.
+// The program keeps for every point the last light seen there (it is 1, 2, 3 or 4 moments old). Before a
+// quarter comes, each of its points is foretold from the 9 x 9 points around it, with weights that depend
+// on the place and on the age of what was seen there. Each part has a memory of its own; with the
+// argument 0 they share one. At the end the four parts are listed one by one, from moment 401 on.
+//
+// Measured on a video of ESO (the night over Paranal, ESO / C. Malin), one field, every picture held for
+// four moments, so that one round of the parts is one picture; mean square error in hundredths:
+//   the light seen there last   9089 9017 9059 8962 (parts 0 1 2 3)
+//   one memory for all          1235 1403 1911 2710
+//   a memory for each            298 1072 1665 1603
+use system::read_some;
+use system::argument_byte;
+
+const SIDE: usize = 192usize;
+const POINTS: usize = 36864usize;
+const RATE: i64 = 64i64;
+
+struct Sky { seen: [i64; 36864], turn: [usize; 36864], now: [i64; 36864] }
+// 4 parts, 9 pieces of 64 x 64, 4 ages, 81 places.
+struct Each { same: [i64; 4], wrong: [i64; 4], n: [i64; 4] }
+struct Weights { w: [i64; 11664] }
+
+fn main() {
+    let own: bool = argument_byte(0usize, 0usize) != b'0';
+    let mut s = Sky { seen: [0i64; 36864], turn: [0usize; 36864], now: [0i64; 36864] };
+    let mut m = Weights { w: [0i64; 11664] };
+    // Deal the points to the four parts at random.
+    let mut e = Each { same: [0i64; 4], wrong: [0i64; 4], n: [0i64; 4] };
+    let mut dice: i64 = 7i64;
+    let mut i: usize = 0usize;
+    while i < POINTS {
+        dice = (dice * 1103515245i64 + 12345i64) % 2147483648i64;
+        let mut throw: i64 = dice / 65536i64 % 4i64;
+        while throw > 0i64 { s.turn[i] += 1usize; throw -= 1i64; }
+        i += 1usize;
+    }
+    let mut bytes = [0u8; 65536];
+    let mut at: usize = 0usize;
+    let mut moment: usize = 0usize;
+    let mut same: i64 = 0i64;
+    let mut wrong: i64 = 0i64;
+    let mut n: i64 = 0i64;
+    let mut len: usize = read_some(&mut bytes);
+    while len > 0usize {
+        let mut b: usize = 0usize;
+        while b < len {
+            s.now[at] = i64::from(bytes[b]);
+            at += 1usize;
+            b += 1usize;
+            if at == POINTS {
+                at = 0usize;
+                let part: usize = moment % 4usize;
+                i = 0usize;
+                while i < POINTS {
+                    if s.turn[i] == part {
+                        let x: usize = i % SIDE;
+                        let y: usize = i / SIDE;
+                        if moment >= 4usize && x >= 4usize && x < 188usize && y >= 4usize && y < 188usize {
+                            let mut from: usize = (y / 64usize * 3usize + x / 64usize) * 324usize;
+                            if own { from += part * 2916usize; }
+                            let corner: usize = i - 772usize;
+                            // Something to start from: the mean of the square.
+                            let mut base: i64 = 0i64;
+                            let mut k: usize = 0usize;
+                            while k < 81usize { base += s.seen[corner + k / 9usize * SIDE + k % 9usize]; k += 1usize; }
+                            base = base / 81i64;
+                            let mut sum: i64 = 0i64;
+                            let mut size: i64 = 256i64;
+                            k = 0usize;
+                            while k < 81usize {
+                                let q: usize = corner + k / 9usize * SIDE + k % 9usize;
+                                let d: i64 = s.seen[q] - base;
+                                // Its age, less one: how many turns ago its own part was at work.
+                                let age: usize = (part + 7usize - s.turn[q]) % 4usize;
+                                sum += d * m.w[from + age * 81usize + k];
+                                size += d * d;
+                                k += 1usize;
+                            }
+                            let told: i64 = base * 256i64 + sum / 4096i64;
+                            let miss: i64 = s.now[i] * 256i64 - told;
+                            let step: i64 = miss * 4096i64 / RATE;
+                            k = 0usize;
+                            while k < 81usize {
+                                let q: usize = corner + k / 9usize * SIDE + k % 9usize;
+                                let age: usize = (part + 7usize - s.turn[q]) % 4usize;
+                                m.w[from + age * 81usize + k] += step * (s.seen[q] - base) / size;
+                                k += 1usize;
+                            }
+                            let plain: i64 = s.now[i] - s.seen[i];
+                            same += plain * plain;
+                            wrong += miss * miss;
+                            n += 1i64;
+                            if moment > 400usize { e.same[part] += plain * plain; e.wrong[part] += miss * miss; e.n[part] += 1i64; }
+                        }
+                    }
+                    i += 1usize;
+                }
+                // Only now does the part put what it saw into the common sky.
+                i = 0usize;
+                while i < POINTS { if s.turn[i] == part { s.seen[i] = s.now[i]; } i += 1usize; }
+                moment += 1usize;
+                if moment % 100usize == 0usize {
+                    println!("same {} learned {}", 100i64 * same / n, 100i64 * wrong / n / 65536i64);
+                    same = 0i64; wrong = 0i64; n = 0i64;
+                }
+            }
+        }
+        len = read_some(&mut bytes);
+    }
+    let mut q: usize = 0usize;
+    while q < 4usize { println!("part {} same {} learned {}", q, 100i64 * e.same[q] / e.n[q], 100i64 * e.wrong[q] / e.n[q] / 65536i64); q += 1usize; }
+}
