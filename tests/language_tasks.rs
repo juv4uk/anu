@@ -453,3 +453,11 @@ fn the_piece_of_the_sky_is_named_by_the_angles_between_stars() {
         "face 0 pixel 1000 2000 points to 23701 15994 16005\nshake 0 strangers false: right 100, wrong 0, do not know 0\nshake 2 strangers false: right 100, wrong 0, do not know 0\nshake 8 strangers false: right 100, wrong 0, do not know 0\nshake 2 strangers true: right 0, wrong 0, do not know 100\n"
     );
 }
+
+#[test]
+fn a_fraction_is_added_to_and_subtracted_from_in_place() {
+    let source = "fn main() {\n    let mut x = 0.0;\n    let mut i: u32 = 0u32;\n    while i < 4u32 {\n        x += 0.5;\n        i += 1u32;\n    }\n    x -= 0.25;\n    let mut y = 0.1;\n    y += y;\n    let mut many = [0.0; 3];\n    many[1usize] += 0.3;\n    many[1usize] += x;\n    println!(\"{} {} {}\", x, y, many[1usize]);\n}\n";
+    let output = run_source("fraction-in-place", source, false);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "7/4 1/5 41/20\n");
+}

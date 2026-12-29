@@ -6526,9 +6526,11 @@ fn assignment(c: &mut C, k: usize) {
     if !(sign(c, b'=') || double(c, b'+', b'=') || double(c, b'-', b'=')) {
         refuse(c);
     }
+    // x += y and x -= y on a fraction mean x = x + y and x = x - y.
+    let fraction = kind == fraction_kind(c) && c.type_length == 0;
     if aggregate {
         let slot = find_local(c, c.start[k], c.span[k]);
-        if !plain || value_mode != 0 || value_kind != kind || value_length != c.type_length
+        if (!plain && !fraction) || value_mode != 0 || value_kind != kind || value_length != c.type_length
             || (slot < 256 && c.by_reference[slot] && !through_path) {
             refuse(c);
         }
@@ -6546,7 +6548,26 @@ fn assignment(c: &mut C, k: usize) {
         }
     }
     put2(c, b'\x58', b'\x59'); // pop rax: address; pop rcx: value
-    if aggregate {
+    if aggregate && !plain {
+        let mut operation = 1u8;
+        if op == b'-' {
+            operation = 2u8;
+        }
+        let function = fraction_function(c, operation);
+        if function == c.function_count {
+            refuse(c);
+            return;
+        }
+        put3(c, b'\x50', b'\x50', b'\x51'); // push rax: destination; push rax, rcx: the two terms
+        let token = c.functions[function];
+        emit_linked_call(c, token, 2);
+        put(c, b'\x5F'); // pop rdi: destination
+        put3(c, b'\x48', b'\x89', b'\xC6'); // mov rsi, rax: the sum, before anything else is pushed
+        put(c, b'\xB9'); // mov ecx, byte count
+        let size = element_size(c, kind);
+        put_number(c, size, 4);
+        put2(c, b'\xF3', b'\xA4'); // rep movsb
+    } else if aggregate {
         put3(c, b'\x48', b'\x89', b'\xCE'); // mov rsi, rcx: source
         put3(c, b'\x48', b'\x89', b'\xC7'); // mov rdi, rax: destination
         put(c, b'\xB9'); // mov ecx, byte count
