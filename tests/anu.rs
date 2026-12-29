@@ -503,6 +503,20 @@ fn check_accepts_a_supported_integer_program() {
 }
 
 #[test]
+fn explicit_integer_array_context_types_unsuffixed_elements() {
+    let output = anu(&["run", "tests/rattle/typed_array_context.anu"]);
+    assert!(
+        output.status.success(),
+        "status: {:?}\nstdout: {}\nstderr: {}",
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "17 3\n");
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
 fn check_accepts_source_from_stdin() {
     let output = anu_with_stdin(
         &["check", "-"],

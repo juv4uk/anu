@@ -1,8 +1,28 @@
-const SEED: u32 = 2026;
-const CASE_KINDS: u32 = 12;
+const DEFAULT_SEED: u32 = 2026;
+const DEFAULT_CASE_KINDS: u32 = 12;
+const MAX_SEED: u32 = 1000000;
+const MAX_CASE_KINDS: u32 = 12;
 
 fn next_random(state: u32) -> u32 {
     return (state * 251 + 13849) % 65521;
+}
+
+fn parse_decimal_argument(index: usize, maximum: u32) -> u32 {
+    let mut value: u32 = 0;
+    let mut length: usize = 0;
+    let mut byte = system::argument_byte(index, length);
+    while byte != 0u8 {
+        assert!(length < 7usize);
+        assert!(byte >= b'0' && byte <= b'9');
+        let digit = u32::from(byte - b'0');
+        assert!(digit <= maximum);
+        assert!(value <= (maximum - digit) / 10u32);
+        value = value * 10u32 + digit;
+        length += 1;
+        byte = system::argument_byte(index, length);
+    }
+    assert!(length > 0usize);
+    return value;
 }
 
 fn expected_line(kind: u32) -> u32 {
@@ -169,13 +189,24 @@ fn emit_case(case_id: u32, kind: u32, first: u32, second: u32, mutated: bool) {
 }
 
 fn main() {
-    println!("ANU-GRAMMAR-MUTATION-V1");
-    println!("{}", SEED);
-    println!("{}", CASE_KINDS * 2);
+    let mut seed = DEFAULT_SEED;
+    let mut case_kinds = DEFAULT_CASE_KINDS;
+    let argument_count = system::argument_count();
+    if argument_count == 2usize {
+        seed = parse_decimal_argument(0usize, MAX_SEED);
+        case_kinds = parse_decimal_argument(1usize, MAX_CASE_KINDS);
+        assert!(case_kinds > 0u32);
+    } else {
+        assert!(argument_count == 0usize);
+    }
 
-    let mut state: u32 = SEED;
+    println!("ANU-GRAMMAR-MUTATION-V1");
+    println!("{}", seed);
+    println!("{}", case_kinds * 2);
+
+    let mut state: u32 = seed;
     let mut kind: u32 = 0;
-    while kind < CASE_KINDS {
+    while kind < case_kinds {
         state = next_random(state);
         let first: u32 = state % 19 + 1;
         state = next_random(state);

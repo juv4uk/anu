@@ -37,9 +37,14 @@ const PROGRAMS: &[(&str, &str)] = &[
         "avx2_fill",
         include_str!(concat!("self-hosting/avx2-fill", ".", "anu")),
     ),
+    (
+        "typed_array_context",
+        include_str!("rattle/typed_array_context.anu"),
+    ),
 ];
 
 const EVALUATOR_GENERATOR: &str = include_str!("generators/evaluator_fuzz.anu");
+const GRAMMAR_MUTATION_GENERATOR: &str = include_str!("generators/grammar_mutation.anu");
 
 struct EvaluatorFuzzCase {
     id: u32,
@@ -48,6 +53,13 @@ struct EvaluatorFuzzCase {
     output_count: u32,
     error: u32,
     expected_stdout: Vec<u8>,
+    source: String,
+}
+
+struct GrammarMutationCase {
+    id: u32,
+    should_accept: bool,
+    expected_line: u32,
     source: String,
 }
 
@@ -95,6 +107,40 @@ fn render(output: &[u8]) -> String {
     String::from_utf8_lossy(output).into_owned()
 }
 
+fn source_with_default_fraction(source: &str) -> Vec<u8> {
+    let fraction = include_str!("../lib/fraction.anu");
+    let mut expanded = Vec::with_capacity(source.len() + fraction.len() + 40);
+    expanded.extend_from_slice(source.as_bytes());
+    expanded.extend_from_slice(b"\nmod __anu_default_fraction {\n");
+    expanded.extend_from_slice(fraction.as_bytes());
+    expanded.extend_from_slice(b"\n}\nuse __anu_default_fraction::Fraction;\n");
+    expanded
+}
+
+fn diagnostic_location(diagnostic: &str, source: &str, description: &str) -> (usize, usize) {
+    let first_line = diagnostic.lines().next().unwrap_or_default();
+    let location = first_line
+        .strip_prefix("not yet supported, line ")
+        .or_else(|| first_line.strip_prefix("type mismatch, line "))
+        .unwrap_or_else(|| panic!("{description} has no source diagnostic: {diagnostic}"));
+    let (line, column) = location
+        .split_once(", byte column ")
+        .unwrap_or_else(|| panic!("{description} has no byte column: {diagnostic}"));
+    let line = line
+        .parse::<usize>()
+        .unwrap_or_else(|_| panic!("{description} has invalid source line: {diagnostic}"));
+    let column = column
+        .parse::<usize>()
+        .unwrap_or_else(|_| panic!("{description} has invalid byte column: {diagnostic}"));
+    let source_line = source
+        .lines()
+        .nth(line.saturating_sub(1))
+        .unwrap_or_else(|| panic!("{description} points past the source: {diagnostic}"));
+    assert!(line > 0);
+    assert!(column > 0 && column <= source_line.len() + 1);
+    (line, column)
+}
+
 fn compile_from_stdin(compiler: &Path, args: &[&str], source: &[u8], description: &str) -> Output {
     let mut child = Command::new(compiler)
         .args(args)
@@ -112,6 +158,30 @@ fn compile_from_stdin(compiler: &Path, args: &[&str], source: &[u8], description
     child
         .wait_with_output()
         .unwrap_or_else(|error| panic!("cannot collect {description} output: {error}"))
+}
+
+fn run_with_stdin(executable: &Path, input: &[u8], description: &str) -> Output {
+    let mut child = Command::new(executable)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap_or_else(|error| panic!("cannot start {description}: {error}"));
+    let write_result = child
+        .stdin
+        .take()
+        .expect("child stdin is piped")
+        .write_all(input);
+    let output = child
+        .wait_with_output()
+        .unwrap_or_else(|error| panic!("cannot collect {description} output: {error}"));
+    assert!(
+        write_result.is_ok(),
+        "cannot send input to {description}: {write_result:?}; status: {}; stderr: {}",
+        output.status,
+        render(&output.stderr)
+    );
+    output
 }
 
 fn evaluator_report_number(lines: &mut std::str::Lines<'_>, description: &str) -> u32 {
@@ -187,6 +257,86 @@ fn parse_evaluator_report(output: &[u8]) -> Vec<EvaluatorFuzzCase> {
     assert!(
         lines.next().is_none(),
         "unexpected data after evaluator report"
+    );
+    cases
+}
+
+fn parse_grammar_mutation_report(
+    output: &[u8],
+    expected_seed: u32,
+    expected_kind_count: u32,
+) -> Vec<GrammarMutationCase> {
+    let report = String::from_utf8(output.to_vec()).expect("Anu grammar report is UTF-8");
+    let mut lines = report.lines();
+    assert_eq!(lines.next(), Some("ANU-GRAMMAR-MUTATION-V1"));
+    let seed = lines
+        .next()
+        .expect("Anu grammar report omitted its seed")
+        .parse::<u32>()
+        .expect("Anu grammar seed is an integer");
+    assert_eq!(seed, expected_seed);
+    let case_count = lines
+        .next()
+        .expect("Anu grammar report omitted its case count")
+        .parse::<u32>()
+        .expect("Anu grammar case count is an integer");
+    assert_eq!(case_count, expected_kind_count * 2);
+
+    let expected_lines = [3, 3, 4, 2, 1, 2, 2, 3, 4, 5, 2, 1];
+    let mut cases = Vec::with_capacity(case_count as usize);
+    for expected_id in 0..case_count {
+        assert_eq!(lines.next(), Some("--CASE--"));
+        let id = lines
+            .next()
+            .expect("Anu grammar report omitted a case id")
+            .parse::<u32>()
+            .expect("Anu grammar case id is an integer");
+        assert_eq!(id, expected_id, "grammar cases are out of order");
+        let should_accept = match lines.next() {
+            Some("accept") => true,
+            Some("reject") => false,
+            disposition => panic!("unexpected grammar case disposition: {disposition:?}"),
+        };
+        assert_eq!(should_accept, id % 2 == 0);
+        let expected_line = lines
+            .next()
+            .expect("Anu grammar report omitted the expected line")
+            .parse::<u32>()
+            .expect("Anu grammar expected line is an integer");
+        let kind = (id / 2) as usize;
+        assert_eq!(
+            expected_line,
+            if should_accept {
+                0
+            } else {
+                expected_lines[kind]
+            }
+        );
+        assert_eq!(lines.next(), Some("--SOURCE--"));
+
+        let mut source_lines = Vec::new();
+        let mut found_end = false;
+        for line in lines.by_ref() {
+            if line == "--END-CASE--" {
+                found_end = true;
+                break;
+            }
+            source_lines.push(line);
+        }
+        assert!(found_end, "Anu grammar report omitted its end-case marker");
+        let source = format!("{}\n", source_lines.join("\n"));
+        assert!(source.contains("fn main() {\n"));
+        assert!(source.ends_with("}\n"));
+        cases.push(GrammarMutationCase {
+            id,
+            should_accept,
+            expected_line,
+            source,
+        });
+    }
+    assert!(
+        lines.next().is_none(),
+        "unexpected data after grammar cases"
     );
     cases
 }
@@ -408,6 +558,279 @@ fn evaluator_fuzzer_matches_compilers(root: &Path, runner: &Path, generation: &P
     );
 }
 
+fn grammar_mutation_generator(executable: &Path, seed: &str, count: &str) -> Output {
+    Command::new(executable)
+        .args([seed, count])
+        .output()
+        .expect("run Anu grammar mutation generator")
+}
+
+fn grammar_mutation_matches_checkers_and_compilers(root: &Path, runner: &Path, generation: &Path) {
+    let generator_source = root.join("grammar-mutation-generator.anu");
+    let anu_generator = root.join("grammar-mutation-anu.exe");
+    let generation_generator = root.join("grammar-mutation-generation-seven.exe");
+    fs::write(&generator_source, GRAMMAR_MUTATION_GENERATOR)
+        .expect("write Anu grammar mutation generator");
+    run(
+        Command::new(env!("CARGO_BIN_EXE_anu"))
+            .arg("build")
+            .arg(&generator_source)
+            .arg(&anu_generator),
+        "build Anu grammar mutation generator",
+    );
+    build_self_hosted_program(
+        generation,
+        GRAMMAR_MUTATION_GENERATOR,
+        &generation_generator,
+        "build self-hosted grammar mutation generator",
+    );
+
+    for executable in [&anu_generator, &generation_generator] {
+        let default = run(
+            &mut Command::new(executable),
+            "run default Anu grammar mutation generator",
+        );
+        let repeated = run(
+            &mut Command::new(executable),
+            "repeat default Anu grammar mutation generator",
+        );
+        assert_eq!(default.stdout, repeated.stdout);
+        assert!(default.stderr.is_empty());
+    }
+
+    let default_anu = run(
+        &mut Command::new(&anu_generator),
+        "run default Anu CLI grammar mutation generator",
+    );
+    let default_generation = run(
+        &mut Command::new(&generation_generator),
+        "run default self-hosted grammar mutation generator",
+    );
+    assert_eq!(default_anu.stdout, default_generation.stdout);
+    assert_eq!(
+        parse_grammar_mutation_report(&default_anu.stdout, 2026, 12).len(),
+        24
+    );
+
+    let subset_anu = grammar_mutation_generator(&anu_generator, "0", "4");
+    let subset_generation = grammar_mutation_generator(&generation_generator, "0", "4");
+    assert!(subset_anu.status.success());
+    assert!(subset_generation.status.success());
+    assert_eq!(subset_anu.stdout, subset_generation.stdout);
+    assert_eq!(
+        parse_grammar_mutation_report(&subset_anu.stdout, 0, 4).len(),
+        8
+    );
+
+    let full_anu = grammar_mutation_generator(&anu_generator, "1000000", "12");
+    let full_generation = grammar_mutation_generator(&generation_generator, "1000000", "12");
+    assert!(full_anu.status.success());
+    assert!(full_generation.status.success());
+    assert_eq!(full_anu.stdout, full_generation.stdout);
+    assert_ne!(default_anu.stdout, full_anu.stdout);
+    let cases = parse_grammar_mutation_report(&full_anu.stdout, 1_000_000, 12);
+    assert_eq!(cases.len(), 24);
+
+    for executable in [&anu_generator, &generation_generator] {
+        for arguments in [
+            &["2026"][..],
+            &["1000001", "12"][..],
+            &["2026", "0"][..],
+            &["2026", "13"][..],
+            &["invalid", "1"][..],
+            &["2026", "1", "extra"][..],
+        ] {
+            let output = Command::new(executable)
+                .args(arguments)
+                .output()
+                .expect("run grammar mutation generator with invalid arguments");
+            assert!(
+                !output.status.success(),
+                "grammar mutation generator accepted invalid arguments {arguments:?}"
+            );
+        }
+    }
+
+    let checker = root.join("grammar-reference-checker.exe");
+    build_self_hosted_program(
+        generation,
+        include_str!("core/09-checker.anu"),
+        &checker,
+        "build Anu core reference checker",
+    );
+
+    for case in &cases {
+        let name = format!("grammar-mutation-{}", case.id);
+        let anu_source = root.join(format!("{name}.anu"));
+        let rust_source = root.join(format!("{name}.rs"));
+        let rattle_source = root.join(format!("{name}.rt"));
+        let rust_executable = root.join(format!("{name}-rustc.exe"));
+        let rattle_executable = root.join(format!("{name}-rattle.exe"));
+        let work = root.join(format!("{name}-work"));
+        fs::create_dir(&work).expect("create grammar mutation Rattle work directory");
+        fs::write(&anu_source, &case.source).expect("write grammar mutation Anu source");
+        fs::write(&rust_source, &case.source).expect("write grammar mutation Rust source");
+        fs::write(
+            &rattle_source,
+            format!("#![dialect(Rust)]\n{}", case.source),
+        )
+        .expect("write grammar mutation Rattle source");
+
+        let checker_output = run_with_stdin(
+            &checker,
+            case.source.as_bytes(),
+            &format!("Anu core checker for grammar case {}", case.id),
+        );
+        let checker_accepts = checker_output.status.success()
+            && checker_output.stdout == b"accepted\n"
+            && checker_output.stderr.is_empty();
+        assert_eq!(
+            checker_accepts,
+            case.should_accept,
+            "Anu core checker misclassified grammar case {}\nstdout: {}\nstderr: {}\nsource:\n{}",
+            case.id,
+            render(&checker_output.stdout),
+            render(&checker_output.stderr),
+            case.source
+        );
+
+        if !case.should_accept {
+            let expected = format!("line {}", case.expected_line);
+            assert!(
+                render(&checker_output.stdout).contains(&expected),
+                "Anu core checker omitted {expected} for grammar case {}: {}",
+                case.id,
+                render(&checker_output.stdout)
+            );
+        }
+
+        let cli_check = Command::new(env!("CARGO_BIN_EXE_anu"))
+            .arg("check")
+            .arg(&anu_source)
+            .output()
+            .expect("check generated Anu grammar case");
+        assert_eq!(
+            cli_check.status.success(),
+            case.should_accept,
+            "Anu CLI misclassified grammar case {}\nstdout: {}\nstderr: {}\nsource:\n{}",
+            case.id,
+            render(&cli_check.stdout),
+            render(&cli_check.stderr),
+            case.source
+        );
+
+        let generation_check = compile_from_stdin(
+            generation,
+            &[],
+            &source_with_default_fraction(&case.source),
+            "check grammar case",
+        );
+        let generation_accepts = generation_check.status.success()
+            && generation_check.stdout.starts_with(b"MZ")
+            && generation_check.stderr.is_empty();
+        assert_eq!(
+            generation_accepts,
+            case.should_accept,
+            "self-hosted generation seven misclassified grammar case {}\nstdout: {}\nstderr: {}\nsource:\n{}",
+            case.id,
+            render(&generation_check.stdout),
+            render(&generation_check.stderr),
+            case.source
+        );
+
+        if !case.should_accept {
+            let cli_diagnostic =
+                format!("{}{}", render(&cli_check.stdout), render(&cli_check.stderr));
+            let generation_diagnostic = format!(
+                "{}{}",
+                render(&generation_check.stdout),
+                render(&generation_check.stderr)
+            );
+            let cli_location = diagnostic_location(
+                &cli_diagnostic,
+                &case.source,
+                &format!("Anu CLI grammar case {}", case.id),
+            );
+            let generation_location = diagnostic_location(
+                &generation_diagnostic,
+                &case.source,
+                &format!("generation seven grammar case {}", case.id),
+            );
+            assert_eq!(
+                cli_location, generation_location,
+                "Anu CLI and generation seven diagnostics differ for grammar case {}",
+                case.id
+            );
+            if cli_location.0 != usize::try_from(case.expected_line).expect("line fits usize") {
+                println!(
+                    "WINDOWS-GRAMMAR-DIAGNOSTIC-DIVERGENCE case={} reference_line={} compiler_line={} byte_column={} source={:?}",
+                    case.id, case.expected_line, cli_location.0, cli_location.1, case.source
+                );
+            }
+        }
+
+        let rustc = Command::new("rustc")
+            .args(["--edition=2021", "--crate-name"])
+            .arg(format!("grammar_mutation_{}", case.id))
+            .arg(&rust_source)
+            .arg("-o")
+            .arg(&rust_executable)
+            .output()
+            .expect("compile Rust grammar mutation case");
+        assert_eq!(
+            rustc.status.success(),
+            case.should_accept,
+            "rustc misclassified grammar case {}\nstdout: {}\nstderr: {}\nsource:\n{}",
+            case.id,
+            render(&rustc.stdout),
+            render(&rustc.stderr),
+            case.source
+        );
+
+        let rattle = Command::new("powershell.exe")
+            .args([
+                "-NoLogo",
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+            ])
+            .arg(runner)
+            .args(["--portable", "--unproved", "--build-only", "--work"])
+            .arg(&work)
+            .args(["--output"])
+            .arg(&rattle_executable)
+            .arg(&rattle_source)
+            .output()
+            .expect("compile Rattle grammar mutation case");
+        assert_eq!(
+            rattle.status.success(),
+            case.should_accept,
+            "Rattle misclassified grammar case {}\nstdout: {}\nstderr: {}\nsource:\n{}",
+            case.id,
+            render(&rattle.stdout),
+            render(&rattle.stderr),
+            case.source
+        );
+        println!(
+            "WINDOWS-GRAMMAR-MUTATION PASS case={} expected={} compilers=anu-cli,anu-generation-7,anu-core-checker,rustc,rattle proof=not-run (--unproved)",
+            case.id,
+            if case.should_accept {
+                "accept"
+            } else {
+                "reject"
+            }
+        );
+    }
+
+    println!(
+        "WINDOWS-GRAMMAR-MUTATION SUMMARY seed=1000000 cases={} accepted={} rejected={} compilers=anu-cli,anu-generation-7,anu-core-checker,rustc,rattle",
+        cases.len(),
+        cases.iter().filter(|case| case.should_accept).count(),
+        cases.iter().filter(|case| !case.should_accept).count()
+    );
+}
+
 fn build_self_hosted_generation_seven(directory: &Path) -> PathBuf {
     let mut source = fs::read_to_string(project_root().join("language").join("compiler.anu"))
         .expect("read self-hosted compiler source");
@@ -618,6 +1041,7 @@ fn shared_fixtures_match_rattle_windows() {
         compare_program(name, source, &root, &runner, &generation_seven);
     }
     evaluator_fuzzer_matches_compilers(&root, &runner, &generation_seven);
+    grammar_mutation_matches_checkers_and_compilers(&root, &runner, &generation_seven);
     println!(
         "WINDOWS-COMPARISON SUMMARY fixtures={} compilers=anu-cli,anu-generation-7,rustc,rattle mode=portable-unproved",
         PROGRAMS.len()

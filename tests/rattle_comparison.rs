@@ -40,6 +40,10 @@ const PROGRAMS: &[(&str, &str)] = &[
         "avx2_fill",
         include_str!(concat!("self-hosting/avx2-fill", ".", "anu")),
     ),
+    (
+        "typed_array_context",
+        include_str!("rattle/typed_array_context.anu"),
+    ),
 ];
 
 #[cfg(target_os = "linux")]

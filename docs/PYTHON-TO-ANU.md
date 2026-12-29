@@ -16,7 +16,7 @@ capability has been ported. The migration work is tracked by [issue #779](https:
 | `tools/core_check.py` | Reference parser and checker for the old core | Partly replaced by an Anu-written core checker and the explicit acceptance/rejection matrix in `tests/anu.rs`. The checker is compared with the compiler on a bounded grammar-mutation corpus. |
 | `tools/compiler_fuzz.py` | Generate programs and compare Anu output and behavior with `rustc` | Partly replaced by `tests/generators/arithmetic.anu`: it emits a reproducible 64-operation `u32` program and oracle, checked against the seed, generations 1–4, `rustc`, and Rattle. This is much narrower than the former generator. |
 | `tools/fuzz.py` | Generate core programs and compare them with an independent Python evaluator, including expected runtime stops | Ported as `tests/generators/evaluator_fuzz.anu`. Its independent Anu evaluator accepts a seed from 0 to 1,000,000 and a case count from 1 to 16; each case has 48 operations and includes expected stdout, generated source, and expected normal or error termination. Windows CI checks matching reports from the Anu CLI and generation 7, then compares five generated programs with the Anu CLI, generation 7, `rustc`, and Rattle-Wins-11. The Linux harness retains the deterministic default corpus. This remains bounded fuzzing, not an unrestricted runner. |
-| `tools/verify.py` | Generate grammar-valid and token-mutated inputs; compare the self-hosted checker with the reference checker | Partly ported as `tests/generators/grammar_mutation.anu`: it deterministically emits twelve valid template programs and twelve one-token mutations. The harness compares acceptance, rejection, and diagnostic lines across the seed and generations 1–4, and checks all cases with the separate Anu core checker; `rustc` and Rattle confirm classifications only for their shared Rust-like subset. Unrestricted grammar generation is still missing. |
+| `tools/verify.py` | Generate grammar-valid and token-mutated inputs; compare the self-hosted checker with the reference checker | Partly ported as `tests/generators/grammar_mutation.anu`: it emits twelve valid templates and twelve one-token mutations, with configurable seed and template count. Windows CI checks reproducibility, argument bounds, acceptance/rejection, and Anu diagnostic lines across the CLI, generation 7, and the Anu core checker; it also checks compiler classification with `rustc` and Rattle-Wins-11 for this shared Rust-like corpus. Unrestricted grammar generation and an independent Anu reference parser are still missing. |
 | `tools/prove.py`, `tools/counterexample.py` | Prepare Rattle proof inputs and summarize counterexamples | Replaced in the maintained proof workflow by `scripts/run-rattle-proofs.sh`, checked-in Rattle cases, and the Anu-owned proof summary/reporting rules. |
 | `tools/tokens.py` | Measure source-token cost | One-off research measurement; no maintained test or CI contract currently depends on it. Excluded unless an active token-budget requirement is adopted. |
 | `tools/empty_program_size.py` | Measure the size of a minimal executable | Partly covered by `benches/compiler_comparison.rs`, which records executable sizes for maintained workloads. The old standalone measurement is not a compiler correctness check and is not currently required in CI. |
@@ -36,10 +36,10 @@ capability has been ported. The migration work is tracked by [issue #779](https:
 
 The Anu evaluator fuzzer accepts a seed from 0 to 1,000,000 and a case count from 1 to 16;
 each case has 48 operations. It is a reproducible bounded corpus, not unrestricted fuzzing.
-The grammar-mutation port currently uses twelve fixed
-templates and twelve single-token mutations; `rustc` and Rattle confirm classifications only
-for their shared Rust-like subset. An independent Anu reference parser and arbitrary
-grammar-valid generation are still missing. Expand both corpora with
+The grammar-mutation generator uses twelve templates and twelve single-token mutations per
+run, with an explicit seed and template count. Its syntax surface remains fixed, so the
+generator is configurable but does not yet produce arbitrary grammar-valid programs. An
+independent Anu reference parser is still missing. Expand both corpora with
 explicit seeds, expected behavior, and minimized reproducers, and coordinate compiler feature
 coverage with [issue #755](https://github.com/juv4uk/anu/issues/755) to avoid duplicating its
 planned probes.

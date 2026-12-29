@@ -55,9 +55,9 @@ cargo clippy --locked --test anu --test rattle_comparison --test rattle_windows_
 cargo test --locked -- --nocapture
 ```
 
-The Windows suite requires the pinned Rattle-Wins-11 runner. Set `RATTLE_WINDOWS_RUNNER` to its `bin\rattle-run.ps1` path before running `cargo test`; for example, use the path where the kit is installed. CI downloads release `v0.1.0-win` and verifies its SHA-256 before testing. The comparison builds self-hosted PE generations 1–7, checks byte identity, and runs all 17 shared fixtures through the Anu CLI, generation 7, `rustc`, and Rattle-Wins-11. It compares process status, stdout, and stderr. Rattle runs with `--unproved`: Windows runtime comparison does not prove the programs.
+The Windows suite requires the pinned Rattle-Wins-11 runner. Set `RATTLE_WINDOWS_RUNNER` to its `bin\rattle-run.ps1` path before running `cargo test`; for example, use the path where the kit is installed. CI downloads release `v0.1.0-win` and verifies its SHA-256 before testing. The comparison builds self-hosted PE generations 1–7, checks byte identity, and runs all 18 shared fixtures through the Anu CLI, generation 7, `rustc`, and Rattle-Wins-11. It also checks 24 generated grammar templates and mutations against the Anu CLI, generation 7, the Anu core checker, `rustc`, and Rattle-Wins-11. It compares process status, stdout, stderr, acceptance, and Anu diagnostic lines. Rattle runs with `--unproved`: these compiler/runtime comparisons do not prove the programs.
 
-Windows tests also cover the native PE header and execution, exact rational arithmetic, Windows console I/O, and command-line argument access. Generation seven compiles and runs control-flow, array, AVX2-fill, AVX2-copy, and rational smoke programs in its dedicated self-hosting test; the Rattle comparison then compiles and runs the shared fixtures through generation seven.
+Windows tests also cover the native PE header and execution, exact rational arithmetic, Windows console I/O, and command-line argument access. Generation seven compiles and runs control-flow, array, AVX2-fill, AVX2-copy, and rational smoke programs in its dedicated self-hosting test; the Rattle comparison then compiles and runs the 18 shared fixtures through generation seven.
 
 ## Linux platform maintenance
 

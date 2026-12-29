@@ -5138,7 +5138,12 @@ fn define_list(c: &mut C, k: usize, first: u32, want: u32) {
     while sign(c, b',') {
         advance(c);
         if !sign(c, b']') {
+            let previous_expected = c.expected_kind;
+            if kind != ANY {
+                c.expected_kind = kind;
+            }
             let mut found = expression(c);
+            c.expected_kind = previous_expected;
             // Struct in a list: its address is on the stack, and its kind is in address_kind.
             if found == ADDRESS && c.address_mode == 0 && c.address_length == 0 && is_struct_kind(c, c.address_kind) {
                 found = c.address_kind;

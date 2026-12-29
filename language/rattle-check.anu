@@ -52,6 +52,12 @@ fn comparison_expected_length(program: usize) -> usize {
     if program == 16 {
         return 30;
     }
+    if program == 17 {
+        return 5;
+    }
+    if program == 18 {
+        return 5;
+    }
     return 0;
 }
 
@@ -370,6 +376,40 @@ fn comparison_expected_byte(program: usize, index: usize) -> u8 {
         }
         if index % 6 == 4 {
             return b'5';
+        }
+    }
+    if program == 17 {
+        if index == 0 {
+            return b'1';
+        }
+        if index == 1 {
+            return b'7';
+        }
+        if index == 2 {
+            return b' ';
+        }
+        if index == 3 {
+            return b'3';
+        }
+        if index == 4 {
+            return b'\n';
+        }
+    }
+    if program == 18 {
+        if index == 0 {
+            return b'1';
+        }
+        if index == 1 {
+            return b'7';
+        }
+        if index == 2 {
+            return b' ';
+        }
+        if index == 3 {
+            return b'3';
+        }
+        if index == 4 {
+            return b'\n';
         }
     }
     return 0;

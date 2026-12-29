@@ -115,14 +115,16 @@ the maintained build and test path uses Rust.
 
 ## Compiler confidence
 
-Windows CI compares 17 shared runtime programs between the Anu CLI, self-hosted
-generation 7, `rustc`, and Rattle-Wins-11. The comparison builds generations 1–7
-and requires byte identity before using generation 7. Rattle-Wins-11 uses
+Windows CI compares 18 shared runtime programs between the Anu CLI, self-hosted
+generation 7, `rustc`, and Rattle-Wins-11. It also checks 24 generated grammar
+templates and one-token mutations with the Anu CLI, generation 7, the Anu core
+checker, `rustc`, and Rattle-Wins-11. The comparison builds generations 1–7 and
+requires byte identity before using generation 7. Rattle-Wins-11 uses
 `--unproved`; these comparisons do not discharge proof obligations. The formal
 Rattle proof corpus is retained separately and is not part of required Windows
-CI. These checks cover selected behavior; they do not prove the Anu compiler.
-Python-based differential fuzzing and earlier test-runner measurements remain
-historical because their scripts were removed.
+CI. These bounded checks cover selected behavior; they do not prove the Anu compiler.
+The former Python fuzzers have partial, bounded Anu replacements; unrestricted
+fuzzing and the historical test-runner measurements are not maintained.
 
 ## Compiler
 

@@ -132,7 +132,13 @@ rejection, and diagnostic lines across the seed and generations 1–7; it also r
 `tests/core/09-checker.anu` on all 24 cases and compares its classification and rejection line.
 `rustc` and Rattle confirm acceptance or rejection for the shared Rust-like subset. This is a
 bounded template corpus and core-grammar checker, not unrestricted generation or a full-language
-oracle.
+oracle. Windows comparison also builds the grammar generator with the CLI and generation 7,
+verifies matching output for explicit seeds and template counts, rejects invalid arguments, and
+checks all 24 cases with the CLI, generation 7, the Anu core checker, `rustc`, and Rattle-Wins-11.
+The Rattle port uses `--unproved`; these compiler classifications are not formal proofs.
+For rejected inputs, the harness checks that compiler diagnostic coordinates are within the
+source and prints any line mismatch against the core checker. One current case reports line 1,
+column 1 in the CLI but line 2, column 25 in generation 7; the core checker reports line 2.
 See the [Python tooling migration inventory](PYTHON-TO-ANU.md) for the status of other
 former tools.
 
