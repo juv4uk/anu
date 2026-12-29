@@ -523,7 +523,11 @@ fn modules(c: &mut C) {
         if r + 2 < c.count && mark(c, r + 1, b':') && mark(c, r + 2, b':') {
             q = module_named(c, r);
         }
-        if is_text(c, r, b"mod     ", 3) {
+        if is_text(c, r, b"mod     ", 3) && inside == 0 && depth > 0 {
+            // A "}" is missing before this module: point at the last token in front of it.
+            c.at = r - 1;
+            refuse(c);
+        } else if is_text(c, r, b"mod     ", 3) {
             // Nested mod declarations and mod declarations from compiler.anu are not supported.
             if inside != 0 || r + 2 >= c.count || !mark(c, r + 2, b'{') {
                 c.at = r;
@@ -646,6 +650,7 @@ fn check_imports(c: &mut C) {
             j += 1;
         }
         if !found {
+            c.at = 0;
             refuse(c);
         }
         i += 1;
@@ -6155,7 +6160,6 @@ fn program(c: &mut C) {
     bool_routine(c);
     read_routine(c);
     declarations(c);
-    check_imports(c);
     signatures(c);
     let mut main_at = 0usize;
     while c.at < c.count {
@@ -6168,6 +6172,8 @@ fn program(c: &mut C) {
             skip(c);
         }
     }
+    // After the bodies: a broken body hides later declarations, and must be reported itself.
+    check_imports(c);
     link(c);
     if c.target_pe && c.cuda_used {
         let helper = emit_cuda_helper(c);

@@ -2707,3 +2707,36 @@ fn stopped_programs_print_the_exact_panic_message() {
     }
     fs::remove_dir_all(directory).expect("remove panic fixtures");
 }
+
+#[test]
+fn an_unclosed_bracket_is_reported_where_it_breaks() {
+    let directory = test_directory("unclosed-bracket-position");
+    let cases = [
+        (
+            "let values: [u32; 2 = [17, 3];",
+            "not yet supported, line 2, byte column 25",
+        ),
+        (
+            "let values = [17u32, 3u32;",
+            "not yet supported, line 2, byte column 30",
+        ),
+        (
+            "let a = 1u32; {",
+            "not yet supported, line 3, byte column 1", // the last brace before the end
+        ),
+    ];
+    for (number, (line, expected)) in cases.iter().enumerate() {
+        let source = directory.join(format!("case-{number}.anu"));
+        fs::write(&source, format!("fn main() {{\n    {line}\n}}\n"))
+            .expect("write broken fixture");
+        let output = anu(&["check", source.to_str().expect("UTF-8 path")]);
+        assert!(!output.status.success(), "{line}: {output:?}");
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(text.contains(expected), "{line}: {text}");
+    }
+    fs::remove_dir_all(directory).expect("remove broken fixtures");
+}
