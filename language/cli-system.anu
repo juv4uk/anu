@@ -29,6 +29,15 @@ pub mod cli_system {
         punctuation: u8,
     }
 
+    /// Lines of the joined source that hold one file module.
+    struct ModuleSpan {
+        first: usize,
+        added: usize,
+        line: usize,
+        column: usize,
+        path: String,
+    }
+
     struct ModuleDeclaration {
         name: String,
         start: usize,
@@ -395,8 +404,8 @@ pub mod cli_system {
             super::cli_write_source_size_error(write_stderr_byte);
             return None;
         }
-        let source = match expand_file_modules(&source, &source_directory, &source_label) {
-            Ok(source) => source,
+        let (source, spans) = match expand_file_modules(&source, &source_directory, &source_label) {
+            Ok(expanded) => expanded,
             Err(error) => {
                 eprintln!("{error}");
                 return None;
@@ -449,9 +458,17 @@ pub mod cli_system {
                 return None;
             }
         }
+        let status = result.status.code().unwrap_or(-1);
+        let executable_bytes =
+            result.stdout.starts_with(b"MZ") || result.stdout.starts_with(b"\x7fELF");
+        let bytes = if executable_bytes || spans.is_empty() {
+            result.stdout
+        } else {
+            restore_positions(&result.stdout, &spans)
+        };
         Some(CompiledOutput {
-            bytes: result.stdout,
-            status: result.status.code().unwrap_or(-1),
+            bytes,
+            status,
         })
     }
 
@@ -581,7 +598,7 @@ pub mod cli_system {
         source: &[u8],
         source_directory: &Path,
         source_label: &str,
-    ) -> Result<Vec<u8>, String> {
+    ) -> Result<(Vec<u8>, Vec<ModuleSpan>), String> {
         let declarations = module_declarations(source);
         let mut names = HashSet::new();
         for declaration in &declarations {
@@ -599,8 +616,9 @@ pub mod cli_system {
             }
         }
         if declarations.iter().all(|declaration| !declaration.external) {
-            return Ok(source.to_vec());
+            return Ok((source.to_vec(), Vec::new()));
         }
+        let mut spans = Vec::new();
 
         let mut expanded = Vec::with_capacity(source.len());
         let mut copied_until = 0usize;
@@ -611,12 +629,24 @@ pub mod cli_system {
                 .join(format!("{}.anu", declaration.name));
             let module_path = if local.is_file() {
                 local
+            } else if declaration.name == "fraction" {
+                // The CLI already adds this library; a second copy clashes with it.
+                return Err(format!(
+                    "{}\n{source_label}:{}: 'fraction' is the built-in fraction library and cannot be a file module yet",
+                    refusal_at(source, declaration),
+                    declaration.line
+                ));
             } else if library.is_file() {
                 library
+            } else if is_width_module(&declaration.name) {
+                // bits_uN and packed_uNxK are not files: the compiler answers for them.
+                continue;
             } else {
                 return Err(format!(
-                    "{source_label}:{}: module '{}' not found (searched the program directory, then lib/)",
-                    declaration.line, declaration.name
+                    "{}\n{source_label}:{}: module '{}' not found (searched the program directory, then lib/)",
+                    refusal_at(source, declaration),
+                    declaration.line,
+                    declaration.name
                 ));
             };
             let module_source = read_limited_source(
@@ -645,6 +675,22 @@ pub mod cli_system {
                     module_path.display(), nested.line, nested.name
                 ));
             }
+            let line_start = source[..declaration.start]
+                .iter()
+                .rposition(|byte| *byte == b'\n')
+                .map_or(0, |newline| newline + 1);
+            let mut module_lines = module_source.iter().filter(|byte| **byte == b'\n').count();
+            if !module_source.ends_with(b"\n") {
+                module_lines += 1;
+            }
+            let added_before: usize = spans.iter().map(|span: &ModuleSpan| span.added).sum();
+            spans.push(ModuleSpan {
+                first: declaration.line + added_before + 1,
+                added: module_lines + 2,
+                line: declaration.line,
+                column: declaration.start - line_start + 1,
+                path: module_path.display().to_string(),
+            });
             expanded.extend_from_slice(&source[copied_until..declaration.start]);
             expanded.extend_from_slice(&source[declaration.start..declaration.end - 1]);
             expanded.extend_from_slice(b" {\n");
@@ -656,7 +702,77 @@ pub mod cli_system {
             copied_until = declaration.end;
         }
         expanded.extend_from_slice(&source[copied_until..]);
-        Ok(expanded)
+        Ok((expanded, spans))
+    }
+
+    /// Rewrite "line N, byte column M" from the joined source to the user's files.
+    fn restore_positions(diagnostics: &[u8], spans: &[ModuleSpan]) -> Vec<u8> {
+        let Ok(text) = std::str::from_utf8(diagnostics) else {
+            return diagnostics.to_vec();
+        };
+        let mut restored = String::new();
+        for line in text.split_inclusive('\n') {
+            let position = line.split_once(", line ").and_then(|(head, rest)| {
+                let (number, column) = rest.trim_end().split_once(", byte column ")?;
+                Some((
+                    head,
+                    number.parse::<usize>().ok()?,
+                    column.parse::<usize>().ok()?,
+                ))
+            });
+            let Some((head, mut number, column)) = position else {
+                restored.push_str(line);
+                continue;
+            };
+            let mut added = 0usize;
+            let mut inside = None;
+            for span in spans {
+                if number < span.first {
+                    break;
+                }
+                if number <= span.first + span.added - 2 {
+                    inside = Some(span);
+                    break;
+                }
+                added += span.added;
+            }
+            if let Some(span) = inside {
+                restored.push_str(&format!(
+                    "{head}, line {}, byte column {}\nin {}, line {}, byte column {column}\n",
+                    span.line,
+                    span.column,
+                    span.path,
+                    number - span.first + 1
+                ));
+            } else {
+                number -= added;
+                restored.push_str(&format!("{head}, line {number}, byte column {column}\n"));
+            }
+        }
+        restored.into_bytes()
+    }
+
+    fn is_width_module(name: &str) -> bool {
+        ["bits_u", "bits_i", "packed_u", "packed_i"]
+            .iter()
+            .any(|prefix| {
+                name.strip_prefix(prefix)
+                    .and_then(|rest| rest.chars().next())
+                    .is_some_and(|first| first.is_ascii_digit())
+            })
+    }
+
+    /// The compiler's refusal line for a module declaration.
+    fn refusal_at(source: &[u8], declaration: &ModuleDeclaration) -> String {
+        let line_start = source[..declaration.start]
+            .iter()
+            .rposition(|byte| *byte == b'\n')
+            .map_or(0, |newline| newline + 1);
+        format!(
+            "not yet supported, line {}, byte column {}",
+            declaration.line,
+            declaration.start - line_start + 1
+        )
     }
 
     fn source_with_default_fraction(source: &[u8]) -> Vec<u8> {

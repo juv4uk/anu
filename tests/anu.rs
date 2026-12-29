@@ -565,7 +565,7 @@ fn missing_file_module_reports_its_declaration() {
     assert_eq!(
         String::from_utf8_lossy(&output.stderr),
         format!(
-            "{}:1: module 'absent_module' not found (searched the program directory, then lib/)\n",
+            "not yet supported, line 1, byte column 1\n{}:1: module 'absent_module' not found (searched the program directory, then lib/)\n",
             source.display()
         )
     );
@@ -2825,4 +2825,37 @@ fn an_unclosed_bracket_is_reported_where_it_breaks() {
         assert!(text.contains(expected), "{line}: {text}");
     }
     fs::remove_dir_all(directory).expect("remove broken fixtures");
+}
+
+#[test]
+fn a_refusal_inside_a_file_module_names_that_file_and_line() {
+    let directory = test_directory("file-module-position");
+    let source = directory.join("main.anu");
+    let module = directory.join("helper.anu");
+    fs::write(
+        &module,
+        "pub fn value() -> u32 {\n    for i in 0..2 {}\n    return 1u32;\n}\n",
+    )
+    .expect("write broken module");
+    for (program, expected) in [
+        (
+            "mod helper;\nfn main() {}\n",
+            "not yet supported, line 1, byte column 1\nin ",
+        ),
+        (
+            "mod helper;\nfn main() {\n    for i in 0..2 {}\n}\n",
+            "helper.anu, line 3, byte column 16",
+        ),
+    ] {
+        fs::write(&source, program).expect("write program");
+        let output = anu(&["check", source.to_str().expect("UTF-8 test path")]);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(text.contains(expected), "{text}");
+    }
+    fs::remove_dir_all(directory).expect("remove module position directory");
 }
