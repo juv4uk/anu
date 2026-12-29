@@ -3238,3 +3238,28 @@ fn a_refusal_inside_a_file_module_names_that_file_and_line() {
     }
     fs::remove_dir_all(directory).expect("remove module position directory");
 }
+
+#[test]
+fn an_array_that_is_too_long_names_the_limit() {
+    for source in [
+        "fn main() {\n    let a = [0u8; 1048577];\n}\n",
+        "const N: usize = 2000000;\nfn main() {\n    let a = [0u8; N];\n}\n",
+        "fn f(a: &[u8; 1048577]) {}\nfn main() {}\n",
+    ] {
+        let output = anu_with_stdin(&["check", "-"], source.as_bytes());
+        let diagnostic = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(!output.status.success(), "{source}");
+        assert!(
+            diagnostic.contains("array length out of range, line "),
+            "{source}: {diagnostic}"
+        );
+        assert!(
+            diagnostic.contains("an array has 1 to 1048576 elements"),
+            "{source}: {diagnostic}"
+        );
+    }
+}

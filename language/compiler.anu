@@ -506,6 +506,17 @@ fn refuse_struct_capacity(c: &mut C, token: usize) {
     c.at = c.count;
 }
 
+fn refuse_array_length(c: &mut C, token: usize) {
+    if !c.failed {
+        c.failed = true;
+        let line = c.line[token];
+        let column = source_byte_column(c, token);
+        println!("array length out of range, line {line}, byte column {column}");
+        println!("hint: an array has 1 to 1048576 elements");
+    }
+    c.at = c.count;
+}
+
 fn is_text(c: &C, k: usize, word: &[u8; 8], length: usize) -> bool {
     if c.span[k] != length {
         return false;
@@ -2920,18 +2931,26 @@ fn array_value_kind(c: &mut C, ak: u32, al: u32) -> u32 {
 // Array length: a number or a constant.
 fn length_of(c: &mut C) -> u32 {
     let mut value = 0u32;
+    let token = c.at;
+    let mut named = false;
     if c.kind[c.at] == NUMBER {
         value = system::u32_from_usize(number(c));
+        named = true;
     } else {
         let i = find_constant(c, c.at);
         if i < c.constant_count {
             see(c, c.at, c.constants[i]);
             value = system::u32_from_usize(c.values[i]);
             advance(c);
+            named = true;
         }
     }
     if value == 0 || value > 1048576 {
-        refuse(c);
+        if named {
+            refuse_array_length(c, token);
+        } else {
+            refuse(c);
+        }
         return 1;
     }
     return value;
