@@ -493,6 +493,17 @@ fn refuse_import_cycle(c: &mut C, line: u32, column: usize) {
     c.at = c.count;
 }
 
+fn refuse_struct_capacity(c: &mut C, token: usize) {
+    if !c.failed {
+        c.failed = true;
+        let line = c.line[token];
+        let column = source_byte_column(c, token);
+        println!("too many struct declarations, line {line}, byte column {column}");
+        println!("hint: the compiler supports at most 13 struct declarations after module expansion");
+    }
+    c.at = c.count;
+}
+
 fn is_text(c: &C, k: usize, word: &[u8; 8], length: usize) -> bool {
     if c.span[k] != length {
         return false;
@@ -7623,9 +7634,13 @@ fn constant(c: &mut C) {
 }
 
 fn structure(c: &mut C) {
+    let declaration = c.at;
     advance(c);
     let k = name(c);
-    assert!(c.struct_count < 13);
+    if c.struct_count >= 13 {
+        refuse_struct_capacity(c, declaration);
+        return;
+    }
     let s = c.struct_count;
     if find_struct(c, k) < s {
         refuse(c);

@@ -31,6 +31,11 @@ There is no `0x..` in the core. A decimal point requires digits on both sides.
 | `&T`, `&mut T` | borrow: read; read and change |
 | `fn(A, B) -> R` | a function as a value |
 
+The current compiler supports at most 13 struct declarations after module
+expansion. Declarations from imported modules count toward this implementation
+limit; the standard CLI injects the `Fraction` module, whose six structs use part
+of the same capacity. Additional declarations are rejected with a diagnostic.
+
 Other widths, 1 to 63 bits, come from a module: `mod bits_u12;`, `mod bits_i1;`.
 The type `u12` is stored in a `u16`, and a value outside its range stops the
 program; the operations are `u12_add`, `u12_sub`, `u12_mul`, `u12_div`,

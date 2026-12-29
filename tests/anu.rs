@@ -849,6 +849,53 @@ fn check_accepts_the_documented_stdin_buffer() {
 }
 
 #[test]
+fn seven_user_structs_fit_with_the_default_fraction_module() {
+    let mut source = String::new();
+    for index in 0..7 {
+        source.push_str(&format!("struct Struct{index} {{ value: u32 }}\n"));
+    }
+    source.push_str("fn main() {}\n");
+
+    let output = anu_with_stdin(&["check", "-"], source.as_bytes());
+    assert!(
+        output.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "ok\n");
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn too_many_structs_report_a_diagnostic_instead_of_panicking() {
+    let mut source = String::new();
+    for index in 0..13 {
+        source.push_str(&format!("struct Struct{index} {{ value: u32 }}\n"));
+    }
+    source.push_str("fn main() {}\n");
+
+    let output = anu_with_stdin(&["check", "-"], source.as_bytes());
+    let diagnostic = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(!output.status.success(), "unexpectedly accepted 13 structs");
+    assert!(
+        diagnostic.contains("too many struct declarations"),
+        "{diagnostic}"
+    );
+    assert!(
+        diagnostic.contains("supports at most 13 struct declarations after module expansion"),
+        "{diagnostic}"
+    );
+    assert!(diagnostic.contains(", line "), "{diagnostic}");
+    assert!(diagnostic.contains(", byte column "), "{diagnostic}");
+    assert!(!diagnostic.contains("assertion failed"), "{diagnostic}");
+}
+
+#[test]
 fn check_accepts_repeated_copy_struct_array() {
     let directory = test_directory("repeat-copy-struct");
     let source = directory.join("program.anu");
