@@ -732,3 +732,38 @@ fn the_middle_of_each_camera_picture_becomes_bytes() {
     assert_eq!(output.stdout[..5], [40, 41, 255, 0, 40]);
     assert_eq!(output.stdout[36864..36866], [40, 42]);
 }
+
+#[test]
+fn parallel_each_gives_every_part_what_one_core_would() {
+    let program = |input: &str, step: &str| {
+        format!(
+            "struct Shared {{ base: i64 }}\n#[derive(Clone, Copy)]\nstruct Part {{ sum: i64, w: [i64; 100] }}\nfn work(i: u32, s: &Shared, p: &mut Part) {{\n    let mut n: usize = 0usize;\n    while n < 100usize {{ p.w[n] = s.base + i64::from(i) + p.sum; n += 1usize; }}\n    p.sum += {step};\n}}\nfn main() {{\n    let mut s = Shared {{ base: 0i64 }};\n    let mut parts: [Part; 9] = [Part {{ sum: 0i64, w: [0i64; 100] }}; 9];\n    let mut turn: i64 = 0i64;\n    while turn < 200i64 {{\n        s.base = turn % 5i64;\n        system::parallel_each(work, {input}, &mut parts);\n        let mut i: usize = 0usize;\n        while i < 9usize {{ parts[i].sum = parts[i].sum % 1000i64; i += 1usize; }}\n        turn += 1i64;\n    }}\n    println!(\"{{}} {{}} {{}}\", parts[0].sum, parts[5].w[99], parts[8].sum);\n}}\n"
+        )
+    };
+    let output = run("parallel-each", &program("&s", "p.w[99]"));
+    assert!(output.status.success(), "{output:?}");
+    // The same sums worked out apart from Anu.
+    let mut sum = [0i64; 9];
+    let mut last = [0i64; 9];
+    for turn in 0..200i64 {
+        for (i, (sum, last)) in sum.iter_mut().zip(last.iter_mut()).enumerate() {
+            *last = turn % 5 + i as i64 + *sum;
+            *sum = (*sum + *last) % 1000;
+        }
+    }
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        format!("{} {} {}\n", sum[0], last[5], sum[8])
+    );
+    let stopped = run(
+        "parallel-each-stop",
+        &program("&s", "9223372036854775807i64"),
+    );
+    assert_eq!(stopped.status.code(), Some(101), "{stopped:?}");
+    // What the threads read may not be what they write.
+    let aliased = run(
+        "parallel-each-alias",
+        "struct Part { sum: i64 }\nstruct Shared { parts: [Part; 2] }\nfn work(i: u32, s: &Shared, p: &mut Part) {\n    p.sum += s.parts[0].sum + i64::from(i);\n}\nfn main() {\n    let mut s = Shared { parts: [Part { sum: 0i64 }, Part { sum: 0i64 }] };\n    system::parallel_each(work, &s, &mut s.parts);\n}\n",
+    );
+    assert!(!aliased.status.success(), "{aliased:?}");
+}

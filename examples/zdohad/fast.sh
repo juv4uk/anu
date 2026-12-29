@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds an Anu program of this folder with the optimizing Ratl of this computer. Anu programs are
-# Rattle programs too, so the output is the same, byte for byte; next.anu then runs 5 times faster
-# (500 pictures: 55 s built by Anu, 10 s built so, on an i5-6400). No proof is checked.
+# Rattle programs too, so the output is the same, byte for byte; next.anu then runs 2 to 3 times faster
+# (500 pictures: 19 to 26 s built by Anu on four cores, 9 to 10 s built so on one, on an i5-6400). No proof is checked.
 # Usage: sh fast.sh PROGRAM.anu NAME     makes NAME.exe in the current folder. Windows, Git Bash.
 # RATL_KIT is the folder with rattle.exe and build.ps1 (the one with -Level).
 set -eu

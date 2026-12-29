@@ -6,7 +6,8 @@
 //
 // How: a point is foretold from the 7 x 7 points around it one picture ago and the 7 x 7 two pictures
 // ago: the brightness of the same point last time plus 98 weighted differences from it. Each of the 9
-// pieces of 64 x 64 has weights of its own, because the sky does not move alike everywhere. Whole
+// pieces of 64 x 64 has weights of its own, because the sky does not move alike everywhere; the pieces learn
+// on four cores at once. Whole
 // numbers only.
 // A correction is divided by the light around the point plus a floor. The floor keeps the many empty points,
 // which only teach to smooth noise, from outvoting the few stars: with a floor of 256 instead of 16384 this
@@ -27,19 +28,23 @@
 // passed the limit WIDE, 45 without it.
 // With 1: for each picture from the third on, a picture of the surprise, 192 x 192 bytes: 80 where the
 // truth was as foretold, more where it was brighter, 0 at the border. For streak.anu and the like.
+use system::parallel_each;
+use system::usize_from_u32;
 use system::read_some;
 use system::write_stdout;
 use system::argument_byte;
 
 const SIDE: usize = 192usize;
 const POINTS: usize = 36864usize;
-const FEATURES: usize = 98usize;
+
 // The weights are in parts of 1048576; a correction is 1/RATE of what would mend the point alone.
 const ONE: i64 = 1048576i64;
 const RATE: i64 = 64i64;
 
 struct Pictures { now: [i64; 36864], last: [i64; 36864], older: [i64; 36864], told: [i64; 36864] }
-struct Weights { w: [i64; 882] }
+// What one piece of 64 x 64 keeps: its weights, and what it told of its points for the picture now looked at.
+#[derive(Clone, Copy)]
+struct Piece { w: [i64; 98], told: [i64; 4096], kind: [usize; 4096] }
 struct Sums { same: i64, moved: i64, learned: i64, n: i64 }
 // How wrong the program usually is, for 64 kinds of surroundings from empty to full of light: the mean square
 // of its errors, and its root for the picture now looked at.
@@ -85,9 +90,8 @@ fn inside(i: usize) -> bool {
 }
 
 // Foretell one point in 256ths, before the truth is looked at; then learn from the truth.
-fn point(p: &mut Pictures, m: &mut Weights, i: usize) -> i64 {
+fn point(p: &Pictures, m: &mut Piece, i: usize, at: usize) {
     let base: i64 = p.last[i];
-    let own: usize = piece(i) * FEATURES;
     let corner: usize = i - 579usize;
     let mut sum: i64 = 0i64;
     let mut size: i64 = 16384i64;
@@ -98,7 +102,7 @@ fn point(p: &mut Pictures, m: &mut Weights, i: usize) -> i64 {
         while c < 7usize {
             let a: i64 = p.last[row + c] - base;
             let b: i64 = p.older[row + c] - base;
-            sum += a * m.w[own + k] + b * m.w[own + 49usize + k];
+            sum += a * m.w[k] + b * m.w[49usize + k];
             size += a * a + b * b;
             k += 1usize;
             c += 1usize;
@@ -106,21 +110,33 @@ fn point(p: &mut Pictures, m: &mut Weights, i: usize) -> i64 {
         row += SIDE;
     }
     let told: i64 = base * 256i64 + sum / 4096i64;
-    p.told[i] = told;
+    m.told[at] = told;
+    m.kind[at] = kind(size);
     let step: i64 = (p.now[i] * 256i64 - told) * 4096i64 / RATE;
     k = 0usize;
     row = corner;
     while k < 49usize {
         let mut c: usize = 0usize;
         while c < 7usize {
-            m.w[own + k] += step * (p.last[row + c] - base) / size;
-            m.w[own + 49usize + k] += step * (p.older[row + c] - base) / size;
+            m.w[k] += step * (p.last[row + c] - base) / size;
+            m.w[49usize + k] += step * (p.older[row + c] - base) / size;
             k += 1usize;
             c += 1usize;
         }
         row += SIDE;
     }
-    return size;
+}
+
+// The points of one piece in their order. A piece reads the pictures and writes only what is its own, so
+// the nine of them may run at once and give what they give one after another.
+fn learn(q: u32, p: &Pictures, m: &mut Piece) {
+    let n: usize = usize_from_u32(q);
+    let mut at: usize = 0usize;
+    while at < 4096usize {
+        let i: usize = (n / 3usize * 64usize + at / 64usize) * SIDE + n % 3usize * 64usize + at % 64usize;
+        if inside(i) { point(p, m, i, at); }
+        at += 1usize;
+    }
 }
 
 // For each piece the shift that best turned the picture before into the last one, as a place in 7 x 7.
@@ -334,7 +350,7 @@ fn main() {
     let mut usual = Usual { square: [0i64; 64], root: [0i64; 64] };
     let mut wonder = Wonder { kind: [0usize; 36864], z: [0i64; 36864], score: [0i64; 36864], here: [0i64; 36864], glow: [0i64; 144], miss: [0i64; 36864], fine: [0i64; 36864] };
     let mut p = Pictures { now: [0i64; 36864], last: [0i64; 36864], older: [0i64; 36864], told: [0i64; 36864] };
-    let mut m = Weights { w: [0i64; 882] };
+    let mut m: [Piece; 9] = [Piece { w: [0i64; 98], told: [0i64; 4096], kind: [0usize; 4096] }; 9];
     let mut shifts = Shifts { at: [24usize; 9] };
     let mut part = Sums { same: 0i64, moved: 0i64, learned: 0i64, n: 0i64 };
     let mut whole = Sums { same: 0i64, moved: 0i64, learned: 0i64, n: 0i64 };
@@ -354,10 +370,14 @@ fn main() {
                 let mut i: usize = 0usize;
                 if seen >= 2i64 {
                     if !surprise && !flash { follow(&p, &mut shifts); }
+                    parallel_each(learn, &p, &mut m);
                     while i < POINTS {
                         out[i] = 0u8;
                         if inside(i) {
-                            wonder.kind[i] = kind(point(&mut p, &mut m, i));
+                            let q: usize = piece(i);
+                            let at: usize = i / SIDE % 64usize * 64usize + i % SIDE % 64usize;
+                            p.told[i] = m[q].told[at];
+                            wonder.kind[i] = m[q].kind[at];
                             if flash { } else if surprise {
                                 out[i] = byte(80i64 + p.now[i] - (p.told[i] + 128i64) / 256i64);
                                 if out[i] == 0u8 { out[i] = 1u8; }

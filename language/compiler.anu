@@ -114,10 +114,10 @@ const TARGET_PE: u32 = 0;
 struct C {
     t: [u8; 524288],
     n: usize,
-    kind: [u8; 65536],
-    start: [usize; 65536],
-    span: [usize; 65536],
-    line: [u32; 65536],
+    kind: [u8; 131072],
+    start: [usize; 131072],
+    span: [usize; 131072],
+    line: [u32; 131072],
     count: usize,
     at: usize,
     failed: bool,
@@ -184,9 +184,9 @@ struct C {
     expected_kind: u32,
     // Modules: the module containing a token, whether pub precedes it,
     // and the written "module::" prefix. These words are removed from the token stream.
-    module: [u8; 65536],
-    exported: [bool; 65536],
-    qualified: [u8; 65536],
+    module: [u8; 131072],
+    exported: [bool; 131072],
+    qualified: [u8; 131072],
     module_start: [usize; 9],
     module_span: [usize; 9],
     module_count: usize,
@@ -373,7 +373,7 @@ fn tokenize(c: &mut C) {
                 i += 1;
             }
             let k = c.count;
-            assert!(k < 65535);
+            assert!(k < 131071);
             c.kind[k] = kind;
             c.start[k] = first;
             c.span[k] = i - first;
@@ -4139,6 +4139,9 @@ fn builtin(c: &mut C, k: usize) -> u32 {
     if length == 12 && token_part(c, k, 0, b"parallel", 8) && token_part(c, k, 8, b"_map    ", 4) {
         parallel_map(c, false);
         result = U32;
+    } else if name_is(c, k, b"parallel_each~                  ") {
+        parallel_each(c);
+        result = U32;
     } else if length == 14 && first == b'a'
         && c.t[c.start[k] + 1] == b'r' && c.t[c.start[k] + 2] == b'g'
         && c.t[c.start[k] + 3] == b'u' && c.t[c.start[k] + 4] == b'm'
@@ -5243,6 +5246,183 @@ fn gpu_map_read(c: &mut C) {
     push(c);
 }
 
+// Start the threads over the shared record on the stack, do one part here and wait for the others.
+fn run_workers(c: &mut C, worker: usize, parts: u32) {
+    if c.target_pe {
+        put3(c, b'\x49', b'\x89', b'\xE4'); // mov r12, rsp
+        put4(c, b'\x48', b'\x83', b'\xE4', b'\xF0'); // align rsp
+        put4(c, b'\x48', b'\x83', b'\xEC', 48); // shadow space and two stack arguments
+        let mut i = 1u32;
+        while i < parts {
+            put4(c, b'\x31', b'\xC9', b'\x31', b'\xD2'); // xor ecx, ecx; xor edx, edx
+            put3(c, b'\x4C', b'\x8D', b'\x05'); // lea r8, [rip + worker]
+            let entry = hole(c);
+            patch(c, entry, worker);
+            put3(c, b'\x4D', b'\x89', b'\xE1'); // mov r9, r12: the record
+            put4(c, b'\x48', b'\xC7', b'\x44', b'\x24');
+            put(c, 32);
+            zeros(c, 4);
+            put4(c, b'\x48', b'\xC7', b'\x44', b'\x24');
+            put(c, 40);
+            zeros(c, 4);
+            call_import(c, API_CREATE_THREAD);
+            at_part(c, b'\x49', b'\x89', b'\x84', 32 + 8 * i); // handle = rax
+            i += 1;
+        }
+        put3(c, b'\x4C', b'\x89', b'\xE1'); // mov rcx, r12: the first part runs here
+        call_to(c, worker);
+        i = 1;
+        while i < parts {
+            at_part(c, b'\x49', b'\x8B', b'\x8C', 32 + 8 * i); // mov rcx, handle
+            put3(c, b'\x48', b'\x85', b'\xC9');
+            put2(c, b'\x0F', b'\x84'); // jz: no thread, do the part here
+            let alone = hole(c);
+            set_edx(c, 4294967295); // wait without a limit
+            call_import(c, API_WAIT_FOR_SINGLE_OBJECT);
+            put2(c, b'\x85', b'\xC0');
+            jump_if(c, b'\x85', c.assert_stop);
+            at_part(c, b'\x49', b'\x8B', b'\x8C', 32 + 8 * i);
+            call_import(c, API_CLOSE_HANDLE);
+            put(c, b'\xE9');
+            let next = hole(c);
+            here(c, alone);
+            put3(c, b'\x4C', b'\x89', b'\xE1'); // mov rcx, r12: the record
+            call_to(c, worker);
+            here(c, next);
+            i += 1;
+        }
+        put3(c, b'\x4C', b'\x89', b'\xE4'); // mov rsp, r12
+    } else {
+        put3(c, b'\x48', b'\x89', b'\xE1'); // mov rcx, rsp
+        call_to(c, worker);
+    }
+}
+
+// The name a borrow argument starts from: `s` in `&mut s.parts`.
+fn borrowed_name(c: &C, from: usize) -> usize {
+    let mut k = from;
+    while k < c.count && (c.t[c.start[k]] == b'&' || name_is(c, k, b"mut~                            ")) {
+        k += 1;
+    }
+    return k;
+}
+
+// Are the tokens at a and b the same text?
+fn same_token(c: &C, a: usize, b: usize) -> bool {
+    if c.span[a] != c.span[b] { return false; }
+    let mut i = 0usize;
+    while i < c.span[a] {
+        if c.t[c.start[a] + i] != c.t[c.start[b] + i] { return false; }
+        i += 1;
+    }
+    return true;
+}
+
+// system::parallel_each(f, &input, &mut parts): f(i, input, &mut parts[i]) for every part. Each part is
+// written by one thread only and `input` by none, so no order of the threads can be seen.
+fn parallel_each(c: &mut C) {
+    let named = name(c);
+    let f = find_function(c, named);
+    if f == c.function_count {
+        refuse(c);
+        return;
+    }
+    see(c, named, c.functions[f]);
+    put3(c, b'\x48', b'\x8D', b'\x05'); // lea rax, [rip + procedure address]
+    assert!(c.function_value_count < 4096);
+    let v = c.function_value_count;
+    c.function_values[v] = hole(c);
+    c.function_value_names[v] = named;
+    c.function_value_count += 1;
+    push(c);
+    expect(c, b',');
+    let read = borrowed_name(c, c.at);
+    let input = expression(c);
+    let shared = c.address_kind;
+    if c.failed || input != ADDRESS || c.address_mode == 0 || c.address_length != 0 || shared < STRUCT {
+        refuse(c);
+        return;
+    }
+    expect(c, b',');
+    // What the threads read may not be a part of what they write, or their order would be seen.
+    if same_token(c, read, borrowed_name(c, c.at)) {
+        refuse(c);
+        return;
+    }
+    let array = expression(c);
+    let kind = c.address_kind;
+    let count = c.address_length;
+    if c.failed || array != ADDRESS || c.address_mode != 2 || count == 0 || kind < STRUCT {
+        refuse(c);
+        return;
+    }
+    let first = c.first[f];
+    if c.arity[f] != 3 || c.parameter_kinds[first] != U32 || c.parameter_modes[first] != 0
+        || c.parameter_lengths[first] != 0 || c.parameter_kinds[first + 1] != shared
+        || c.parameter_modes[first + 1] != 1 || c.parameter_lengths[first + 1] != 0
+        || c.parameter_kinds[first + 2] != kind || c.parameter_modes[first + 2] != 2
+        || c.parameter_lengths[first + 2] != 0 || c.results[f] != ANY {
+        refuse(c);
+        return;
+    }
+    assert!(c.parallel_count < 64);
+    c.parallel_targets[c.parallel_count] = named;
+    c.parallel_count += 1;
+    let size = element_size(c, kind);
+    put3(c, b'\x5A', b'\x59', b'\x58'); // pop rdx: the parts; rcx: the input; rax: the function
+    put(c, b'\xE9');
+    let over = hole(c);
+    // The worker: rcx points to {function, next index, parts, flags, input}.
+    let worker = c.length;
+    put4(c, b'\x53', b'\x56', b'\x57', b'\x55'); // push rbx, rsi, rdi, rbp
+    put4(c, b'\x41', b'\x54', b'\x41', b'\x55'); // push r12, r13
+    put4(c, b'\x41', b'\x56', b'\x41', b'\x57'); // push r14, r15
+    put4(c, b'\x44', b'\x8B', b'\x71', 24); // mov r14d, [rcx+24]
+    put(c, b'\x51'); // push rcx: the record
+    let claim = c.length;
+    put4(c, b'\x48', b'\x8B', b'\x1C', b'\x24'); // mov rbx, [rsp]
+    set_eax(c, 1);
+    put4(c, b'\xF0', b'\x48', b'\x0F', b'\xC1');
+    put2(c, b'\x43', 8); // lock xadd [rbx+8], rax: the next index
+    put2(c, b'\x48', b'\x3D'); // cmp rax, count
+    put_number(c, count, 4);
+    put2(c, b'\x0F', b'\x83'); // jae: nothing is left
+    let done = hole(c);
+    put(c, b'\x50'); // the index
+    put3(c, b'\xFF', b'\x73', 32); // push qword [rbx+32]: the input
+    put3(c, b'\x48', b'\x69', b'\xC0'); // imul rax, rax, size of a part
+    put_number(c, size, 4);
+    put4(c, b'\x48', b'\x03', b'\x43', 16); // add rax, [rbx+16]
+    put(c, b'\x50'); // the part
+    put2(c, b'\xFF', b'\x13'); // call [rbx]
+    put4(c, b'\x48', b'\x83', b'\xC4', 24);
+    put(c, b'\xE9');
+    let back = hole(c);
+    patch(c, back, claim);
+    here(c, done);
+    put(c, b'\x59'); // drop the record
+    put4(c, b'\x41', b'\x5F', b'\x41', b'\x5E'); // pop r15, r14
+    put4(c, b'\x41', b'\x5D', b'\x41', b'\x5C'); // pop r13, r12
+    put4(c, b'\x5D', b'\x5F', b'\x5E', b'\x5B'); // pop rbp, rdi, rsi, rbx
+    put3(c, b'\x31', b'\xC0', b'\xC3'); // xor eax, eax; ret
+    here(c, over);
+    put4(c, b'\x48', b'\x83', b'\xEC', 64); // the shared record and three handles
+    let mut parts = 1u32;
+    if c.target_pe {
+        parts = 4;
+    }
+    at_part(c, b'\x48', b'\x89', b'\x84', 0); // function = rax
+    put4(c, b'\x48', b'\xC7', b'\x44', b'\x24');
+    put(c, 8);
+    zeros(c, 4); // next index = 0
+    at_part(c, b'\x48', b'\x89', b'\x94', 16); // parts = rdx
+    at_part(c, b'\x4C', b'\x89', b'\xB4', 24); // flags = r14
+    at_part(c, b'\x48', b'\x89', b'\x8C', 32); // input = rcx
+    run_workers(c, worker, parts);
+    put4(c, b'\x48', b'\x83', b'\xC4', 64); // add rsp, 64
+    push_value(c, parts); // the number of threads
+}
+
 // system::parallel_map(f, &mut array): every element becomes f(element). On Windows four
 // threads take portions of the array until none are left; elsewhere one thread does them all.
 fn parallel_map(c: &mut C, gpu: bool) {
@@ -5336,54 +5516,7 @@ fn parallel_map(c: &mut C, gpu: bool) {
     put4(c, b'\x48', b'\xC7', b'\x44', b'\x24');
     put(c, 32);
     put_number(c, portion * size, 4); // portion
-    if c.target_pe {
-        put3(c, b'\x49', b'\x89', b'\xE4'); // mov r12, rsp
-        put4(c, b'\x48', b'\x83', b'\xE4', b'\xF0'); // align rsp
-        put4(c, b'\x48', b'\x83', b'\xEC', 48); // shadow space and two stack arguments
-        let mut i = 1u32;
-        while i < parts {
-            put4(c, b'\x31', b'\xC9', b'\x31', b'\xD2'); // xor ecx, ecx; xor edx, edx
-            put3(c, b'\x4C', b'\x8D', b'\x05'); // lea r8, [rip + worker]
-            let entry = hole(c);
-            patch(c, entry, worker);
-            put3(c, b'\x4D', b'\x89', b'\xE1'); // mov r9, r12: the record
-            put4(c, b'\x48', b'\xC7', b'\x44', b'\x24');
-            put(c, 32);
-            zeros(c, 4);
-            put4(c, b'\x48', b'\xC7', b'\x44', b'\x24');
-            put(c, 40);
-            zeros(c, 4);
-            call_import(c, API_CREATE_THREAD);
-            at_part(c, b'\x49', b'\x89', b'\x84', 32 + 8 * i); // handle = rax
-            i += 1;
-        }
-        put3(c, b'\x4C', b'\x89', b'\xE1'); // mov rcx, r12: the first part runs here
-        call_to(c, worker);
-        i = 1;
-        while i < parts {
-            at_part(c, b'\x49', b'\x8B', b'\x8C', 32 + 8 * i); // mov rcx, handle
-            put3(c, b'\x48', b'\x85', b'\xC9');
-            put2(c, b'\x0F', b'\x84'); // jz: no thread, do the part here
-            let alone = hole(c);
-            set_edx(c, 4294967295); // wait without a limit
-            call_import(c, API_WAIT_FOR_SINGLE_OBJECT);
-            put2(c, b'\x85', b'\xC0');
-            jump_if(c, b'\x85', c.assert_stop);
-            at_part(c, b'\x49', b'\x8B', b'\x8C', 32 + 8 * i);
-            call_import(c, API_CLOSE_HANDLE);
-            put(c, b'\xE9');
-            let next = hole(c);
-            here(c, alone);
-            put3(c, b'\x4C', b'\x89', b'\xE1'); // mov rcx, r12: the record
-            call_to(c, worker);
-            here(c, next);
-            i += 1;
-        }
-        put3(c, b'\x4C', b'\x89', b'\xE4'); // mov rsp, r12
-    } else {
-        put3(c, b'\x48', b'\x89', b'\xE1'); // mov rcx, rsp
-        call_to(c, worker);
-    }
+    run_workers(c, worker, parts);
     put4(c, b'\x48', b'\x83', b'\xC4', 64); // add rsp, 64
     if !gpu {
         push_value(c, parts); // the number of parts
@@ -8116,10 +8249,10 @@ pub fn compile_stdin() {
     let mut c = C {
         t: [0u8; 524288],
         n: 0,
-        kind: [0u8; 65536],
-        start: [0usize; 65536],
-        span: [0usize; 65536],
-        line: [0u32; 65536],
+        kind: [0u8; 131072],
+        start: [0usize; 131072],
+        span: [0usize; 131072],
+        line: [0u32; 131072],
         count: 0,
         at: 0,
         failed: false,
@@ -8173,9 +8306,9 @@ pub fn compile_stdin() {
         address_mode: 0,
         negative: false,
         expected_kind: ANY,
-        module: [0u8; 65536],
-        exported: [false; 65536],
-        qualified: [0u8; 65536],
+        module: [0u8; 131072],
+        exported: [false; 131072],
+        qualified: [0u8; 131072],
         module_start: [0usize; 9],
         module_span: [0usize; 9],
         module_count: 0,
