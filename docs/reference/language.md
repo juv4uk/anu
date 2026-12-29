@@ -279,6 +279,8 @@ Starting the card costs about a tenth of a second, so it pays off only for heavy
 
 Both arrays may also be `i32`, and `f` is then `fn(u32, &[i32; N]) -> i32`: signed values are exact and an overflow stops the program on the card as on the processor. The first call starts the card, which costs about 0.2 s; later calls reuse it and cost a few milliseconds (`examples/gpu/signed.anu`).
 
+A call site remembers the input it sent: later calls send only the 64 KiB pieces that changed, so data that stays the same stays on the card. The results are the same as if everything were sent.
+
 ## Libraries for numeric programs
 
 `mod fixed;` gives fixed point in integers: an `i32` holds a number scaled by `ONE` (65536). `mul(a, b)` multiplies two such values; `from_products(sum)` turns an `i64` sum of raw products back into one value; `scale_down` does the same and keeps `i64`; `saturate` takes the nearest `i32`. Rounding is to the nearest value, halves away from zero. A result that does not fit stops the program. Add and subtract with `+` and `-`.

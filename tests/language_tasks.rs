@@ -566,3 +566,18 @@ fn gpu_calls_one_after_another_give_the_same_values_as_the_processor() {
         assert_eq!(String::from_utf8_lossy(&output.stdout), "20 40\n");
     }
 }
+
+// Only the pieces of the input that changed are sent again: change one element here and there,
+// at piece borders and in the last piece, and every output must still follow the whole input.
+#[test]
+fn gpu_map_read_sees_every_change_of_its_input_between_calls() {
+    let source = "use system::usize_from_u32;\nfn copy(i: u32, input: &[u32; 50000]) -> u32 {\n    return input[usize_from_u32(i)];\n}\nfn main() {\n    let mut input = [1u32; 50000];\n    let mut output = [0u32; 50000];\n    let places: [usize; 8] = [0usize, 16383usize, 16384usize, 32767usize, 32768usize, 49999usize, 7usize, 7usize];\n    let mut total = 0u32;\n    let mut round = 0usize;\n    while round < 8usize {\n        input[places[round]] += 3u32;\n        let card: bool = system::gpu_map_read(copy, &input, &mut output);\n        let again: bool = system::gpu_map_read(copy, &input, &mut output);\n        let mut i = 0usize;\n        while i < 50000usize {\n            total = (total + output[i] * (u32::from(1u8) + 1u32)) % 1000003u32;\n            i += 1usize;\n        }\n        round += 1usize;\n    }\n    println!(\"{} {} {} {}\", total, output[0], output[7], output[49999]);\n}\n";
+    let mut seen = Vec::new();
+    for force_cpu in [true, false] {
+        let output = run_source("changes", source, force_cpu);
+        assert!(output.status.success(), "{output:?}");
+        seen.push(String::from_utf8_lossy(&output.stdout).into_owned());
+    }
+    assert!(seen[0].ends_with(" 4 7 4\n"), "{}", seen[0]);
+    assert_eq!(seen[0], seen[1]);
+}
