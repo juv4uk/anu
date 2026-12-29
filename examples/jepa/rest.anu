@@ -1,0 +1,130 @@
+// The expert part of Zdohad sets aside what an ordinary star explains and lets the rest through.
+//
+// Input: the known stars, one a line: right ascension and declination in millionths of a degree and
+// brightness in tenths of a magnitude; a line "#"; then the places, as places.sh and watch.sh write
+// them: name, right ascension, declination and more words.
+// Output: the lines of the places that no star explains, unchanged, for check.sh.
+// Arguments: CIRCLE, how near a star must stand, in tenths of a second of arc, 30 without it;
+//            FAINTEST, stars fainter than this explain nothing, in tenths of a magnitude, 210 without it.
+//
+// A star explains that something shines there. It does not explain why it is brighter than usual:
+// a flare of a known star is set aside here too.
+use system::read_some;
+use system::write_stdout;
+use system::argument_byte;
+
+const MOST: usize = 60000usize;
+
+struct Stars { n: usize, ra: [i64; 60000], dec: [i64; 60000] }
+
+fn number(which: usize, otherwise: i64) -> i64 {
+    let mut value: i64 = 0i64;
+    let mut i: usize = 0usize;
+    let mut c: u8 = argument_byte(which, i);
+    if c == 0u8 { return otherwise; }
+    while c != 0u8 {
+        assert!(c >= b'0' && c <= b'9');
+        value = value * 10i64 + i64::from(c - b'0');
+        i += 1usize;
+        c = argument_byte(which, i);
+    }
+    return value;
+}
+
+// The cosine of an angle in millionths of a degree, in millionths.
+fn cosine(angle: i64) -> i64 {
+    let x: i64 = angle * 17453i64 / 1000000i64;
+    let xx: i64 = x * x / 1000000i64;
+    let mut term: i64 = 1000000i64;
+    let mut sum: i64 = 1000000i64;
+    let mut k: i64 = 1i64;
+    while k < 13i64 {
+        term = 0i64 - term * xx / 1000000i64 / (k * (k + 1i64));
+        sum += term;
+        k += 2i64;
+    }
+    return sum;
+}
+
+fn explained(s: &Stars, ra: i64, dec: i64, circle: i64) -> bool {
+    // A tenth of a second of arc is 27.78 millionths of a degree.
+    let reach: i64 = circle * 2778i64 / 100i64;
+    let narrow: i64 = cosine(dec);
+    let mut i: usize = 0usize;
+    while i < s.n {
+        let up: i64 = s.dec[i] - dec;
+        if up <= reach && up >= 0i64 - reach {
+            let mut side: i64 = s.ra[i] - ra;
+            if side > 180000000i64 { side -= 360000000i64; }
+            if side < -180000000i64 { side += 360000000i64; }
+            side = side * narrow / 1000000i64;
+            // Anything wider than this is far away: no need to square it.
+            if side <= reach && side >= 0i64 - reach && side * side + up * up <= reach * reach { return true; }
+        }
+        i += 1usize;
+    }
+    return false;
+}
+
+fn main() {
+    let circle: i64 = number(0usize, 30i64);
+    let faintest: i64 = number(1usize, 210i64);
+    let mut bytes = [0u8; 65536];
+    let mut stars = Stars { n: 0usize, ra: [0i64; 60000], dec: [0i64; 60000] };
+    let mut line = [0u8; 262144];
+    let mut at: usize = 0usize;
+    let mut listing: bool = true;
+    let mut len: usize = read_some(&mut bytes);
+    while len > 0usize {
+        let mut i: usize = 0usize;
+        while i < len {
+            line[at] = bytes[i];
+            at += 1usize;
+            if bytes[i] == b'\n' {
+                if line[0] == b'#' { listing = false; } else {
+                    // The three numbers of a star, or the two after the name of a place.
+                    let mut got = [0i64; 3];
+                    let mut n: usize = 0usize;
+                    let mut p: usize = 0usize;
+                    if !listing { while line[p] != b' ' && line[p] != b'\n' { p += 1usize; } }
+                    while n < 3usize && line[p] != b'\n' {
+                        while line[p] == b' ' { p += 1usize; }
+                        let mut minus: bool = false;
+                        if line[p] == b'-' { minus = true; p += 1usize; }
+                        let mut any: bool = false;
+                        let mut v: i64 = 0i64;
+                        while line[p] >= b'0' && line[p] <= b'9' {
+                            v = v * 10i64 + i64::from(line[p] - b'0');
+                            p += 1usize;
+                            any = true;
+                        }
+                        // A number that is not a number: better to stop than to look at a wrong place.
+                        assert!(any || !listing && n == 2usize);
+                        if minus { v = 0i64 - v; }
+                        got[n] = v;
+                        n += 1usize;
+                        if !listing && n == 2usize { n = 3usize; }
+                        while line[p] == b'\r' { p += 1usize; }
+                    }
+                    assert!(n == 3usize);
+                    if listing {
+                        if got[2] <= faintest {
+                            assert!(stars.n < MOST);
+                            let k: usize = stars.n;
+                            stars.ra[k] = got[0];
+                            stars.dec[k] = got[1];
+                            stars.n = k + 1usize;
+                        }
+                    } else {
+                        if !explained(&stars, got[0], got[1], circle) { write_stdout(&line, at); }
+                    }
+                }
+                at = 0usize;
+            }
+            i += 1usize;
+        }
+        len = read_some(&mut bytes);
+    }
+    // No list of stars, or a cut line: silence would look like "everything is explained".
+    assert!(!listing && at == 0usize && stars.n > 0usize);
+}
