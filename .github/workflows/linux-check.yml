@@ -13,5 +13,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustc --version
+      - run: sudo apt-get update && sudo apt-get install --no-install-recommends -y qemu-user
       - name: Tests with the native self-hosted compiler
         run: cargo test --locked --test anu --test language_tasks -- --nocapture
