@@ -39,6 +39,18 @@ const PROGRAMS: &[(&str, &str)] = &[
     ),
 ];
 
+const EVALUATOR_GENERATOR: &str = include_str!("generators/evaluator_fuzz.anu");
+
+struct EvaluatorFuzzCase {
+    id: u32,
+    seed: u32,
+    operation_count: u32,
+    output_count: u32,
+    error: u32,
+    expected_stdout: Vec<u8>,
+    source: String,
+}
+
 fn project_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
@@ -100,6 +112,300 @@ fn compile_from_stdin(compiler: &Path, args: &[&str], source: &[u8], description
     child
         .wait_with_output()
         .unwrap_or_else(|error| panic!("cannot collect {description} output: {error}"))
+}
+
+fn evaluator_report_number(lines: &mut std::str::Lines<'_>, description: &str) -> u32 {
+    lines
+        .next()
+        .unwrap_or_else(|| panic!("Anu evaluator fuzzer omitted {description}"))
+        .parse()
+        .unwrap_or_else(|error| {
+            panic!("Anu evaluator fuzzer returned invalid {description}: {error}")
+        })
+}
+
+fn parse_evaluator_report(output: &[u8]) -> Vec<EvaluatorFuzzCase> {
+    let report = String::from_utf8(output.to_vec()).expect("Anu evaluator report is UTF-8");
+    let mut lines = report.lines();
+    assert_eq!(lines.next(), Some("ANU-EVALUATOR-FUZZ-V1"));
+    let case_count = evaluator_report_number(&mut lines, "case count");
+    assert!((1..=16).contains(&case_count));
+    let mut cases = Vec::with_capacity(case_count as usize);
+
+    for expected_id in 0..case_count {
+        assert_eq!(lines.next(), Some("--CASE--"));
+        let id = evaluator_report_number(&mut lines, "case id");
+        assert_eq!(id, expected_id, "evaluator cases are out of order");
+        let seed = evaluator_report_number(&mut lines, "case seed");
+        let operation_count = evaluator_report_number(&mut lines, "operation count");
+        assert_eq!(operation_count, 48);
+        let output_count = evaluator_report_number(&mut lines, "expected output count");
+        let error = evaluator_report_number(&mut lines, "expected stop code");
+        assert!(error <= 2, "unknown evaluator stop code {error}");
+        assert!(output_count <= operation_count);
+        assert_eq!(error == 0, output_count == operation_count);
+
+        assert_eq!(lines.next(), Some("--EXPECTED--"));
+        let expected_lines = (0..output_count)
+            .map(|_| {
+                lines
+                    .next()
+                    .expect("evaluator report omitted an expected value")
+            })
+            .collect::<Vec<_>>();
+        let expected_stdout = if expected_lines.is_empty() {
+            Vec::new()
+        } else {
+            format!("{}\n", expected_lines.join("\n")).into_bytes()
+        };
+
+        assert_eq!(lines.next(), Some("--SOURCE--"));
+        let mut source_lines = Vec::new();
+        let mut found_end = false;
+        for line in lines.by_ref() {
+            if line == "--END-CASE--" {
+                found_end = true;
+                break;
+            }
+            source_lines.push(line);
+        }
+        assert!(found_end, "evaluator report omitted its end-case marker");
+        let source = format!("{}\n", source_lines.join("\n"));
+        assert!(source.contains("fn main() {\n"));
+        assert!(source.ends_with("}\n"));
+        cases.push(EvaluatorFuzzCase {
+            id,
+            seed,
+            operation_count,
+            output_count,
+            error,
+            expected_stdout,
+            source,
+        });
+    }
+
+    assert!(
+        lines.next().is_none(),
+        "unexpected data after evaluator report"
+    );
+    cases
+}
+
+fn assert_evaluator_result(compiler: &str, case: &EvaluatorFuzzCase, output: &Output) {
+    assert_eq!(
+        output.status.success(),
+        case.error == 0,
+        "case {} had unexpected termination under {compiler}: {}\nstdout: {}\nstderr: {}\nsource:\n{}",
+        case.id,
+        output.status,
+        render(&output.stdout),
+        render(&output.stderr),
+        case.source
+    );
+    assert_eq!(
+        output.stdout, case.expected_stdout,
+        "case {} produced unexpected stdout under {compiler}\nsource:\n{}",
+        case.id, case.source
+    );
+}
+
+fn run_evaluator_fuzzer(executable: &Path, seed: &str, count: &str, label: &str) -> Output {
+    run(
+        Command::new(executable).args([seed, count]),
+        &format!("{label} evaluator generator"),
+    )
+}
+
+fn build_self_hosted_program(compiler: &Path, source: &str, executable: &Path, description: &str) {
+    let output = compile_from_stdin(compiler, &[], source.as_bytes(), description);
+    assert!(
+        output.status.success(),
+        "{description} failed\nstderr: {}",
+        render(&output.stderr)
+    );
+    assert!(output.stdout.starts_with(b"MZ"));
+    assert!(output.stderr.is_empty());
+    fs::write(executable, output.stdout).expect("write self-hosted evaluator case");
+}
+
+fn evaluator_fuzzer_matches_compilers(root: &Path, runner: &Path, generation: &Path) {
+    let generator_source = root.join("evaluator-fuzzer.anu");
+    let anu_generator = root.join("evaluator-anu.exe");
+    let generation_generator = root.join("evaluator-generation-seven.exe");
+    fs::write(&generator_source, EVALUATOR_GENERATOR).expect("write Anu evaluator source");
+    run(
+        Command::new(env!("CARGO_BIN_EXE_anu"))
+            .arg("build")
+            .arg(&generator_source)
+            .arg(&anu_generator),
+        "build Anu evaluator generator",
+    );
+    build_self_hosted_program(
+        generation,
+        EVALUATOR_GENERATOR,
+        &generation_generator,
+        "build self-hosted evaluator generator",
+    );
+
+    let anu_report = run_evaluator_fuzzer(&anu_generator, "73117", "5", "Anu CLI");
+    let generation_report = run_evaluator_fuzzer(
+        &generation_generator,
+        "73117",
+        "5",
+        "self-hosted generation seven",
+    );
+    assert_eq!(anu_report.stdout, generation_report.stdout);
+    assert!(anu_report.stderr.is_empty());
+    assert!(generation_report.stderr.is_empty());
+    let cases = parse_evaluator_report(&anu_report.stdout);
+
+    let default_anu_report = run(
+        &mut Command::new(&anu_generator),
+        "Anu CLI default evaluator generator",
+    );
+    let default_generation_report = run(
+        &mut Command::new(&generation_generator),
+        "self-hosted generation seven default evaluator generator",
+    );
+    assert_eq!(default_anu_report.stdout, default_generation_report.stdout);
+    let default_cases = parse_evaluator_report(&default_anu_report.stdout);
+    assert_eq!(default_cases.len(), 5);
+    assert_eq!(default_cases[0].seed, 44257);
+
+    let short_anu_report = run_evaluator_fuzzer(&anu_generator, "0", "3", "Anu CLI");
+    let short_generation_report = run_evaluator_fuzzer(
+        &generation_generator,
+        "0",
+        "3",
+        "self-hosted generation seven",
+    );
+    assert_eq!(short_anu_report.stdout, short_generation_report.stdout);
+    assert_eq!(parse_evaluator_report(&short_anu_report.stdout).len(), 3);
+
+    let maximum_anu_report = run_evaluator_fuzzer(&anu_generator, "1000000", "16", "Anu CLI");
+    let maximum_generation_report = run_evaluator_fuzzer(
+        &generation_generator,
+        "1000000",
+        "16",
+        "self-hosted generation seven",
+    );
+    assert_eq!(maximum_anu_report.stdout, maximum_generation_report.stdout);
+    let maximum_cases = parse_evaluator_report(&maximum_anu_report.stdout);
+    assert_eq!(maximum_cases.len(), 16);
+    assert_eq!(maximum_cases[15].seed, 1105015);
+
+    for executable in [&anu_generator, &generation_generator] {
+        for arguments in [
+            &["73117"][..],
+            &["1000001", "1"][..],
+            &["73117", "0"][..],
+            &["73117", "17"][..],
+            &["invalid", "1"][..],
+            &["00000000", "1"][..],
+            &["73117", "1", "extra"][..],
+        ] {
+            let output = Command::new(executable)
+                .args(arguments)
+                .output()
+                .expect("run evaluator with invalid arguments");
+            assert!(
+                !output.status.success(),
+                "evaluator accepted invalid arguments {arguments:?}"
+            );
+        }
+    }
+
+    for case in &cases {
+        let case_name = format!("evaluator-case-{}", case.id);
+        let anu_source = root.join(format!("{case_name}.anu"));
+        let rust_source = root.join(format!("{case_name}.rs"));
+        let rattle_source = root.join(format!("{case_name}.rt"));
+        let anu_executable = root.join(format!("{case_name}-anu.exe"));
+        let generation_executable = root.join(format!("{case_name}-generation-seven.exe"));
+        let rust_executable = root.join(format!("{case_name}-rustc.exe"));
+        let rattle_executable = root.join(format!("{case_name}-rattle.exe"));
+        let work = root.join(format!("{case_name}-work"));
+        fs::create_dir(&work).expect("create evaluator Rattle work directory");
+        fs::write(&anu_source, &case.source).expect("write generated Anu source");
+        fs::write(&rust_source, &case.source).expect("write generated Rust source");
+        fs::write(
+            &rattle_source,
+            format!("#![dialect(Rust)]\n{}", case.source),
+        )
+        .expect("write generated Rattle source");
+
+        run(
+            Command::new(env!("CARGO_BIN_EXE_anu"))
+                .arg("build")
+                .arg(&anu_source)
+                .arg(&anu_executable),
+            &format!("build Anu evaluator case {}", case.id),
+        );
+        build_self_hosted_program(
+            generation,
+            &case.source,
+            &generation_executable,
+            &format!("build generation-seven evaluator case {}", case.id),
+        );
+
+        let rustc_build = run(
+            Command::new("rustc")
+                .args(["--edition=2021", "--crate-name"])
+                .arg(format!("anu_evaluator_case_{}", case.id))
+                .arg(&rust_source)
+                .arg("-o")
+                .arg(&rust_executable),
+            &format!("build rustc evaluator case {}", case.id),
+        );
+        assert!(rust_executable.is_file());
+        assert!(rustc_build.status.success());
+
+        let rattle_build = run(
+            Command::new("powershell.exe")
+                .args([
+                    "-NoLogo",
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                ])
+                .arg(runner)
+                .args(["--portable", "--unproved", "--build-only", "--work"])
+                .arg(&work)
+                .args(["--output"])
+                .arg(&rattle_executable)
+                .arg(&rattle_source),
+            &format!("build Rattle evaluator case {} (--unproved)", case.id),
+        );
+        assert!(rattle_executable.is_file());
+        assert!(rattle_build.status.success());
+
+        let anu_output = Command::new(&anu_executable)
+            .output()
+            .expect("run Anu evaluator case");
+        let generation_output = Command::new(&generation_executable)
+            .output()
+            .expect("run self-hosted evaluator case");
+        let rustc_output = Command::new(&rust_executable)
+            .output()
+            .expect("run rustc evaluator case");
+        let rattle_output = Command::new(&rattle_executable)
+            .output()
+            .expect("run Rattle evaluator case");
+        assert_evaluator_result("Anu CLI", case, &anu_output);
+        assert_evaluator_result("self-hosted generation seven", case, &generation_output);
+        assert_evaluator_result("rustc", case, &rustc_output);
+        assert_evaluator_result("Rattle-Wins-11", case, &rattle_output);
+        assert_eq!(anu_output.stdout, generation_output.stdout);
+        println!(
+            "WINDOWS-EVALUATOR-FUZZ PASS case={} seed={} operations={} expected_outputs={} stop={} compilers=anu-cli,anu-generation-7,rustc,rattle",
+            case.id, case.seed, case.operation_count, case.output_count, case.error
+        );
+    }
+    println!(
+        "WINDOWS-EVALUATOR-FUZZ SUMMARY cases={} seed=73117 operations_per_case=48 compilers=anu-cli,anu-generation-7,rustc,rattle",
+        cases.len()
+    );
 }
 
 fn build_self_hosted_generation_seven(directory: &Path) -> PathBuf {
@@ -311,6 +617,7 @@ fn shared_fixtures_match_rattle_windows() {
     for (name, source) in PROGRAMS {
         compare_program(name, source, &root, &runner, &generation_seven);
     }
+    evaluator_fuzzer_matches_compilers(&root, &runner, &generation_seven);
     println!(
         "WINDOWS-COMPARISON SUMMARY fixtures={} compilers=anu-cli,anu-generation-7,rustc,rattle mode=portable-unproved",
         PROGRAMS.len()

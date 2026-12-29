@@ -1,5 +1,8 @@
 // Deterministic bounded evaluator fuzzing for fixed-width integer semantics.
-const CASE_COUNT: u32 = 5;
+const DEFAULT_CASE_COUNT: u32 = 5;
+const MAX_CASE_COUNT: u32 = 16;
+const DEFAULT_SEED: u32 = 44257;
+const MAX_SEED: u32 = 1000000;
 const OPERATION_COUNT: u32 = 48;
 
 #[derive(Clone, Copy)]
@@ -529,12 +532,41 @@ fn emit_expected(case_id: u32, seed: u32, count: u32) {
     }
 }
 
+fn parse_decimal_argument(index: usize, maximum: u32) -> u32 {
+    let mut value: u32 = 0;
+    let mut length: usize = 0;
+    let mut byte = system::argument_byte(index, length);
+    while byte != 0u8 {
+        assert!(length < 7usize);
+        assert!(byte >= b'0' && byte <= b'9');
+        let digit = u32::from(byte - b'0');
+        assert!(digit <= maximum);
+        assert!(value <= (maximum - digit) / 10u32);
+        value = value * 10u32 + digit;
+        length += 1;
+        byte = system::argument_byte(index, length);
+    }
+    assert!(length > 0usize);
+    return value;
+}
+
 fn main() {
+    let mut base_seed = DEFAULT_SEED;
+    let mut case_count = DEFAULT_CASE_COUNT;
+    let argument_count = system::argument_count();
+    if argument_count == 2usize {
+        base_seed = parse_decimal_argument(0usize, MAX_SEED);
+        case_count = parse_decimal_argument(1usize, MAX_CASE_COUNT);
+        assert!(case_count > 0u32);
+    } else {
+        assert!(argument_count == 0usize);
+    }
+
     println!("ANU-EVALUATOR-FUZZ-V1");
-    println!("{}", CASE_COUNT);
+    println!("{}", case_count);
     let mut case_id: u32 = 0;
-    while case_id < CASE_COUNT {
-        let seed: u32 = 44257 + case_id * 7001;
+    while case_id < case_count {
+        let seed = base_seed + case_id * 7001;
         let summary = summarize_case(case_id, seed);
         println!("--CASE--");
         println!("{}", case_id);

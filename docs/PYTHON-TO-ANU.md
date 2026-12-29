@@ -15,7 +15,7 @@ capability has been ported. The migration work is tracked by [issue #779](https:
 | `tools/core.py` | Former Python compiler backend and execution support | Replaced for normal compilation by `language/compiler.anu` and the Rust system host. This does not replace the independent evaluator that `tools/fuzz.py` used. |
 | `tools/core_check.py` | Reference parser and checker for the old core | Partly replaced by an Anu-written core checker and the explicit acceptance/rejection matrix in `tests/anu.rs`. The checker is compared with the compiler on a bounded grammar-mutation corpus. |
 | `tools/compiler_fuzz.py` | Generate programs and compare Anu output and behavior with `rustc` | Partly replaced by `tests/generators/arithmetic.anu`: it emits a reproducible 64-operation `u32` program and oracle, checked against the seed, generations 1–4, `rustc`, and Rattle. This is much narrower than the former generator. |
-| `tools/fuzz.py` | Generate core programs and compare them with an independent Python evaluator, including expected runtime stops | Ported as `tests/generators/evaluator_fuzz.anu`. Its independent Anu evaluator emits five deterministic cases of 48 operations, expected stdout, generated source, and expected normal or error termination. The comparison harness checks the generated programs with the seed, generations 1–4, `rustc`, and pinned Rattle. This is a bounded CI fuzz corpus, not an unrestricted or command-line-configurable fuzz runner. |
+| `tools/fuzz.py` | Generate core programs and compare them with an independent Python evaluator, including expected runtime stops | Ported as `tests/generators/evaluator_fuzz.anu`. Its independent Anu evaluator accepts a seed from 0 to 1,000,000 and a case count from 1 to 16; each case has 48 operations and includes expected stdout, generated source, and expected normal or error termination. Windows CI checks matching reports from the Anu CLI and generation 7, then compares five generated programs with the Anu CLI, generation 7, `rustc`, and Rattle-Wins-11. The Linux harness retains the deterministic default corpus. This remains bounded fuzzing, not an unrestricted runner. |
 | `tools/verify.py` | Generate grammar-valid and token-mutated inputs; compare the self-hosted checker with the reference checker | Partly ported as `tests/generators/grammar_mutation.anu`: it deterministically emits twelve valid template programs and twelve one-token mutations. The harness compares acceptance, rejection, and diagnostic lines across the seed and generations 1–4, and checks all cases with the separate Anu core checker; `rustc` and Rattle confirm classifications only for their shared Rust-like subset. Unrestricted grammar generation is still missing. |
 | `tools/prove.py`, `tools/counterexample.py` | Prepare Rattle proof inputs and summarize counterexamples | Replaced in the maintained proof workflow by `scripts/run-rattle-proofs.sh`, checked-in Rattle cases, and the Anu-owned proof summary/reporting rules. |
 | `tools/tokens.py` | Measure source-token cost | One-off research measurement; no maintained test or CI contract currently depends on it. Excluded unless an active token-budget requirement is adopted. |
@@ -34,9 +34,9 @@ capability has been ported. The migration work is tracked by [issue #779](https:
 
 ## Remaining work
 
-The Anu evaluator fuzzer currently uses five fixed seeds and 48 operations per case. It
-does not provide the former Python command's configurable count and seed, and its bounded
-CI corpus is not unrestricted fuzzing. The grammar-mutation port currently uses twelve fixed
+The Anu evaluator fuzzer accepts a seed from 0 to 1,000,000 and a case count from 1 to 16;
+each case has 48 operations. It is a reproducible bounded corpus, not unrestricted fuzzing.
+The grammar-mutation port currently uses twelve fixed
 templates and twelve single-token mutations; `rustc` and Rattle confirm classifications only
 for their shared Rust-like subset. An independent Anu reference parser and arbitrary
 grammar-valid generation are still missing. Expand both corpora with

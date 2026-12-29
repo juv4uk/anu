@@ -119,11 +119,13 @@ status, and stderr for the fixed corpus. The test also builds and runs
 reproducibility, then checks the generated program with all eight Anu compiler builds. This is
 a small targeted differential regression. The suite also builds and runs
 `tests/generators/evaluator_fuzz.anu`, an independent evaluator written in Anu that emits
-five fixed-seed cases with 48 operations each, expected output, generated source, and
-expected normal or error termination. The harness requires matching evaluator reports
-from all Anu generations, then checks each generated program's exact output and termination
-status with the seed, generations 1–7, `rustc`, and pinned Rattle. This is a bounded,
-reproducible corpus, not unrestricted or command-line-configurable fuzzing and not proof of
+five default-seed cases with 48 operations each, expected output, generated source, and
+expected normal or error termination. The Linux harness checks generated programs with the
+seed, generations 1–7, `rustc`, and pinned Rattle. Windows comparison builds the generator
+with the CLI and generation 7, checks matching reports with explicit seed/count arguments,
+rejects invalid arguments, and checks five generated programs with the CLI, generation 7,
+`rustc`, and Rattle-Wins-11. The generator accepts a seed from 0 to 1,000,000 and 1–16 cases.
+This is bounded and reproducible, but not proof of
 full compiler correctness. The suite also runs `tests/generators/grammar_mutation.anu`:
 it emits twelve valid templates and twelve one-token mutations, then checks acceptance,
 rejection, and diagnostic lines across the seed and generations 1–7; it also runs the Anu-written
