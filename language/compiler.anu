@@ -517,6 +517,21 @@ fn refuse_array_length(c: &mut C, token: usize) {
     c.at = c.count;
 }
 
+// A refusal whose line and column are not enough to guess what was meant.
+fn refuse_top_level(c: &mut C) {
+    if !c.failed {
+        refuse(c);
+        println!("hint: a program is made of `fn`, `const`, `struct` and `use`");
+    }
+}
+
+fn refuse_untyped_parameter(c: &mut C) {
+    if !c.failed {
+        refuse(c);
+        println!("hint: a parameter needs a type: `name: u32`");
+    }
+}
+
 fn is_text(c: &C, k: usize, word: &[u8; 8], length: usize) -> bool {
     if c.span[k] != length {
         return false;
@@ -7886,7 +7901,7 @@ fn declarations(c: &mut C) {
                 skip(c);
             }
         } else {
-            refuse(c);
+            refuse_top_level(c);
         }
     }
     if c.copy_next && !c.failed {
@@ -7906,6 +7921,9 @@ fn signatures(c: &mut C) {
         expect(c, b'(');
         while !sign(c, b')') && c.at < c.count && !c.failed {
             name(c);
+            if !sign(c, b':') {
+                refuse_untyped_parameter(c);
+            }
             expect(c, b':');
             let mut mode = 0u8;
             if sign(c, b'&') {

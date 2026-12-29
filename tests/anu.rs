@@ -3263,3 +3263,27 @@ fn an_array_that_is_too_long_names_the_limit() {
         );
     }
 }
+
+#[test]
+fn a_strange_top_level_word_and_an_untyped_parameter_are_explained() {
+    for (source, hint) in [
+        (
+            "func main() {}\n",
+            "a program is made of `fn`, `const`, `struct` and `use`",
+        ),
+        (
+            "fn nsd(a, b) {}\nfn main() {}\n",
+            "a parameter needs a type",
+        ),
+    ] {
+        let output = anu_with_stdin(&["check", "-"], source.as_bytes());
+        let diagnostic = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(!output.status.success(), "{source}");
+        assert!(diagnostic.contains("line 1"), "{diagnostic}");
+        assert!(diagnostic.contains(hint), "{diagnostic}");
+    }
+}
