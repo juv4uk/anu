@@ -605,3 +605,18 @@ fn short_forms_give_the_results_of_the_long_ones() {
         assert!(output.stdout.is_empty(), "{body}: {output:?}");
     }
 }
+
+// A shorter output asks only for the first results: f still sees the whole input, the rest of
+// the input is not computed, and a second site with its own length keeps its own count.
+#[test]
+fn gpu_map_read_fills_a_shorter_output() {
+    let source = "use system::usize_from_u32;\nfn ahead(i: u32, input: &[u32; 40000]) -> u32 {\n    return input[usize_from_u32(i + 30000u32)] + i;\n}\nfn main() {\n    let mut input = [1u32; 40000];\n    let mut short = [9u32; 700];\n    let mut long = [9u32; 10000];\n    let mut total = 0u32;\n    let mut round = 0u32;\n    while round < 3u32 {\n        input[30699] += 1u32;\n        input[39999] += 2u32;\n        let a: bool = system::gpu_map_read(ahead, &input, &mut short);\n        let b: bool = system::gpu_map_read(ahead, &input, &mut long);\n        total += short[699] + long[9999];\n        round += 1u32;\n    }\n    println!(\"{} {} {}\", total, short[0], long[699]);\n}\n";
+    let mut seen = Vec::new();
+    for force_cpu in [true, false] {
+        let output = run_source("shorter", source, force_cpu);
+        assert!(output.status.success(), "{output:?}");
+        seen.push(String::from_utf8_lossy(&output.stdout).into_owned());
+    }
+    assert_eq!(seen[0], "32118 1 703\n");
+    assert_eq!(seen[0], seen[1]);
+}

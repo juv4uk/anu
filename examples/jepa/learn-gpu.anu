@@ -40,9 +40,6 @@ use system::argument_byte;
 // Hidden point p: its base (i from 49152), how uneven its window is (from 32768), and the upper
 // (below 16384) and lower (from 16384) sums of the weighted differences from the base.
 fn forward(i: u32, input: &[i32; 262144]) -> i32 {
-    if i >= 65536u32 {
-        return 0i32;
-    }
     let p: u32 = i % 16384u32;
     let what: u32 = i / 16384u32;
     let mut left: i32 = input[usize_from_u32(32768u32 + p)];
@@ -150,9 +147,6 @@ fn forward(i: u32, input: &[i32; 262144]) -> i32 {
 
 // The correction of one weight from 64 points: thread i takes weight i % 784 of chunk i / 784.
 fn backward(i: u32, input: &[i32; 262144]) -> i32 {
-    if i >= 200704u32 {
-        return 0i32;
-    }
     let start: u32 = i / 784u32 * 64u32;
     let mut at: u32 = i % 784u32;
     let mut set: i32 = 0i32;
@@ -306,7 +300,8 @@ fn main() {
     let mut quarter = [0u32; 4096];
     let mut truths = [0i64; 16384];
     let mut input = [0i32; 262144];
-    let mut output = [0i32; 262144];
+    let mut answers = [0i32; 65536];
+    let mut sums = [0i32; 200704];
     let mut weights = [0i64; 784];
     let mut n: i64 = 0i64;
     let mut total: i64 = 0i64;
@@ -362,14 +357,14 @@ fn main() {
                 input[66320usize + w] = i32_from_i64(weights[w] % 1024i64);
                 w += 1usize;
             }
-            on_card = system::gpu_map_read(forward, &input, &mut output);
+            on_card = system::gpu_map_read(forward, &input, &mut answers);
             let mut p: usize = 0usize;
             while p < 16384usize {
-                let uneven: i64 = i64::from(output[32768usize + p]);
-                let sum: i64 = i64::from(output[p]) * 1024i64 + i64::from(output[16384usize + p]);
+                let uneven: i64 = i64::from(answers[32768usize + p]);
+                let sum: i64 = i64::from(answers[p]) * 1024i64 + i64::from(answers[16384usize + p]);
                 let truth: i64 = truths[p];
-                let base: i64 = i64::from(output[49152usize + p]);
-                input[49152usize + p] = output[49152usize + p];
+                let base: i64 = i64::from(answers[49152usize + p]);
+                input[49152usize + p] = answers[49152usize + p];
                 let error: i64 = truth - base - sum / 1048576i64;
                 if images < lessons {
                     let mut set: i32 = 0i32;
@@ -397,13 +392,13 @@ fn main() {
                 p += 1usize;
             }
             if images < lessons {
-                on_card = system::gpu_map_read(backward, &input, &mut output);
+                on_card = system::gpu_map_read(backward, &input, &mut sums);
                 w = 0usize;
                 while w < 784usize {
                     let mut sum: i64 = 0i64;
                     let mut chunk: usize = 0usize;
                     while chunk < 256usize {
-                        sum += i64::from(output[chunk * 784usize + w]);
+                        sum += i64::from(sums[chunk * 784usize + w]);
                         chunk += 1usize;
                     }
                     weights[w] += sum / 64i64;
