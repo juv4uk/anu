@@ -243,3 +243,11 @@ calls that `main` makes are not proven.
 
 Trusted, not proven: the form checker and the compiler. Test with inputs at the
 limits and compare the output with an answer you got another way.
+
+## Running on several cores
+
+`system::parallel_map(f, &mut data)` replaces every element of an array with `f(element)`. `data` is an array of integers or `bool`, and `f` is a function with one parameter and a result of the element type. The result is the number of threads used.
+
+On Windows four threads run, and each takes the next portion of the array when it is free. On Linux one thread does all the work for now.
+
+`f` may only compute. The compiler refuses a function that prints, uses rational numbers, calls a `system::` operation other than an integer conversion or `system::avx2`, or calls through a function value, directly or through the functions it calls. Overflow, division by zero and an out-of-range index stop the program as they do on one core.

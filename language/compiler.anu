@@ -53,8 +53,8 @@ const PE_TEXT_OFFSET: usize = 512;
 const PE_TEXT_RVA: u32 = 4096;
 const PE_STACK_PAGE_SIZE: u32 = 4096;
 const PE_STACK_PROLOGUE_SIZE: u32 = 48;
-const PE_KERNEL_API_COUNT: usize = 19;
-const PE_API_COUNT: usize = 20;
+const PE_KERNEL_API_COUNT: usize = 22;
+const PE_API_COUNT: usize = 23;
 const API_GET_STD_HANDLE: usize = 0;
 const API_WRITE_FILE: usize = 1;
 const API_READ_FILE: usize = 2;
@@ -74,8 +74,11 @@ const API_LOAD_LIBRARY_A: usize = 15;
 const API_GET_PROC_ADDRESS: usize = 16;
 const API_GET_ENVIRONMENT_VARIABLE_A: usize = 17;
 const API_FREE_LIBRARY: usize = 18;
-const API_COMMAND_LINE_TO_ARGV_W: usize = 19;
-const API_WINDOWS_SYSCALL: usize = 20;
+const API_CREATE_THREAD: usize = 19;
+const API_WAIT_FOR_SINGLE_OBJECT: usize = 20;
+const API_CLOSE_HANDLE: usize = 21;
+const API_COMMAND_LINE_TO_ARGV_W: usize = 22;
+const API_WINDOWS_SYSCALL: usize = 23;
 const CUDA_DATA_FORCE_CPU: usize = 0;
 const CUDA_DATA_FORCE_CPU_ONE: usize = 1;
 const CUDA_DATA_DLL: usize = 2;
@@ -246,6 +249,11 @@ struct C {
     simple_constant: bool,
     compared_end: usize,
     compared: u8,
+    function_now: usize,
+    ends: [usize; 320],
+    impure: [bool; 320],
+    parallel_targets: [usize; 64],
+    parallel_count: usize,
 }
 
 const MESSAGES: [u8; 194] = *b"panicked: add overflow\npanicked: sub overflow\npanicked: mul overflow\npanicked: divide by zero\npanicked: index out of bounds\npanicked: assertion failed\npanicked: no return\npanicked: div overflow\n";
@@ -1089,7 +1097,21 @@ fn call_import_with_windows_stack_eight_args(c: &mut C, api: usize) {
 }
 
 fn put_api_name(c: &mut C, api: usize) {
-    if api == API_GET_STD_HANDLE {
+    if api == API_CREATE_THREAD {
+        put4(c, b'C', b'r', b'e', b'a');
+        put4(c, b't', b'e', b'T', b'h');
+        put4(c, b'r', b'e', b'a', b'd');
+    } else if api == API_WAIT_FOR_SINGLE_OBJECT {
+        put4(c, b'W', b'a', b'i', b't');
+        put4(c, b'F', b'o', b'r', b'S');
+        put4(c, b'i', b'n', b'g', b'l');
+        put4(c, b'e', b'O', b'b', b'j');
+        put3(c, b'e', b'c', b't');
+    } else if api == API_CLOSE_HANDLE {
+        put4(c, b'C', b'l', b'o', b's');
+        put4(c, b'e', b'H', b'a', b'n');
+        put3(c, b'd', b'l', b'e');
+    } else if api == API_GET_STD_HANDLE {
         put4(c, b'G', b'e', b't', b'S');
         put4(c, b't', b'd', b'H', b'a');
         put4(c, b'n', b'd', b'l', b'e');
@@ -3628,8 +3650,14 @@ fn builtin(c: &mut C, k: usize) -> u32 {
     let length = c.span[k];
     let first = c.t[c.start[k]];
     expect(c, b'(');
+    if !(length == 14 && first == b'u') && !is_text(c, k, b"avx2    ", 4) {
+        mark_shared_state(c);
+    }
     let mut result = ANY;
-    if length == 14 && first == b'a'
+    if length == 12 && token_part(c, k, 0, b"parallel", 8) && token_part(c, k, 8, b"_map    ", 4) {
+        parallel_map(c);
+        result = U32;
+    } else if length == 14 && first == b'a'
         && c.t[c.start[k] + 1] == b'r' && c.t[c.start[k] + 2] == b'g'
         && c.t[c.start[k] + 3] == b'u' && c.t[c.start[k] + 4] == b'm'
         && c.t[c.start[k] + 5] == b'e' && c.t[c.start[k] + 6] == b'n'
@@ -3874,6 +3902,213 @@ fn builtin(c: &mut C, k: usize) -> u32 {
     return result;
 }
 
+// Run a function over an array: rcx points to {function, next, end, flags, portion}, shared by
+// all threads. next, end and portion are addresses and a size in bytes.
+fn parallel_worker(c: &mut C, kind: u32) -> usize {
+    let size = bytes_of(kind);
+    let start = c.length;
+    put4(c, b'\x53', b'\x56', b'\x57', b'\x55'); // push rbx, rsi, rdi, rbp
+    put4(c, b'\x41', b'\x54', b'\x41', b'\x55'); // push r12, r13
+    put4(c, b'\x41', b'\x56', b'\x41', b'\x57'); // push r14, r15
+    put4(c, b'\x44', b'\x8B', b'\x71', 24); // mov r14d, [rcx+24]
+    // The position in a portion is kept on this thread's own stack: [rsp+8] next, [rsp+16] limit.
+    put4(c, b'\x6A', 0, b'\x6A', 0); // push 0; push 0
+    put(c, b'\x51'); // push rcx: the shared record
+    let claim = c.length;
+    put4(c, b'\x48', b'\x8B', b'\x1C', b'\x24'); // mov rbx, [rsp]
+    put4(c, b'\x48', b'\x8B', b'\x43', 32); // mov rax, [rbx+32]: portion
+    put4(c, b'\xF0', b'\x48', b'\x0F', b'\xC1');
+    put2(c, b'\x43', 8); // lock xadd [rbx+8], rax: rax is the start of this portion
+    put4(c, b'\x48', b'\x3B', b'\x43', 16); // cmp rax, [rbx+16]
+    put2(c, b'\x0F', b'\x83'); // jae: nothing is left
+    let done = hole(c);
+    put4(c, b'\x48', b'\x89', b'\x44', b'\x24');
+    put(c, 8); // next = rax
+    put4(c, b'\x48', b'\x03', b'\x43', 32); // add rax, portion
+    put4(c, b'\x48', b'\x3B', b'\x43', 16); // cmp rax, [rbx+16]
+    put2(c, b'\x76', 4); // jbe over the next instruction
+    put4(c, b'\x48', b'\x8B', b'\x43', 16); // mov rax, [rbx+16]
+    put4(c, b'\x48', b'\x89', b'\x44', b'\x24');
+    put(c, 16); // limit = rax
+    let again = c.length;
+    put4(c, b'\x48', b'\x8B', b'\x44', b'\x24');
+    put(c, 8); // mov rax, [rsp+8]
+    put4(c, b'\x48', b'\x3B', b'\x44', b'\x24');
+    put(c, 16); // cmp rax, [rsp+16]
+    put2(c, b'\x0F', b'\x83'); // jae: this portion is done
+    let empty = hole(c);
+    patch(c, empty, claim);
+    if is_signed(kind) && size < 8 {
+        put(c, b'\x48');
+        if size == 1 {
+            put2(c, b'\x0F', b'\xBE');
+        } else if size == 2 {
+            put2(c, b'\x0F', b'\xBF');
+        } else {
+            put(c, b'\x63');
+        }
+    } else if size == 1 {
+        put2(c, b'\x0F', b'\xB6');
+    } else if size == 2 {
+        put2(c, b'\x0F', b'\xB7');
+    } else if size == 4 {
+        put(c, b'\x8B');
+    } else {
+        put2(c, b'\x48', b'\x8B');
+    }
+    put(c, b'\x00'); // the element at [rax]
+    put4(c, b'\x48', b'\x8B', b'\x1C', b'\x24'); // mov rbx, [rsp]: the record
+    put(c, b'\x50'); // the argument
+    put2(c, b'\xFF', b'\x13'); // call [rbx]
+    put4(c, b'\x48', b'\x83', b'\xC4', 8);
+    put4(c, b'\x48', b'\x8B', b'\x4C', b'\x24');
+    put(c, 8); // mov rcx, [rsp+8]
+    if size == 1 {
+        put2(c, b'\x88', b'\x01');
+    } else if size == 2 {
+        put3(c, b'\x66', b'\x89', b'\x01');
+    } else if size == 4 {
+        put2(c, b'\x89', b'\x01');
+    } else {
+        put3(c, b'\x48', b'\x89', b'\x01');
+    }
+    put4(c, b'\x48', b'\x83', b'\x44', b'\x24');
+    put2(c, 8, low(size)); // add qword [rsp+8], size
+    put(c, b'\xE9');
+    let back = hole(c);
+    patch(c, back, again);
+    here(c, done);
+    put3(c, b'\x59', b'\x59', b'\x59'); // drop record, next, limit
+    put4(c, b'\x41', b'\x5F', b'\x41', b'\x5E'); // pop r15, r14
+    put4(c, b'\x41', b'\x5D', b'\x41', b'\x5C'); // pop r13, r12
+    put4(c, b'\x5D', b'\x5F', b'\x5E', b'\x5B'); // pop rbp, rdi, rsi, rbx
+    put3(c, b'\x31', b'\xC0', b'\xC3'); // xor eax, eax; ret
+    return start;
+}
+
+// An instruction on [base + disp32] whose SIB byte is rsp or r12.
+fn at_part(c: &mut C, rex: u8, opcode: u8, modrm: u8, offset: u32) {
+    put4(c, rex, opcode, modrm, b'\x24');
+    put_number(c, offset, 4);
+}
+
+fn call_to(c: &mut C, target: usize) {
+    put(c, b'\xE8');
+    let at = hole(c);
+    patch(c, at, target);
+}
+
+// system::parallel_map(f, &mut array): every element becomes f(element). On Windows four
+// threads take portions of the array until none are left; elsewhere one thread does them all.
+fn parallel_map(c: &mut C) {
+    let named = name(c);
+    let f = find_function(c, named);
+    if f == c.function_count {
+        refuse(c);
+        return;
+    }
+    // A private procedure in a module cannot be run from here, just as it cannot be called.
+    see(c, named, c.functions[f]);
+    put3(c, b'\x48', b'\x8D', b'\x05'); // lea rax, [rip + procedure address]
+    assert!(c.function_value_count < 4096);
+    let v = c.function_value_count;
+    c.function_values[v] = hole(c);
+    c.function_value_names[v] = named;
+    c.function_value_count += 1;
+    push(c);
+    expect(c, b',');
+    let array = expression(c);
+    let kind = c.address_kind;
+    let count = c.address_length;
+    if c.failed || array != ADDRESS || c.address_mode != 2 || !plain_scalar(kind) || count == 0 {
+        refuse(c);
+        return;
+    }
+    let first = c.first[f];
+    if c.arity[f] != 1 || c.parameter_kinds[first] != kind || c.parameter_modes[first] != 0
+        || c.parameter_lengths[first] != 0 || c.results[f] != kind || c.results_length[f] != 0 {
+        refuse(c);
+        return;
+    }
+    assert!(c.parallel_count < 64);
+    c.parallel_targets[c.parallel_count] = named;
+    c.parallel_count += 1;
+    put2(c, b'\x5A', b'\x58'); // pop rdx: the array; pop rax: the function
+    put(c, b'\xE9');
+    let over = hole(c);
+    let worker = parallel_worker(c, kind);
+    here(c, over);
+    put4(c, b'\x48', b'\x83', b'\xEC', 64); // the shared record and three handles
+    let mut parts = 1u32;
+    if c.target_pe {
+        parts = 4;
+    }
+    let size = bytes_of(kind);
+    let mut portion = count / 64;
+    if portion == 0 {
+        portion = 1;
+    }
+    at_part(c, b'\x48', b'\x89', b'\x84', 0); // function = rax
+    at_part(c, b'\x48', b'\x89', b'\x94', 8); // next = rdx
+    put3(c, b'\x48', b'\x8D', b'\x8A'); // lea rcx, [rdx + end]
+    put_number(c, count * size, 4);
+    at_part(c, b'\x48', b'\x89', b'\x8C', 16);
+    at_part(c, b'\x4C', b'\x89', b'\xB4', 24); // flags = r14
+    put4(c, b'\x48', b'\xC7', b'\x44', b'\x24');
+    put(c, 32);
+    put_number(c, portion * size, 4); // portion
+    if c.target_pe {
+        put3(c, b'\x49', b'\x89', b'\xE4'); // mov r12, rsp
+        put4(c, b'\x48', b'\x83', b'\xE4', b'\xF0'); // align rsp
+        put4(c, b'\x48', b'\x83', b'\xEC', 48); // shadow space and two stack arguments
+        let mut i = 1u32;
+        while i < parts {
+            put4(c, b'\x31', b'\xC9', b'\x31', b'\xD2'); // xor ecx, ecx; xor edx, edx
+            put3(c, b'\x4C', b'\x8D', b'\x05'); // lea r8, [rip + worker]
+            let entry = hole(c);
+            patch(c, entry, worker);
+            put3(c, b'\x4D', b'\x89', b'\xE1'); // mov r9, r12: the record
+            put4(c, b'\x48', b'\xC7', b'\x44', b'\x24');
+            put(c, 32);
+            zeros(c, 4);
+            put4(c, b'\x48', b'\xC7', b'\x44', b'\x24');
+            put(c, 40);
+            zeros(c, 4);
+            call_import(c, API_CREATE_THREAD);
+            at_part(c, b'\x49', b'\x89', b'\x84', 32 + 8 * i); // handle = rax
+            i += 1;
+        }
+        put3(c, b'\x4C', b'\x89', b'\xE1'); // mov rcx, r12: the first part runs here
+        call_to(c, worker);
+        i = 1;
+        while i < parts {
+            at_part(c, b'\x49', b'\x8B', b'\x8C', 32 + 8 * i); // mov rcx, handle
+            put3(c, b'\x48', b'\x85', b'\xC9');
+            put2(c, b'\x0F', b'\x84'); // jz: no thread, do the part here
+            let alone = hole(c);
+            set_edx(c, 4294967295); // wait without a limit
+            call_import(c, API_WAIT_FOR_SINGLE_OBJECT);
+            put2(c, b'\x85', b'\xC0');
+            jump_if(c, b'\x85', c.assert_stop);
+            at_part(c, b'\x49', b'\x8B', b'\x8C', 32 + 8 * i);
+            call_import(c, API_CLOSE_HANDLE);
+            put(c, b'\xE9');
+            let next = hole(c);
+            here(c, alone);
+            put3(c, b'\x4C', b'\x89', b'\xE1'); // mov rcx, r12: the record
+            call_to(c, worker);
+            here(c, next);
+            i += 1;
+        }
+        put3(c, b'\x4C', b'\x89', b'\xE4'); // mov rsp, r12
+    } else {
+        put3(c, b'\x48', b'\x89', b'\xE1'); // mov rcx, rsp
+        call_to(c, worker);
+    }
+    put4(c, b'\x48', b'\x83', b'\xC4', 64); // add rsp, 64
+    push_value(c, parts); // the number of parts
+}
+
 // Call a procedure; arguments remain on the stack until it returns.
 fn call(c: &mut C, k: usize) {
     let mut count = 0u32;
@@ -3929,6 +4164,7 @@ fn call(c: &mut C, k: usize) {
 }
 
 fn indirect_call(c: &mut C, slot: usize, kind: u32) -> u32 {
+    mark_shared_state(c);
     let index = system::usize_from_u32(kind - FUNCTION);
     let arity = c.function_type_arity[index];
     let mut count = 0u32;
@@ -4086,6 +4322,7 @@ fn fraction_function(c: &C, operation: u8) -> usize {
 }
 
 fn emit_linked_call(c: &mut C, token: usize, argument_count: u32) {
+    mark_shared_state(c);
     put(c, b'\xE8');
     assert!(c.call_count < 4096);
     let i = c.call_count;
@@ -4118,6 +4355,7 @@ fn finish_fraction_call(c: &mut C, function: usize, argument_count: u32) -> u32 
 }
 
 fn fraction_literal(c: &mut C, k: usize) -> u32 {
+    mark_shared_state(c);
     let function = fraction_function(c, 5);
     if function == c.function_count {
         refuse(c);
@@ -4886,6 +5124,7 @@ fn printer_of(c: &C, kind: u32) -> usize {
 
 // println!("text {} {name}", value, value);
 fn print_statement(c: &mut C) {
+    mark_shared_state(c);
     advance(c);
     expect(c, b'!');
     expect(c, b'(');
@@ -5885,6 +6124,43 @@ fn block(c: &mut C) {
 }
 
 // Parameters are above the return address; the last parameter is nearest.
+// A function that may run on several cores only computes: it must not reach anything that
+// prints, allocates, asks the system, or calls through a value.
+fn mark_shared_state(c: &mut C) {
+    if c.function_now < 320 {
+        c.impure[c.function_now] = true;
+    }
+}
+
+fn check_parallel(c: &mut C) {
+    let mut changed = c.parallel_count != 0;
+    while changed {
+        changed = false;
+        let mut i = 0usize;
+        while i < c.call_count {
+            let callee = find_function(c, c.called[i]);
+            let mut caller = 0usize;
+            while caller < c.function_count && !(c.addresses[caller] <= c.calls[i] && c.calls[i] < c.ends[caller]) {
+                caller += 1;
+            }
+            if callee < c.function_count && caller < c.function_count && c.impure[callee] && !c.impure[caller] {
+                c.impure[caller] = true;
+                changed = true;
+            }
+            i += 1;
+        }
+    }
+    let mut p = 0usize;
+    while p < c.parallel_count && !c.failed {
+        let f = find_function(c, c.parallel_targets[p]);
+        if f < c.function_count && c.impure[f] {
+            c.at = c.parallel_targets[p];
+            refuse(c);
+        }
+        p += 1;
+    }
+}
+
 fn function(c: &mut C) {
     advance(c);
     let k = name(c);
@@ -5892,6 +6168,7 @@ fn function(c: &mut C) {
     if found < c.function_count {
         c.addresses[found] = c.length;
     }
+    c.function_now = found;
     put(c, b'\x55'); // push rbp
     put3(c, b'\x48', b'\x89', b'\xE5'); // mov rbp, rsp
     let mut frame = c.length;
@@ -5963,6 +6240,9 @@ fn function(c: &mut C) {
     }
     leave(c);
     let end = c.length;
+    if found < c.function_count {
+        c.ends[found] = end;
+    }
     c.length = frame;
     if c.target_pe {
         emit_pe_stack_frame(c, c.most_used);
@@ -6284,6 +6564,7 @@ fn program(c: &mut C) {
     }
     // After the bodies: a broken body hides later declarations, and must be reported itself.
     check_imports(c);
+    check_parallel(c);
     link(c);
     if c.target_pe && c.cuda_used {
         let helper = emit_cuda_helper(c);
@@ -6469,6 +6750,11 @@ pub fn compile_stdin() {
         simple_constant: false,
         compared_end: 0,
         compared: 0u8,
+        function_now: 0,
+        ends: [0usize; 320],
+        impure: [false; 320],
+        parallel_targets: [0usize; 64],
+        parallel_count: 0,
     };
     c.n = system::read_stdin(&mut c.t);
     tokenize(&mut c);

@@ -111,3 +111,28 @@ fn constant_and_local_right_operands_keep_order_width_and_sign() {
         "93 14 2 -93\n-4 42 145 9999999999\nyes\n3\n"
     );
 }
+
+#[test]
+fn parallel_map_changes_every_element_once_and_keeps_stops() {
+    let program = |step: &str, first: &str| {
+        format!(
+            "fn helper(x: u32) -> u32 {{\n    let block = [x; 64];\n    return block[63];\n}}\nfn step(x: u32) -> u32 {{\n    return {step};\n}}\nfn main() {{\n    let mut data = [{first}u32; 1003];\n    system::parallel_map(step, &mut data);\n    let mut i: usize = 0usize;\n    let mut total: u64 = 0u64;\n    while i < 1003usize {{\n        total += u64::from(data[i]);\n        i += 1usize;\n    }}\n    println!(\"{{}} {{}}\", total, data[1002]);\n}}\n"
+        )
+    };
+    let output = run("parallel-map", &program("helper(x) * 3u32", "5"));
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "15045 15\n");
+    let stopped = run("parallel-map-stop", &program("x - 1u32", "0"));
+    assert_eq!(stopped.status.code(), Some(101), "{stopped:?}");
+    assert!(String::from_utf8_lossy(&stopped.stderr).contains("panicked: sub overflow"));
+}
+
+#[test]
+fn parallel_map_refuses_a_function_that_reaches_outside() {
+    let output = run(
+        "parallel-map-print",
+        "fn shout(x: u32) -> u32 {\n    println!(\"{}\", x);\n    return x;\n}\nfn step(x: u32) -> u32 {\n    return shout(x);\n}\nfn main() {\n    let mut data = [1u32; 8];\n    system::parallel_map(step, &mut data);\n}\n",
+    );
+    assert!(!output.status.success(), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("not yet supported, line 10"));
+}
