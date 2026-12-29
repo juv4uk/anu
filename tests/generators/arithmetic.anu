@@ -1,5 +1,25 @@
-const SEED: u32 = 44257;
-const OPERATION_COUNT: u32 = 64;
+const DEFAULT_SEED: u32 = 44257;
+const DEFAULT_OPERATION_COUNT: u32 = 64;
+const MAX_SEED: u32 = 1000000;
+const MAX_OPERATION_COUNT: u32 = 80;
+
+fn parse_decimal_argument(index: usize, maximum: u32) -> u32 {
+    let mut value: u32 = 0;
+    let mut length: usize = 0;
+    let mut byte = system::argument_byte(index, length);
+    while byte != 0u8 {
+        assert!(length < 7usize);
+        assert!(byte >= b'0' && byte <= b'9');
+        let digit = u32::from(byte - b'0');
+        assert!(digit <= maximum);
+        assert!(value <= (maximum - digit) / 10u32);
+        value = value * 10u32 + digit;
+        length += 1;
+        byte = system::argument_byte(index, length);
+    }
+    assert!(length > 0usize);
+    return value;
+}
 
 fn next_random(state: u32) -> u32 {
     return (state * 251 + 13849) % 65521;
@@ -35,20 +55,31 @@ fn arithmetic_result(operation: u32, left: u32, right: u32) -> u32 {
 }
 
 fn main() {
+    let mut seed = DEFAULT_SEED;
+    let mut operation_count = DEFAULT_OPERATION_COUNT;
+    let argument_count = system::argument_count();
+    if argument_count == 2usize {
+        seed = parse_decimal_argument(0usize, MAX_SEED);
+        operation_count = parse_decimal_argument(1usize, MAX_OPERATION_COUNT);
+        assert!(operation_count > 0u32);
+    } else {
+        assert!(argument_count == 0usize);
+    }
+
     println!("ANU-DIFFERENTIAL-V1");
-    println!("{}", SEED);
-    println!("{}", OPERATION_COUNT);
+    println!("{}", seed);
+    println!("{}", operation_count);
     println!("--SOURCE--");
     println!("fn main() {{");
 
-    let mut state: u32 = SEED;
+    let mut state = seed;
     let mut index: u32 = 0;
     let mut additions: u32 = 0;
     let mut subtractions: u32 = 0;
     let mut multiplications: u32 = 0;
     let mut divisions: u32 = 0;
     let mut remainders: u32 = 0;
-    while index < OPERATION_COUNT {
+    while index < operation_count {
         state = next_random(state);
         let operation = state % 5;
         state = next_random(state);
@@ -80,17 +111,13 @@ fn main() {
         index += 1;
     }
 
-    assert!(additions > 0);
-    assert!(subtractions > 0);
-    assert!(multiplications > 0);
-    assert!(divisions > 0);
-    assert!(remainders > 0);
+    assert!(additions + subtractions + multiplications + divisions + remainders == operation_count);
     println!("}}");
     println!("--EXPECTED--");
 
-    state = SEED;
+    state = seed;
     index = 0;
-    while index < OPERATION_COUNT {
+    while index < operation_count {
         state = next_random(state);
         let operation = state % 5;
         state = next_random(state);

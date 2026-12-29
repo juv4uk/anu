@@ -63,6 +63,15 @@ struct GrammarMutationCase {
     source: String,
 }
 
+const ARITHMETIC_GENERATOR: &str = include_str!(concat!("generators/arithmetic", ".", "anu"));
+
+struct ArithmeticFuzzCase {
+    seed: u32,
+    operation_count: u32,
+    expected_stdout: Vec<u8>,
+    source: String,
+}
+
 fn project_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
@@ -339,6 +348,260 @@ fn parse_grammar_mutation_report(
         "unexpected data after grammar cases"
     );
     cases
+}
+
+fn parse_arithmetic_report(
+    output: &[u8],
+    expected_seed: u32,
+    expected_operation_count: u32,
+) -> ArithmeticFuzzCase {
+    let report = String::from_utf8(output.to_vec()).expect("Anu arithmetic report is UTF-8");
+    let (metadata, generated) = report
+        .split_once("--SOURCE--\n")
+        .expect("Anu arithmetic report has a source marker");
+    let mut metadata = metadata.lines();
+    assert_eq!(metadata.next(), Some("ANU-DIFFERENTIAL-V1"));
+    let seed = metadata
+        .next()
+        .expect("Anu arithmetic report omitted its seed")
+        .parse::<u32>()
+        .expect("Anu arithmetic seed is an integer");
+    let operation_count = metadata
+        .next()
+        .expect("Anu arithmetic report omitted its operation count")
+        .parse::<u32>()
+        .expect("Anu arithmetic operation count is an integer");
+    assert!(metadata.next().is_none());
+    assert_eq!(seed, expected_seed);
+    assert_eq!(operation_count, expected_operation_count);
+
+    let (source, expected_values) = generated
+        .split_once("--EXPECTED--\n")
+        .expect("Anu arithmetic report has an expected-output marker");
+    assert!(source.starts_with("fn main() {\n"));
+    assert!(source.ends_with("}\n"));
+    let values = expected_values.lines().collect::<Vec<_>>();
+    assert_eq!(values.len(), operation_count as usize);
+    for value in &values {
+        value
+            .parse::<u32>()
+            .expect("Anu arithmetic expected value is a u32");
+    }
+    let expected_stdout = format!("{}\n", values.join("\n")).into_bytes();
+    ArithmeticFuzzCase {
+        seed,
+        operation_count,
+        expected_stdout,
+        source: source.to_owned(),
+    }
+}
+
+fn run_arithmetic_generator(executable: &Path, arguments: &[&str], label: &str) -> Output {
+    run(
+        Command::new(executable).args(arguments),
+        &format!("{label} arithmetic generator"),
+    )
+}
+
+fn assert_arithmetic_output(label: &str, case: &ArithmeticFuzzCase, output: &Output) {
+    assert!(
+        output.status.success(),
+        "generated arithmetic program failed under {label}: {}\nstdout: {}\nstderr: {}\nsource:\n{}",
+        output.status,
+        render(&output.stdout),
+        render(&output.stderr),
+        case.source
+    );
+    assert_eq!(
+        output.stdout, case.expected_stdout,
+        "generated arithmetic output differs under {label}\nsource:\n{}",
+        case.source
+    );
+    assert!(
+        output.stderr.is_empty(),
+        "generated arithmetic program wrote stderr under {label}: {}",
+        render(&output.stderr)
+    );
+}
+
+fn arithmetic_fuzzer_matches_compilers(root: &Path, runner: &Path, generation: &Path) {
+    let generator_source = root.join("arithmetic-generator.anu");
+    let cli_generator = root.join("arithmetic-generator-cli.exe");
+    let generation_generator = root.join("arithmetic-generator-generation-seven.exe");
+    fs::write(&generator_source, ARITHMETIC_GENERATOR)
+        .expect("write Anu arithmetic generator source");
+    run(
+        Command::new(env!("CARGO_BIN_EXE_anu"))
+            .arg("build")
+            .arg(&generator_source)
+            .arg(&cli_generator),
+        "build Anu arithmetic generator",
+    );
+    build_self_hosted_program(
+        generation,
+        ARITHMETIC_GENERATOR,
+        &generation_generator,
+        "build self-hosted arithmetic generator",
+    );
+
+    let default_cli = run_arithmetic_generator(&cli_generator, &[], "Anu CLI default");
+    let default_generation =
+        run_arithmetic_generator(&generation_generator, &[], "generation seven default");
+    let repeated_cli = run_arithmetic_generator(&cli_generator, &[], "Anu CLI repeated default");
+    assert_eq!(default_cli.stdout, default_generation.stdout);
+    assert_eq!(default_cli.stdout, repeated_cli.stdout);
+    assert!(default_cli.stderr.is_empty());
+    assert!(default_generation.stderr.is_empty());
+
+    let short_cli = run_arithmetic_generator(&cli_generator, &["0", "5"], "Anu CLI short");
+    let short_generation =
+        run_arithmetic_generator(&generation_generator, &["0", "5"], "generation seven short");
+    assert_eq!(short_cli.stdout, short_generation.stdout);
+
+    let maximum_cli =
+        run_arithmetic_generator(&cli_generator, &["1000000", "80"], "Anu CLI maximum");
+    let maximum_generation = run_arithmetic_generator(
+        &generation_generator,
+        &["1000000", "80"],
+        "generation seven maximum",
+    );
+    assert_eq!(maximum_cli.stdout, maximum_generation.stdout);
+
+    for executable in [&cli_generator, &generation_generator] {
+        for arguments in [
+            &["44257"][..],
+            &["1000001", "1"][..],
+            &["44257", "0"][..],
+            &["44257", "81"][..],
+            &["invalid", "1"][..],
+            &["44257", "1", "extra"][..],
+        ] {
+            let output = Command::new(executable)
+                .args(arguments)
+                .output()
+                .expect("run arithmetic generator with invalid arguments");
+            assert!(
+                !output.status.success(),
+                "arithmetic generator accepted invalid arguments {arguments:?}"
+            );
+        }
+    }
+
+    let cases = [
+        parse_arithmetic_report(&default_cli.stdout, 44257, 64),
+        parse_arithmetic_report(&short_cli.stdout, 0, 5),
+        parse_arithmetic_report(&maximum_cli.stdout, 1_000_000, 80),
+    ];
+    for (case_index, case) in cases.iter().enumerate() {
+        let name = format!("generated-arithmetic-{case_index}");
+        let anu_source = root.join(format!("{name}.anu"));
+        let rust_source = root.join(format!("{name}.rs"));
+        let rattle_source = root.join(format!("{name}.rt"));
+        let cli_executable = root.join(format!("{name}-cli.exe"));
+        let generation_executable = root.join(format!("{name}-generation-seven.exe"));
+        let rust_executable = root.join(format!("{name}-rustc.exe"));
+        let rattle_executable = root.join(format!("{name}-rattle.exe"));
+        let work = root.join(format!("{name}-rattle-work"));
+        fs::create_dir(&work).expect("create generated arithmetic Rattle work directory");
+        fs::write(&anu_source, &case.source).expect("write generated Anu arithmetic source");
+        fs::write(&rust_source, &case.source).expect("write generated Rust arithmetic source");
+        fs::write(
+            &rattle_source,
+            format!("#![dialect(Rust)]\n{}", case.source),
+        )
+        .expect("write generated Rattle arithmetic source");
+
+        run(
+            Command::new(env!("CARGO_BIN_EXE_anu"))
+                .arg("build")
+                .arg(&anu_source)
+                .arg(&cli_executable),
+            &format!("build generated arithmetic with Anu CLI: {name}"),
+        );
+        let cli_output = run(
+            &mut Command::new(&cli_executable),
+            &format!("run generated arithmetic with Anu CLI: {name}"),
+        );
+        assert_arithmetic_output("anu-cli", case, &cli_output);
+
+        let generation_output = compile_from_stdin(
+            generation,
+            &[],
+            &source_with_default_fraction(&case.source),
+            "compile generated arithmetic with generation seven",
+        );
+        assert!(
+            generation_output.status.success(),
+            "generation seven failed to compile {name}\nstderr: {}",
+            render(&generation_output.stderr)
+        );
+        assert!(generation_output.stdout.starts_with(b"MZ"));
+        assert!(generation_output.stderr.is_empty());
+        fs::write(&generation_executable, generation_output.stdout)
+            .expect("write generation seven arithmetic executable");
+        let generation_output = run(
+            &mut Command::new(&generation_executable),
+            &format!("run generated arithmetic with generation seven: {name}"),
+        );
+        assert_arithmetic_output("anu-generation-7", case, &generation_output);
+
+        let rustc = Command::new("rustc")
+            .args(["--edition=2021", "--crate-name"])
+            .arg(format!("generated_arithmetic_{case_index}"))
+            .arg(&rust_source)
+            .arg("-o")
+            .arg(&rust_executable)
+            .output()
+            .expect("compile generated arithmetic with rustc");
+        assert!(
+            rustc.status.success(),
+            "rustc failed to compile {name}\nstdout: {}\nstderr: {}",
+            render(&rustc.stdout),
+            render(&rustc.stderr)
+        );
+        let rustc_output = run(
+            &mut Command::new(&rust_executable),
+            &format!("run generated arithmetic with rustc: {name}"),
+        );
+        assert_arithmetic_output("rustc", case, &rustc_output);
+
+        let rattle = Command::new("powershell.exe")
+            .args([
+                "-NoLogo",
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+            ])
+            .arg(runner)
+            .args(["--portable", "--unproved", "--build-only", "--work"])
+            .arg(&work)
+            .args(["--output"])
+            .arg(&rattle_executable)
+            .arg(&rattle_source)
+            .output()
+            .expect("compile generated arithmetic with Rattle-Wins-11");
+        assert!(
+            rattle.status.success(),
+            "Rattle failed to compile {name}\nstdout: {}\nstderr: {}",
+            render(&rattle.stdout),
+            render(&rattle.stderr)
+        );
+        let rattle_output = run(
+            &mut Command::new(&rattle_executable),
+            &format!("run generated arithmetic with Rattle-Wins-11: {name}"),
+        );
+        assert_arithmetic_output("rattle-windows", case, &rattle_output);
+
+        println!(
+            "WINDOWS-ARITHMETIC-FUZZ PASS seed={} operations={} compilers=anu-cli,anu-generation-7,rustc,rattle proof=not-run (--unproved)",
+            case.seed, case.operation_count
+        );
+    }
+    println!(
+        "WINDOWS-ARITHMETIC-FUZZ SUMMARY corpora={} operation_bounds=1..80 seed_bounds=0..1000000 compilers=anu-cli,anu-generation-7,rustc,rattle",
+        cases.len()
+    );
 }
 
 fn assert_evaluator_result(compiler: &str, case: &EvaluatorFuzzCase, output: &Output) {
@@ -1040,6 +1303,7 @@ fn shared_fixtures_match_rattle_windows() {
     for (name, source) in PROGRAMS {
         compare_program(name, source, &root, &runner, &generation_seven);
     }
+    arithmetic_fuzzer_matches_compilers(&root, &runner, &generation_seven);
     evaluator_fuzzer_matches_compilers(&root, &runner, &generation_seven);
     grammar_mutation_matches_checkers_and_compilers(&root, &runner, &generation_seven);
     println!(
