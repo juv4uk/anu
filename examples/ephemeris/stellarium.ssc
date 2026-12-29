@@ -24,6 +24,10 @@ core.setObserverLocation(0, 0, 0, 0, "", "Earth");
 // coordinates" is switched off in Stellarium; only the Moon differs noticeably (up to 1 degree).
 core.resetOutput();
 var sunBefore = null;
+// Stellarium keeps the whole output in its window and slows down as it grows, so it is put
+// away in parts of 100 days: anu-part-0.txt, anu-part-1.txt, ...
+var dates = 0;
+var parts = 0;
 
 for (var jd = first; jd < last; jd += step) {
     core.setJDay(jd);
@@ -48,7 +52,15 @@ for (var jd = first; jd < last; jd += step) {
         }
         core.output((jd - first) + " " + i + " " + longitude + " " + latitude);
     }
+    dates++;
+    if (dates % 100 === 0 || jd + step >= last) {
+        core.saveOutputAs("anu-part-" + parts + ".txt");
+        core.resetOutput();
+        parts++;
+    }
 }
 
+// Written last: its presence says that all parts are complete.
+core.output(parts + " parts, " + dates + " days");
 core.saveOutputAs("anu-ephemeris.txt");
 core.debug("Anu ephemeris export finished");
