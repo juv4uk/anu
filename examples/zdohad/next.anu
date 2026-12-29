@@ -17,10 +17,14 @@
 //   same    the next picture will be as the last one
 //   moved   the last picture moved on as it moved the time before (best of 49 shifts for each piece)
 //   learned this program
-// With 2 [LIMIT]: the flashes, from picture 100 on, counted from 0: flash PICTURE X Y STRENGTH, at most five of a
-// picture. STRENGTH is how much brighter than foretold the point and its neighbours are, in tenths of what is usual in
-// such surroundings; LIMIT is 140 without it. The program learns where it is usually wrong: a miss that is common
+// With 2 [LIMIT [WIDE]]: the flashes, from picture 100 on, counted from 0:
+// flash PICTURE X Y STRENGTH SPREAD, at most five of a picture. SPREAD, 1 to 9, is how many points of the 3 x 3 share its
+// light: light that came through the lens is spread, 1 or 2 is most likely a particle that struck the camera itself. STRENGTH is how much brighter than foretold the point and its neighbours are, in tenths of what is usual in
+// such surroundings; LIMIT is 120 without it. The program learns where it is usually wrong: a miss that is common
 // beside a bright star is a wonder in an empty place.
+// What shines wide, a cloud or an aurora, is no flash and is told apart, one line for a picture:
+// glow PICTURE X Y STRENGTH PLACES, the middle of the strongest place of 16 x 16 points and how many such places
+// passed the limit WIDE, 45 without it.
 // With 1: for each picture from the third on, a picture of the surprise, 192 x 192 bytes: 80 where the
 // truth was as foretold, more where it was brighter, 0 at the border. For streak.anu and the like.
 use system::read_some;
@@ -40,7 +44,7 @@ struct Sums { same: i64, moved: i64, learned: i64, n: i64 }
 // How wrong the program usually is, for 64 kinds of surroundings from empty to full of light: the mean square
 // of its errors, and its root for the picture now looked at.
 struct Usual { square: [i64; 64], root: [i64; 64] }
-struct Wonder { kind: [usize; 36864], z: [i64; 36864], score: [i64; 36864] }
+struct Wonder { kind: [usize; 36864], z: [i64; 36864], score: [i64; 36864], here: [i64; 36864], glow: [i64; 144], miss: [i64; 36864], fine: [i64; 36864] }
 struct Shifts { at: [usize; 9] }
 
 fn number(which: usize, otherwise: i64) -> i64 {
@@ -184,6 +188,71 @@ fn whole(v: &Wonder) -> i64 {
     return r;
 }
 
+// The mean miss on the square ring 3 points off and on the one 4 points off.
+fn around(v: &Wonder, i: usize) -> i64 {
+    let x: usize = i % SIDE;
+    let y: usize = i / SIDE;
+    if x < 4usize || x >= 188usize || y < 4usize || y >= 188usize { return 0i64; }
+    let mut sum: i64 = 0i64;
+    let mut off: usize = 3usize;
+    while off <= 4usize {
+        let up: usize = i - off * SIDE;
+        let down: usize = i + off * SIDE;
+        let mut k: usize = 0usize;
+        while k <= 2usize * off {
+            sum += v.miss[up - off + k] + v.miss[down - off + k];
+            if k > 0usize && k < 2usize * off { sum += v.miss[up + k * SIDE - off] + v.miss[up + k * SIDE + off]; }
+            k += 1usize;
+        }
+        off += 1usize;
+    }
+    return sum / 56i64;
+}
+
+// Of the point and its 8 neighbours, how many have at least a sixteenth of the light of the brightest.
+fn spread(v: &Wonder, i: usize) -> i64 {
+    let mut most: i64 = 0i64;
+    let mut many: i64 = 0i64;
+    let mut k: usize = 0usize;
+    while k < 9usize {
+        let a: i64 = v.fine[i - 193usize + k / 3usize * SIDE + k % 3usize];
+        if a > most { most = a; }
+        k += 1usize;
+    }
+    k = 0usize;
+    while k < 9usize {
+        if v.fine[i - 193usize + k / 3usize * SIDE + k % 3usize] * 16i64 >= most { many += 1i64; }
+        k += 1usize;
+    }
+    return many;
+}
+
+// Names the picture in which wide places, 16 x 16 points, shine more than usual: a cloud, an aurora.
+fn glows(p: &Pictures, v: &mut Wonder, picture: i64, limit: i64) {
+    let mut most: i64 = 0i64;
+    let mut place: usize = 0usize;
+    let mut many: i64 = 0i64;
+    let mut q: usize = 0usize;
+    while q < 144usize {
+        let mut sum: i64 = 0i64;
+        let mut k: usize = 0usize;
+        while k < 256usize {
+            let i: usize = (q / 12usize * 16usize + k / 16usize) * SIDE + q % 12usize * 16usize + k % 16usize;
+            if inside(i) { sum += p.now[i] * 256i64 - p.told[i]; }
+            k += 1usize;
+        }
+        sum = sum / 256i64;
+        let strength: i64 = sum * 10i64 / (root(v.glow[q]) + 1i64);
+        if strength >= limit { many += 1i64; }
+        if strength > most { most = strength; place = q; }
+        v.glow[q] += (sum * sum - v.glow[q]) / 64i64;
+        q += 1usize;
+    }
+    if many > 0i64 && picture >= 100i64 {
+        println!("glow {} {} {} {} {}", picture, place % 12usize * 16usize + 8usize, place / 12usize * 16usize + 8usize, most, many);
+    }
+}
+
 // Names the points of the picture that shine more than anything usual explains, and then learns from
 // this picture what is usual.
 fn flashes(p: &Pictures, u: &mut Usual, v: &mut Wonder, picture: i64, limit: i64) {
@@ -191,9 +260,27 @@ fn flashes(p: &Pictures, u: &mut Usual, v: &mut Wonder, picture: i64, limit: i64
     while k < 64usize { u.root[k] = root(u.square[k]) + 1i64; k += 1usize; }
     let mut i: usize = 0usize;
     while i < POINTS {
+        v.miss[i] = 0i64;
+        if inside(i) { v.miss[i] = p.now[i] * 256i64 - p.told[i]; }
+        i += 1usize;
+    }
+    // What shines all around the point as well, a cloud or an aurora, is taken away first.
+    i = 0usize;
+    while i < POINTS {
+        v.fine[i] = 0i64;
+        if inside(i) { v.fine[i] = v.miss[i] - around(v, i); }
+        i += 1usize;
+    }
+    i = 0usize;
+    while i < POINTS {
         v.z[i] = 0i64;
         v.score[i] = 0i64;
-        if inside(i) { v.z[i] = (p.now[i] * 256i64 - p.told[i]) * 64i64 / u.root[v.kind[i]]; }
+        if inside(i) {
+            // What is usual in such surroundings, or at this very place when that is much more: a lamp, a spoiled point.
+            let mut usual: i64 = u.root[v.kind[i]];
+            if v.here[i] > 4i64 * usual * usual { usual = root(v.here[i]) + 1i64; }
+            v.z[i] = v.fine[i] * 64i64 / usual;
+        }
         i += 1usize;
     }
     let scale: i64 = 6i64 * whole(v);
@@ -214,7 +301,7 @@ fn flashes(p: &Pictures, u: &mut Usual, v: &mut Wonder, picture: i64, limit: i64
         i = 0usize;
         while i < POINTS { if v.score[i] > v.score[best] { best = i; } i += 1usize; }
         if v.score[best] < limit { turn = 5usize; } else {
-            println!("flash {} {} {} {}", picture, best % SIDE, best / SIDE, v.score[best]);
+            println!("flash {} {} {} {} {}", picture, best % SIDE, best / SIDE, v.score[best], spread(v, best));
             k = 0usize;
             while k < 81usize {
                 let at: usize = best + k / 9usize * SIDE + k % 9usize;
@@ -227,8 +314,9 @@ fn flashes(p: &Pictures, u: &mut Usual, v: &mut Wonder, picture: i64, limit: i64
     i = 0usize;
     while i < POINTS {
         if inside(i) {
-            let e: i64 = p.now[i] * 256i64 - p.told[i];
+            let e: i64 = v.fine[i];
             u.square[v.kind[i]] += (e * e - u.square[v.kind[i]]) / 1024i64;
+            v.here[i] += (e * e - v.here[i]) / 64i64;
         }
         i += 1usize;
     }
@@ -241,9 +329,10 @@ fn say(name: i64, s: &Sums) {
 fn main() {
     let surprise: bool = argument_byte(0usize, 0usize) == b'1';
     let flash: bool = argument_byte(0usize, 0usize) == b'2';
-    let limit: i64 = number(1usize, 140i64);
+    let limit: i64 = number(1usize, 120i64);
+    let wide: i64 = number(2usize, 45i64);
     let mut usual = Usual { square: [0i64; 64], root: [0i64; 64] };
-    let mut wonder = Wonder { kind: [0usize; 36864], z: [0i64; 36864], score: [0i64; 36864] };
+    let mut wonder = Wonder { kind: [0usize; 36864], z: [0i64; 36864], score: [0i64; 36864], here: [0i64; 36864], glow: [0i64; 144], miss: [0i64; 36864], fine: [0i64; 36864] };
     let mut p = Pictures { now: [0i64; 36864], last: [0i64; 36864], older: [0i64; 36864], told: [0i64; 36864] };
     let mut m = Weights { w: [0i64; 882] };
     let mut shifts = Shifts { at: [24usize; 9] };
@@ -285,7 +374,7 @@ fn main() {
                         }
                         i += 1usize;
                     }
-                    if flash { flashes(&p, &mut usual, &mut wonder, seen, limit); }
+                    if flash { flashes(&p, &mut usual, &mut wonder, seen, limit); glows(&p, &mut wonder, seen, wide); }
                     if surprise { write_stdout(&out, POINTS); }
                 }
                 seen += 1i64;

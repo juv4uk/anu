@@ -3,10 +3,28 @@
 // Input: PGM pictures of 256 x 256 points, 16 bits each, one after another, as the University of Calgary
 // publishes them, some twenty a minute (https://data.phys.ucalgary.ca, THEMIS/asi/stream0), unpacked with gunzip.
 // Output: the middle 192 x 192 points of each, one byte each: (light - 2200) / STEP, from 0 to 255; 2200 is
-// what the camera gives in the dark. Argument: STEP, 16 without it.
+// what the camera gives in the dark. Argument: STEP. Without it the program sets
+// STEP by the first picture, as the pupil of an eye does, so that its mean light becomes 80; at least 8.
 use system::argument_byte;
 use system::read_some;
 use system::write_stdout;
+
+fn byte(v: u32, step: u32) -> u8 {
+    let mut left: u32 = 0u32;
+    if v > 2200u32 { left = (v - 2200u32) / step; }
+    if left > 255u32 { left = 255u32; }
+    let mut light: u8 = 0u8;
+    let mut power: u32 = 128u32;
+    let mut same: u8 = 128u8;
+    while power > 0u32 {
+        if left >= power { left -= power; light += same; }
+        power = power / 2u32;
+        same = same / 2u8;
+    }
+    return light;
+}
+
+struct Raw { light: [u32; 36864] }
 
 fn main() {
     let mut step: u32 = 0u32;
@@ -18,7 +36,7 @@ fn main() {
         a += 1usize;
         c = argument_byte(0usize, a);
     }
-    if step == 0u32 { step = 16u32; }
+    let mut raw = Raw { light: [0u32; 36864] };
     let mut bytes = [0u8; 65536];
     let mut out = [0u8; 262144];
     // In the heading, line by line, until the greatest light, 65535, has been told; then the picture.
@@ -47,24 +65,24 @@ fn main() {
                     let x: usize = at / 2usize % 256usize;
                     let y: usize = at / 512usize;
                     if x >= 32usize && x < 224usize && y >= 32usize && y < 224usize {
-                        let v: u32 = high * 256u32 + u32::from(b);
-                        let mut left: u32 = 0u32;
-                        if v > 2200u32 { left = (v - 2200u32) / step; }
-                        if left > 255u32 { left = 255u32; }
-                        let mut light: u8 = 0u8;
-                        let mut power: u32 = 128u32;
-                        let mut same: u8 = 128u8;
-                        while power > 0u32 {
-                            if left >= power { left -= power; light += same; }
-                            power = power / 2u32;
-                            same = same / 2u8;
-                        }
-                        out[put] = light;
+                        raw.light[put] = high * 256u32 + u32::from(b);
                         put += 1usize;
                     }
                 }
                 at += 1usize;
                 if at == 131072usize {
+                    if step == 0u32 {
+                        let mut sum: u32 = 0u32;
+                        let mut k: usize = 0usize;
+                        while k < put {
+                            if raw.light[k] > 2200u32 { sum += (raw.light[k] - 2200u32) / 16u32; }
+                            k += 1usize;
+                        }
+                        step = sum / 36864u32 / 5u32;
+                        if step < 8u32 { step = 8u32; }
+                    }
+                    let mut k: usize = 0usize;
+                    while k < put { out[k] = byte(raw.light[k], step); k += 1usize; }
                     write_stdout(&out, put);
                     at = 0usize;
                     put = 0usize;
