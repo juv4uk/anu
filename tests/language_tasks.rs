@@ -450,7 +450,7 @@ fn the_piece_of_the_sky_is_named_by_the_angles_between_stars() {
     assert!(output.status.success(), "{output:?}");
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "face 0 pixel 1000 2000 points to 23701 15994 16005\nshake 0 strangers false: right 100, wrong 0, do not know 0\nshake 2 strangers false: right 100, wrong 0, do not know 0\nshake 8 strangers false: right 100, wrong 0, do not know 0\nshake 2 strangers true: right 0, wrong 0, do not know 100\n"
+        "strangers false: right 99, wrong 0, do not know 1, of them too few stars 1\nstrangers true: right 0, wrong 0, do not know 100, of them too few stars 1\n"
     );
 }
 
