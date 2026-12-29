@@ -423,3 +423,18 @@ fn the_smallest_model_checks_its_gradients_and_repeats() {
         "gradient check: 32 of 32 agree\nafter 0 steps: loss on unseen skies, thousandths: 1776\nspread of each component, thousandths: 134 156 145 126 274 216 223 51\nafter 1500 steps: loss on unseen skies, thousandths: 852\nspread of each component, thousandths: 23 52 59 27 41 34 9 11\n"
     );
 }
+
+#[test]
+fn every_piece_of_the_sphere_returns_to_its_own_address() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/jepa/sphere.anu");
+    let output = Command::new(env!("CARGO_BIN_EXE_anu"))
+        .arg("run")
+        .arg(&path)
+        .output()
+        .expect("run the sphere example");
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "pieces 49152 lost 0 sum of heights 0\nlost at the poles 0 at the corners 0\nface 0 pixel 1000 2000: height 24584192 / 50331648, turn 3096 / 32768\n"
+    );
+}

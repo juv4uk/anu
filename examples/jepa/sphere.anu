@@ -1,0 +1,166 @@
+// The sky as a sphere with the Earth at its centre: 12 faces of equal area (the published
+// HEALPix division of Gorski and others, 2005), each cut into 64 x 64 pieces of 64 x 64
+// pixels. Written from the formulas. Every pixel centre has an exact rational address:
+//
+//   height (z on the unit sphere) = high / (3 N^2),   turn (part of a full circle) = t / (8 ring)
+//
+// so the address is kept as two integers over known denominators, and no sine, cosine or
+// rounding is needed to go there and back.
+
+// Pixels along one side of a face, and along one side of a piece.
+const N: i64 = 4096i64;
+const PIECE: i64 = 64i64;
+
+// A pixel: its face and its place in the face.
+struct Place {
+    face: i64,
+    x: i64,
+    y: i64,
+}
+
+// Where it points: height = high / (3 N^2), turn = t / (8 ring), 0 <= t < 8 ring.
+struct Direction {
+    high: i64,
+    ring: i64,
+    t: i64,
+}
+
+// The ring, counted from the north pole, on which the corner of a face lies, in units of N,
+// and the eighth of a turn at which the face stands.
+fn row_of(face: i64) -> i64 {
+    return face / 4i64 + 2i64;
+}
+
+fn eighth_of(face: i64) -> i64 {
+    let k: i64 = face % 4i64;
+    if face / 4i64 == 1i64 {
+        return 2i64 * k;
+    }
+    return 2i64 * k + 1i64;
+}
+
+fn direction(place: &Place) -> Direction {
+    // Rings are numbered 1 .. 4 N - 1 from north to south.
+    let i: i64 = row_of(place.face) * N - place.x - place.y - 1i64;
+    // ring is a quarter of the number of pixels on ring i.
+    let mut ring: i64 = N;
+    let mut high: i64 = (4i64 * N - 2i64 * i) * N;
+    if i < N {
+        ring = i;
+        high = 3i64 * N * N - i * i;
+    } else if i > 3i64 * N {
+        ring = 4i64 * N - i;
+        high = ring * ring - 3i64 * N * N;
+    }
+    let mut t: i64 = eighth_of(place.face) * ring + place.x - place.y;
+    if t < 0i64 {
+        t += 8i64 * ring;
+    }
+    return Direction { high: high, ring: ring, t: t };
+}
+
+fn root(value: i64) -> i64 {
+    let mut guess: i64 = value;
+    let mut next: i64 = (value + 1i64) / 2i64;
+    while next < guess {
+        guess = next;
+        next = (guess + value / guess) / 2i64;
+    }
+    return guess;
+}
+
+// The pixel that looks in this direction. Stops the program if none does.
+fn place(d: &Direction) -> Place {
+    // The ring number from the height: the belt is |height| <= 2/3, the rest are the caps.
+    let mut i: i64 = 2i64 * N - d.high / (2i64 * N);
+    if d.high > 2i64 * N * N {
+        i = root(3i64 * N * N - d.high);
+    } else if d.high < -2i64 * N * N {
+        i = 4i64 * N - root(3i64 * N * N + d.high);
+    }
+    let mut face: i64 = 0i64;
+    while face < 12i64 {
+        // x + y is fixed by the ring and x - y by the turn.
+        let sum: i64 = row_of(face) * N - i - 1i64;
+        let mut difference: i64 = d.t - eighth_of(face) * d.ring;
+        if difference > 4i64 * d.ring {
+            difference -= 8i64 * d.ring;
+        }
+        if difference < -4i64 * d.ring {
+            difference += 8i64 * d.ring;
+        }
+        let twice_x: i64 = sum + difference;
+        let twice_y: i64 = sum - difference;
+        if twice_x >= 0i64 && twice_y >= 0i64 && twice_x < 2i64 * N && twice_y < 2i64 * N && twice_x % 2i64 == 0i64 {
+            return Place { face: face, x: twice_x / 2i64, y: twice_y / 2i64 };
+        }
+        face += 1i64;
+    }
+    assert!(false);
+    return Place { face: 0i64, x: 0i64, y: 0i64 };
+}
+
+fn returns(face: i64, x: i64, y: i64) -> bool {
+    let here = Place { face: face, x: x, y: y };
+    let there = direction(&here);
+    let back = place(&there);
+    return back.face == face && back.x == x && back.y == y;
+}
+
+// Every pixel of one piece: the number that did not return to itself.
+fn whole_piece(face: i64, column: i64, row: i64) -> i64 {
+    let mut lost: i64 = 0i64;
+    let mut y: i64 = row * PIECE;
+    while y < row * PIECE + PIECE {
+        let mut x: i64 = column * PIECE;
+        while x < column * PIECE + PIECE {
+            if !returns(face, x, y) {
+                lost += 1i64;
+            }
+            x += 1i64;
+        }
+        y += 1i64;
+    }
+    return lost;
+}
+
+fn main() {
+    // All 12 * 64 * 64 pieces: the four corner pixels and one in the middle of each.
+    let mut lost: i64 = 0i64;
+    let mut pieces: i64 = 0i64;
+    // Heights of the middle pixels, mirrored pieces included, add to zero.
+    let mut heights: i64 = 0i64;
+    let mut face: i64 = 0i64;
+    while face < 12i64 {
+        let mut row: i64 = 0i64;
+        while row < N / PIECE {
+            let mut column: i64 = 0i64;
+            while column < N / PIECE {
+                let x: i64 = column * PIECE;
+                let y: i64 = row * PIECE;
+                let last: i64 = PIECE - 1i64;
+                if !returns(face, x, y) || !returns(face, x + last, y) || !returns(face, x, y + last) || !returns(face, x + last, y + last) || !returns(face, x + 31i64, y + 31i64) {
+                    lost += 1i64;
+                }
+                let first = Place { face: face, x: x + 31i64, y: y + 31i64 };
+                let second = Place { face: face, x: x + 32i64, y: y + 32i64 };
+                let one = direction(&first);
+                let other = direction(&second);
+                heights += one.high + other.high;
+                pieces += 1i64;
+                column += 1i64;
+            }
+            row += 1i64;
+        }
+        face += 1i64;
+    }
+    println!("pieces {} lost {} sum of heights {}", pieces, lost, heights);
+    // All pixels of pieces at the poles, on the equator and where three faces meet.
+    let top: i64 = whole_piece(0i64, 63i64, 63i64) + whole_piece(8i64, 0i64, 0i64);
+    let corners: i64 = whole_piece(0i64, 63i64, 0i64) + whole_piece(4i64, 0i64, 0i64) + whole_piece(6i64, 63i64, 63i64) + whole_piece(11i64, 0i64, 63i64);
+    println!("lost at the poles {} at the corners {}", top, corners);
+    // An example: the address of one pixel as exact fractions.
+    let shown = Place { face: 0i64, x: 1000i64, y: 2000i64 };
+    let d = direction(&shown);
+    println!("face 0 pixel 1000 2000: height {} / {}, turn {} / {}", d.high, 3i64 * N * N, d.t, 8i64 * d.ring);
+}
