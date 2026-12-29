@@ -184,3 +184,29 @@ fn the_argument_count_can_be_used_at_once_in_an_expression() {
     assert!(output.status.success(), "{output:?}");
     assert_eq!(String::from_utf8_lossy(&output.stdout), "3 true\nnone\n");
 }
+
+// Reference: JPL Horizons gives 10 47 36.07 +11 05 44.2 for 2026-12-29 00:00 UT. The elements
+// are approximate, so the program is held to what it computes from them.
+#[test]
+fn mars_is_where_the_elements_put_it() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/ephemeris/mars.anu");
+    // `anu run` passes no arguments on, so the program is built first.
+    let program = std::env::temp_dir().join(format!("anu-mars-{}.exe", std::process::id()));
+    let built = Command::new(env!("CARGO_BIN_EXE_anu"))
+        .arg("build")
+        .arg(&path)
+        .arg(&program)
+        .output()
+        .expect("build the Mars example");
+    assert!(built.status.success(), "{built:?}");
+    let output = Command::new(&program)
+        .args(["2026", "12", "29"])
+        .output()
+        .expect("run the Mars example");
+    fs::remove_file(&program).expect("remove the built program");
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "right ascension: 10 h 47 min 35 s\ndeclination: +11 deg 5 min 47 s\ndistance: 9377 / 10000 au\n"
+    );
+}

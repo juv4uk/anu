@@ -1,0 +1,249 @@
+// Where Mars is in the sky: `mars 2026 12 29` gives right ascension and declination (J2000,
+// seen from the Earth, light time included) at 00:00 UT of that date.
+//
+// Keplerian elements and their rates: NASA JPL, "Approximate Positions of the Planets", table 1,
+// valid for 1800 to 2050: https://ssd.jpl.nasa.gov/planets/approx_pos.html
+// The method is an approximation; expect errors of arc minutes against JPL Horizons at worst.
+//
+// Everything is integer: values are i64 with 28 fraction bits, so the same date gives the same
+// answer on every machine. Exact fractions do not suit this: their size explodes in iterations.
+use system::argument_byte;
+use system::argument_count;
+
+const UNIT: i64 = 268435456i64;
+const PI: i64 = 843314857i64;
+const HALF_PI: i64 = 421657428i64;
+
+// a (au), e, inclination, mean longitude, longitude of perihelion, node (degrees), all times 1e8;
+// then the change of each per Julian century. The Earth is the Earth-Moon barycentre.
+fn earth_elements(out: &mut [i64; 12]) {
+    out[0] = 100000261i64;
+    out[1] = 1671123i64;
+    out[2] = -1531i64;
+    out[3] = 10046457166i64;
+    out[4] = 10293768193i64;
+    out[5] = 0i64;
+    out[6] = 562i64;
+    out[7] = -4392i64;
+    out[8] = -1294668i64;
+    out[9] = 3599937244981i64;
+    out[10] = 32327364i64;
+    out[11] = 0i64;
+}
+
+fn mars_elements(out: &mut [i64; 12]) {
+    out[0] = 152371034i64;
+    out[1] = 9339410i64;
+    out[2] = 184969142i64;
+    out[3] = -455343205i64;
+    out[4] = -2394362959i64;
+    out[5] = 4955953891i64;
+    out[6] = 1847i64;
+    out[7] = 7882i64;
+    out[8] = -813131i64;
+    out[9] = 1914030268499i64;
+    out[10] = 44441088i64;
+    out[11] = -29257343i64;
+}
+
+// The obliquity of the ecliptic at J2000, degrees times 1e8.
+const OBLIQUITY: i64 = 2343928000i64;
+
+fn mul(a: i64, b: i64) -> i64 {
+    return a * b / UNIT;
+}
+
+fn div(a: i64, b: i64) -> i64 {
+    return a * UNIT / b;
+}
+
+// Degrees times 1e8 to radians in -pi .. pi.
+fn radians(degrees: i64) -> i64 {
+    let mut d: i64 = degrees % 36000000000i64;
+    if d > 18000000000i64 {
+        d += -36000000000i64;
+    }
+    if d < -18000000000i64 {
+        d += 36000000000i64;
+    }
+    return d / 100i64 * PI / 180000000i64;
+}
+
+fn sine(angle: i64) -> i64 {
+    let mut x: i64 = angle % (2i64 * PI);
+    if x > PI {
+        x += -2i64 * PI;
+    }
+    if x < -PI {
+        x += 2i64 * PI;
+    }
+    if x > HALF_PI {
+        x = PI - x;
+    }
+    if x < -HALF_PI {
+        x = -PI - x;
+    }
+    let square: i64 = mul(x, x);
+    let mut term: i64 = x;
+    let mut sum: i64 = x;
+    let mut n: i64 = 1i64;
+    while n < 13i64 {
+        term = -mul(term, square) / ((n + 1i64) * (n + 2i64));
+        sum += term;
+        n += 2i64;
+    }
+    return sum;
+}
+
+fn cosine(angle: i64) -> i64 {
+    return sine(angle + HALF_PI);
+}
+
+fn root(value: i64) -> i64 {
+    if value <= 0i64 {
+        return 0i64;
+    }
+    let target: i64 = value * UNIT;
+    let mut guess: i64 = value + UNIT;
+    let mut next: i64 = (guess + target / guess) / 2i64;
+    while next < guess {
+        guess = next;
+        next = (guess + target / guess) / 2i64;
+    }
+    return guess;
+}
+
+// The angle of the point (x, y), found by halving steps.
+fn direction(y: i64, x: i64) -> i64 {
+    let mut angle: i64 = HALF_PI;
+    if y < 0i64 {
+        angle = -HALF_PI;
+    }
+    let mut step: i64 = HALF_PI / 2i64;
+    while step > 0i64 {
+        if mul(y, cosine(angle)) - mul(x, sine(angle)) > 0i64 {
+            angle += step;
+        } else {
+            angle += -step;
+        }
+        step = step / 2i64;
+    }
+    return angle;
+}
+
+// A value with its change per century, seconds after J2000.
+fn now(value: i64, rate: i64, seconds: i64) -> i64 {
+    let days: i64 = seconds / 86400i64;
+    let rest: i64 = seconds % 86400i64;
+    return value + rate * days / 36525i64 + rate / 36525i64 * rest / 86400i64;
+}
+
+// Position in the J2000 ecliptic, astronomical units.
+fn position(elements: &[i64; 12], seconds: i64, out: &mut [i64; 3]) {
+    let a: i64 = now(elements[0], elements[6], seconds) * UNIT / 100000000i64;
+    let e: i64 = now(elements[1], elements[7], seconds) * UNIT / 100000000i64;
+    let inclination: i64 = radians(now(elements[2], elements[8], seconds));
+    let longitude: i64 = now(elements[3], elements[9], seconds);
+    let perihelion: i64 = now(elements[4], elements[10], seconds);
+    let node_degrees: i64 = now(elements[5], elements[11], seconds);
+    let node: i64 = radians(node_degrees);
+    let argument: i64 = radians(perihelion - node_degrees);
+    let mean: i64 = radians(longitude - perihelion);
+
+    // Kepler's equation M = E - e sin E by Newton's method.
+    let mut anomaly: i64 = mean + mul(e, sine(mean));
+    let mut k: u32 = 0u32;
+    while k < 6u32 {
+        let miss: i64 = anomaly - mul(e, sine(anomaly)) - mean;
+        anomaly += -div(miss, UNIT - mul(e, cosine(anomaly)));
+        k += 1u32;
+    }
+    let along: i64 = mul(a, cosine(anomaly) - e);
+    let across: i64 = mul(mul(a, root(UNIT - mul(e, e))), sine(anomaly));
+
+    let cw: i64 = cosine(argument);
+    let sw: i64 = sine(argument);
+    let cn: i64 = cosine(node);
+    let sn: i64 = sine(node);
+    let ci: i64 = cosine(inclination);
+    let si: i64 = sine(inclination);
+    out[0] = mul(mul(cw, cn) - mul(mul(sw, sn), ci), along) + mul(-mul(sw, cn) - mul(mul(cw, sn), ci), across);
+    out[1] = mul(mul(cw, sn) + mul(mul(sw, cn), ci), along) + mul(-mul(sw, sn) + mul(mul(cw, cn), ci), across);
+    out[2] = mul(mul(sw, si), along) + mul(mul(cw, si), across);
+}
+
+// A whole number from a command line argument.
+fn number(index: usize) -> i64 {
+    let mut value: i64 = 0i64;
+    let mut at: usize = 0usize;
+    let mut c: u8 = argument_byte(index, at);
+    assert!(c != 0u8);
+    while c != 0u8 {
+        assert!(c >= b'0' && c <= b'9');
+        value = value * 10i64 + i64::from(c - b'0');
+        at += 1usize;
+        c = argument_byte(index, at);
+    }
+    return value;
+}
+
+fn main() {
+    assert!(argument_count() == 3usize);
+    let year: i64 = number(0usize);
+    let month: i64 = number(1usize);
+    let day: i64 = number(2usize);
+    assert!(year >= 1800i64 && year <= 2050i64);
+    assert!(month >= 1i64 && month <= 12i64 && day >= 1i64 && day <= 31i64);
+    // Julian day number of the date; J2000 is noon of day 2451545.
+    let shift: i64 = (14i64 - month) / 12i64;
+    let y: i64 = year + 4800i64 - shift;
+    let m: i64 = month + 12i64 * shift - 3i64;
+    let julian: i64 = day + (153i64 * m + 2i64) / 5i64 + 365i64 * y + y / 4i64 - y / 100i64 + y / 400i64 - 32045i64;
+    // Seconds from J2000, with the 69 s between UT and the uniform time of the elements.
+    let seconds: i64 = (julian - 2451545i64) * 86400i64 - 43200i64 + 69i64;
+
+    let mut orbit_earth = [0i64; 12];
+    let mut orbit_mars = [0i64; 12];
+    earth_elements(&mut orbit_earth);
+    mars_elements(&mut orbit_mars);
+    let mut earth = [0i64; 3];
+    let mut mars = [0i64; 3];
+    let mut from_earth = [0i64; 3];
+    position(&orbit_earth, seconds, &mut earth);
+    let mut distance: i64 = 0i64;
+    let mut pass: u32 = 0u32;
+    while pass < 3u32 {
+        // Light left Mars 499 s per astronomical unit ago.
+        position(&orbit_mars, seconds - distance * 499i64 / UNIT, &mut mars);
+        let mut i: usize = 0usize;
+        while i < 3usize {
+            from_earth[i] = mars[i] - earth[i];
+            i += 1usize;
+        }
+        distance = root(mul(from_earth[0], from_earth[0]) + mul(from_earth[1], from_earth[1]) + mul(from_earth[2], from_earth[2]));
+        pass += 1u32;
+    }
+
+    // Turn from the ecliptic to the equator.
+    let tilt: i64 = radians(OBLIQUITY);
+    let x: i64 = from_earth[0];
+    let y_equator: i64 = mul(cosine(tilt), from_earth[1]) - mul(sine(tilt), from_earth[2]);
+    let z_equator: i64 = mul(sine(tilt), from_earth[1]) + mul(cosine(tilt), from_earth[2]);
+    let mut ascension: i64 = direction(y_equator, x);
+    if ascension < 0i64 {
+        ascension += 2i64 * PI;
+    }
+    let declination: i64 = direction(z_equator, root(mul(x, x) + mul(y_equator, y_equator)));
+
+    // Right ascension in seconds of time, declination in seconds of arc.
+    let time: i64 = ascension * 43200i64 / PI;
+    let mut arc: i64 = declination * 648000i64 / PI;
+    println!("right ascension: {} h {} min {} s", time / 3600i64, time / 60i64 % 60i64, time % 60i64);
+    if arc < 0i64 {
+        arc = -arc;
+        println!("declination: -{} deg {} min {} s", arc / 3600i64, arc / 60i64 % 60i64, arc % 60i64);
+    } else {
+        println!("declination: +{} deg {} min {} s", arc / 3600i64, arc / 60i64 % 60i64, arc % 60i64);
+    }
+    println!("distance: {} / 10000 au", distance * 10000i64 / UNIT);
+}
