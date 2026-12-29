@@ -1,3 +1,5 @@
+use system::usize_from_u32;
+
 // The sky as a sphere with the Earth at its centre: 12 faces of equal area (the published
 // HEALPix division of Gorski and others, 2005), each cut into 64 x 64 pieces of 64 x 64
 // pixels. Written from the formulas. Every pixel centre has an exact rational address:
@@ -124,6 +126,141 @@ fn whole_piece(face: i64, column: i64, row: i64) -> i64 {
     return lost;
 }
 
+// Zdohad walks over the pieces: it always knows on which one it stands and which way it looks.
+// A side or a heading: 0 to larger columns, 1 to smaller columns, 2 to larger rows, 3 to
+// smaller rows. Over the edge of a face the two tables say which face and which of its sides
+// is entered (each written as one digit, a = 10, b = 11); the place along the edge stays the
+// same. Both were derived from the formulas.
+const SIDES: i64 = 64i64;
+const NEXT_FACE: [u8; 48] = *b"14352506361707240b381809291a3a2b5b49685a796b4a78";
+const NEXT_SIDE: [u8; 48] = *b"200220022002200210321032103210321331133113311331";
+
+struct Walker {
+    face: u32,
+    column: i64,
+    row: i64,
+    heading: u32,
+}
+
+fn opposite(side: u32) -> u32 {
+    if side % 2u32 == 0u32 {
+        return side + 1u32;
+    }
+    return side - 1u32;
+}
+
+fn digit(c: u8) -> u32 {
+    if c >= b'a' {
+        return u32::from(c - b'a') + 10u32;
+    }
+    return u32::from(c - b'0');
+}
+
+fn step(w: &mut Walker) {
+    let mut column: i64 = w.column;
+    let mut row: i64 = w.row;
+    if w.heading == 0u32 {
+        column += 1i64;
+    } else if w.heading == 1u32 {
+        column -= 1i64;
+    } else if w.heading == 2u32 {
+        row += 1i64;
+    } else {
+        row -= 1i64;
+    }
+    if column >= 0i64 && column < SIDES && row >= 0i64 && row < SIDES {
+        w.column = column;
+        w.row = row;
+    } else {
+        let mut along: i64 = w.row;
+        if w.heading >= 2u32 {
+            along = w.column;
+        }
+        let edge: usize = usize_from_u32(w.face * 4u32 + w.heading);
+        let side: u32 = digit(NEXT_SIDE[edge]);
+        w.face = digit(NEXT_FACE[edge]);
+        w.heading = opposite(side);
+        if side < 2u32 {
+            w.row = along;
+            w.column = 0i64;
+            if side == 0u32 {
+                w.column = SIDES - 1i64;
+            }
+        } else {
+            w.column = along;
+            w.row = 0i64;
+            if side == 2u32 {
+                w.row = SIDES - 1i64;
+            }
+        }
+    }
+}
+
+fn standing(w: &Walker, face: u32, column: i64, row: i64) -> bool {
+    return w.face == face && w.column == column && w.row == row;
+}
+
+// A step, a turn about and a step again lead home.
+fn there_and_back(face: u32, column: i64, row: i64, heading: u32) -> bool {
+    let mut w = Walker { face: face, column: column, row: row, heading: heading };
+    step(&mut w);
+    w.heading = opposite(w.heading);
+    step(&mut w);
+    return standing(&w, face, column, row) && w.heading == opposite(heading);
+}
+
+// Steps straight ahead until the walker stands where it began, looking the same way.
+fn around(face: u32, column: i64, row: i64, heading: u32) -> i64 {
+    let mut w = Walker { face: face, column: column, row: row, heading: heading };
+    let mut steps: i64 = 0i64;
+    while steps < 4096i64 {
+        step(&mut w);
+        steps += 1i64;
+        if standing(&w, face, column, row) && w.heading == heading {
+            return steps;
+        }
+    }
+    return 0i64;
+}
+
+fn walk() {
+    let mut astray: i64 = 0i64;
+    let mut shortest: i64 = 4096i64;
+    let mut longest: i64 = 0i64;
+    let mut face: u32 = 0u32;
+    while face < 12u32 {
+        let mut piece: i64 = 0i64;
+        while piece < SIDES * SIDES {
+            let column: i64 = piece % SIDES;
+            let row: i64 = piece / SIDES;
+            let mut heading: u32 = 0u32;
+            while heading < 4u32 {
+                if !there_and_back(face, column, row, heading) {
+                    astray += 1i64;
+                }
+                let length: i64 = around(face, column, row, heading);
+                if length < shortest {
+                    shortest = length;
+                }
+                if length > longest {
+                    longest = length;
+                }
+                heading += 1u32;
+            }
+            piece += 1i64;
+        }
+        face += 1u32;
+    }
+    println!("steps that do not lead back {}; straight ahead returns after {} to {} steps", astray, shortest, longest);
+    let mut w = Walker { face: 4u32, column: 10i64, row: 20i64, heading: 0u32 };
+    let mut n: i64 = 0i64;
+    while n < 100i64 {
+        step(&mut w);
+        n += 1i64;
+    }
+    println!("from face 4 piece 10 20, 100 steps ahead: face {} piece {} {}", w.face, w.column, w.row);
+}
+
 fn main() {
     // All 12 * 64 * 64 pieces: the four corner pixels and one in the middle of each.
     let mut lost: i64 = 0i64;
@@ -163,4 +300,5 @@ fn main() {
     let shown = Place { face: 0i64, x: 1000i64, y: 2000i64 };
     let d = direction(&shown);
     println!("face 0 pixel 1000 2000: height {} / {}, turn {} / {}", d.high, 3i64 * N * N, d.t, 8i64 * d.ring);
+    walk();
 }

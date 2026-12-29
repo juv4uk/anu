@@ -435,6 +435,6 @@ fn every_piece_of_the_sphere_returns_to_its_own_address() {
     assert!(output.status.success(), "{output:?}");
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "pieces 49152 lost 0 sum of heights 0\nlost at the poles 0 at the corners 0\nface 0 pixel 1000 2000: height 24584192 / 50331648, turn 3096 / 32768\n"
+        "pieces 49152 lost 0 sum of heights 0\nlost at the poles 0 at the corners 0\nface 0 pixel 1000 2000: height 24584192 / 50331648, turn 3096 / 32768\nsteps that do not lead back 0; straight ahead returns after 384 to 384 steps\nfrom face 4 piece 10 20, 100 steps ahead: face 0 piece 46 20\n"
     );
 }
