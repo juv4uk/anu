@@ -292,7 +292,7 @@ fn build_self_hosted_compiler(source: &str, out_dir: &Path) -> PathBuf {
 
 fn with_default_fraction(source: &str, fraction: &str) -> String {
     format!(
-        "{source}\nmod __anu_default_fraction {{\n{fraction}\n}}\nuse __anu_default_fraction::Fraction;\n"
+        "{source}\nmod __anu_default_fraction {{\n{fraction}\n}}\nuse crate::__anu_default_fraction::Fraction;\n"
     )
 }
 

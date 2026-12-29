@@ -51,7 +51,7 @@ SOURCE=$OUTPUT_DIR/compiler.anu
   cat "$ROOT/language/compiler.anu"
   printf '\nmod __anu_default_fraction {\n'
   cat "$ROOT/lib/fraction.anu"
-  printf '\n}\nuse __anu_default_fraction::Fraction;\n'
+  printf '\n}\nuse crate::__anu_default_fraction::Fraction;\n'
 } > "$SOURCE"
 
 is_elf() {
@@ -162,7 +162,7 @@ RATIONAL_SOURCE=$OUTPUT_DIR/default-rational.anu
   cat "$ROOT/tests/self-hosting/rational.anu"
   printf '\nmod __anu_default_fraction {\n'
   cat "$ROOT/lib/fraction.anu"
-  printf '\n}\nuse __anu_default_fraction::Fraction;\n'
+  printf '\n}\nuse crate::__anu_default_fraction::Fraction;\n'
 } > "$RATIONAL_SOURCE"
 run_smoke rational "$RATIONAL_SOURCE" $'3/10 1/2\n18446744073709551616\n'
 printf 'self-hosted rational program output verified\n'

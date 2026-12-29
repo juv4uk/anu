@@ -435,7 +435,7 @@ fn compiler_source() -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     }
     source.push_str("\nmod __anu_default_fraction {\n");
     source.push_str(include_str!("../lib/fraction.anu"));
-    source.push_str("\n}\nuse __anu_default_fraction::Fraction;\n");
+    source.push_str("\n}\nuse crate::__anu_default_fraction::Fraction;\n");
     Ok(source.into_bytes())
 }
 
@@ -496,7 +496,7 @@ fn workloads() -> Vec<Workload> {
 fn workload_source(workload: &Workload) -> Vec<u8> {
     if workload.name == "rational_arithmetic" {
         format!(
-            "{}\nmod __anu_default_fraction {{\n{}\n}}\nuse __anu_default_fraction::Fraction;\n",
+            "{}\nmod __anu_default_fraction {{\n{}\n}}\nuse crate::__anu_default_fraction::Fraction;\n",
             workload.source,
             include_str!("../lib/fraction.anu")
         )
