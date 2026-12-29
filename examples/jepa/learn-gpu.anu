@@ -7,6 +7,13 @@
 // The processor only cuts the pieces, deals the points and applies the errors; the card finds the
 // base of every hidden point, looks through its window and adds up the corrections.
 //
+// Measured on real sky (images of the Sloan Digital Sky Survey, SDSS, 192 x 192; they are not in
+// this repository): 1000 images to learn from, 500 others from another part of the sky, slowness 16,
+// seeds 1 2 3: the learner 238 237 245, the nearest points without learning 258 257 265 (thousandths,
+// see the end of main). learn.anu gives 237 for seed 1 and takes 81 s, this program 17 s. Those 500
+// were already seen when the design was chosen, so this is not a clean exam. Windows of 9 x 9 and
+// 11 x 11 gave 146 against 147 for 7 x 7 on held out training images: not worth their cost.
+//
 // Input and arguments are those of learn.anu: seed, how slowly to learn, images to learn from.
 mod random;
 use crate::random::Random;
