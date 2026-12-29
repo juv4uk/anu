@@ -240,6 +240,12 @@ struct C {
     pe_data_refs: [usize; 512],
     pe_data_ref_ids: [usize; 512],
     pe_data_ref_count: usize,
+    pushed_at: usize,
+    simple_at: usize,
+    simple_end: usize,
+    simple_constant: bool,
+    compared_end: usize,
+    compared: u8,
 }
 
 const MESSAGES: [u8; 194] = *b"panicked: add overflow\npanicked: sub overflow\npanicked: mul overflow\npanicked: divide by zero\npanicked: index out of bounds\npanicked: assertion failed\npanicked: no return\npanicked: div overflow\n";
@@ -733,6 +739,9 @@ fn patch(c: &mut C, at: usize, target: usize) {
 }
 
 fn here(c: &mut C, at: usize) {
+    c.compared_end = 0;
+    c.pushed_at = 0;
+    c.simple_at = 0;
     let target = c.length;
     patch(c, at, target);
 }
@@ -759,10 +768,48 @@ fn address(c: &C, at: usize) -> u32 {
 
 fn push(c: &mut C) {
     put(c, b'\x50'); // push rax
+    c.pushed_at = c.length;
 }
 
+// A push that has just been written and is popped at once cancels out.
 fn pop(c: &mut C) {
-    put(c, b'\x58'); // pop rax
+    if c.pushed_at == c.length && c.length != 0 {
+        c.length -= 1;
+        c.pushed_at = 0;
+        c.simple_at = 0;
+    } else {
+        put(c, b'\x58'); // pop rax
+    }
+}
+
+// Left operand to rax, right operand to rcx. A right operand that is one load from a constant
+// or a local goes straight to rcx, so neither operand touches the stack.
+fn pop_operands(c: &mut C) {
+    let at = c.simple_at;
+    if at != 0 && c.pushed_at == c.length && c.simple_end == c.length && c.out[at - 1] == b'\x50' {
+        let end = c.length - 1;
+        if c.simple_constant {
+            // mov eax, imm32 (B8) or movabs rax (48 B8) to the same move into ecx or rcx.
+            if c.out[at] == b'\x48' {
+                c.out[at + 1] = b'\xB9';
+            } else {
+                c.out[at] = b'\xB9';
+            }
+        } else {
+            c.out[end - 5] = b'\x8D'; // [rbp + disp32] loaded into rcx instead of rax
+        }
+        let mut i = at;
+        while i < end {
+            c.out[i - 1] = c.out[i];
+            i += 1;
+        }
+        c.length = end - 1;
+        c.pushed_at = 0;
+        c.simple_at = 0;
+    } else {
+        put2(c, b'\x59', b'\x58'); // pop rcx; pop rax
+        c.simple_at = 0;
+    }
 }
 
 fn set_eax(c: &mut C, value: u32) {
@@ -780,9 +827,17 @@ fn set_edx(c: &mut C, value: u32) {
     put_number(c, value, 4);
 }
 
-fn push_value(c: &mut C, value: u32) {
-    set_eax(c, value);
+fn simple(c: &mut C, at: usize, constant: bool) {
     push(c);
+    c.simple_at = at;
+    c.simple_end = c.length;
+    c.simple_constant = constant;
+}
+
+fn push_value(c: &mut C, value: u32) {
+    let at = c.length;
+    set_eax(c, value);
+    simple(c, at, true);
 }
 
 // A number wider than 32 bits needs mov rax, imm64.
@@ -790,10 +845,11 @@ fn push_wide(c: &mut C, value: usize) {
     if value < 4294967296 {
         push_value(c, system::u32_from_usize(value));
     } else {
+        let at = c.length;
         put2(c, b'\x48', b'\xB8');
         put_number(c, system::u32_from_usize(value % 4294967296), 4);
         put_number(c, system::u32_from_usize(value / 4294967296), 4);
-        push(c);
+        simple(c, at, true);
     }
 }
 
@@ -4104,6 +4160,37 @@ fn rational_number_here(c: &C) -> bool {
     return rational != ANY && (c.expected_kind == ANY || c.expected_kind == rational);
 }
 
+fn plain_scalar(kind: u32) -> bool {
+    return kind == BOOL || is_integer(kind);
+}
+
+// The value of a scalar local, sign- or zero-extended as load does it.
+fn load_local(c: &mut C, slot: usize, kind: u32) {
+    let at = c.length;
+    let size = bytes_of(kind);
+    if is_signed(kind) && size < 8 {
+        put(c, b'\x48');
+        if size == 1 {
+            put2(c, b'\x0F', b'\xBE');
+        } else if size == 2 {
+            put2(c, b'\x0F', b'\xBF');
+        } else {
+            put(c, b'\x63');
+        }
+    } else if size == 1 {
+        put2(c, b'\x0F', b'\xB6');
+    } else if size == 2 {
+        put2(c, b'\x0F', b'\xB7');
+    } else if size == 4 {
+        put(c, b'\x8B');
+    } else {
+        put2(c, b'\x48', b'\x8B');
+    }
+    put(c, b'\x85'); // rax, [rbp + disp32]
+    put_number(c, slot_offset(c, slot), 4);
+    simple(c, at, false);
+}
+
 fn primary(c: &mut C) -> u32 {
     if c.kind[c.at] == NUMBER || c.kind[c.at] == BYTE {
         if rational_number_here(c) {
@@ -4276,6 +4363,12 @@ fn primary(c: &mut C) -> u32 {
             return function_value(c, k);
         }
     }
+    if slot < 256 && !c.by_reference[slot] && c.local_lengths[slot] == 0 && plain_scalar(c.local_types[slot])
+        && !mark(c, c.at, b'[') && !mark(c, c.at, b'.') {
+        let kind = c.local_types[slot];
+        load_local(c, slot, kind);
+        return kind;
+    }
     let before = c.at;
     place(c, k);
     let kind = c.type_kind;
@@ -4357,7 +4450,7 @@ fn arithmetic(c: &mut C, op: u8, kind: u32, power_shift: u32) {
         let shift = power_shift - 1;
         let width = bytes_of(kind) * 8;
         if shift < width {
-            put2(c, b'\x59', b'\x58'); // pop multiplier; pop multiplicand
+            pop_operands(c);
             if shift != 0 {
                 if wide {
                     put3(c, b'\x48', b'\x89', b'\xC1'); // mov rcx, rax
@@ -4384,7 +4477,7 @@ fn arithmetic(c: &mut C, op: u8, kind: u32, power_shift: u32) {
     }
     if power_shift != 0 && !signed && bytes_of(kind) <= 8 && (op == b'/' || op == b'%') {
         let shift = power_shift - 1;
-        put2(c, b'\x59', b'\x58'); // pop divisor; pop dividend
+        pop_operands(c);
         if op == b'/' {
             if wide {
                 put(c, b'\x48');
@@ -4416,7 +4509,7 @@ fn arithmetic(c: &mut C, op: u8, kind: u32, power_shift: u32) {
         push(c);
         return;
     }
-    put2(c, b'\x59', b'\x58'); // pop rcx; pop rax
+    pop_operands(c);
     if op == b'+' || op == b'-' {
         if wide {
             put(c, b'\x48');
@@ -4622,11 +4715,13 @@ fn comparison(c: &mut C) -> u32 {
         if is_signed(kind) {
             code = signed_code;
         }
-        put2(c, b'\x59', b'\x58'); // pop rcx; pop rax
+        pop_operands(c);
         put3(c, b'\x48', b'\x39', b'\xC8'); // cmp rax, rcx
         put3(c, b'\x0F', code, b'\xC0'); // set.. al
         put3(c, b'\x0F', b'\xB6', b'\xC0'); // movzx eax, al
         push(c);
+        c.compared_end = c.length;
+        c.compared = code;
         return BOOL;
     }
     return left;
@@ -4679,6 +4774,21 @@ fn condition_of(c: &mut C) {
 
 // Condition is on top of the stack; jump if false. Return the position where the address must be written.
 fn unless(c: &mut C) -> usize {
+    if c.compared_end == c.length && c.pushed_at == c.length && c.length != 0 {
+        // A comparison decides the branch itself: drop set, movzx and push, and jump on the
+        // opposite condition (set.. 9x becomes j.. 8x; the low bit negates it).
+        c.length -= 7;
+        c.pushed_at = 0;
+        c.compared_end = 0;
+        let mut opposite = c.compared - 16;
+        if opposite % 2 == 0 {
+            opposite += 1;
+        } else {
+            opposite -= 1;
+        }
+        put2(c, b'\x0F', opposite);
+        return hole(c);
+    }
     pop(c);
     test_rax(c);
     put2(c, b'\x0F', b'\x84'); // jz
@@ -6353,6 +6463,12 @@ pub fn compile_stdin() {
         pe_data_refs: [0usize; 512],
         pe_data_ref_ids: [0usize; 512],
         pe_data_ref_count: 0,
+        pushed_at: 0,
+        simple_at: 0,
+        simple_end: 0,
+        simple_constant: false,
+        compared_end: 0,
+        compared: 0u8,
     };
     c.n = system::read_stdin(&mut c.t);
     tokenize(&mut c);

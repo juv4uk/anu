@@ -98,3 +98,16 @@ fn a_program_that_runs_out_of_stack_says_so() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains(expected), "{stderr}");
 }
+
+#[test]
+fn constant_and_local_right_operands_keep_order_width_and_sign() {
+    let output = run(
+        "right-operands",
+        "const K: i32 = 7i32;\nfn main() {\n    let a: i32 = 100i32;\n    let b: i8 = -3i8;\n    let c: i16 = -300i16;\n    let d: u8 = 200u8;\n    let e: u64 = 10000000000u64;\n    println!(\"{} {} {} {}\", a - K, a / K, a % K, K - a);\n    println!(\"{} {} {} {}\", b - 1i8, c / -7i16, d - 55u8, e - 1u64);\n    if a > K && b < 0i8 { println!(\"yes\"); }\n    let mut i: u32 = 0u32;\n    while i != 3u32 { i += 1u32; }\n    println!(\"{}\", i);\n}\n",
+    );
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "93 14 2 -93\n-4 42 145 9999999999\nyes\n3\n"
+    );
+}
