@@ -1,0 +1,387 @@
+// Reads FITS, the form in which observatories keep their pictures of the sky.
+// The rules are those of the FITS standard 4.0, https://fits.gsfc.nasa.gov/fits_standard.html
+//
+// A FITS file is made of parts. Every part has a header, lines of 80 letters without line ends, and
+// then the data, high byte first. Both are filled up to a multiple of 2880 bytes.
+//
+//   fits.exe look [TIMES] < file          tells what the parts are, and their lowest and highest point
+//   fits.exe points [PART [TIMES]] < file writes the points of a picture for new.anu and flash.anu:
+//                                         16 bits with a sign, high byte first, in the file's order,
+//                                         which begins with the lowest row
+//
+// PART counts from 1; 0 or nothing means the first part that is a picture.
+// Points of 8, 32 and 64 bits and those with a decimal point are turned into 16 bits: multiplied by
+// TIMES (1 without it, at most 1000000), rounded, and held between -32767 and 32767. A point that is
+// "not a number" becomes -32768. Points of 16 bits are written as they are, TIMES does not touch them.
+//
+// The points are the stored ones. When the header has BSCALE or BZERO, the measured light is
+// BZERO + BSCALE * point; `look` shows these lines, `points` does not apply them.
+// Not read: tables, and pictures packed inside a table (ZIMAGE); `look` names them.
+// A file that is not FITS, is cut short or has no such picture stops the program with an error.
+use system::read_some;
+use system::write_stdout;
+use system::argument_byte;
+
+const LINE: usize = 80usize;
+const BLOCK: i64 = 2880i64;
+const OUT: usize = 262144usize;
+
+struct Part {
+    bits: i64, axes: i64, long: [i64; 1000], extra: i64, groups: i64,
+    grouped: bool, picture: bool, packed: bool, blank: i64, has_blank: bool
+}
+struct Out { b: [u8; 262144], n: usize }
+
+fn number(which: usize) -> i64 {
+    let mut value: i64 = 0i64;
+    let mut i: usize = 0usize;
+    let mut c: u8 = argument_byte(which, i);
+    while c >= b'0' && c <= b'9' {
+        value = value * 10i64 + i64::from(c - b'0');
+        i += 1usize;
+        c = argument_byte(which, i);
+    }
+    return value;
+}
+
+fn fresh() -> Part {
+    return Part {
+        bits: 0i64, axes: 0i64, long: [0i64; 1000], extra: 0i64, groups: 1i64,
+        grouped: false, picture: false, packed: false, blank: 0i64, has_blank: false
+    };
+}
+
+// Does the line begin with this name? A name takes 8 letters, spaces at its end.
+fn named(line: &[u8; 80], name: &[u8; 8]) -> bool {
+    let mut i: usize = 0usize;
+    while i < 8usize {
+        if line[i] != name[i] { return false; }
+        i += 1usize;
+    }
+    return true;
+}
+
+// The first letter of the value that is not a space.
+fn value_at(line: &[u8; 80]) -> usize {
+    let mut i: usize = 10usize;
+    while i < LINE - 1usize && line[i] == b' ' { i += 1usize; }
+    return i;
+}
+
+fn whole_number(line: &[u8; 80]) -> i64 {
+    assert!(line[8] == b'=' && line[9] == b' ');
+    let mut i: usize = value_at(line);
+    let mut minus: bool = false;
+    if line[i] == b'-' { minus = true; i += 1usize; } else { if line[i] == b'+' { i += 1usize; } }
+    assert!(line[i] >= b'0' && line[i] <= b'9');
+    let mut value: i64 = 0i64;
+    while i < LINE && line[i] >= b'0' && line[i] <= b'9' {
+        value = value * 10i64 + i64::from(line[i] - b'0');
+        i += 1usize;
+    }
+    if minus { return 0i64 - value; }
+    return value;
+}
+
+fn take(part: &mut Part, line: &[u8; 80]) {
+    if named(line, b"SIMPLE  ") { part.picture = true; }
+    if named(line, b"XTENSION") {
+        let v: usize = value_at(line);
+        part.picture = line[v] == b'\'' && line[v + 1usize] == b'I' && line[v + 2usize] == b'M' && line[v + 3usize] == b'A' && line[v + 4usize] == b'G' && line[v + 5usize] == b'E';
+    }
+    if named(line, b"BITPIX  ") { part.bits = whole_number(line); }
+    if named(line, b"PCOUNT  ") { part.extra = whole_number(line); }
+    if named(line, b"GCOUNT  ") { part.groups = whole_number(line); }
+    if named(line, b"BLANK   ") { part.blank = whole_number(line); part.has_blank = true; }
+    if named(line, b"GROUPS  ") { part.grouped = line[value_at(line)] == b'T'; }
+    if named(line, b"ZIMAGE  ") { part.packed = line[value_at(line)] == b'T'; }
+    if line[0] == b'N' && line[1] == b'A' && line[2] == b'X' && line[3] == b'I' && line[4] == b'S' && line[8] == b'=' {
+        // NAXIS is the number of axes, NAXIS1, NAXIS2 and so on are their lengths.
+        let mut which: usize = 0usize;
+        let mut i: usize = 5usize;
+        while i < 8usize && line[i] >= b'0' && line[i] <= b'9' {
+            which = which * 10usize + usize::from(line[i] - b'0');
+            i += 1usize;
+        }
+        if which == 0usize { part.axes = whole_number(line); } else { part.long[which] = whole_number(line); }
+    }
+}
+
+// How many points the part has.
+fn points(part: &Part) -> i64 {
+    if part.axes == 0i64 { return 0i64; }
+    let mut n: i64 = 1i64;
+    let mut i: usize = 1usize;
+    let mut k: i64 = 1i64;
+    while k <= part.axes {
+        // Old files with groups of points write 0 as the first length.
+        if !(part.grouped && k == 1i64 && part.long[1] == 0i64) { n = n * part.long[i]; }
+        i += 1usize;
+        k += 1i64;
+    }
+    return part.groups * (part.extra + n);
+}
+
+fn put(out: &mut Out, c: u8) {
+    out.b[out.n] = c;
+    out.n += 1usize;
+    if out.n == OUT {
+        write_stdout(&out.b, OUT);
+        out.n = 0usize;
+    }
+}
+
+// Lines worth showing: where the picture looks, when it was taken, how the light is counted.
+fn worth(line: &[u8; 80]) -> bool {
+    if named(line, b"BSCALE  ") || named(line, b"BZERO   ") || named(line, b"BLANK   ") || named(line, b"BUNIT   ") { return true; }
+    if named(line, b"DATE-OBS") || named(line, b"EXPTIME ") || named(line, b"TELESCOP") || named(line, b"INSTRUME") || named(line, b"FILTER  ") || named(line, b"OBJECT  ") { return true; }
+    if named(line, b"XTENSION") || named(line, b"EXTNAME ") || named(line, b"RADESYS ") || named(line, b"EQUINOX ") { return true; }
+    if line[0] != b'C' || line[8] != b'=' { return false; }
+    if line[1] == b'D' && line[3] == b'_' { return true; }
+    if line[1] == b'D' && line[2] == b'E' && line[3] == b'L' && line[4] == b'T' { return true; }
+    if line[1] == b'T' && line[2] == b'Y' && line[3] == b'P' && line[4] == b'E' { return true; }
+    return line[1] == b'R' && (line[2] == b'V' || line[2] == b'P');
+}
+
+fn show(out: &mut Out, line: &[u8; 80]) {
+    let mut end: usize = LINE;
+    while end > 0usize && line[end - 1usize] == b' ' { end = end - 1usize; }
+    put(out, b' ');
+    put(out, b' ');
+    let mut i: usize = 0usize;
+    while i < end {
+        // Only plain letters: a file from the network must not steer the terminal.
+        if line[i] >= b' ' && line[i] <= b'~' { put(out, line[i]); } else { put(out, b'?'); }
+        i += 1usize;
+    }
+    put(out, b'\n');
+}
+
+fn flush(out: &mut Out) {
+    write_stdout(&out.b, out.n);
+    out.n = 0usize;
+}
+
+fn byte(value: i64) -> u8 {
+    let mut rest: i64 = value;
+    let mut weight: i64 = 128i64;
+    let mut small: u8 = 128u8;
+    let mut b: u8 = 0u8;
+    while weight > 0i64 {
+        if rest >= weight { rest -= weight; b += small; }
+        weight = weight / 2i64;
+        small = small / 2u8;
+    }
+    return b;
+}
+
+const NONE: i64 = -4000000000000000000i64;
+const MANY: i64 = 1000000000000000000i64;
+
+// value * 2^power, rounded to the nearest whole number, a half away from zero; at most MANY.
+fn doubled(value: i64, power: i64) -> i64 {
+    let mut v: i64 = value;
+    let mut p: i64 = power;
+    if v == 0i64 { return 0i64; }
+    while p > 0i64 {
+        if v >= MANY / 2i64 { return MANY; }
+        v = v * 2i64;
+        p -= 1i64;
+    }
+    if p < -62i64 { return 0i64; }
+    if p < 0i64 {
+        while p < -1i64 { v = v / 2i64; p += 1i64; }
+        v = (v + 1i64) / 2i64;
+    }
+    if v > MANY { return MANY; }
+    return v;
+}
+
+// One point from its bytes. A number with a decimal point is sign, power of two and digits.
+fn point(b: &[i64; 8], part: &Part, times: i64) -> i64 {
+    if part.bits == 8i64 {
+        if part.has_blank && b[0] == part.blank { return NONE; }
+        return b[0] * times;
+    }
+    if part.bits > 0i64 {
+        let mut v: i64 = b[0];
+        if v >= 128i64 { v -= 256i64; }
+        let mut i: usize = 1usize;
+        let mut size: i64 = 8i64;
+        while size < part.bits {
+            v = v * 256i64 + b[i];
+            i += 1usize;
+            size += 8i64;
+        }
+        if part.has_blank && v == part.blank { return NONE; }
+        if part.bits == 16i64 { return v; }
+        if v > MANY / times { return MANY; }
+        if v < 0i64 - MANY / times { return 0i64 - MANY; }
+        return v * times;
+    }
+    let mut minus: bool = false;
+    let mut high: i64 = b[0];
+    if high >= 128i64 { minus = true; high -= 128i64; }
+    let mut v: i64 = 0i64;
+    if part.bits == -32i64 {
+        let power: i64 = high * 2i64 + b[1] / 128i64;
+        let digits: i64 = b[1] % 128i64 * 65536i64 + b[2] * 256i64 + b[3];
+        if power == 255i64 {
+            if digits != 0i64 { return NONE; }
+            v = MANY;
+        } else {
+            if power == 0i64 { v = doubled(digits * times, -149i64); } else { v = doubled((digits + 8388608i64) * times, power - 150i64); }
+        }
+    } else {
+        let power: i64 = high * 16i64 + b[1] / 16i64;
+        // The first 28 of the 52 digits are enough for 16 bits, the last one rounded.
+        let digits: i64 = b[1] % 16i64 * 16777216i64 + b[2] * 65536i64 + b[3] * 256i64 + b[4] + b[5] / 128i64;
+        if power == 2047i64 {
+            if digits + b[5] + b[6] + b[7] != 0i64 { return NONE; }
+            v = MANY;
+        } else {
+            if power > 0i64 { v = doubled((digits + 268435456i64) * times, power - 1051i64); }
+        }
+    }
+    if minus { return 0i64 - v; }
+    return v;
+}
+
+fn main() {
+    let telling: bool = argument_byte(0usize, 0usize) == b'l';
+    assert!(telling || argument_byte(0usize, 0usize) == b'p');
+    let mut wanted: i64 = 0i64;
+    let mut times: i64 = number(1usize);
+    if !telling { wanted = number(1usize); times = number(2usize); }
+    if times == 0i64 { times = 1i64; }
+    assert!(times <= 1000000i64);
+    let mut bytes = [0u8; 65536];
+    let mut out = Out { b: [0u8; 262144], n: 0usize };
+    let mut line = [b' '; 80];
+    let mut at: usize = 0usize;
+    let mut part: Part = fresh();
+    let mut count: i64 = 1i64;
+    let mut lines: i64 = 0i64;
+    let mut found: bool = false;
+    let mut heading: bool = true;
+    // Bytes of the data still to come, and of the filling after a header or data.
+    let mut data: i64 = 0i64;
+    let mut fill: i64 = 0i64;
+    let mut tail: bool = false;
+    let mut b = [0i64; 8];
+    let mut have: usize = 0usize;
+    let mut wide: usize = 0usize;
+    let mut using: bool = false;
+    let mut low: i64 = MANY;
+    let mut top: i64 = 0i64 - MANY;
+    let mut none: i64 = 0i64;
+    let mut held: i64 = 0i64;
+    let mut len: usize = read_some(&mut bytes);
+    while len > 0usize {
+        let mut i: usize = 0usize;
+        while i < len {
+            let c: u8 = bytes[i];
+            i += 1usize;
+            if fill > 0i64 {
+                fill -= 1i64;
+            } else {
+                if data > 0i64 {
+                    data -= 1i64;
+                    if using {
+                        b[have] = i64::from(c);
+                        have += 1usize;
+                        if have == wide {
+                            have = 0usize;
+                            let v: i64 = point(&b, &part, times);
+                            if telling {
+                                if v == NONE { none += 1i64; } else {
+                                    if v < low { low = v; }
+                                    if v > top { top = v; }
+                                    if v > 32767i64 || v < -32767i64 { held += 1i64; }
+                                }
+                            } else {
+                                if part.bits == 16i64 {
+                                    put(&mut out, byte(b[0]));
+                                    put(&mut out, byte(b[1]));
+                                } else {
+                                    let mut w: i64 = v;
+                                    if w > 32767i64 { w = 32767i64; }
+                                    if w < -32767i64 { w = -32767i64; }
+                                    if v == NONE { w = -32768i64; }
+                                    if w < 0i64 { w += 65536i64; }
+                                    put(&mut out, byte(w / 256i64));
+                                    put(&mut out, byte(w % 256i64));
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    heading = true;
+                    // What follows the last part and does not begin one is not ours to read.
+                    if lines == 0i64 && count > 1i64 && at == 0usize && c != b'X' { tail = true; }
+                    if !tail { line[at] = c; at += 1usize; }
+                    if at == LINE {
+                        at = 0usize;
+                        if lines == 0i64 {
+                            if count == 1i64 { assert!(named(&line, b"SIMPLE  ")); } else { assert!(named(&line, b"XTENSION")); }
+                            if telling { println!("part {}", count); }
+                        }
+                        lines += 1i64;
+                        if named(&line, b"END     ") {
+                            let n: i64 = points(&part);
+                            assert!(part.bits == 8i64 || part.bits == 16i64 || part.bits == 32i64 || part.bits == 64i64 || part.bits == -32i64 || part.bits == -64i64);
+                            assert!(n >= 0i64);
+                            let mut size: i64 = part.bits / 8i64;
+                            if size < 0i64 { size = 0i64 - size; }
+                            data = n * size;
+                            let mut s: i64 = 0i64;
+                            wide = 0usize;
+                            while s < size { wide += 1usize; s += 1i64; }
+                            have = 0usize;
+                            fill = (BLOCK - lines * 80i64 % BLOCK) % BLOCK;
+                            let picture: bool = part.picture && n > 0i64;
+                            using = picture && (telling || !found && (wanted == 0i64 || wanted == count));
+                            if using { found = true; }
+                            if telling {
+                                flush(&mut out);
+                                if picture {
+                                    println!("  picture {} x {}, axes {}, bits {}", part.long[1], part.long[2], part.axes, part.bits);
+                                } else {
+                                    if part.packed { println!("  a packed picture, not read here"); } else { if n == 0i64 { println!("  no data"); } else { println!("  a table, not read here"); } }
+                                }
+                            }
+                            low = MANY;
+                            top = 0i64 - MANY;
+                            none = 0i64;
+                            held = 0i64;
+                            heading = false;
+                        } else {
+                            take(&mut part, &line);
+                            if telling && worth(&line) { show(&mut out, &line); }
+                        }
+                    }
+                }
+                if !heading && data == 0i64 {
+                    // The part has ended; its data are filled up too. A header without data ends here.
+                    let n: i64 = points(&part);
+                    let mut size: i64 = part.bits / 8i64;
+                    if size < 0i64 { size = 0i64 - size; }
+                    if telling && using {
+                        println!("  points from {} to {}, times {}; not a number or blank: {}; over 16 bits: {}", low, top, times, none, held);
+                    }
+                    if n > 0i64 { fill = (BLOCK - n * size % BLOCK) % BLOCK; }
+                    part = fresh();
+                    count += 1i64;
+                    lines = 0i64;
+                    using = false;
+                    heading = true;
+                }
+            }
+        }
+        len = read_some(&mut bytes);
+    }
+    flush(&mut out);
+    // Cut short: inside a header or inside the data.
+    assert!(at == 0usize && lines == 0i64 && data == 0i64);
+    assert!(count > 1i64 && (telling || found));
+}
