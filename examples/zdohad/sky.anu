@@ -1,4 +1,4 @@
-// Program step 1 of the astronomy JEPA: a synthetic sky whose truth is known.
+// Program step 1 of Zdohad: a synthetic sky whose truth is known.
 // Brightness is 0..255. The same seed gives the same picture on every machine.
 // Writes one sky as a binary PGM picture: `anu build sky.anu sky`, then `sky 7 4 1 > sky.pgm`.
 // The arguments, each optional, are the seed, the brightness of the object at its centre

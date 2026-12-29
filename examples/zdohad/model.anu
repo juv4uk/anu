@@ -1,4 +1,4 @@
-// Program steps 2 to 4 of the astronomy JEPA: the smallest model that hides a patch of the sky
+// Program steps 2 to 4 of Zdohad: the smallest model that hides a patch of the sky
 // and predicts its description from the eight patches around it.
 //
 // Encoder: z = B relu(A x) on an 8 x 8 patch. Predictor: P * mean of the neighbours' z.

@@ -159,7 +159,7 @@ fn fixed_point_rounds_as_stated_and_the_generator_repeats() {
 
 #[test]
 fn the_synthetic_sky_repeats_byte_for_byte() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/jepa/sky.anu");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/zdohad/sky.anu");
     // `anu run` passes no arguments on, so the program is built first.
     let program = std::env::temp_dir().join(format!("anu-sky-{}.exe", std::process::id()));
     let built = Command::new(env!("CARGO_BIN_EXE_anu"))
@@ -411,7 +411,7 @@ fn a_refusal_is_said_once_and_says_what_to_write_instead() {
 
 #[test]
 fn the_smallest_model_checks_its_gradients_and_repeats() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/jepa/model.anu");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/zdohad/model.anu");
     let output = Command::new(env!("CARGO_BIN_EXE_anu"))
         .arg("run")
         .arg(&path)
@@ -426,7 +426,7 @@ fn the_smallest_model_checks_its_gradients_and_repeats() {
 
 #[test]
 fn every_piece_of_the_sphere_returns_to_its_own_address() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/jepa/sphere.anu");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/zdohad/sphere.anu");
     let output = Command::new(env!("CARGO_BIN_EXE_anu"))
         .arg("run")
         .arg(&path)
@@ -441,7 +441,7 @@ fn every_piece_of_the_sphere_returns_to_its_own_address() {
 
 #[test]
 fn the_piece_of_the_sky_is_named_by_the_angles_between_stars() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/jepa/stars.anu");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/zdohad/stars.anu");
     let output = Command::new(env!("CARGO_BIN_EXE_anu"))
         .arg("run")
         .arg(&path)
@@ -464,7 +464,7 @@ fn a_fraction_is_added_to_and_subtracted_from_in_place() {
 
 #[test]
 fn the_expert_part_computes_the_known_relations() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/jepa/expert.anu");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/zdohad/expert.anu");
     let output = Command::new(env!("CARGO_BIN_EXE_anu"))
         .arg("run")
         .arg(&path)
@@ -650,7 +650,7 @@ fn the_learner_names_a_bright_point_put_on_a_dim_sky() {
     use std::io::Write;
     use std::process::{Command, Stdio};
     let program = std::env::temp_dir().join(format!("anu_places_{}.exe", std::process::id()));
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/jepa/learn-gpu.anu");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/zdohad/learn-gpu.anu");
     let built = Command::new(env!("CARGO_BIN_EXE_anu"))
         .arg("build")
         .arg(&source)
