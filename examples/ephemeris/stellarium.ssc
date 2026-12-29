@@ -1,0 +1,36 @@
+//
+// Name: Anu ephemeris export
+// Description: Positions of the Sun, the Moon and seven planets every 5 days from 1900 to 2026
+//
+// Each line of output: day body longitude latitude
+//   day        days since 1900-01-01 00:00 UTC
+//   body       0 Sun, 1 Moon, 2 Mercury, 3 Venus, 4 Mars, 5 Jupiter, 6 Saturn, 7 Uranus, 8 Neptune
+//   longitude  ecliptic J2000, millionths of a degree, 0 .. 359999999
+//   latitude   ecliptic J2000, millionths of a degree
+// Whole numbers only, so that a program can take them without rounding anything again.
+
+var names = ["Sun", "Moon", "Mercury", "Venus", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune"];
+var first = 2415020.5; // 1900-01-01 00:00
+var last = 2461406.5;  // 2027-01-01 00:00
+var step = 5;
+
+core.setTimeRate(0);
+core.setObserverLocation(0, 0, 0, 0, "", "Earth");
+// Positions as seen from the centre of the Earth, not from a place on it.
+StelCore.setUseTopocentricCoordinates(false);
+core.resetOutput();
+
+for (var jd = first; jd < last; jd += step) {
+    core.setJDay(jd);
+    core.wait(0.05);
+    for (var i = 0; i < names.length; i++) {
+        var info = core.getObjectInfo(names[i]);
+        var longitude = Math.round(info["elongJ2000"] * 1000000);
+        longitude = ((longitude % 360000000) + 360000000) % 360000000;
+        var latitude = Math.round(info["elatJ2000"] * 1000000);
+        core.output((jd - first) + " " + i + " " + longitude + " " + latitude);
+    }
+}
+
+core.saveOutputAs("anu-ephemeris.txt");
+core.debug("Anu ephemeris export finished");
