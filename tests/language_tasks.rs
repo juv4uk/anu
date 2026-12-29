@@ -361,3 +361,33 @@ fn gpu_map_refuses_what_the_card_cannot_run() {
         );
     }
 }
+
+#[test]
+fn a_refusal_is_said_once_and_says_what_to_write_instead() {
+    for (name, body, hint) in [
+        ("tail", "let n = 4u32;\n    n", "return value;"),
+        ("literal", "4u32", "return value;"),
+        (
+            "divide",
+            "let mut n = 8u32;\n    n /= 2u32;\n    return n;",
+            "x = x * y;",
+        ),
+    ] {
+        let source = format!(
+            "fn f() -> u32 {{\n    {body}\n}}\nfn main() {{\n    println!(\"{{}}\", f());\n}}\n"
+        );
+        let output = run_source(name, &source, false);
+        assert!(!output.status.success(), "{name}: {output:?}");
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            text.matches("not yet supported").count(),
+            1,
+            "{name}: {text}"
+        );
+        assert!(text.contains(hint), "{name}: {text}");
+    }
+}

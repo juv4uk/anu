@@ -437,6 +437,28 @@ fn refuse_type_mismatch(c: &mut C, token: usize, expected: u32, actual: u32) {
     c.at = c.count;
 }
 
+// Say how to write what the statement at token k most likely meant.
+fn refusal_hint(c: &C, k: usize) {
+    let mut i = k;
+    let mut scanning = true;
+    while scanning && i < c.count {
+        if c.kind[i] == SIGN && c.span[i] == 1 {
+            let a = c.t[c.start[i]];
+            if (a == b'*' || a == b'/' || a == b'%') && c.t[c.start[i] + 1] == b'=' {
+                println!("hint: write `x = x * y;` (or `/`, `%`); only `+=` and `-=` combine with `=`");
+                return;
+            }
+            if a == b'}' {
+                println!("hint: a statement ends with `;`, and a function gives its value with `return value;`");
+                return;
+            }
+            scanning = a != b';' && a != b'{';
+        }
+        i += 1;
+    }
+    println!("hint: check `anu help` and `docs/reference/language.md` for supported forms");
+}
+
 fn refuse(c: &mut C) {
     if !c.failed {
         c.failed = true;
@@ -451,8 +473,7 @@ fn refuse(c: &mut C) {
             println!("unsupported syntax: `ensures` is not Anu syntax");
             println!("hint: use `assert!(condition);` in the function body; Rattle proof cases live in `tests/verification/`");
         } else {
-            println!("not yet supported, line {n}, byte column {column}");
-            println!("hint: check `anu help` and `docs/reference/language.md` for supported forms");
+            refusal_hint(c, k);
         }
     }
     c.at = c.count;
@@ -6394,7 +6415,19 @@ fn define(c: &mut C) {
 // Token holding =, +=, or -= for this assignment.
 fn operator(c: &mut C) {
     let mut depth = 0u32;
+    let mut braces = 0u32;
+    let start = c.at;
     while c.at < c.count && !(depth == 0 && (sign(c, b'=') || double(c, b'+', b'=') || double(c, b'-', b'='))) {
+        if sign(c, b'{') {
+            braces += 1;
+        } else if sign(c, b'}') {
+            if braces == 0 {
+                c.at = start;
+                refuse(c);
+            } else {
+                braces -= 1;
+            }
+        }
         if sign(c, b'[') {
             depth += 1;
         } else if sign(c, b']') {
