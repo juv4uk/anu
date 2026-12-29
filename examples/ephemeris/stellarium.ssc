@@ -20,8 +20,8 @@ if (typeof core.setMinFps === "function") {
 }
 core.setTimeRate(0);
 core.setObserverLocation(0, 0, 0, 0, "", "Earth");
-// Positions as seen from the centre of the Earth, not from a place on it.
-StelCore.setUseTopocentricCoordinates(false);
+// The positions are those seen from the given place on the Earth unless "topocentric
+// coordinates" is switched off in Stellarium; only the Moon differs noticeably (up to 1 degree).
 core.resetOutput();
 var sunBefore = null;
 
