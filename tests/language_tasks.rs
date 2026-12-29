@@ -173,3 +173,14 @@ fn the_synthetic_sky_repeats_byte_for_byte() {
     assert_eq!(first.stdout.len(), 13 + 64 * 64);
     assert_eq!(first.stdout, sky().stdout);
 }
+
+// A built-in with two paths ends in a push that a jump skips to: it must not be folded away.
+#[test]
+fn the_argument_count_can_be_used_at_once_in_an_expression() {
+    let output = run(
+        "argument-count",
+        "use system::argument_count;\nfn main() {\n    println!(\"{} {}\", argument_count() + 3usize, argument_count() == 0usize);\n    if argument_count() == 0usize { println!(\"none\"); }\n}\n",
+    );
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "3 true\nnone\n");
+}

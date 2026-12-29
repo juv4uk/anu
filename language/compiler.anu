@@ -252,6 +252,7 @@ struct C {
     simple_constant: bool,
     compared_end: usize,
     compared: u8,
+    label: usize,
     function_now: usize,
     ends: [usize; 320],
     impure: [bool; 320],
@@ -813,6 +814,10 @@ fn negative(distance: u32) -> u32 {
 
 // Write the distance from the end of these four bytes back to target.
 fn patch(c: &mut C, at: usize, target: usize) {
+    // A jump lands where code is being written: nothing before this place may be folded away.
+    if target == c.length {
+        c.label = target;
+    }
     let from_at = system::u32_from_usize(at + 4);
     let to = system::u32_from_usize(target);
     let end = c.length;
@@ -826,9 +831,7 @@ fn patch(c: &mut C, at: usize, target: usize) {
 }
 
 fn here(c: &mut C, at: usize) {
-    c.compared_end = 0;
-    c.pushed_at = 0;
-    c.simple_at = 0;
+    c.label = c.length;
     let target = c.length;
     patch(c, at, target);
 }
@@ -860,7 +863,7 @@ fn push(c: &mut C) {
 
 // A push that has just been written and is popped at once cancels out.
 fn pop(c: &mut C) {
-    if c.pushed_at == c.length && c.length != 0 {
+    if c.pushed_at == c.length && c.length != 0 && c.label < c.length {
         c.length -= 1;
         c.pushed_at = 0;
         c.simple_at = 0;
@@ -873,7 +876,7 @@ fn pop(c: &mut C) {
 // or a local goes straight to rcx, so neither operand touches the stack.
 fn pop_operands(c: &mut C) {
     let at = c.simple_at;
-    if at != 0 && c.pushed_at == c.length && c.simple_end == c.length && c.out[at - 1] == b'\x50' {
+    if at != 0 && c.pushed_at == c.length && c.simple_end == c.length && c.label < at && c.out[at - 1] == b'\x50' {
         let end = c.length - 1;
         if c.simple_constant {
             // mov eax, imm32 (B8) or movabs rax (48 B8) to the same move into ecx or rcx.
@@ -5099,7 +5102,7 @@ fn condition_of(c: &mut C) {
 
 // Condition is on top of the stack; jump if false. Return the position where the address must be written.
 fn unless(c: &mut C) -> usize {
-    if c.compared_end == c.length && c.pushed_at == c.length && c.length != 0 {
+    if c.compared_end == c.length && c.pushed_at == c.length && c.length != 0 && c.label + 7 < c.length {
         // A comparison decides the branch itself: drop set, movzx and push, and jump on the
         // opposite condition (set.. 9x becomes j.. 8x; the low bit negates it).
         c.length -= 7;
@@ -6840,6 +6843,7 @@ pub fn compile_stdin() {
         simple_constant: false,
         compared_end: 0,
         compared: 0u8,
+        label: 0,
         function_now: 0,
         ends: [0usize; 320],
         impure: [false; 320],
