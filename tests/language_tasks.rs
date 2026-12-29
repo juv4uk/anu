@@ -581,3 +581,27 @@ fn gpu_map_read_sees_every_change_of_its_input_between_calls() {
     assert!(seen[0].ends_with(" 4 7 4\n"), "{}", seen[0]);
     assert_eq!(seen[0], seen[1]);
 }
+
+// x += y, x -= y and signed division by a power of two have short machine forms of their own:
+// their results must be those of the long forms, and an overflow must still stop the program.
+#[test]
+fn short_forms_give_the_results_of_the_long_ones() {
+    let source = "fn main() {\n    let mut bad = 0u32;\n    let mut x = -70000i64;\n    while x <= 70000i64 {\n        let sixteen: i64 = 8i64 + 8i64;\n        let k: i64 = 500i64 + 524i64 - 0i64;\n        let one: i64 = 2i64 - 1i64;\n        if x / 16i64 != x / sixteen { bad += 1u32; }\n        if x % 1024i64 != x % k { bad += 1u32; }\n        if x / 1i64 != x / one || x % 1i64 != 0i64 { bad += 1u32; }\n        x += 7i64;\n    }\n    let low: i32 = -2147483647i32 - 1i32;\n    let four: i32 = 2i32 + 2i32;\n    let n: i32 = -13i32;\n    if low / 4i32 != low / four || low % 4i32 != 0i32 || n / 4i32 != -3i32 || n % 4i32 != -1i32 { bad += 1u32; }\n    let mut a = [10u32; 2];\n    a[1] += 5u32;\n    a[0] -= 10u32;\n    let mut w: usize = 3usize;\n    w += 4usize;\n    println!(\"{} {} {} {}\", bad, a[0], a[1], w);\n}\n";
+    let output = run_source("short_forms", source, true);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "0 0 15 7\n");
+    for body in [
+        "let mut a = 4294967295u32; a += 1u32; println!(\"{}\", a);",
+        "let mut a = 0u32; a -= 1u32; println!(\"{}\", a);",
+        "let mut a = 2147483647i32; a += 1i32; println!(\"{}\", a);",
+        "let mut a = [0usize; 1]; a[0] -= 1usize; println!(\"{}\", a[0]);",
+    ] {
+        let output = run_source(
+            "short_overflow",
+            &format!("fn main() {{\n    {body}\n}}\n"),
+            true,
+        );
+        assert!(!output.status.success(), "{body}: {output:?}");
+        assert!(output.stdout.is_empty(), "{body}: {output:?}");
+    }
+}
