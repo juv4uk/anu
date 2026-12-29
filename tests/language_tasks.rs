@@ -531,3 +531,27 @@ fn gpu_map_read_stops_on_an_index_outside_the_input() {
         assert!(text.contains("index out of bounds"), "{text}");
     }
 }
+
+#[test]
+fn gpu_map_read_computes_signed_numbers_as_the_processor_does() {
+    let source = "use system::usize_from_u32;\nfn f(i: u32, input: &[i32; 8]) -> i32 {\n    let x: i32 = input[usize_from_u32(i)];\n    let y: i32 = x * 1000i32 - 7i32;\n    if y < 0i32 {\n        return -(y / 10i32) + y % 10i32;\n    }\n    return y / 10i32 + y % 10i32;\n}\nfn main() {\n    let input = [-3i32, -2i32, -1i32, 0i32, 1i32, 2i32, 3i32, 2000000i32];\n    let mut output = [0i32; 8];\n    let card: bool = system::gpu_map_read(f, &input, &mut output);\n    println!(\"{} {} {} {}\", output[0], output[3], output[6], output[7]);\n}\n";
+    for force_cpu in [false, true] {
+        let output = run_source("read-signed", source, force_cpu);
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            "293 -7 302 200000002\n"
+        );
+    }
+    let overflow = source.replace("2000000i32", "3000000i32");
+    for force_cpu in [false, true] {
+        let output = run_source("read-signed-overflow", &overflow, force_cpu);
+        assert!(!output.status.success(), "{output:?}");
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(text.contains("mul overflow"), "{text}");
+    }
+}

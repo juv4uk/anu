@@ -272,6 +272,9 @@ struct C {
     gpu_labels: usize,
     // The token that names the array parameter of a gpu_map_read function, or 0.
     gpu_input: usize,
+    // Which registers of the kernel hold i32, and whether the input array does.
+    gpu_signed: [bool; 4096],
+    gpu_input_signed: bool,
 }
 
 const MESSAGES: [u8; 194] = *b"panicked: add overflow\npanicked: sub overflow\npanicked: mul overflow\npanicked: divide by zero\npanicked: index out of bounds\npanicked: assertion failed\npanicked: no return\npanicked: div overflow\n";
@@ -4257,6 +4260,7 @@ fn gpu_read(c: &mut C) -> usize {
     expect(c, b')');
     expect(c, b']');
     let d = gpu_new(c);
+    c.gpu_signed[d] = c.gpu_input_signed;
     say(c, b"setp.ge.u32 %p1,~               ");
     say_register(c, at);
     say(c, b", %r0; @%p1 bra F; ~            ");
@@ -4287,6 +4291,7 @@ fn gpu_new(c: &mut C) -> usize {
         refuse(c);
         return 0;
     }
+    c.gpu_signed[c.gpu_register] = false;
     return c.gpu_register;
 }
 
@@ -4309,6 +4314,7 @@ fn gpu_set(c: &mut C, d: usize, value: usize) {
 }
 
 fn gpu_copy(c: &mut C, d: usize, a: usize) {
+    c.gpu_signed[d] = c.gpu_signed[a];
     say(c, b"mov.u32~                        ");
     say_register(c, d);
     say(c, b",~                              ");
@@ -4367,7 +4373,7 @@ fn gpu_declare(c: &mut C, k: usize, r: usize) {
 }
 
 fn gpu_type(c: &mut C) {
-    if is(c, b"u32     ", 3) || is(c, b"bool    ", 4) {
+    if is(c, b"u32     ", 3) || is(c, b"i32     ", 3) || is(c, b"bool    ", 4) {
         advance(c);
     } else {
         refuse(c);
@@ -4377,19 +4383,32 @@ fn gpu_type(c: &mut C) {
 fn gpu_primary(c: &mut C) -> usize {
     let k = c.at;
     if c.kind[k] == NUMBER {
-        if suffix(c, k) != U32 {
+        let written = suffix(c, k);
+        if written != U32 && written != I32 {
             refuse(c);
             return 0;
         }
         let value = number(c);
         let d = gpu_new(c);
         gpu_set(c, d, value);
+        c.gpu_signed[d] = written == I32;
         return d;
     } else if sign(c, b'(') {
         advance(c);
         let r = gpu_expression(c);
         expect(c, b')');
         return r;
+    } else if sign(c, b'-') {
+        advance(c);
+        let a = gpu_primary(c);
+        if !c.gpu_signed[a] {
+            refuse(c);
+            return 0;
+        }
+        let zero = gpu_new(c);
+        gpu_set(c, zero, 0);
+        c.gpu_signed[zero] = true;
+        return gpu_arithmetic(c, b'-', zero, a);
     } else if sign(c, b'!') {
         advance(c);
         let a = gpu_primary(c);
@@ -4420,18 +4439,79 @@ fn gpu_primary(c: &mut C) -> usize {
         return gpu_read(c);
     }
     let i = find_constant(c, k);
-    if c.kind[k] != NAME || i == c.constant_count || c.constant_types[i] != U32 || c.constant_lengths[i] != 0 {
+    if c.kind[k] != NAME || i == c.constant_count || (c.constant_types[i] != U32 && c.constant_types[i] != I32) || c.constant_lengths[i] != 0 {
         refuse(c);
         return 0;
     }
     advance(c);
     let d = gpu_new(c);
     gpu_set(c, d, c.values[i]);
+    c.gpu_signed[d] = c.constant_types[i] == I32;
+    return d;
+}
+
+// Checked i32 arithmetic. Sums and products are taken in 64 bits and jump to F if they do not
+// fit back. A division by zero or by -1 also jumps to F, so the processor decides there. The
+// remainder is computed from the quotient, so that its sign is the processor's.
+fn gpu_signed_arithmetic(c: &mut C, op: u8, a: usize, b: usize) -> usize {
+    let d = gpu_new(c);
+    c.gpu_signed[d] = true;
+    if op == b'+' || op == b'-' || op == b'*' {
+        if op == b'*' {
+            say(c, b"mul.wide.s32 %d7,~              ");
+            say_register(c, a);
+            say(c, b",~                              ");
+            say_register(c, b);
+            say(c, b"; ~                             ");
+        } else {
+            say(c, b"cvt.s64.s32 %d5,~               ");
+            say_register(c, a);
+            say(c, b"; cvt.s64.s32 %d6,~             ");
+            say_register(c, b);
+            if op == b'+' {
+                say(c, b"; add.s64 %d7, %d5, %d6; ~      ");
+            } else {
+                say(c, b"; sub.s64 %d7, %d5, %d6; ~      ");
+            }
+        }
+        say(c, b"cvt.s32.s64~                    ");
+        say_register(c, d);
+        say(c, b", %d7; cvt.s64.s32 %d5,~        ");
+        say_register(c, d);
+        say(c, b"; setp.ne.s64 %p1, %d5, %d7; ~  ");
+        say(c, b"@%p1 bra F; ~                   ");
+    } else {
+        say(c, b"setp.eq.s32 %p1,~               ");
+        say_register(c, b);
+        say(c, b", 0; @%p1 bra F; ~              ");
+        say(c, b"setp.eq.s32 %p1,~               ");
+        say_register(c, b);
+        say(c, b", -1; @%p1 bra F; ~             ");
+        if op == b'/' {
+            say(c, b"div.s32~                        ");
+            gpu_three(c, d, a, b);
+        } else {
+            let quotient = gpu_new(c);
+            say(c, b"div.s32~                        ");
+            gpu_three(c, quotient, a, b);
+            say(c, b"mul.lo.s32~                     ");
+            gpu_three(c, quotient, quotient, b);
+            say(c, b"sub.s32~                        ");
+            gpu_three(c, d, a, quotient);
+        }
+    }
     return d;
 }
 
 // Checked u32 arithmetic: a result outside u32 jumps to F.
 fn gpu_arithmetic(c: &mut C, op: u8, a: usize, b: usize) -> usize {
+    if c.gpu_signed[a] != c.gpu_signed[b] {
+        refuse(c);
+        return 0;
+    }
+    if c.gpu_signed[a] {
+        return gpu_signed_arithmetic(c, op, a, b);
+    }
     let d = gpu_new(c);
     if op == b'+' {
         say(c, b"add.u32~                        ");
@@ -4499,18 +4579,27 @@ fn gpu_comparison(c: &mut C) -> usize {
     }
     advance(c);
     let b = gpu_sum(c);
+    if c.gpu_signed[a] != c.gpu_signed[b] {
+        refuse(c);
+        return 0;
+    }
     if code == b'\x92' {
-        say(c, b"setp.lt.u32 %p1,~               ");
+        say(c, b"setp.lt~                        ");
     } else if code == b'\x97' {
-        say(c, b"setp.gt.u32 %p1,~               ");
+        say(c, b"setp.gt~                        ");
     } else if code == b'\x94' {
-        say(c, b"setp.eq.u32 %p1,~               ");
+        say(c, b"setp.eq~                        ");
     } else if code == b'\x95' {
-        say(c, b"setp.ne.u32 %p1,~               ");
+        say(c, b"setp.ne~                        ");
     } else if code == b'\x96' {
-        say(c, b"setp.le.u32 %p1,~               ");
+        say(c, b"setp.le~                        ");
     } else {
-        say(c, b"setp.ge.u32 %p1,~               ");
+        say(c, b"setp.ge~                        ");
+    }
+    if c.gpu_signed[a] {
+        say(c, b".s32 %p1,~                      ");
+    } else {
+        say(c, b".u32 %p1,~                      ");
     }
     say_register(c, a);
     say(c, b",~                              ");
@@ -4685,10 +4774,14 @@ fn gpu_kernel(c: &mut C, named: usize) {
     // A second parameter, input: &[u32; N], makes this a gpu_map_read function: the first one
     // is then the index of the element to compute, not its value.
     c.gpu_input = 0;
+    c.gpu_input_signed = false;
     if sign(c, b',') {
         advance(c);
         c.gpu_input = name(c);
         while !sign(c, b')') && c.at < c.count {
+            if is(c, b"i32     ", 3) {
+                c.gpu_input_signed = true;
+            }
             advance(c);
         }
     }
@@ -4701,7 +4794,7 @@ fn gpu_kernel(c: &mut C, named: usize) {
     }
     say(c, b".version 6.1 .target sm_61 .add~"); say(c, b"ress_size 64 ~                  ");
     say(c, b".visible .entry anu_xor_u32(.pa~"); say(c, b"ram .u64 i, .param .u64 o, .par~"); say(c, b"am .u32 n) { ~                  ");
-    say(c, b".reg .pred %p<2>; .reg .b64 %d<~"); say(c, b"5>; .reg .b32 %r<4096>; ~       ");
+    say(c, b".reg .pred %p<2>; .reg .b64 %d<~"); say(c, b"8>; .reg .b32 %r<4096>; ~       ");
     say(c, b"ld.param.u64 %d0, [i]; ld.param~"); say(c, b".u64 %d1, [o]; ld.param.u32 %r0~"); say(c, b", [n]; ~                        ");
     say(c, b"mov.u32 %r1, %ctaid.x; mov.u32 ~"); say(c, b"%r2, %ntid.x; mov.u32 %r3, %tid~"); say(c, b".x; ~                           ");
     say(c, b"mad.lo.u32 %r1, %r1, %r2, %r3; ~"); say(c, b"setp.ge.u32 %p0, %r1, %r0; @%p0~"); say(c, b" ret; ~                         ");
@@ -4736,8 +4829,8 @@ fn emit_gpu(c: &mut C) {
     c.at = c.count;
 }
 
-// system::gpu_map_read(f, &input, &mut output): output[i] becomes f(i, &input). The arrays are
-// u32 of the same length. The card gets the whole input once, so f may read any element of it;
+// system::gpu_map_read(f, &input, &mut output): output[i] becomes f(i, &input). The arrays are both
+// u32, or both i32, and of the same length. The card gets the whole input once, so f may read any element;
 // if the card cannot do the work, the processor does it on one thread and the output is the same.
 fn gpu_map_read(c: &mut C) {
     let named = name(c);
@@ -4757,21 +4850,22 @@ fn gpu_map_read(c: &mut C) {
     expect(c, b',');
     let input = expression(c);
     let count = c.address_length;
-    if c.failed || input != ADDRESS || c.address_mode == 0 || c.address_kind != U32 || count == 0 {
+    let kind = c.address_kind;
+    if c.failed || input != ADDRESS || c.address_mode == 0 || (kind != U32 && kind != I32) || count == 0 {
         refuse(c);
         return;
     }
     expect(c, b',');
     let output = expression(c);
-    if c.failed || output != ADDRESS || c.address_mode != 2 || c.address_kind != U32 || c.address_length != count {
+    if c.failed || output != ADDRESS || c.address_mode != 2 || c.address_kind != kind || c.address_length != count {
         refuse(c);
         return;
     }
     let first = c.first[f];
     if c.arity[f] != 2 || c.parameter_kinds[first] != U32 || c.parameter_modes[first] != 0
-        || c.parameter_lengths[first] != 0 || c.parameter_kinds[first + 1] != U32
+        || c.parameter_lengths[first] != 0 || c.parameter_kinds[first + 1] != kind
         || c.parameter_modes[first + 1] != 1 || c.parameter_lengths[first + 1] != count
-        || c.results[f] != U32 || c.results_length[f] != 0 {
+        || c.results[f] != kind || c.results_length[f] != 0 {
         refuse(c);
         return;
     }
@@ -7767,6 +7861,8 @@ pub fn compile_stdin() {
         gpu_register: 0,
         gpu_labels: 0,
         gpu_input: 0,
+        gpu_signed: [false; 4096],
+        gpu_input_signed: false,
     };
     c.n = system::read_stdin(&mut c.t);
     tokenize(&mut c);

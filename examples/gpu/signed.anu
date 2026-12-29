@@ -1,0 +1,45 @@
+// Weighted sums with signed 16-bit weights and signed 8-bit inputs on the graphics card: the
+// shape of one layer of a small network. Each product is below 2^22 and a sum of 64 below 2^28,
+// so i32 is exact and nothing is rounded. The result is true if the card did the work.
+use system::usize_from_u32;
+
+// input holds 4096 rows of 64 values and after them 64 rows of 64 weights.
+fn layer(i: u32, input: &[i32; 266240]) -> i32 {
+    let row: u32 = i / 64u32;
+    let unit: u32 = i % 64u32;
+    if row >= 4096u32 {
+        return 0i32;
+    }
+    let mut sum: i32 = 0i32;
+    let mut k: u32 = 0u32;
+    while k < 64u32 {
+        let x: i32 = input[usize_from_u32(row * 64u32 + k)];
+        let w: i32 = input[usize_from_u32(262144u32 + unit * 64u32 + k)];
+        sum += x * w;
+        k += 1u32;
+    }
+    if sum < 0i32 {
+        return 0i32;
+    }
+    return sum / 256i32;
+}
+
+fn main() {
+    let mut input = [0i32; 266240];
+    let mut output = [0i32; 266240];
+    let mut i = 0usize;
+    let mut v = 1i32;
+    while i < 266240usize {
+        input[i] = v % 255i32 - 127i32;
+        v = (v * 75i32 + 74i32) % 65537i32;
+        i += 1usize;
+    }
+    let card: bool = system::gpu_map_read(layer, &input, &mut output);
+    let mut total = 0i32;
+    i = 0usize;
+    while i < 262144usize {
+        total = (total + output[i] % 65521i32) % 65521i32;
+        i += 1usize;
+    }
+    println!("{} {} {} {}", card, output[0], output[262143], total);
+}
