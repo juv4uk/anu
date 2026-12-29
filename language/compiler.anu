@@ -532,6 +532,18 @@ fn refuse_untyped_parameter(c: &mut C) {
     }
 }
 
+// A name that no `let`, parameter or `const` in sight gives.
+fn refuse_unknown_name(c: &mut C, token: usize) {
+    if !c.failed {
+        c.failed = true;
+        let line = c.line[token];
+        let column = source_byte_column(c, token);
+        println!("unknown name, line {line}, byte column {column}");
+        println!("hint: a `let` inside `{{ }}` ends at its `}}`; declare it before the block to use it after");
+    }
+    c.at = c.count;
+}
+
 fn is_text(c: &C, k: usize, word: &[u8; 8], length: usize) -> bool {
     if c.span[k] != length {
         return false;
@@ -3358,7 +3370,7 @@ fn place(c: &mut C, k: usize) {
             c.type_kind = c.constant_types[i];
             c.type_length = c.constant_lengths[i];
         } else {
-            refuse(c);
+            if sign(c, b':') || sign(c, b'!') { refuse(c); } else { refuse_unknown_name(c, k); }
             c.type_kind = U32;
             c.type_length = 0;
         }

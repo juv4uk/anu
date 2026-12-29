@@ -3287,3 +3287,17 @@ fn a_strange_top_level_word_and_an_untyped_parameter_are_explained() {
         assert!(diagnostic.contains(hint), "{diagnostic}");
     }
 }
+
+#[test]
+fn a_name_used_after_its_block_is_called_unknown() {
+    let source = "fn main() {\n    if true {\n        let x: u32 = 5u32;\n    }\n    println!(\"{}\", x);\n}\n";
+    let output = anu_with_stdin(&["check", "-"], source.as_bytes());
+    let diagnostic = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(!output.status.success());
+    assert!(diagnostic.contains("unknown name, line 5"), "{diagnostic}");
+    assert!(diagnostic.contains("ends at its `}`"), "{diagnostic}");
+}
