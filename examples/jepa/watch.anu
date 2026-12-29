@@ -1,0 +1,160 @@
+// The expert part of Zdohad reads last night's alerts of a sky survey and names those worth a look:
+// bright enough to be followed, and seen only a few times so far, so probably new.
+//
+// Input: the CSV that watch.sh fetches from the Fink broker (ZTF alerts). The first line names the
+// columns; they may stand in any order. Arguments: the faintest brightness wanted, in tenths of a
+// magnitude (a bigger number is fainter), and the most detections an object may have had.
+// Output: one line for each object: name, right ascension and declination in millionths of a
+// degree, brightness in hundredths of a magnitude, detections.
+use system::read_stdin;
+use system::write_stdout_byte;
+use system::argument_byte;
+
+struct Text { b: [u8; 524288], len: usize }
+
+fn number(which: usize) -> i64 {
+    let mut value: i64 = 0i64;
+    let mut i: usize = 0usize;
+    let mut c: u8 = argument_byte(which, i);
+    while c >= b'0' && c <= b'9' {
+        value = value * 10i64 + i64::from(c - b'0');
+        i += 1usize;
+        c = argument_byte(which, i);
+    }
+    return value;
+}
+
+// Where the field that begins at `from` ends: at a comma or at the end of the line.
+fn field_end(t: &Text, from: usize) -> usize {
+    let mut i: usize = from;
+    while i < t.len && t.b[i] != b',' && t.b[i] != b'\n' && t.b[i] != b'\r' {
+        i += 1usize;
+    }
+    return i;
+}
+
+// A decimal number as a whole number with `places` digits after the point; more digits are cut.
+fn fixed(t: &Text, from: usize, to: usize, places: u32) -> i64 {
+    let mut value: i64 = 0i64;
+    let mut i: usize = from;
+    let mut negative: bool = false;
+    if i < to && t.b[i] == b'-' {
+        negative = true;
+        i += 1usize;
+    }
+    let mut point: bool = false;
+    let mut after: u32 = 0u32;
+    while i < to {
+        let c: u8 = t.b[i];
+        if c == b'.' {
+            point = true;
+        } else {
+            // Anything but a digit here means the answer is not what was asked for.
+            assert!(c >= b'0' && c <= b'9');
+            if !point || after < places {
+                value = value * 10i64 + i64::from(c - b'0');
+                if point {
+                    after += 1u32;
+                }
+            }
+        }
+        i += 1usize;
+    }
+    while after < places {
+        value = value * 10i64;
+        after += 1u32;
+    }
+    if negative {
+        return 0i64 - value;
+    }
+    return value;
+}
+
+// Whether the field is this column name; the broker writes "i:" before each.
+fn is_column(t: &Text, from: usize, to: usize, name: &[u8; 8], len: usize) -> bool {
+    if to - from != len + 2usize {
+        return false;
+    }
+    let mut i: usize = 0usize;
+    while i < len {
+        if t.b[from + 2usize + i] != name[i] {
+            return false;
+        }
+        i += 1usize;
+    }
+    return true;
+}
+
+fn write_text(t: &Text, from: usize, to: usize) {
+    let mut i: usize = from;
+    while i < to {
+        write_stdout_byte(t.b[i]);
+        i += 1usize;
+    }
+}
+
+fn main() {
+    let faintest: i64 = number(0usize) * 10i64;
+    let most: i64 = number(1usize);
+    assert!(faintest > 0i64 && most > 0i64);
+    let mut t = Text { b: [0u8; 524288], len: 0usize };
+    let mut bytes = [0u8; 524288];
+    let len: usize = read_stdin(&mut bytes);
+    t.b = bytes;
+    t.len = len;
+    // Which column is which: objectId, ra, dec, magpsf, ndethist.
+    let mut column = [99usize; 5];
+    let mut at: usize = 0usize;
+    let mut which: usize = 0usize;
+    let mut more: bool = true;
+    while more {
+        let end: usize = field_end(&t, at);
+        if is_column(&t, at, end, b"objectId", 8usize) { column[0] = which; }
+        if is_column(&t, at, end, b"ra      ", 2usize) { column[1] = which; }
+        if is_column(&t, at, end, b"dec     ", 3usize) { column[2] = which; }
+        if is_column(&t, at, end, b"magpsf  ", 6usize) { column[3] = which; }
+        if is_column(&t, at, end, b"ndethist", 8usize) { column[4] = which; }
+        which += 1usize;
+        more = end < t.len && t.b[end] == b',';
+        at = end + 1usize;
+    }
+    // Without all five columns this is not the answer that was asked for.
+    let mut k: usize = 0usize;
+    while k < 5usize {
+        assert!(column[k] < 99usize);
+        k += 1usize;
+    }
+    while at < t.len {
+        if t.b[at] == b'\n' || t.b[at] == b'\r' {
+            at += 1usize;
+        } else {
+            let mut from = [0usize; 5];
+            let mut to = [0usize; 5];
+            which = 0usize;
+            more = true;
+            while more {
+                let end: usize = field_end(&t, at);
+                k = 0usize;
+                while k < 5usize {
+                    if column[k] == which {
+                        from[k] = at;
+                        to[k] = end;
+                    }
+                    k += 1usize;
+                }
+                which += 1usize;
+                more = end < t.len && t.b[end] == b',';
+                at = end;
+                if more {
+                    at += 1usize;
+                }
+            }
+            let brightness: i64 = fixed(&t, from[3], to[3], 2u32);
+            let detections: i64 = fixed(&t, from[4], to[4], 0u32);
+            if to[0] > from[0] && brightness > 0i64 && brightness <= faintest && detections <= most {
+                write_text(&t, from[0], to[0]);
+                println!(" {} {} {} {}", fixed(&t, from[1], to[1], 6u32), fixed(&t, from[2], to[2], 6u32), brightness, detections);
+            }
+        }
+    }
+}
