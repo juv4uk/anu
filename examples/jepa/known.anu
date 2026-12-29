@@ -1,0 +1,188 @@
+// The expert part of Zdohad asks the world: does anybody know what stands at this place?
+//
+// ask.sh asks the services over the network and writes their answers one after another, each
+// behind a line "@name code", where the code 200 means that the service answered. This program
+// reads them and decides. A service that kept silent is reported as silent, never as "nothing".
+//
+// Services: vsx (variable stars), simbad (named objects), gaia (ordinary stars),
+// skybot (minor planets and comets that passed there at the time of the plate).
+// Argument: the faintest light the plate shows, in tenths of a magnitude (a bigger number is fainter).
+use system::read_stdin;
+use system::write_stdout;
+use system::argument_byte;
+
+struct Text { b: [u8; 524288], len: usize }
+
+fn number(which: usize) -> i64 {
+    let mut value: i64 = 0i64;
+    let mut i: usize = 0usize;
+    let mut c: u8 = argument_byte(which, i);
+    while c >= b'0' && c <= b'9' {
+        value = value * 10i64 + i64::from(c - b'0');
+        i += 1usize;
+        c = argument_byte(which, i);
+    }
+    return value;
+}
+
+// The end of the line that begins at `from`.
+fn line_end(t: &Text, from: usize) -> usize {
+    let mut i: usize = from;
+    while i < t.len && t.b[i] != b'\n' { i += 1usize; }
+    return i;
+}
+
+// Field `which` of a line, fields divided by `mark`: its beginning without spaces and quotes.
+fn field(t: &Text, from: usize, end: usize, mark: u8, which: usize) -> usize {
+    let mut i: usize = from;
+    let mut left: usize = which;
+    while i < end && left > 0usize {
+        if t.b[i] == mark { left -= 1usize; }
+        i += 1usize;
+    }
+    while i < end && (t.b[i] == b' ' || t.b[i] == b'"') { i += 1usize; }
+    return i;
+}
+
+fn field_end(t: &Text, from: usize, end: usize, mark: u8) -> usize {
+    let mut i: usize = from;
+    while i < end && t.b[i] != mark && t.b[i] != b'"' && t.b[i] != b'\r' { i += 1usize; }
+    while i > from && t.b[i - 1usize] == b' ' { i -= 1usize; }
+    return i;
+}
+
+// A number with a point, in tenths, what follows is cut; 999 when there is no number.
+fn tenths(t: &Text, from: usize, end: usize) -> i64 {
+    let mut value: i64 = 0i64;
+    let mut i: usize = from;
+    let mut minus: bool = false;
+    if i < end && t.b[i] == b'-' {
+        minus = true;
+        i += 1usize;
+    }
+    if i >= end || t.b[i] < b'0' || t.b[i] > b'9' { return 999i64; }
+    while i < end && t.b[i] >= b'0' && t.b[i] <= b'9' {
+        value = value * 10i64 + i64::from(t.b[i] - b'0');
+        i += 1usize;
+    }
+    value = value * 10i64;
+    if i + 1usize < end && t.b[i] == b'.' && t.b[i + 1usize] >= b'0' && t.b[i + 1usize] <= b'9' {
+        value += i64::from(t.b[i + 1usize] - b'0');
+    }
+    if minus { value = 0i64 - value; }
+    return value;
+}
+
+fn show(t: &Text, from: usize, end: usize) {
+    let mut out = [0u8; 262144];
+    let mut n: usize = 0usize;
+    while from + n < end && n < 79usize {
+        // Only plain characters: an answer from the network must not steer the terminal.
+        let c: u8 = t.b[from + n];
+        out[n] = c;
+        if c < 32u8 || c > 126u8 { out[n] = b'?'; }
+        n += 1usize;
+    }
+    out[n] = b'\n';
+    write_stdout(&out, n + 1usize);
+}
+
+// The first letter of a service is enough to tell them apart: v, g; simbad and skybot differ
+// in the second one.
+fn service(t: &Text, at: usize) -> usize {
+    if t.b[at] == b'v' { return 0usize; }
+    if t.b[at] == b's' && t.b[at + 1usize] == b'i' { return 1usize; }
+    if t.b[at] == b'g' { return 2usize; }
+    if t.b[at] == b's' && t.b[at + 1usize] == b'k' { return 3usize; }
+    return 4usize;
+}
+
+fn main() {
+    let faintest: i64 = number(0usize);
+    assert!(faintest > 0i64);
+    let mut t = Text { b: [0u8; 524288], len: 0usize };
+    let mut bytes = [0u8; 524288];
+    let len: usize = read_stdin(&mut bytes);
+    t.b = bytes;
+    t.len = len;
+    // For every service: did it answer, how many things it knows, and where the best one is named.
+    let mut answered = [false; 5];
+    let mut known = [0i64; 5];
+    let mut name = [0usize; 5];
+    let mut name_end = [0usize; 5];
+    let mut best = [0i64; 5];
+    let mut now: usize = 4usize;
+    let mut rows: bool = false;
+    let mut at: usize = 0usize;
+    while at < t.len {
+        let end: usize = line_end(&t, at);
+        if t.b[at] == b'@' && at + 2usize < end {
+            now = service(&t, at + 1usize);
+            let code: usize = field(&t, at, end, b' ', 1usize);
+            answered[now] = tenths(&t, code, end) == 2000i64;
+            rows = now == 3usize;
+        } else {
+            if now < 4usize && answered[now] && end > at + 2usize && t.b[at] != b'#' {
+                let mut mark: u8 = b'\t';
+                if now == 1usize { mark = b','; }
+                if now == 3usize { mark = b'|'; }
+                if rows {
+                    let mut from: usize = field(&t, at, end, mark, 0usize);
+                    if now == 3usize { from = field(&t, at, end, mark, 1usize); }
+                    let to: usize = field_end(&t, from, end, mark);
+                    // How much the thing matters: the most written about, or the brightest.
+                    let mut weight: i64 = 1i64;
+                    let mut fits: bool = to > from;
+                    if now == 1usize { weight = tenths(&t, field(&t, at, end, mark, 2usize), end); }
+                    if now == 2usize || now == 3usize {
+                        let mut column: usize = 1usize;
+                        if now == 3usize { column = 5usize; }
+                        let light: i64 = tenths(&t, field(&t, at, end, mark, column), end);
+                        fits = fits && light <= faintest;
+                        weight = 1000i64 - light;
+                    }
+                    if fits {
+                        known[now] += 1i64;
+                        if known[now] == 1i64 || weight > best[now] {
+                            best[now] = weight;
+                            name[now] = from;
+                            name_end[now] = to;
+                        }
+                    }
+                } else {
+                    // The rows begin after a line of dashes, or after the heading of a CSV table.
+                    if t.b[at] == b'-' && t.b[at + 1usize] == b'-' || t.b[at] == b'm' && now == 1usize { rows = true; }
+                }
+            }
+        }
+        at = end + 1usize;
+    }
+    let mut silent: u32 = 0u32;
+    if !answered[0usize] { println!("silent: vsx, variable stars"); silent += 1u32; }
+    if !answered[1usize] { println!("silent: simbad, named objects"); silent += 1u32; }
+    if !answered[2usize] { println!("silent: gaia, ordinary stars"); silent += 1u32; }
+    if !answered[3usize] { println!("silent: skybot, minor planets"); silent += 1u32; }
+    if known[3usize] > 0i64 {
+        println!("a minor planet or a comet bright enough passed there: {}", known[3usize]);
+        show(&t, name[3usize], name_end[3usize]);
+    }
+    if known[0usize] > 0i64 {
+        println!("KNOWN, a variable star:");
+        show(&t, name[0usize], name_end[0usize]);
+    }
+    if known[1usize] > 0i64 {
+        println!("in the books as:");
+        show(&t, name[1usize], name_end[1usize]);
+    }
+    if known[2usize] > 0i64 {
+        println!("today a star bright enough for that plate stands there, Gaia:");
+        show(&t, name[2usize], name_end[2usize]);
+    }
+    if known[0usize] + known[1usize] + known[2usize] + known[3usize] == 0i64 {
+        if silent == 0u32 {
+            println!("NOBODY KNOWS IT: all four answered, none has anything there");
+        } else {
+            println!("DO NOT KNOW: {} of 4 kept silent, ask again", silent);
+        }
+    }
+}

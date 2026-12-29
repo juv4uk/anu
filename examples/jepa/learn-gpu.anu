@@ -16,6 +16,10 @@
 // Fewer bits of gray for what the model sees, the same exam, seed 1 (learner / nearest points):
 // 1 bit 597/638, 2 bits 328/377, 3 bits 262/314, 4 bits 243/264, 5 bits 242/258, 6 bits 238/252,
 // 8 bits 238/258. From 6 bits on the learner loses nothing.
+// Tried on held out training images and no better than 0.92 of the error of the nearest points:
+// 4 and 8 passes over the images, limits of unevenness, other strengths of learning, and a
+// clipped copy of every seen point as a second feature. Finer weighing of the same 7 x 7 points
+// does not seem to be where a gain is.
 //
 // Input is that of learn.anu; the settings are below.
 mod random;
