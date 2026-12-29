@@ -461,3 +461,24 @@ fn a_fraction_is_added_to_and_subtracted_from_in_place() {
     assert!(output.status.success(), "{output:?}");
     assert_eq!(String::from_utf8_lossy(&output.stdout), "7/4 1/5 41/20\n");
 }
+
+#[test]
+fn the_expert_part_computes_the_known_relations() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/jepa/expert.anu");
+    let output = Command::new(env!("CARGO_BIN_EXE_anu"))
+        .arg("run")
+        .arg(&path)
+        .output()
+        .expect("run the expert example");
+    assert!(output.status.success(), "{output:?}");
+    let text = String::from_utf8_lossy(&output.stdout);
+    for line in [
+        "Ganymede 4:2:1 and Io - 3 Europa + 2 Ganymede = 0, left 0 ppm",
+        "Jupiter and Saturn 5:2, score 244848",
+        "Inex 358 months, against 388.5 draconic 72",
+        "planet 6: 59 years, 2 turns, 57 meetings, adds up true",
+        "planet 7: I do not know",
+    ] {
+        assert!(text.contains(line), "missing {line}: {text}");
+    }
+}

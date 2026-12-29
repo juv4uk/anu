@@ -1,0 +1,132 @@
+// The expert part of the guesser: period relations that are already known, each with its source
+// and with the remainder computed here from the periods themselves. A relation found by the
+// program is to be held against this list before anyone calls it new. The list is not complete.
+// All numbers are integers; periods are in millionths of a day.
+//
+// Sources, read 29.12.2026:
+//   planets and the Moon: NASA planetary fact sheets, nssdc.gsfc.nasa.gov/planetary/factsheet
+//   moons of Jupiter and Saturn: joviansatfact.html and saturniansatfact.html there
+//   months and eclipse cycles: eclipse.gsfc.nasa.gov/SEsaros/SEsaros.html and SEperiodicity.html
+//   goal-year periods: maa.org/book/export/html/117246 (Babylonian; 47 and 83 years are the
+//   computation recorded in issue 787)
+//   resonances: en.wikipedia.org/wiki/Orbital_resonance
+
+const SYNODIC: i64 = 29530589i64;
+const ANOMALISTIC: i64 = 27554550i64;
+const DRACONIC: i64 = 27212221i64;
+const TROPICAL_YEAR: i64 = 365242190i64;
+
+fn without_sign(x: i64) -> i64 {
+    if x < 0i64 {
+        return -x;
+    }
+    return x;
+}
+
+// |q r - p| (p + q) in millionths, r being the slow period over the fast one: the measure of
+// issue 787. Below 800 is more than chance for pairs of planets.
+fn score(fast: i64, slow: i64, p: i64, q: i64) -> i64 {
+    let off: i64 = without_sign(q * slow - p * fast);
+    return off * (p + q) * 1000000i64 / fast;
+}
+
+// How far two lengths of time are apart, in thousandths of an hour.
+fn apart(a: i64, b: i64) -> i64 {
+    return without_sign(a - b) * 24i64 / 1000i64;
+}
+
+fn resonances() {
+    println!("held by gravity: turns of the inner body to the outer, score in millionths");
+    println!("  Enceladus and Dione 2:1, score {}", score(1370218i64, 2736915i64, 2i64, 1i64));
+    println!("  Mimas and Tethys 2:1, score {}", score(942422i64, 1887802i64, 2i64, 1i64));
+    println!("  Titan and Hyperion 4:3, score {}", score(15945421i64, 21276609i64, 4i64, 3i64));
+    println!("  Neptune and Pluto 3:2, score {}", score(60189018000i64, 90560000000i64, 3i64, 2i64));
+    println!("  Mercury turns on its axis 3 times in 2 years, score {}", score(58646000i64, 87969000i64, 3i64, 2i64));
+    println!("  the Moon turns once in each circuit of the Earth 1:1");
+    println!("  Trojan asteroids go round with Jupiter 1:1; the Hilda group 3:2");
+    println!("  gaps in the asteroid belt at Jupiter 4:1, 3:1, 5:2, 7:3 and 2:1");
+    // Laplace: n1 - 3 n2 + 2 n3 = 0, here as parts per million of n1.
+    let io: i64 = 1769138i64;
+    let europa: i64 = 3551181i64;
+    let ganymede: i64 = 7154553i64;
+    let left: i64 = 1000000i64 - 3000000i64 * io / europa + 2000000i64 * io / ganymede;
+    println!("  Io, Europa, Ganymede 4:2:1 and Io - 3 Europa + 2 Ganymede = 0, left {} ppm", left);
+}
+
+fn near() {
+    println!("close but not shown to be held by gravity");
+    println!("  Venus and Earth 13:8, score {}", score(224701000i64, 365256000i64, 13i64, 8i64));
+    println!("  Jupiter and Saturn 5:2, score {}", score(4332589000i64, 10755699000i64, 5i64, 2i64));
+    println!("  Uranus and Neptune 2:1, score {}", score(30685400000i64, 60189018000i64, 2i64, 1i64));
+}
+
+fn calendar() {
+    println!("eclipse and calendar cycles, remainder in thousandths of an hour");
+    let saros: i64 = 223i64 * SYNODIC;
+    println!("  Saros 223 months, against 239 anomalistic {}, against 242 draconic {}", apart(saros, 239i64 * ANOMALISTIC), apart(saros, 242i64 * DRACONIC));
+    println!("  Exeligmos 3 Saros = 669 months, days in millionths {}", 3i64 * saros);
+    println!("  Inex 358 months, against 388.5 draconic {}", apart(358i64 * SYNODIC, 777i64 * DRACONIC / 2i64));
+    println!("  Metonic 19 years = 235 months {}", apart(19i64 * TROPICAL_YEAR, 235i64 * SYNODIC));
+    println!("  Callippic 76 years = 940 months {}", apart(76i64 * TROPICAL_YEAR, 940i64 * SYNODIC));
+}
+
+// A goal-year period: after these years the planet has gone round the Sun `turns` times, has met
+// the Sun as seen from the Earth `meetings` times and is back near the same stars.
+fn goal(planet: i64, years: i64, turns: i64, meetings: i64) {
+    // An inner planet meets the Sun turns - years times, an outer one years - turns times.
+    let expected: i64 = without_sign(turns - years);
+    println!("  planet {}: {} years, {} turns, {} meetings, adds up {}", planet, years, turns, meetings, expected == meetings);
+}
+
+fn goals() {
+    println!("goal-year periods (1 Mercury, 2 Venus, 4 Mars, 5 Jupiter, 6 Saturn)");
+    goal(1i64, 46i64, 191i64, 145i64);
+    goal(2i64, 8i64, 13i64, 5i64);
+    goal(4i64, 47i64, 25i64, 22i64);
+    goal(4i64, 79i64, 42i64, 37i64);
+    goal(5i64, 71i64, 6i64, 65i64);
+    goal(5i64, 83i64, 7i64, 76i64);
+    goal(6i64, 59i64, 2i64, 57i64);
+}
+
+// The best return within 31 years that repeat.anu found in the positions of 1900 to 1962, with
+// its mean error in 1963 to 2026 in hundredths of a degree. 0 years: not known.
+fn returns_after(planet: i64, error: &mut i64) -> i64 {
+    if planet == 1i64 {
+        *error = 199i64;
+        return 13i64;
+    } else if planet == 2i64 {
+        *error = 80i64;
+        return 8i64;
+    } else if planet == 4i64 {
+        *error = 886i64;
+        return 15i64;
+    } else if planet == 5i64 {
+        *error = 418i64;
+        return 12i64;
+    } else if planet == 6i64 {
+        *error = 542i64;
+        return 29i64;
+    }
+    *error = 0i64;
+    return 0i64;
+}
+
+fn main() {
+    resonances();
+    near();
+    calendar();
+    goals();
+    println!("back in the same place, measured on 1963 to 2026");
+    let mut planet: i64 = 1i64;
+    while planet <= 7i64 {
+        let mut error: i64 = 0i64;
+        let years: i64 = returns_after(planet, &mut error);
+        if years > 0i64 {
+            println!("  planet {}: {} years, error {} hundredths of a degree", planet, years, error);
+        } else if planet != 3i64 {
+            println!("  planet {}: I do not know", planet);
+        }
+        planet += 1i64;
+    }
+}
