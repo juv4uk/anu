@@ -1,0 +1,607 @@
+// Program steps 2 to 4 of the astronomy JEPA: the smallest model that hides a patch of the sky
+// and predicts its description from the eight patches around it.
+//
+// Encoder: z = B relu(A x) on an 8 x 8 patch. Predictor: P * mean of the neighbours' z.
+// There is no slowly following copy of the encoder. Collapse is held off as in LeJEPA, but in a
+// simpler integer form: along fixed random directions the descriptions keep mean 0 and spread 1.
+// State: the gradients agree with finite differences and the descriptions no longer all become
+// the same, but their spread stays far below 1 (a few hundredths), so this model has not yet
+// been shown to learn anything about the object.
+// All numbers are fixed point (mod fixed): weights and descriptions in i32, gradients in i64
+// with 32 fraction bits. The same seed gives the same run on every machine.
+//
+// The sky functions are a copy of sky.anu: a module cannot yet use another module (issue 783).
+mod fixed;
+mod random;
+
+use crate::fixed::from_products;
+use crate::fixed::scale_down;
+use crate::random::seeded;
+use crate::random::below;
+use system::i32_from_i64;
+use system::usize_from_u32;
+
+const SIDE: usize = 64;
+const PIXELS: usize = 4096;
+const BACKGROUND: i32 = 20i32;
+const STARS: u32 = 40u32;
+// Brightness of the faint object at its centre.
+const PEAK: i64 = 4i64;
+
+struct Object {
+    x: i32,
+    y: i32,
+    radius: i32,
+}
+
+// The faint smooth object alone: peak * (1 - d^2 / r^2)^2 inside the radius.
+fn draw_object(object: &Object, peak: i64, truth: &mut [i32; 4096]) {
+    let r2: i64 = i64::from(object.radius) * i64::from(object.radius);
+    let mut i: usize = 0usize;
+    let mut y: i32 = 0i32;
+    while i < PIXELS {
+        let mut x: i32 = 0i32;
+        while x < 64i32 {
+            let dx: i64 = i64::from(x - object.x);
+            let dy: i64 = i64::from(y - object.y);
+            let inside: i64 = r2 - dx * dx - dy * dy;
+            truth[i] = 0i32;
+            if inside > 0i64 {
+                truth[i] = i32_from_i64(peak * inside * inside / (r2 * r2));
+            }
+            i += 1usize;
+            x += 1i32;
+        }
+        y += 1i32;
+    }
+}
+
+fn whole(x: u32) -> i32 {
+    return i32_from_i64(i64::from(x));
+}
+
+fn add(sky: &mut [i32; 4096], column: usize, row: usize, light: i32) {
+    if column < SIDE && row < SIDE {
+        sky[row * SIDE + column] += light;
+    }
+}
+
+// A star is a bright pixel with a small blur around it.
+fn draw_star(sky: &mut [i32; 4096], column: usize, row: usize, light: i32) {
+    add(sky, column, row, light);
+    add(sky, column + 1usize, row, light / 2i32);
+    add(sky, column, row + 1usize, light / 2i32);
+    add(sky, column + 1usize, row + 1usize, light / 4i32);
+    if column > 0usize {
+        add(sky, column - 1usize, row, light / 2i32);
+        add(sky, column - 1usize, row + 1usize, light / 4i32);
+    }
+    if row > 0usize {
+        add(sky, column, row - 1usize, light / 2i32);
+        add(sky, column + 1usize, row - 1usize, light / 4i32);
+    }
+    if column > 0usize && row > 0usize {
+        add(sky, column - 1usize, row - 1usize, light / 4i32);
+    }
+}
+
+// Background, the object, the stars and then noise. truth gets the object alone; with peak 0
+// there is no object, and the rest of the sky is the same as with one.
+fn make(seed: u32, peak: i64, sky: &mut [i32; 4096], truth: &mut [i32; 4096]) -> Object {
+    let mut r = seeded(seed);
+    let size: u32 = 10u32 + below(&mut r, 5u32);
+    let radius: i32 = whole(size);
+    // Anywhere the whole object fits.
+    let room: u32 = 64u32 - 2u32 * size;
+    let x: i32 = radius + whole(below(&mut r, room));
+    let y: i32 = radius + whole(below(&mut r, room));
+    let object = Object { x: x, y: y, radius: radius };
+    draw_object(&object, peak, truth);
+    let mut i: usize = 0usize;
+    while i < PIXELS {
+        sky[i] = BACKGROUND + truth[i];
+        i += 1usize;
+    }
+    let mut star: u32 = 0u32;
+    while star < STARS {
+        let column: usize = usize_from_u32(below(&mut r, 64u32));
+        let row: usize = usize_from_u32(below(&mut r, 64u32));
+        // Most stars are faint, a few are bright.
+        let a: i32 = whole(below(&mut r, 15u32));
+        let light: i32 = 10i32 + a * a;
+        draw_star(sky, column, row, light);
+        star += 1u32;
+    }
+    i = 0usize;
+    while i < PIXELS {
+        // Four dice around zero: near-bell noise with a spread of 4.
+        let mut noise: i32 = -12i32;
+        let mut k: u32 = 0u32;
+        while k < 4u32 {
+            noise += whole(below(&mut r, 7u32));
+            k += 1u32;
+        }
+        sky[i] += noise;
+        if sky[i] < 0i32 {
+            sky[i] = 0i32;
+        }
+        if sky[i] > 255i32 {
+            sky[i] = 255i32;
+        }
+        i += 1usize;
+    }
+    return object;
+}
+
+// Training images, patches in one image, pixels in a patch, hidden and output widths, directions.
+const IMAGES: usize = 32;
+const PATCHES: usize = 64;
+const INPUTS: usize = 64;
+const HIDDEN: usize = 16;
+const OUTPUTS: usize = 8;
+const SHADOWS: usize = 16;
+// Patches with all eight neighbours, as targets.
+const TARGETS: i64 = 36i64;
+const UNIT: i64 = 65536i64;
+// How strongly the spread is held at 1.
+const WEIGHT: i64 = 1i64;
+const STEPS: u32 = 1500u32;
+// The learning rate is 1 / RATE.
+const RATE: i64 = 200i64;
+
+// Pixels of one sky, patch by patch, as (brightness - background) / 8.
+fn patches(seed: u32, image: usize, x: &mut [i32; 131072]) {
+    let mut picture = [0i32; 4096];
+    let mut truth = [0i32; 4096];
+    let object = make(seed, PEAK, &mut picture, &mut truth);
+    let mut i: usize = 0usize;
+    while i < PIXELS {
+        let row: usize = i / SIDE;
+        let column: usize = i % SIDE;
+        let patch: usize = row / 8usize * 8usize + column / 8usize;
+        let inside: usize = row % 8usize * 8usize + column % 8usize;
+        x[image * PIXELS + patch * INPUTS + inside] = (picture[i] - BACKGROUND) * 8192i32;
+        i += 1usize;
+    }
+}
+
+fn encode(x: &[i32; 131072], image: usize, a: &[i32; 1024], b: &[i32; 128], active: &mut [i32; 1024], z: &mut [i32; 512]) {
+    let mut p: usize = 0usize;
+    while p < PATCHES {
+        let first: usize = image * PIXELS + p * INPUTS;
+        let mut h: usize = 0usize;
+        while h < HIDDEN {
+            let mut sum: i64 = 0i64;
+            let mut j: usize = 0usize;
+            while j < INPUTS {
+                sum += i64::from(a[h * INPUTS + j]) * i64::from(x[first + j]);
+                j += 1usize;
+            }
+            let mut value: i32 = from_products(sum);
+            if value < 0i32 {
+                value = 0i32;
+            }
+            active[p * HIDDEN + h] = value;
+            h += 1usize;
+        }
+        let mut o: usize = 0usize;
+        while o < OUTPUTS {
+            let mut sum: i64 = 0i64;
+            h = 0usize;
+            while h < HIDDEN {
+                sum += i64::from(b[o * HIDDEN + h]) * i64::from(active[p * HIDDEN + h]);
+                h += 1usize;
+            }
+            z[p * OUTPUTS + o] = from_products(sum);
+            o += 1usize;
+        }
+        p += 1usize;
+    }
+}
+
+fn interior(p: usize) -> bool {
+    let row: usize = p / 8usize;
+    let column: usize = p % 8usize;
+    return row > 0usize && row < 7usize && column > 0usize && column < 7usize;
+}
+
+// The k-th of the eight neighbours of an interior patch.
+fn neighbour(p: usize, k: usize) -> usize {
+    let mut around: usize = k;
+    if k >= 4usize {
+        around = k + 1usize;
+    }
+    return p + around / 3usize * 8usize + around % 3usize - 9usize;
+}
+
+// context: mean of the neighbours' z. miss: prediction minus the target's own z.
+fn predict(z: &[i32; 512], guess: &[i32; 64], context: &mut [i32; 512], miss: &mut [i32; 512]) {
+    let mut p: usize = 0usize;
+    while p < PATCHES {
+        if interior(p) {
+            let mut o: usize = 0usize;
+            while o < OUTPUTS {
+                let mut sum: i32 = 0i32;
+                let mut k: usize = 0usize;
+                while k < 8usize {
+                    sum += z[neighbour(p, k) * OUTPUTS + o];
+                    k += 1usize;
+                }
+                context[p * OUTPUTS + o] = sum / 8i32;
+                o += 1usize;
+            }
+            o = 0usize;
+            while o < OUTPUTS {
+                let mut sum: i64 = 0i64;
+                let mut j: usize = 0usize;
+                while j < OUTPUTS {
+                    sum += i64::from(guess[o * OUTPUTS + j]) * i64::from(context[p * OUTPUTS + j]);
+                    j += 1usize;
+                }
+                miss[p * OUTPUTS + o] = from_products(sum) - z[p * OUTPUTS + o];
+                o += 1usize;
+            }
+        }
+        p += 1usize;
+    }
+}
+
+// The description of patch p seen along direction k.
+fn shadow(z: &[i32; 512], u: &[i32; 128], k: usize, p: usize) -> i32 {
+    let mut sum: i64 = 0i64;
+    let mut o: usize = 0usize;
+    while o < OUTPUTS {
+        sum += i64::from(u[k * OUTPUTS + o]) * i64::from(z[p * OUTPUTS + o]);
+        o += 1usize;
+    }
+    return from_products(sum);
+}
+
+// Integer square root.
+fn root(value: i64) -> i64 {
+    if value < 2i64 {
+        return value;
+    }
+    let mut guess: i64 = value;
+    let mut next: i64 = (value + 1i64) / 2i64;
+    while next < guess {
+        guess = next;
+        next = (guess + value / guess) / 2i64;
+    }
+    return guess;
+}
+
+// Root mean square of a description along one direction, never below 1/64.
+fn spread_of(squares: i64) -> i64 {
+    let mut r: i64 = root(squares / 64i64);
+    if r < 1024i64 {
+        r = 1024i64;
+    }
+    return r;
+}
+
+// Prediction error plus the shape penalty, with 32 fraction bits.
+fn loss(z: &[i32; 512], miss: &[i32; 512], u: &[i32; 128]) -> i64 {
+    let mut wrong: i64 = 0i64;
+    let mut p: usize = 0usize;
+    while p < PATCHES {
+        if interior(p) {
+            let mut o: usize = 0usize;
+            while o < OUTPUTS {
+                wrong += i64::from(miss[p * OUTPUTS + o]) * i64::from(miss[p * OUTPUTS + o]);
+                o += 1usize;
+            }
+        }
+        p += 1usize;
+    }
+    let mut shape: i64 = 0i64;
+    let mut k: usize = 0usize;
+    while k < SHADOWS {
+        let mut total: i64 = 0i64;
+        let mut squares: i64 = 0i64;
+        p = 0usize;
+        while p < PATCHES {
+            let s: i64 = i64::from(shadow(z, u, k, p));
+            total += s;
+            squares += s * s;
+            p += 1usize;
+        }
+        let mean: i64 = total / 64i64;
+        let excess: i64 = spread_of(squares) - UNIT;
+        shape += mean * mean + excess * excess;
+        k += 1usize;
+    }
+    return wrong / TARGETS + shape * WEIGHT / 16i64;
+}
+
+// Gradients of loss with respect to A, B and P, with 32 fraction bits.
+fn gradients(x: &[i32; 131072], image: usize, b: &[i32; 128], guess: &[i32; 64], u: &[i32; 128], active: &[i32; 1024], z: &[i32; 512], context: &[i32; 512], miss: &[i32; 512], ga: &mut [i64; 1024], gb: &mut [i64; 128], gp: &mut [i64; 64]) {
+    let mut i: usize = 0usize;
+    while i < 1024usize {
+        ga[i] = 0i64;
+        i += 1usize;
+    }
+    i = 0usize;
+    while i < 128usize {
+        gb[i] = 0i64;
+        i += 1usize;
+    }
+    i = 0usize;
+    while i < 64usize {
+        gp[i] = 0i64;
+        i += 1usize;
+    }
+    let mut dz = [0i64; 512];
+    let mut p: usize = 0usize;
+    while p < PATCHES {
+        if interior(p) {
+            let mut g = [0i64; 8];
+            let mut o: usize = 0usize;
+            while o < OUTPUTS {
+                g[o] = 2i64 * i64::from(miss[p * OUTPUTS + o]) * UNIT / TARGETS;
+                dz[p * OUTPUTS + o] += -g[o];
+                let mut j: usize = 0usize;
+                while j < OUTPUTS {
+                    gp[o * OUTPUTS + j] += g[o] * i64::from(context[p * OUTPUTS + j]) / UNIT;
+                    j += 1usize;
+                }
+                o += 1usize;
+            }
+            let mut j: usize = 0usize;
+            while j < OUTPUTS {
+                let mut back: i64 = 0i64;
+                o = 0usize;
+                while o < OUTPUTS {
+                    back += i64::from(guess[o * OUTPUTS + j]) * g[o] / UNIT;
+                    o += 1usize;
+                }
+                let mut k: usize = 0usize;
+                while k < 8usize {
+                    dz[neighbour(p, k) * OUTPUTS + j] += back / 8i64;
+                    k += 1usize;
+                }
+                j += 1usize;
+            }
+        }
+        p += 1usize;
+    }
+    let mut k: usize = 0usize;
+    while k < SHADOWS {
+        let mut s = [0i64; 64];
+        let mut total: i64 = 0i64;
+        let mut squares: i64 = 0i64;
+        p = 0usize;
+        while p < PATCHES {
+            s[p] = i64::from(shadow(z, u, k, p));
+            total += s[p];
+            squares += s[p] * s[p];
+            p += 1usize;
+        }
+        let mean: i64 = total / 64i64;
+        let rms: i64 = spread_of(squares);
+        let excess: i64 = rms - UNIT;
+        p = 0usize;
+        while p < PATCHES {
+            // d loss / d s = WEIGHT * 2 (mean + excess * s / rms) / (patches * directions)
+            let slope: i64 = WEIGHT * 2i64 * (mean + excess * s[p] / rms);
+            let mut o: usize = 0usize;
+            while o < OUTPUTS {
+                dz[p * OUTPUTS + o] += i64::from(u[k * OUTPUTS + o]) * slope / 1024i64;
+                o += 1usize;
+            }
+            p += 1usize;
+        }
+        k += 1usize;
+    }
+    p = 0usize;
+    while p < PATCHES {
+        let mut h: usize = 0usize;
+        while h < HIDDEN {
+            let value: i64 = i64::from(active[p * HIDDEN + h]);
+            let mut back: i64 = 0i64;
+            let mut o: usize = 0usize;
+            while o < OUTPUTS {
+                gb[o * HIDDEN + h] += dz[p * OUTPUTS + o] * value / UNIT;
+                back += i64::from(b[o * HIDDEN + h]) * dz[p * OUTPUTS + o] / UNIT;
+                o += 1usize;
+            }
+            if value > 0i64 {
+                let mut j: usize = 0usize;
+                while j < INPUTS {
+                    ga[h * INPUTS + j] += back * i64::from(x[image * PIXELS + p * INPUTS + j]) / UNIT;
+                    j += 1usize;
+                }
+            }
+            h += 1usize;
+        }
+        p += 1usize;
+    }
+}
+
+fn measure(x: &[i32; 131072], image: usize, a: &[i32; 1024], b: &[i32; 128], guess: &[i32; 64], u: &[i32; 128]) -> i64 {
+    let mut active = [0i32; 1024];
+    let mut z = [0i32; 512];
+    let mut context = [0i32; 512];
+    let mut miss = [0i32; 512];
+    encode(x, image, a, b, &mut active, &mut z);
+    predict(&z, guess, &mut context, &mut miss);
+    return loss(&z, &miss, u);
+}
+
+// Does a gradient agree with the finite difference to a tenth?
+fn agrees(analytic: i64, high: i64, low: i64) -> bool {
+    // Both with 16 fraction bits; the step is 256 / 65536.
+    let slope: i64 = analytic / UNIT;
+    let measured: i64 = (high - low) / 512i64;
+    let mut off: i64 = measured - slope;
+    if off < 0i64 {
+        off = -off;
+    }
+    let mut allowed: i64 = slope / 10i64;
+    if allowed < 0i64 {
+        allowed = -allowed;
+    }
+    return off <= allowed + 40i64;
+}
+
+fn report(label: u32, x: &[i32; 131072], a: &[i32; 1024], b: &[i32; 128], guess: &[i32; 64], u: &[i32; 128]) {
+    // Unseen skies are kept in the last eight image slots.
+    let mut total: i64 = 0i64;
+    let mut sums = [0i64; 8];
+    let mut squares = [0i64; 8];
+    let mut active = [0i32; 1024];
+    let mut z = [0i32; 512];
+    let mut context = [0i32; 512];
+    let mut miss = [0i32; 512];
+    let mut image: usize = 24usize;
+    while image < IMAGES {
+        encode(x, image, a, b, &mut active, &mut z);
+        predict(&z, guess, &mut context, &mut miss);
+        total += loss(&z, &miss, u);
+        let mut i: usize = 0usize;
+        while i < 512usize {
+            let value: i64 = i64::from(z[i]);
+            sums[i % OUTPUTS] += value;
+            squares[i % OUTPUTS] += value * value;
+            i += 1usize;
+        }
+        image += 1usize;
+    }
+    let mut spread = [0i64; 8];
+    let mut o: usize = 0usize;
+    while o < OUTPUTS {
+        let mean: i64 = sums[o] / 512i64;
+        // The variance of one component, in thousandths.
+        spread[o] = (squares[o] / 512i64 - mean * mean) / UNIT * 1000i64 / UNIT;
+        o += 1usize;
+    }
+    println!("after {} steps: loss on unseen skies, thousandths: {}", label, total / 8i64 * 1000i64 / UNIT / UNIT);
+    println!("spread of each component, thousandths: {} {} {} {} {} {} {} {}", spread[0], spread[1], spread[2], spread[3], spread[4], spread[5], spread[6], spread[7]);
+}
+
+fn main() {
+    let mut x = [0i32; 131072];
+    let mut image: usize = 0usize;
+    let mut seed: u32 = 1u32;
+    while image < IMAGES {
+        // 24 skies to learn from, then 8 the model never trains on.
+        if image == 24usize {
+            seed = 1000u32;
+        }
+        patches(seed, image, &mut x);
+        image += 1usize;
+        seed += 1u32;
+    }
+    let mut a = [0i32; 1024];
+    let mut b = [0i32; 128];
+    let mut guess = [0i32; 64];
+    let mut u = [0i32; 128];
+    let mut r = seeded(7u32);
+    let mut i: usize = 0usize;
+    while i < 1024usize {
+        a[i] = i32_from_i64(i64::from(below(&mut r, 16385u32))) - 8192i32;
+        i += 1usize;
+    }
+    i = 0usize;
+    while i < 128usize {
+        b[i] = i32_from_i64(i64::from(below(&mut r, 32769u32))) - 16384i32;
+        // A direction of length one has parts of size 1 / sqrt(8).
+        u[i] = 23170i32;
+        if below(&mut r, 2u32) == 0u32 {
+            u[i] = -23170i32;
+        }
+        i += 1usize;
+    }
+    i = 0usize;
+    while i < OUTPUTS {
+        guess[i * OUTPUTS + i] = 32768i32;
+        i += 1usize;
+    }
+
+    let mut active = [0i32; 1024];
+    let mut z = [0i32; 512];
+    let mut context = [0i32; 512];
+    let mut miss = [0i32; 512];
+    let mut ga = [0i64; 1024];
+    let mut gb = [0i64; 128];
+    let mut gp = [0i64; 64];
+
+    // Gradient check on the first sky.
+    encode(&x, 0usize, &a, &b, &mut active, &mut z);
+    predict(&z, &guess, &mut context, &mut miss);
+    gradients(&x, 0usize, &b, &guess, &u, &active, &z, &context, &miss, &mut ga, &mut gb, &mut gp);
+    let mut good: u32 = 0u32;
+    let mut n: usize = 0usize;
+    while n < 12usize {
+        let at: usize = n * 83usize % 1024usize;
+        let kept: i32 = a[at];
+        a[at] = kept + 256i32;
+        let high: i64 = measure(&x, 0usize, &a, &b, &guess, &u);
+        a[at] = kept - 256i32;
+        let low: i64 = measure(&x, 0usize, &a, &b, &guess, &u);
+        a[at] = kept;
+        if agrees(ga[at], high, low) {
+            good += 1u32;
+        }
+        n += 1usize;
+    }
+    n = 0usize;
+    while n < 12usize {
+        let at: usize = n * 11usize % 128usize;
+        let kept: i32 = b[at];
+        b[at] = kept + 256i32;
+        let high: i64 = measure(&x, 0usize, &a, &b, &guess, &u);
+        b[at] = kept - 256i32;
+        let low: i64 = measure(&x, 0usize, &a, &b, &guess, &u);
+        b[at] = kept;
+        if agrees(gb[at], high, low) {
+            good += 1u32;
+        }
+        n += 1usize;
+    }
+    n = 0usize;
+    while n < 8usize {
+        let at: usize = n * 9usize % 64usize;
+        let kept: i32 = guess[at];
+        guess[at] = kept + 256i32;
+        let high: i64 = measure(&x, 0usize, &a, &b, &guess, &u);
+        guess[at] = kept - 256i32;
+        let low: i64 = measure(&x, 0usize, &a, &b, &guess, &u);
+        guess[at] = kept;
+        if agrees(gp[at], high, low) {
+            good += 1u32;
+        }
+        n += 1usize;
+    }
+    println!("gradient check: {} of 32 agree", good);
+
+    report(0u32, &x, &a, &b, &guess, &u);
+    let mut step: u32 = 0u32;
+    let mut current: usize = 0usize;
+    while step < STEPS {
+        encode(&x, current, &a, &b, &mut active, &mut z);
+        predict(&z, &guess, &mut context, &mut miss);
+        gradients(&x, current, &b, &guess, &u, &active, &z, &context, &miss, &mut ga, &mut gb, &mut gp);
+        i = 0usize;
+        while i < 1024usize {
+            a[i] += -i32_from_i64(ga[i] / (UNIT * RATE));
+            i += 1usize;
+        }
+        i = 0usize;
+        while i < 128usize {
+            b[i] += -i32_from_i64(gb[i] / (UNIT * RATE));
+            i += 1usize;
+        }
+        i = 0usize;
+        while i < 64usize {
+            guess[i] += -i32_from_i64(gp[i] / (UNIT * RATE));
+            i += 1usize;
+        }
+        current += 1usize;
+        if current == 24usize {
+            current = 0usize;
+        }
+        step += 1u32;
+    }
+    report(STEPS, &x, &a, &b, &guess, &u);
+}

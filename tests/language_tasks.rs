@@ -408,3 +408,18 @@ fn a_refusal_is_said_once_and_says_what_to_write_instead() {
         assert!(text.contains(hint), "{name}: {text}");
     }
 }
+
+#[test]
+fn the_smallest_model_checks_its_gradients_and_repeats() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/jepa/model.anu");
+    let output = Command::new(env!("CARGO_BIN_EXE_anu"))
+        .arg("run")
+        .arg(&path)
+        .output()
+        .expect("run the model example");
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "gradient check: 32 of 32 agree\nafter 0 steps: loss on unseen skies, thousandths: 1776\nspread of each component, thousandths: 134 156 145 126 274 216 223 51\nafter 1500 steps: loss on unseen skies, thousandths: 852\nspread of each component, thousandths: 23 52 59 27 41 34 9 11\n"
+    );
+}
