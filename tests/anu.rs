@@ -303,6 +303,7 @@ fn capability_matrix_core_fixtures() {
         ("16-fraction-decimal.anu", false),
         ("17-rational-default.anu", false),
         ("18-fraction-type.anu", true),
+        ("19-const-arrays.anu", true),
     ];
     assert_fixture_matrix("tests/core", EXPECTED);
 }
@@ -500,6 +501,39 @@ fn check_accepts_a_supported_integer_program() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "ok");
+}
+
+#[test]
+fn const_arrays_support_signed_and_unsigned_integer_elements() {
+    let output = anu(&["run", "tests/core/19-const-arrays.anu"]);
+    assert!(
+        output.status.success(),
+        "status: {:?}\nstdout: {}\nstderr: {}",
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "1 -2 -9223372036854775808 -3 4 5 6\n"
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn const_arrays_reject_values_outside_the_declared_integer_type() {
+    for source in [
+        "const VALUES: [u32; 1] = [-1u32]; fn main() {}",
+        "const VALUES: [i32; 1] = [2147483648i32]; fn main() {}",
+        "const VALUES: [u32; 2] = [1u32]; fn main() {}",
+        "const VALUES: [bool; 1] = [true]; fn main() {}",
+    ] {
+        let output = anu_with_stdin(&["check", "-"], source.as_bytes());
+        assert!(
+            !output.status.success(),
+            "compiler accepted invalid constant array: {source}"
+        );
+    }
 }
 
 #[test]

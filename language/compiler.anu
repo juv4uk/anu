@@ -3,7 +3,7 @@
 // without C, assembly, or an external linker. Type checking is partial and is not a
 // substitute for the language's full type and borrow rules.
 //
-// It supports the features used by its own source: const (numbers and byte strings), struct (including nested fields),
+// It supports the features used by its own source: const (numbers, byte strings, and integer arrays), struct (including nested fields),
 // fn with & and &mut references, let, arrays [v; N] with bounds checks and Copy-array copies,
 // including arrays of structs and nested arrays [[T; M]; N], = += -=, while, if, else, return, + - * / %,
 // overflow stops the program, comparisons, && || !, u32::from and usize::from,
@@ -138,7 +138,7 @@ struct C {
     local_count: usize,
     used: u32,
     most_used: u32,
-    // Constants: a number or the address of bytes in the program (then length is nonzero).
+    // Constants: a number or the address of array data in the program (then length is nonzero).
     constants: [usize; 264],
     values: [usize; 264],
     constant_types: [u32; 264],
@@ -6999,7 +6999,77 @@ fn skip(c: &mut C) {
     }
 }
 
-// const NAME: type = number; or = *b"...";
+fn constant_integer_data(c: &mut C, value: usize, size: u32, negative: bool) {
+    let mut rest = value;
+    let mut carry = negative;
+    let mut i = 0u32;
+    while i < size {
+        let digit = system::u32_from_usize(rest % 256);
+        rest = rest / 256;
+        let mut byte = digit;
+        if negative {
+            if carry {
+                if digit != 0 {
+                    byte = 256 - digit;
+                    carry = false;
+                }
+            } else {
+                byte = 255 - digit;
+            }
+        }
+        put(c, low(byte));
+        i += 1;
+    }
+}
+
+fn constant_integer_array(c: &mut C, slot: usize) {
+    let kind = c.type_kind;
+    let length = c.type_length;
+    if !is_integer(kind) {
+        refuse(c);
+        return;
+    }
+    c.values[slot] = system::usize_from_u32(address(c, c.length));
+    expect(c, b'[');
+    let mut count = 0u32;
+    while count < length && !sign(c, b']') && !c.failed {
+        let negative = sign(c, b'-');
+        if negative {
+            advance(c);
+        }
+        if c.kind[c.at] != NUMBER {
+            refuse(c);
+            return;
+        }
+        let literal_type = suffix(c, c.at);
+        if (literal_type != ANY && literal_type != kind) || (negative && !is_signed(kind)) {
+            refuse(c);
+        }
+        c.negative = negative;
+        let value = number(c);
+        c.negative = false;
+        let mut largest_value = largest(kind);
+        if negative && is_signed(kind) {
+            largest_value += 1;
+        }
+        if value > largest_value {
+            refuse(c);
+        }
+        constant_integer_data(c, value, bytes_of(kind), negative);
+        count += 1;
+        if count < length {
+            expect(c, b',');
+        } else if sign(c, b',') {
+            advance(c);
+        }
+    }
+    if count != length {
+        refuse(c);
+    }
+    expect(c, b']');
+}
+
+// const NAME: type = number, *b"...", or an integer array literal.
 fn constant(c: &mut C) {
     advance(c);
     let k = name(c);
@@ -7018,12 +7088,17 @@ fn constant(c: &mut C) {
         advance(c);
     }
     if c.kind[c.at] == BYTES && c.type_length != 0 {
+        if c.type_kind != U8 {
+            refuse(c);
+        }
         c.values[i] = system::usize_from_u32(address(c, c.length));
         let count = data(c, c.at);
         if count != c.type_length {
             refuse(c);
         }
         advance(c);
+    } else if c.type_length != 0 && sign(c, b'[') {
+        constant_integer_array(c, i);
     } else if sign(c, b'-') && c.type_length == 0 && is_signed(c.type_kind) && c.kind[c.at + 1] == NUMBER {
         advance(c);
         c.negative = true;

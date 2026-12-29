@@ -1,0 +1,8 @@
+const SIGNED64: [i64; 3] = [1i64, -2i64, -9223372036854775808i64,];
+const SIGNED32: [i32; 2] = [-3i32, 4i32];
+const UNSIGNED32: [u32; 2] = [5u32, 6u32];
+
+fn main() {
+    println!("{} {} {} {} {} {} {}", SIGNED64[0], SIGNED64[1], SIGNED64[2], SIGNED32[0], SIGNED32[1], UNSIGNED32[0], UNSIGNED32[1]);
+}
+// output: 1 -2 -9223372036854775808 -3 4 5 6

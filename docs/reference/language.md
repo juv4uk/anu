@@ -192,6 +192,10 @@ Write `use` at the top level of a module, not inside a function. The automatic
 system module keeps its direct form, such as `use system::read_stdin;`.
 
 A module may hold `const` and `pub const`, and a `const` may be an array length.
+A typed integer constant may also be an array literal, such as
+`const A: [i32; 2] = [1i32, -2i32];`. Its element count must match the declared
+length, and every value must fit its element type. Byte-string constants such as
+`*b"text"` require `[u8; N]`.
 `pub struct S { a: u32 }` shows the type but hides the field `a`: give a `pub fn`
 that builds the struct (see example 12-module-state.anu).
 
