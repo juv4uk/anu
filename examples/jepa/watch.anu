@@ -154,9 +154,9 @@ fn main() {
             let detections: i64 = fixed(&t, from[4], to[4], 0u32);
             if to[0] > from[0] && brightness > 0i64 && brightness <= faintest && detections <= most {
                 write_text(&t, from[0], to[0]);
-                print!(" {} {} {} {} ", fixed(&t, from[1], to[1], 6u32), fixed(&t, from[2], to[2], 6u32), brightness, detections);
-                write_text(&t, from[5], to[5]);
-                write_stdout_byte(b'\n');
+                // The day in thousandths, printed digit by digit so that the zeros stay.
+                let day: i64 = fixed(&t, from[5], to[5], 3u32);
+                println!(" {} {} {} {} {}.{}{}{}", fixed(&t, from[1], to[1], 6u32), fixed(&t, from[2], to[2], 6u32), brightness, detections, day / 1000i64, day / 100i64 % 10i64, day / 10i64 % 10i64, day % 10i64);
             }
         }
     }
