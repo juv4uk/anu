@@ -149,11 +149,11 @@ struct C {
     struct_copy: [bool; 13],
     copy_next: bool,
     struct_count: usize,
-    fields: [usize; 144],
-    owners: [u32; 144],
-    field_types: [u32; 144],
-    field_lengths: [u32; 144],
-    field_offsets: [u32; 144],
+    fields: [usize; 192],
+    owners: [u32; 192],
+    field_types: [u32; 192],
+    field_lengths: [u32; 192],
+    field_offsets: [u32; 192],
     field_count: usize,
     functions: [usize; 320],
     addresses: [usize; 320],
@@ -258,6 +258,17 @@ struct C {
     impure: [bool; 320],
     parallel_targets: [usize; 64],
     parallel_count: usize,
+    // system::gpu_map: the functions, where their kernel address and helper call are written,
+    // and the translator's variables.
+    gpu_targets: [usize; 64],
+    gpu_kernel_sites: [usize; 64],
+    gpu_call_sites: [usize; 64],
+    gpu_map_count: usize,
+    gpu_names: [usize; 64],
+    gpu_registers: [usize; 64],
+    gpu_count: usize,
+    gpu_register: usize,
+    gpu_labels: usize,
 }
 
 const MESSAGES: [u8; 194] = *b"panicked: add overflow\npanicked: sub overflow\npanicked: mul overflow\npanicked: divide by zero\npanicked: index out of bounds\npanicked: assertion failed\npanicked: no return\npanicked: div overflow\n";
@@ -1432,12 +1443,19 @@ fn cuda_cleanup_resource(c: &mut C, resource_offset: u32, function_index: u32) {
     patch(c, okay, c.length);
 }
 
-fn emit_cuda_helper(c: &mut C) -> usize {
+// The launcher of a CUDA kernel. For xor_u32 the kernel is the embedded one, edx is the mask,
+// and the processor's loop here is the fallback. For gpu_map (map) rdx points to the kernel
+// text, and a false result leaves the array untouched for the caller to compute.
+fn emit_cuda_helper(c: &mut C, map: bool) -> usize {
     let start = c.length;
     put3(c, b'\x48', b'\x81', b'\xEC');
     put_number(c, CUDA_FRAME_SIZE, 4); // aligned frame, Win64 shadow space and launch arguments
     cuda_store_rsp(c, 1, 112); // array pointer
-    cuda_store32_rsp(c, 2, 120); // mask
+    if map {
+        cuda_store_rsp(c, 2, 400); // kernel text
+    } else {
+        cuda_store32_rsp(c, 2, 120); // mask
+    }
     cuda_store32_rsp(c, 8, 124); // array length
     cuda_store32_immediate(c, 240, 0); // environment buffer and cleanup status
     cuda_store32_immediate(c, 244, 0); // completed GPU result
@@ -1517,7 +1535,11 @@ fn emit_cuda_helper(c: &mut C) -> usize {
     failure_count += 1;
 
     cuda_lea_rsp(c, 1, 160); // cuModuleLoadData(&module, embedded_ptx)
-    cuda_lea_data(c, 2, CUDA_DATA_PTX);
+    if map {
+        cuda_load_rsp(c, 2, 400);
+    } else {
+        cuda_lea_data(c, 2, CUDA_DATA_PTX);
+    }
     cuda_call_slot(c, CUDA_FUNCTION_TABLE + 24);
     put2(c, b'\x85', b'\xC0');
     failures[failure_count] = cuda_jump_hole(c, b'\x85');
@@ -1672,16 +1694,18 @@ fn emit_cuda_helper(c: &mut C) -> usize {
     put(c, b'\xC1');
     call_import(c, API_LOCAL_FREE);
     patch(c, no_temporary, c.length);
-    cuda_load_rsp(c, 0, 112);
-    cuda_load32_rsp(c, 2, 120);
-    cuda_load32_rsp(c, 1, 124);
-    let scalar_loop = c.length;
-    put2(c, b'\x31', b'\x10'); // xor dword [rax], edx
-    put4(c, b'\x48', b'\x83', b'\xC0', 4);
-    put2(c, b'\xFF', b'\xC9');
-    put2(c, b'\x0F', b'\x85');
-    let scalar_again = hole(c);
-    patch(c, scalar_again, scalar_loop);
+    if !map {
+        cuda_load_rsp(c, 0, 112);
+        cuda_load32_rsp(c, 2, 120);
+        cuda_load32_rsp(c, 1, 124);
+        let scalar_loop = c.length;
+        put2(c, b'\x31', b'\x10'); // xor dword [rax], edx
+        put4(c, b'\x48', b'\x83', b'\xC0', 4);
+        put2(c, b'\xFF', b'\xC9');
+        put2(c, b'\x0F', b'\x85');
+        let scalar_again = hole(c);
+        patch(c, scalar_again, scalar_loop);
+    }
     set_eax(c, 0);
 
     let done = c.length;
@@ -3737,7 +3761,7 @@ fn builtin(c: &mut C, k: usize) -> u32 {
     }
     let mut result = ANY;
     if length == 12 && token_part(c, k, 0, b"parallel", 8) && token_part(c, k, 8, b"_map    ", 4) {
-        parallel_map(c);
+        parallel_map(c, false);
         result = U32;
     } else if length == 14 && first == b'a'
         && c.t[c.start[k] + 1] == b'r' && c.t[c.start[k] + 2] == b'g'
@@ -3938,6 +3962,9 @@ fn builtin(c: &mut C, k: usize) -> u32 {
         put3(c, b'\x44', b'\x89', b'\xF0'); // mov eax, cached r14d feature flag
         push(c);
         result = BOOL;
+    } else if is_text(c, k, b"gpu_map ", 7) {
+        parallel_map(c, true);
+        result = BOOL;
     } else if is_text(c, k, b"xor_u32 ", 7) {
         let array = expression(c);
         let array_kind = c.address_kind;
@@ -4088,9 +4115,476 @@ fn call_to(c: &mut C, target: usize) {
     patch(c, at, target);
 }
 
+// ---- Graphics card ----
+
+// system::gpu_map runs the same function on a CUDA card. This second translator reads the
+// function's tokens again and writes PTX text. It takes u32 arithmetic, comparisons, bool logic,
+// let, assignment, if, while and return; every number is written with u32. Whatever the card
+// cannot finish (overflow, division by zero, a missing return, a driver time limit) is a trap,
+// and the processor then computes the whole array and stops as it always does.
+
+// Write the bytes of a fragment up to '~'.
+fn say(c: &mut C, t: &[u8; 32]) {
+    let mut i = 0usize;
+    while t[i] != b'~' {
+        put(c, t[i]);
+        i += 1;
+    }
+}
+
+fn say_number(c: &mut C, value: usize) {
+    if value >= 10 {
+        say_number(c, value / 10);
+    }
+    put(c, b'0' + low(system::u32_from_usize(value % 10)));
+}
+
+fn say_register(c: &mut C, r: usize) {
+    say(c, b" %r~                            ");
+    say_number(c, r);
+}
+
+fn gpu_new(c: &mut C) -> usize {
+    c.gpu_register += 1;
+    if c.gpu_register >= 4096 {
+        refuse(c);
+        return 0;
+    }
+    return c.gpu_register;
+}
+
+// "op d, a, b;" after the operation name has been written.
+fn gpu_three(c: &mut C, d: usize, a: usize, b: usize) {
+    say_register(c, d);
+    say(c, b",~                              ");
+    say_register(c, a);
+    say(c, b",~                              ");
+    say_register(c, b);
+    say(c, b"; ~                             ");
+}
+
+fn gpu_set(c: &mut C, d: usize, value: usize) {
+    say(c, b"mov.u32~                        ");
+    say_register(c, d);
+    say(c, b", ~                             ");
+    say_number(c, value);
+    say(c, b"; ~                             ");
+}
+
+fn gpu_copy(c: &mut C, d: usize, a: usize) {
+    say(c, b"mov.u32~                        ");
+    say_register(c, d);
+    say(c, b",~                              ");
+    say_register(c, a);
+    say(c, b"; ~                             ");
+}
+
+fn gpu_label(c: &mut C) -> usize {
+    c.gpu_labels += 1;
+    return c.gpu_labels;
+}
+
+fn gpu_place(c: &mut C, label: usize) {
+    say(c, b" L~                             ");
+    say_number(c, label);
+    say(c, b": ~                             ");
+}
+
+fn gpu_jump(c: &mut C, label: usize) {
+    say(c, b"bra L~                          ");
+    say_number(c, label);
+    say(c, b"; ~                             ");
+}
+
+// Jump when the register is zero, or when it is not.
+fn gpu_branch(c: &mut C, r: usize, when_zero: bool, label: usize) {
+    if when_zero {
+        say(c, b"setp.eq.u32 %p1,~               ");
+    } else {
+        say(c, b"setp.ne.u32 %p1,~               ");
+    }
+    say_register(c, r);
+    say(c, b", 0; @%p1 ~                     ");
+    gpu_jump(c, label);
+}
+
+fn gpu_find(c: &C, k: usize) -> usize {
+    let mut i = c.gpu_count;
+    while i > 0 {
+        i -= 1;
+        if same(c, c.gpu_names[i], k) {
+            return c.gpu_registers[i];
+        }
+    }
+    return 0;
+}
+
+fn gpu_declare(c: &mut C, k: usize, r: usize) {
+    if c.gpu_count >= 64 {
+        refuse(c);
+        return;
+    }
+    c.gpu_names[c.gpu_count] = k;
+    c.gpu_registers[c.gpu_count] = r;
+    c.gpu_count += 1;
+}
+
+fn gpu_type(c: &mut C) {
+    if is(c, b"u32     ", 3) || is(c, b"bool    ", 4) {
+        advance(c);
+    } else {
+        refuse(c);
+    }
+}
+
+fn gpu_primary(c: &mut C) -> usize {
+    let k = c.at;
+    if c.kind[k] == NUMBER {
+        if suffix(c, k) != U32 {
+            refuse(c);
+            return 0;
+        }
+        let value = number(c);
+        let d = gpu_new(c);
+        gpu_set(c, d, value);
+        return d;
+    } else if sign(c, b'(') {
+        advance(c);
+        let r = gpu_expression(c);
+        expect(c, b')');
+        return r;
+    } else if sign(c, b'!') {
+        advance(c);
+        let a = gpu_primary(c);
+        let d = gpu_new(c);
+        say(c, b"xor.b32~                        ");
+        say_register(c, d);
+        say(c, b",~                              ");
+        say_register(c, a);
+        say(c, b", 1; ~                          ");
+        return d;
+    }
+    if is(c, b"true    ", 4) || is(c, b"false   ", 5) {
+        let mut value = 0usize;
+        if is(c, b"true    ", 4) {
+            value = 1;
+        }
+        advance(c);
+        let d = gpu_new(c);
+        gpu_set(c, d, value);
+        return d;
+    }
+    let found = gpu_find(c, k);
+    if found != 0 {
+        advance(c);
+        return found;
+    }
+    let i = find_constant(c, k);
+    if c.kind[k] != NAME || i == c.constant_count || c.constant_types[i] != U32 || c.constant_lengths[i] != 0 {
+        refuse(c);
+        return 0;
+    }
+    advance(c);
+    let d = gpu_new(c);
+    gpu_set(c, d, c.values[i]);
+    return d;
+}
+
+// Checked u32 arithmetic: a result outside u32 traps.
+fn gpu_arithmetic(c: &mut C, op: u8, a: usize, b: usize) -> usize {
+    let d = gpu_new(c);
+    if op == b'+' {
+        say(c, b"add.u32~                        ");
+        gpu_three(c, d, a, b);
+        say(c, b"setp.lt.u32 %p1,~               ");
+        say_register(c, d);
+        say(c, b",~                              ");
+        say_register(c, a);
+        say(c, b"; @%p1 trap; ~                  ");
+    } else if op == b'-' {
+        say(c, b"setp.lt.u32 %p1,~               ");
+        say_register(c, a);
+        say(c, b",~                              ");
+        say_register(c, b);
+        say(c, b"; @%p1 trap; sub.u32~           ");
+        gpu_three(c, d, a, b);
+    } else if op == b'*' {
+        say(c, b"mul.hi.u32~                     ");
+        gpu_three(c, d, a, b);
+        say(c, b"setp.ne.u32 %p1,~               ");
+        say_register(c, d);
+        say(c, b", 0; @%p1 trap; mul.lo.u32~     ");
+        gpu_three(c, d, a, b);
+    } else {
+        say(c, b"setp.eq.u32 %p1,~               ");
+        say_register(c, b);
+        say(c, b", 0; @%p1 trap; ~               ");
+        if op == b'/' {
+            say(c, b"div.u32~                        ");
+        } else {
+            say(c, b"rem.u32~                        ");
+        }
+        gpu_three(c, d, a, b);
+    }
+    return d;
+}
+
+fn gpu_product(c: &mut C) -> usize {
+    let mut r = gpu_primary(c);
+    while sign(c, b'*') || sign(c, b'/') || sign(c, b'%') {
+        let op = c.t[c.start[c.at]];
+        advance(c);
+        let b = gpu_primary(c);
+        r = gpu_arithmetic(c, op, r, b);
+    }
+    return r;
+}
+
+fn gpu_sum(c: &mut C) -> usize {
+    let mut r = gpu_product(c);
+    while sign(c, b'+') || sign(c, b'-') {
+        let op = c.t[c.start[c.at]];
+        advance(c);
+        let b = gpu_product(c);
+        r = gpu_arithmetic(c, op, r, b);
+    }
+    return r;
+}
+
+fn gpu_comparison(c: &mut C) -> usize {
+    let a = gpu_sum(c);
+    let code = condition(c, U32);
+    if code == b'\x00' {
+        return a;
+    }
+    advance(c);
+    let b = gpu_sum(c);
+    if code == b'\x92' {
+        say(c, b"setp.lt.u32 %p1,~               ");
+    } else if code == b'\x97' {
+        say(c, b"setp.gt.u32 %p1,~               ");
+    } else if code == b'\x94' {
+        say(c, b"setp.eq.u32 %p1,~               ");
+    } else if code == b'\x95' {
+        say(c, b"setp.ne.u32 %p1,~               ");
+    } else if code == b'\x96' {
+        say(c, b"setp.le.u32 %p1,~               ");
+    } else {
+        say(c, b"setp.ge.u32 %p1,~               ");
+    }
+    say_register(c, a);
+    say(c, b",~                              ");
+    say_register(c, b);
+    say(c, b"; ~                             ");
+    let d = gpu_new(c);
+    say(c, b"selp.u32~                       ");
+    say_register(c, d);
+    say(c, b", 1, 0, %p1; ~                  ");
+    return d;
+}
+
+// The right side of && and || runs only if the left side did not decide the result.
+fn gpu_conjunction(c: &mut C) -> usize {
+    let mut r = gpu_comparison(c);
+    while double(c, b'&', b'&') {
+        advance(c);
+        let d = gpu_new(c);
+        gpu_copy(c, d, r);
+        let end = gpu_label(c);
+        gpu_branch(c, d, true, end);
+        let b = gpu_comparison(c);
+        gpu_copy(c, d, b);
+        gpu_place(c, end);
+        r = d;
+    }
+    return r;
+}
+
+fn gpu_expression(c: &mut C) -> usize {
+    assert!(c.depth < 200);
+    c.depth += 1;
+    let mut r = gpu_conjunction(c);
+    while double(c, b'|', b'|') {
+        advance(c);
+        let d = gpu_new(c);
+        gpu_copy(c, d, r);
+        let end = gpu_label(c);
+        gpu_branch(c, d, false, end);
+        let b = gpu_conjunction(c);
+        gpu_copy(c, d, b);
+        gpu_place(c, end);
+        r = d;
+    }
+    c.depth -= 1;
+    return r;
+}
+
+fn gpu_return(c: &mut C, r: usize) {
+    say(c, b"st.global.u32 [%d4],~           ");
+    say_register(c, r);
+    say(c, b"; ret; ~                        ");
+}
+
+fn gpu_if(c: &mut C) {
+    advance(c);
+    let condition_register = gpu_expression(c);
+    let other = gpu_label(c);
+    let end = gpu_label(c);
+    gpu_branch(c, condition_register, true, other);
+    gpu_block(c, false);
+    gpu_jump(c, end);
+    gpu_place(c, other);
+    if is(c, b"else    ", 4) {
+        advance(c);
+        if is(c, b"if      ", 2) {
+            gpu_if(c);
+        } else {
+            gpu_block(c, false);
+        }
+    }
+    gpu_place(c, end);
+}
+
+fn gpu_statement(c: &mut C, last_value: bool) {
+    if is(c, b"let     ", 3) {
+        advance(c);
+        if is(c, b"mut     ", 3) {
+            advance(c);
+        }
+        let k = name(c);
+        if sign(c, b':') {
+            advance(c);
+            gpu_type(c);
+        }
+        expect(c, b'=');
+        let value = gpu_expression(c);
+        let d = gpu_new(c);
+        gpu_copy(c, d, value);
+        gpu_declare(c, k, d);
+        expect(c, b';');
+    } else if is(c, b"if      ", 2) {
+        gpu_if(c);
+    } else if is(c, b"while   ", 5) {
+        advance(c);
+        let top = gpu_label(c);
+        let end = gpu_label(c);
+        gpu_place(c, top);
+        let value = gpu_expression(c);
+        gpu_branch(c, value, true, end);
+        gpu_block(c, false);
+        gpu_jump(c, top);
+        gpu_place(c, end);
+    } else if is(c, b"return  ", 6) {
+        advance(c);
+        let value = gpu_expression(c);
+        gpu_return(c, value);
+        expect(c, b';');
+    } else {
+        let target = gpu_find(c, c.at);
+        let mut assigned = false;
+        if target != 0 {
+            let start = c.at;
+            advance(c);
+            if sign(c, b'=') {
+                advance(c);
+                let value = gpu_expression(c);
+                gpu_copy(c, target, value);
+                assigned = true;
+            } else if double(c, b'+', b'=') || double(c, b'-', b'=') {
+                let op = c.t[c.start[c.at]];
+                advance(c);
+                let value = gpu_expression(c);
+                let result = gpu_arithmetic(c, op, target, value);
+                gpu_copy(c, target, result);
+                assigned = true;
+            } else {
+                c.at = start;
+            }
+        }
+        if assigned {
+            expect(c, b';');
+        } else {
+            let value = gpu_expression(c);
+            if last_value && sign(c, b'}') {
+                gpu_return(c, value);
+            } else {
+                refuse(c);
+            }
+        }
+    }
+}
+
+fn gpu_block(c: &mut C, last_value: bool) {
+    assert!(c.depth < 200);
+    c.depth += 1;
+    let visible = c.gpu_count;
+    expect(c, b'{');
+    while !sign(c, b'}') && c.at < c.count {
+        gpu_statement(c, last_value);
+    }
+    expect(c, b'}');
+    c.gpu_count = visible;
+    c.depth -= 1;
+}
+
+// The kernel for one function, ending with a zero byte. The helper looks up the entry
+// anu_xor_u32, so this kernel has that name too.
+fn gpu_kernel(c: &mut C, named: usize) {
+    c.gpu_register = 4;
+    c.gpu_labels = 0;
+    c.gpu_count = 0;
+    c.at = c.functions[find_function(c, named)];
+    advance(c);
+    expect(c, b'(');
+    if is(c, b"mut     ", 3) {
+        advance(c);
+    }
+    let parameter = name(c);
+    expect(c, b':');
+    gpu_type(c);
+    expect(c, b')');
+    if double(c, b'-', b'>') {
+        advance(c);
+        gpu_type(c);
+    } else {
+        refuse(c);
+    }
+    say(c, b".version 6.1 .target sm_61 .add~"); say(c, b"ress_size 64 ~                  ");
+    say(c, b".visible .entry anu_xor_u32(.pa~"); say(c, b"ram .u64 i, .param .u64 o, .par~"); say(c, b"am .u32 n) { ~                  ");
+    say(c, b".reg .pred %p<2>; .reg .b64 %d<~"); say(c, b"5>; .reg .b32 %r<4096>; ~       ");
+    say(c, b"ld.param.u64 %d0, [i]; ld.param~"); say(c, b".u64 %d1, [o]; ld.param.u32 %r0~"); say(c, b", [n]; ~                        ");
+    say(c, b"mov.u32 %r1, %ctaid.x; mov.u32 ~"); say(c, b"%r2, %ntid.x; mov.u32 %r3, %tid~"); say(c, b".x; ~                           ");
+    say(c, b"mad.lo.u32 %r1, %r1, %r2, %r3; ~"); say(c, b"setp.ge.u32 %p0, %r1, %r0; @%p0~"); say(c, b" ret; ~                         ");
+    say(c, b"mul.wide.u32 %d2, %r1, 4; add.u~"); say(c, b"64 %d3, %d0, %d2; add.u64 %d4, ~"); say(c, b"%d1, %d2; ~                     ");
+    say(c, b"ld.global.u32 %r4, [%d3]; ~     ");
+    gpu_declare(c, parameter, 4);
+    gpu_block(c, true);
+    say(c, b"trap; } ~                       ");
+    put(c, 0);
+}
+
+// Linux translates the kernels too, so both systems accept the same functions.
+fn emit_gpu(c: &mut C) {
+    let mut helper = 0usize;
+    if c.target_pe {
+        helper = emit_cuda_helper(c, true);
+    }
+    let mut i = 0usize;
+    while i < c.gpu_map_count && !c.failed {
+        let kernel = c.length;
+        gpu_kernel(c, c.gpu_targets[i]);
+        if c.target_pe {
+            patch(c, c.gpu_call_sites[i], helper);
+            patch(c, c.gpu_kernel_sites[i], kernel);
+        }
+        i += 1;
+    }
+    c.at = c.count;
+}
+
 // system::parallel_map(f, &mut array): every element becomes f(element). On Windows four
 // threads take portions of the array until none are left; elsewhere one thread does them all.
-fn parallel_map(c: &mut C) {
+fn parallel_map(c: &mut C, gpu: bool) {
     let named = name(c);
     let f = find_function(c, named);
     if f == c.function_count {
@@ -4123,6 +4617,36 @@ fn parallel_map(c: &mut C) {
     assert!(c.parallel_count < 64);
     c.parallel_targets[c.parallel_count] = named;
     c.parallel_count += 1;
+    // gpu_map tries the card first; the processor's code below is what runs if it cannot.
+    let mut on_card = 0usize;
+    if gpu {
+        if kind != U32 {
+            refuse(c);
+            return;
+        }
+        assert!(c.gpu_map_count < 64);
+        c.gpu_targets[c.gpu_map_count] = named;
+        if c.target_pe {
+            c.cuda_used = true;
+            put4(c, b'\x48', b'\x8B', b'\x0C', b'\x24'); // mov rcx, [rsp]: the array
+            put3(c, b'\x48', b'\x8D', b'\x15'); // lea rdx, [rip + kernel]
+            c.gpu_kernel_sites[c.gpu_map_count] = hole(c);
+            put2(c, b'\x41', b'\xB8'); // mov r8d, array length
+            put_number(c, count, 4);
+            put2(c, b'\x41', b'\x55'); // save r13
+            put3(c, b'\x49', b'\x89', b'\xE5'); // preserve rsp
+            put4(c, b'\x48', b'\x83', b'\xE4', b'\xF0'); // align for Win64 call
+            put4(c, b'\x48', b'\x83', b'\xEC', b'\x20'); // shadow space
+            put(c, b'\xE8');
+            c.gpu_call_sites[c.gpu_map_count] = hole(c);
+            put3(c, b'\x4C', b'\x89', b'\xEC'); // restore rsp
+            put2(c, b'\x41', b'\x5D'); // restore r13
+            put2(c, b'\x85', b'\xC0'); // test eax
+            put2(c, b'\x0F', b'\x85'); // jnz: the card did it
+            on_card = hole(c);
+        }
+        c.gpu_map_count += 1;
+    }
     put2(c, b'\x5A', b'\x58'); // pop rdx: the array; pop rax: the function
     put(c, b'\xE9');
     let over = hole(c);
@@ -4196,7 +4720,20 @@ fn parallel_map(c: &mut C) {
         call_to(c, worker);
     }
     put4(c, b'\x48', b'\x83', b'\xC4', 64); // add rsp, 64
-    push_value(c, parts); // the number of parts
+    if !gpu {
+        push_value(c, parts); // the number of parts
+        return;
+    }
+    put2(c, b'\x31', b'\xC0'); // xor eax, eax: false, the processor did it
+    if c.target_pe {
+        put(c, b'\xE9');
+        let join = hole(c);
+        here(c, on_card);
+        put4(c, b'\x48', b'\x83', b'\xC4', 16); // drop the function and the array
+        set_eax(c, 1);
+        here(c, join);
+    }
+    push(c);
 }
 
 // Call a procedure; arguments remain on the stack until it returns.
@@ -5305,7 +5842,7 @@ fn define_struct(c: &mut C, k: usize, semicolon: bool) {
     // Field values cannot see the new variable name yet: hide the name without moving the counter.
     let saved = c.locals[slot];
     c.locals[slot] = c.count;
-    let mut assigned = [false; 144];
+    let mut assigned = [false; 192];
     while !sign(c, b'}') && c.at < c.count {
         let f = name(c);
         let i = find_field(c, kind, f);
@@ -6435,7 +6972,7 @@ fn structure(c: &mut C) {
         if c.type_kind >= STRUCT && !(c.type_length == 0 && struct_field) && !array_of_copy_structs {
             refuse(c);
         }
-        assert!(c.field_count < 144);
+        assert!(c.field_count < 192);
         let i = c.field_count;
         c.fields[i] = f;
         c.owners[i] = owner;
@@ -6656,8 +7193,11 @@ fn program(c: &mut C) {
     check_imports(c);
     check_parallel(c);
     link(c);
+    if c.gpu_map_count != 0 {
+        emit_gpu(c);
+    }
     if c.target_pe && c.cuda_used {
-        let helper = emit_cuda_helper(c);
+        let helper = emit_cuda_helper(c, false);
         let mut i = 0usize;
         while i < c.cuda_call_count {
             patch(c, c.cuda_call_sites[i], helper);
@@ -6754,11 +7294,11 @@ pub fn compile_stdin() {
         struct_copy: [false; 13],
         copy_next: false,
         struct_count: 0,
-        fields: [0usize; 144],
-        owners: [0u32; 144],
-        field_types: [0u32; 144],
-        field_lengths: [0u32; 144],
-        field_offsets: [0u32; 144],
+        fields: [0usize; 192],
+        owners: [0u32; 192],
+        field_types: [0u32; 192],
+        field_lengths: [0u32; 192],
+        field_offsets: [0u32; 192],
         field_count: 0,
         functions: [0usize; 320],
         addresses: [0usize; 320],
@@ -6849,6 +7389,15 @@ pub fn compile_stdin() {
         impure: [false; 320],
         parallel_targets: [0usize; 64],
         parallel_count: 0,
+        gpu_targets: [0usize; 64],
+        gpu_kernel_sites: [0usize; 64],
+        gpu_call_sites: [0usize; 64],
+        gpu_map_count: 0,
+        gpu_names: [0usize; 64],
+        gpu_registers: [0usize; 64],
+        gpu_count: 0,
+        gpu_register: 0,
+        gpu_labels: 0,
     };
     c.n = system::read_stdin(&mut c.t);
     tokenize(&mut c);

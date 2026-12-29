@@ -260,6 +260,12 @@ On Windows four threads run, and each takes the next portion of the array when i
 
 `f` may only compute. The compiler refuses a function that prints, uses rational numbers, calls a `system::` operation other than an integer conversion or `system::avx2`, or calls through a function value, directly or through the functions it calls. Overflow, division by zero and an out-of-range index stop the program as they do on one core.
 
+`system::gpu_map(f, &mut data)` does the same on a CUDA graphics card (compute capability 6.1 or newer). `data` is an array of `u32` and `f` is `fn(u32) -> u32`. The result is `true` if the card computed the array, `false` if the processor did, as `parallel_map` does. The values are the same either way. The processor takes over on Linux, with `ANU_FORCE_CPU=1`, without an NVIDIA driver, and when the card cannot finish: an overflow or a division by zero then stops the program as usual.
+
+The card is given its own translation of `f`, so `f` may use only: `u32` and `bool` values, `+ - * / %`, comparisons, `&& || !`, `let`, `=`, `+=`, `-=`, `if`, `while`, `return`, `u32` constants and numbers written with `u32`. It may not call functions, index arrays or use other types; the compiler refuses such a function on every system.
+
+Starting the card costs about a tenth of a second, so it pays off only for heavy work per element. On a GTX 1050 Ti, `examples/gpu/collatz.anu` takes 0.23 s against 3.7 s on four cores of an i5-6400.
+
 ## Libraries for numeric programs
 
 `mod fixed;` gives fixed point in integers: an `i32` holds a number scaled by `ONE` (65536). `mul(a, b)` multiplies two such values; `from_products(sum)` turns an `i64` sum of raw products back into one value; `scale_down` does the same and keeps `i64`; `saturate` takes the nearest `i32`. Rounding is to the nearest value, halves away from zero. A result that does not fit stops the program. Add and subtract with `+` and `-`.

@@ -1,0 +1,28 @@
+// Collatz step counts for a million numbers, computed on the graphics card. system::gpu_map
+// returns true if the card did it; otherwise the processor has done the same work.
+fn work(start: u32) -> u32 {
+    let mut total = 0u32;
+    let mut k = 0u32;
+    while k < 8u32 {
+        let mut n = start + k;
+        while n != 1u32 {
+            if n % 2u32 == 0u32 { n = n / 2u32; } else { n = 3u32 * n + 1u32; }
+            total += 1u32;
+        }
+        k += 1u32;
+    }
+    return total;
+}
+fn main() {
+    let mut data = [0u32; 1048576];
+    let mut i = 0usize;
+    let mut v = 1u32;
+    while i < 1048576usize {
+        data[i] = v;
+        v += 1u32;
+        if v > 100000u32 { v = 1u32; }
+        i += 1usize;
+    }
+    let card: bool = system::gpu_map(work, &mut data);
+    println!("{} {} {} {}", card, data[0], data[99999], data[1048575]);
+}

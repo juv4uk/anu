@@ -225,3 +225,139 @@ fn exact_fractions_find_the_calendar_cycles() {
         "synodic months in a tropical year\n12 : 1\n25 : 2\n37 : 3\n99 : 8\n136 : 11\n235 : 19\n4131 : 334\n12628 : 1021\ndays of the year beyond 365\n0 : 1\n1 : 4\n7 : 29\n8 : 33\n31 : 128\n752 : 3105\n4543 : 18758\n9838 : 40621\nEuropa period to Io period\n2 : 1\n275 : 137\n3027 : 1508\n15410 : 7677\n80077 : 39893\n495872 : 247035\n3551181 : 1769138\n"
     );
 }
+
+fn run_source(name: &str, source: &str, force_cpu: bool) -> std::process::Output {
+    let path = std::env::temp_dir().join(format!("anu-gpu-{}-{name}.anu", std::process::id()));
+    std::fs::write(&path, source).expect("write the program");
+    let mut command = Command::new(env!("CARGO_BIN_EXE_anu"));
+    command.arg("run").arg(&path);
+    if force_cpu {
+        command.env("ANU_FORCE_CPU", "1");
+    }
+    let output = command.output().expect("run the program");
+    let _ = std::fs::remove_file(&path);
+    output
+}
+
+const GPU_AGAINST_CPU: &str = r#"use system::xor_u32;
+const LIMIT: u32 = 50u32;
+fn mix(x: u32) -> u32 {
+    let mut sum: u32 = 0u32;
+    let mut i = 0u32;
+    while i < LIMIT && (sum < 100000u32 || x == 0u32) {
+        if i % 3u32 == 0u32 {
+            sum += x % 1000u32 + i;
+        } else if i % 3u32 == 1u32 || x / (i + 1u32) > 7u32 {
+            sum += i * 3u32;
+        } else {
+            sum -= sum / 7u32;
+        }
+        let odd: bool = sum % 2u32 != 0u32;
+        if !odd && i >= 10u32 {
+            sum += 1u32;
+        }
+        i += 1u32;
+    }
+    if x % 97u32 == 5u32 {
+        return 4294967295u32;
+    }
+    return sum;
+}
+fn guard(x: u32) -> u32 {
+    let mut r = 0u32;
+    if x != 0u32 && 1000000u32 / x > 3u32 {
+        r = 1u32;
+    }
+    if x == 0u32 || 7u32 % x == 0u32 {
+        r += 2u32;
+    }
+    return r;
+}
+fn main() {
+    let mut a = [0u32; 100000];
+    let mut b = [0u32; 100000];
+    let mut i = 0usize;
+    let mut v = 0u32;
+    while i < 100000usize {
+        a[i] = v;
+        b[i] = v;
+        v += 1u32;
+        i += 1usize;
+    }
+    let first: bool = system::gpu_map(mix, &mut a);
+    let threads = system::parallel_map(mix, &mut b);
+    let mut differ = 0u32;
+    i = 0usize;
+    while i < 100000usize {
+        if a[i] != b[i] {
+            differ += 1u32;
+        }
+        i += 1usize;
+    }
+    let second: bool = system::gpu_map(guard, &mut a);
+    let t2 = system::parallel_map(guard, &mut b);
+    i = 0usize;
+    while i < 100000usize {
+        if a[i] != b[i] {
+            differ += 1u32;
+        }
+        i += 1usize;
+    }
+    let third: bool = xor_u32(&mut a, 5u32);
+    println!("{} {} differ={} {} {} {}", first, second, differ, third, a[0], b[0]);
+}
+"#;
+
+// With a card both runs check its translation; without one they check the fallback.
+#[test]
+fn gpu_map_gives_the_same_values_as_the_processor() {
+    for force_cpu in [false, true] {
+        let output = run_source("same", GPU_AGAINST_CPU, force_cpu);
+        assert!(output.status.success(), "{output:?}");
+        let text = String::from_utf8_lossy(&output.stdout);
+        assert!(text.contains("differ=0"), "{text}");
+        assert!(text.trim_end().ends_with("4 1"), "{text}");
+    }
+}
+
+#[test]
+fn gpu_map_stops_on_overflow_and_division_by_zero() {
+    for (name, body, value, message) in [
+        ("add", "return x + 4294967290u32;", "100u32", "add overflow"),
+        ("sub", "return x - 6u32;", "100u32", "sub overflow"),
+        ("mul", "return x * 100000u32;", "100000u32", "mul overflow"),
+        ("div", "return 100u32 / x;", "0u32", "divide by zero"),
+    ] {
+        let source = format!(
+            "fn f(x: u32) -> u32 {{\n    {body}\n}}\nfn main() {{\n    let mut a = [5u32; 1000];\n    a[700] = {value};\n    let card: bool = system::gpu_map(f, &mut a);\n    println!(\"{{}} {{}}\", card, a[0]);\n}}\n"
+        );
+        let output = run_source(name, &source, false);
+        assert!(!output.status.success(), "{name}: {output:?}");
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(text.contains(message), "{name}: {text}");
+    }
+}
+
+#[test]
+fn gpu_map_refuses_what_the_card_cannot_run() {
+    for (name, body) in [
+        ("fraction", "return x + 1;"),
+        ("call", "return f(x);"),
+        ("wide", "let y = 3i64; return x;"),
+    ] {
+        let source = format!(
+            "fn f(x: u32) -> u32 {{\n    {body}\n}}\nfn main() {{\n    let mut a = [5u32; 10];\n    let card: bool = system::gpu_map(f, &mut a);\n    println!(\"{{}}\", card);\n}}\n"
+        );
+        let output = run_source(name, &source, false);
+        assert!(!output.status.success(), "{name}: {output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stdout).contains("not yet supported, line 2")
+                || String::from_utf8_lossy(&output.stderr).contains("not yet supported, line 2"),
+            "{name}: {output:?}"
+        );
+    }
+}
