@@ -53,7 +53,7 @@ jobs:
             awk '
               function row() { if (name != "") printf "| [%s](https://fink-portal.org/%s) | %.4f | %.4f | %.2f | %s | %s |\n", name, name, ra, dec, light, seen, said }
               FILENAME == ARGV[1] && /^== / { now = $2; asked[now] = 1; next }
-              FILENAME == ARGV[1] { gsub(/\|/, "/"); answer[now] = answer[now] (answer[now] == "" ? "" : "; ") $0; next }
+              FILENAME == ARGV[1] { gsub(/\|/, "/"); answer[now] = answer[now] (answer[now] == "" ? "" : answer[now] ~ /:$/ ? " " : "; ") $0; next }
               { name = $1; ra = $2 / 1e6; dec = $3 / 1e6; light = $4 / 100; seen = $5; said = ($1 in asked) ? answer[$1] : "not asked"; row() }' answers.txt night.txt
           } | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3

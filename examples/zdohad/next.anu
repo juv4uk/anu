@@ -8,6 +8,9 @@
 // ago: the brightness of the same point last time plus 98 weighted differences from it. Each of the 9
 // pieces of 64 x 64 has weights of its own, because the sky does not move alike everywhere. Whole
 // numbers only.
+// A correction is divided by the light around the point plus a floor. The floor keeps the many empty points,
+// which only teach to smooth noise, from outvoting the few stars: with a floor of 256 instead of 16384 this
+// program was worse than "as the last one" on a quiet sky that stands still (exam.sh showed it).
 //
 // Output without an argument or with 0: a line for each hundred pictures and one for all from the
 // picture 100 on: mean square errors, in hundredths, of
@@ -61,7 +64,7 @@ fn point(p: &mut Pictures, m: &mut Weights, i: usize) {
     let own: usize = piece(i) * FEATURES;
     let corner: usize = i - 579usize;
     let mut sum: i64 = 0i64;
-    let mut size: i64 = 256i64;
+    let mut size: i64 = 16384i64;
     let mut k: usize = 0usize;
     let mut row: usize = corner;
     while k < 49usize {
