@@ -1,0 +1,149 @@
+// Program step 1 of the astronomy JEPA: a synthetic sky whose truth is known.
+// Brightness is 0..255. The same seed gives the same picture on every machine.
+// Writes one sky as a binary PGM picture: `anu build sky.anu sky`, then `sky > sky.pgm`.
+// It is one file because a module cannot yet use another module (issue 783).
+mod random;
+
+use random::seeded;
+use random::below;
+use system::i32_from_i64;
+use system::usize_from_u32;
+use system::write_stdout;
+
+const HEADER: [u8; 13] = *b"P5\n64 64\n255\n";
+
+const SIDE: usize = 64;
+const PIXELS: usize = 4096;
+const BACKGROUND: i32 = 20i32;
+const STARS: u32 = 40u32;
+// Brightness of the faint object at its centre.
+const PEAK: i64 = 14i64;
+
+struct Object {
+    x: i32,
+    y: i32,
+    radius: i32,
+}
+
+// The faint smooth object alone: PEAK * (1 - d^2 / r^2)^2 inside the radius.
+fn draw_object(object: &Object, truth: &mut [i32; 4096]) {
+    let r2: i64 = i64::from(object.radius) * i64::from(object.radius);
+    let mut i: usize = 0usize;
+    let mut y: i32 = 0i32;
+    while i < PIXELS {
+        let mut x: i32 = 0i32;
+        while x < 64i32 {
+            let dx: i64 = i64::from(x - object.x);
+            let dy: i64 = i64::from(y - object.y);
+            let inside: i64 = r2 - dx * dx - dy * dy;
+            truth[i] = 0i32;
+            if inside > 0i64 {
+                truth[i] = i32_from_i64(PEAK * inside * inside / (r2 * r2));
+            }
+            i += 1usize;
+            x += 1i32;
+        }
+        y += 1i32;
+    }
+}
+
+fn whole(x: u32) -> i32 {
+    return i32_from_i64(i64::from(x));
+}
+
+fn add(sky: &mut [i32; 4096], column: usize, row: usize, light: i32) {
+    if column < SIDE && row < SIDE {
+        sky[row * SIDE + column] += light;
+    }
+}
+
+// A star is a bright pixel with a small blur around it.
+fn draw_star(sky: &mut [i32; 4096], column: usize, row: usize, light: i32) {
+    add(sky, column, row, light);
+    add(sky, column + 1usize, row, light / 2i32);
+    add(sky, column, row + 1usize, light / 2i32);
+    add(sky, column + 1usize, row + 1usize, light / 4i32);
+    if column > 0usize {
+        add(sky, column - 1usize, row, light / 2i32);
+        add(sky, column - 1usize, row + 1usize, light / 4i32);
+    }
+    if row > 0usize {
+        add(sky, column, row - 1usize, light / 2i32);
+        add(sky, column + 1usize, row - 1usize, light / 4i32);
+    }
+    if column > 0usize && row > 0usize {
+        add(sky, column - 1usize, row - 1usize, light / 4i32);
+    }
+}
+
+// Background, the object, the stars and then noise. truth gets the object alone.
+fn make(seed: u32, sky: &mut [i32; 4096], truth: &mut [i32; 4096]) -> Object {
+    let mut r = seeded(seed);
+    let radius: i32 = 10i32 + whole(below(&mut r, 5u32));
+    let x: i32 = radius + whole(below(&mut r, 30u32));
+    let y: i32 = radius + whole(below(&mut r, 30u32));
+    let object = Object { x: x, y: y, radius: radius };
+    draw_object(&object, truth);
+    let mut i: usize = 0usize;
+    while i < PIXELS {
+        sky[i] = BACKGROUND + truth[i];
+        i += 1usize;
+    }
+    let mut star: u32 = 0u32;
+    while star < STARS {
+        let column: usize = usize_from_u32(below(&mut r, 64u32));
+        let row: usize = usize_from_u32(below(&mut r, 64u32));
+        // Most stars are faint, a few are bright.
+        let a: i32 = whole(below(&mut r, 15u32));
+        let light: i32 = 10i32 + a * a;
+        draw_star(sky, column, row, light);
+        star += 1u32;
+    }
+    i = 0usize;
+    while i < PIXELS {
+        // Four dice around zero: near-bell noise with a spread of 4.
+        let mut noise: i32 = -12i32;
+        let mut k: u32 = 0u32;
+        while k < 4u32 {
+            noise += whole(below(&mut r, 7u32));
+            k += 1u32;
+        }
+        sky[i] += noise;
+        if sky[i] < 0i32 {
+            sky[i] = 0i32;
+        }
+        if sky[i] > 255i32 {
+            sky[i] = 255i32;
+        }
+        i += 1usize;
+    }
+    return object;
+}
+
+// i32 to u8 for a value already known to be 0..255.
+fn byte(value: i32) -> u8 {
+    let mut b: u8 = 0u8;
+    while i32::from(b) < value {
+        b += 1u8;
+    }
+    return b;
+}
+
+fn main() {
+    let mut picture = [0i32; 4096];
+    let mut truth = [0i32; 4096];
+    let object = make(2026u32, &mut picture, &mut truth);
+    let mut out = [0u8; 262144];
+    let mut n: usize = 0usize;
+    while n < 13usize {
+        out[n] = HEADER[n];
+        n += 1usize;
+    }
+    let mut i: usize = 0usize;
+    while i < 4096usize {
+        out[n] = byte(picture[i]);
+        n += 1usize;
+        i += 1usize;
+    }
+    write_stdout(&out, n);
+}

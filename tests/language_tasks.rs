@@ -1,6 +1,7 @@
 //! Regression tests for the language tasks #750 to #753.
 
 use std::fs;
+use std::path::Path;
 use std::process::{Command, Output};
 
 fn run(name: &str, source: &str) -> Output {
@@ -154,4 +155,21 @@ fn fixed_point_rounds_as_stated_and_the_generator_repeats() {
         "mod fixed;\nuse fixed::mul;\nfn main() { println!(\"{}\", mul(2000000000i32, 2000000000i32)); }\n",
     );
     assert_eq!(stopped.status.code(), Some(101), "{stopped:?}");
+}
+
+#[test]
+fn the_synthetic_sky_repeats_byte_for_byte() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/jepa/sky.anu");
+    let sky = || {
+        Command::new(env!("CARGO_BIN_EXE_anu"))
+            .arg("run")
+            .arg(&path)
+            .output()
+            .expect("run the sky example")
+    };
+    let first = sky();
+    assert!(first.status.success(), "{first:?}");
+    assert!(first.stdout.starts_with(b"P5\n64 64\n255\n"));
+    assert_eq!(first.stdout.len(), 13 + 64 * 64);
+    assert_eq!(first.stdout, sky().stdout);
 }
