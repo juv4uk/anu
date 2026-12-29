@@ -1491,6 +1491,7 @@ fn emit_cuda_helper(c: &mut C, map: bool) -> usize {
     let start = c.length;
     put3(c, b'\x48', b'\x81', b'\xEC');
     put_number(c, CUDA_FRAME_SIZE, 4); // aligned frame, Win64 shadow space and launch arguments
+    cuda_store_rsp(c, 0, 424); // the slot of a gpu_map call site
     cuda_store_rsp(c, 1, 112); // array pointer
     if map {
         cuda_store_rsp(c, 2, 400); // kernel text
@@ -1589,6 +1590,28 @@ fn emit_cuda_helper(c: &mut C, map: bool) -> usize {
     put3(c, b'\x48', b'\x89', b'\x01'); // mov [rcx], rax
     here(c, have_context);
 
+    cuda_load32_rsp(c, 0, 124);
+    put4(c, b'\x48', b'\xC1', b'\xE0', 2); // byte length = element count * 4
+    cuda_store_rsp(c, 0, 128);
+
+    // A site that has run before takes its module, function, buffers and host memory again.
+    let mut cached = 0usize;
+    if map {
+        cuda_load_rsp(c, 1, 424); // rcx = the site's slot
+        put3(c, b'\x48', b'\x83', b'\x39'); // cmp qword [rcx], 0
+        put(c, 0);
+        let first_time = cuda_jump_hole(c, b'\x84');
+        let mut part = 0u32;
+        while part < 5 {
+            put3(c, b'\x48', b'\x8B', b'\x41'); // mov rax, [rcx + part * 8]
+            put(c, low(part * 8));
+            cuda_store_rsp(c, 0, 160 + part * 8);
+            part += 1;
+        }
+        put(c, b'\xE9');
+        cached = hole(c);
+        here(c, first_time);
+    }
     cuda_lea_rsp(c, 1, 160); // cuModuleLoadData(&module, embedded_ptx)
     if map {
         cuda_load_rsp(c, 2, 400);
@@ -1608,9 +1631,6 @@ fn emit_cuda_helper(c: &mut C, map: bool) -> usize {
     failures[failure_count] = cuda_jump_hole(c, b'\x85');
     failure_count += 1;
 
-    cuda_load32_rsp(c, 0, 124);
-    put4(c, b'\x48', b'\xC1', b'\xE0', 2); // byte length = element count * 4
-    cuda_store_rsp(c, 0, 128);
     cuda_lea_rsp(c, 1, 176); // allocate input device buffer
     cuda_load_rsp(c, 2, 128);
     cuda_call_slot(c, CUDA_FUNCTION_TABLE + 40);
@@ -1628,6 +1648,7 @@ fn emit_cuda_helper(c: &mut C, map: bool) -> usize {
     failures[failure_count] = cuda_jump_hole(c, b'\x85');
     failure_count += 1;
     if map {
+        here(c, cached);
         cuda_store32_immediate(c, 408, 0);
         cuda_flag_address(c, 1);
         cuda_lea_rsp(c, 2, 408);
@@ -1646,6 +1667,10 @@ fn emit_cuda_helper(c: &mut C, map: bool) -> usize {
     failures[failure_count] = cuda_jump_hole(c, b'\x85');
     failure_count += 1;
 
+    put4(c, b'\x48', b'\x83', b'\xBC', b'\x24'); // cmp qword [temporary], 0
+    put_number(c, 192, 4);
+    put(c, 0);
+    let have_temporary = cuda_jump_hole(c, b'\x85');
     put2(c, b'\x31', b'\xC9'); // LocalAlloc(LMEM_FIXED, byte_length)
     cuda_load_rsp(c, 2, 128);
     call_import(c, API_LOCAL_ALLOC);
@@ -1653,6 +1678,7 @@ fn emit_cuda_helper(c: &mut C, map: bool) -> usize {
     failures[failure_count] = cuda_jump_hole(c, b'\x84');
     failure_count += 1;
     cuda_store_rsp(c, 0, 192);
+    here(c, have_temporary);
 
     // The CUDA kernel receives addresses of four host-side argument values.
     cuda_lea_rsp(c, 0, 176);
@@ -1722,9 +1748,32 @@ fn emit_cuda_helper(c: &mut C, map: bool) -> usize {
         failure_index += 1;
     }
 
+    // A gpu_map call site keeps its module and its buffers when the call has succeeded: loading
+    // the code and allocating again costs more than the computing of a small call.
+    let mut kept_resources = 0usize;
+    if map {
+        put3(c, b'\x83', b'\xBC', b'\x24'); // cmp dword [result], 1
+        put_number(c, 244, 4);
+        put(c, 1);
+        let failed_call = cuda_jump_hole(c, b'\x85');
+        cuda_load_rsp(c, 1, 424); // rcx = the site's slot
+        let mut part = 0u32;
+        while part < 5 {
+            cuda_load_rsp(c, 0, 160 + part * 8);
+            put3(c, b'\x48', b'\x89', b'\x41'); // mov [rcx + part * 8], rax
+            put(c, low(part * 8));
+            part += 1;
+        }
+        put(c, b'\xE9');
+        kept_resources = hole(c);
+        here(c, failed_call);
+    }
     cuda_cleanup_resource(c, 176, 10); // cuMemFree_v2(input)
     cuda_cleanup_resource(c, 184, 10); // cuMemFree_v2(output)
     cuda_cleanup_resource(c, 160, 11); // cuModuleUnload
+    if map {
+        here(c, kept_resources);
+    }
     // After a completed call the context and the driver library stay for the next call: making
     // a context takes far longer than the small calls of a training loop. After a failure both go.
     put3(c, b'\x83', b'\xBC', b'\x24'); // cmp dword [result], 1
@@ -1735,6 +1784,18 @@ fn emit_cuda_helper(c: &mut C, map: bool) -> usize {
     cuda_lea_data(c, 1, CUDA_DATA_COUNT); // rcx = the context slot
     put3(c, b'\x48', b'\xC7', b'\x01'); // mov qword [rcx], 0
     zeros(c, 4);
+    // The modules and buffers of every call site went with the context: forget them.
+    cuda_lea_data(c, 1, CUDA_DATA_COUNT + 1); // rcx = the first site slot
+    put(c, b'\xBA'); // mov edx, the qwords of all slots
+    put_number(c, 320, 4);
+    let forget = c.length;
+    put3(c, b'\x48', b'\xC7', b'\x01'); // mov qword [rcx], 0
+    zeros(c, 4);
+    put4(c, b'\x48', b'\x83', b'\xC1', 8); // add rcx, 8
+    put2(c, b'\xFF', b'\xCA'); // dec edx
+    put2(c, b'\x0F', b'\x85');
+    let forget_more = hole(c);
+    patch(c, forget_more, forget);
     cuda_load_rsp(c, 0, 136);
     put3(c, b'\x48', b'\x85', b'\xC0');
     let no_library = cuda_jump_hole(c, b'\x84');
@@ -1774,8 +1835,10 @@ fn emit_cuda_helper(c: &mut C, map: bool) -> usize {
     put2(c, b'\x0F', b'\x85');
     let copy_again = hole(c);
     patch(c, copy_again, copy_loop);
-    cuda_load_rsp(c, 1, 192);
-    call_import(c, API_LOCAL_FREE);
+    if !map {
+        cuda_load_rsp(c, 1, 192);
+        call_import(c, API_LOCAL_FREE);
+    }
     set_eax(c, 1);
     put(c, b'\xE9');
     let done_from_success = hole(c);
@@ -2059,7 +2122,7 @@ fn emit_pe_imports(c: &mut C) {
     // Eight writable bytes that keep the graphics context from one call to the next.
     let context_slot = c.length;
     if c.cuda_used {
-        zeros(c, 8);
+        zeros(c, 2568); // the context, then 64 slots of 40 bytes for the gpu_map call sites
     }
     let idata_size = c.length - idata_offset;
     let idata_raw_size = align_up(idata_size, 512);
@@ -2095,6 +2158,9 @@ fn emit_pe_imports(c: &mut C) {
             let data = c.pe_data_ref_ids[i];
             // One reference is not to a read-only item but to the writable context slot.
             let mut target_rva = pe_rva(context_slot, idata_offset, idata_rva);
+            if data > CUDA_DATA_COUNT {
+                target_rva = pe_rva(context_slot + 8 + (data - CUDA_DATA_COUNT - 1) * 40, idata_offset, idata_rva);
+            }
             if data < CUDA_DATA_COUNT {
                 target_rva = rdata_rva + system::u32_from_usize(data_offsets[data] - rdata_offset);
             }
@@ -4933,6 +4999,7 @@ fn gpu_map_read(c: &mut C) {
         put3(c, b'\x49', b'\x89', b'\xE5'); // preserve rsp
         put4(c, b'\x48', b'\x83', b'\xE4', b'\xF0'); // align for Win64 call
         put4(c, b'\x48', b'\x83', b'\xEC', b'\x20'); // shadow space
+        cuda_lea_data(c, 0, CUDA_DATA_COUNT + 1 + c.gpu_map_count); // rax = this site's slot
         put(c, b'\xE8');
         c.gpu_call_sites[c.gpu_map_count] = hole(c);
         put3(c, b'\x4C', b'\x89', b'\xEC'); // restore rsp
@@ -5034,6 +5101,7 @@ fn parallel_map(c: &mut C, gpu: bool) {
             put3(c, b'\x49', b'\x89', b'\xE5'); // preserve rsp
             put4(c, b'\x48', b'\x83', b'\xE4', b'\xF0'); // align for Win64 call
             put4(c, b'\x48', b'\x83', b'\xEC', b'\x20'); // shadow space
+            cuda_lea_data(c, 0, CUDA_DATA_COUNT + 1 + c.gpu_map_count); // rax = this site's slot
             put(c, b'\xE8');
             c.gpu_call_sites[c.gpu_map_count] = hole(c);
             put3(c, b'\x4C', b'\x89', b'\xEC'); // restore rsp
