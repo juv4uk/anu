@@ -1,0 +1,78 @@
+// Reads the living sky of a THEMIS all-sky camera and gives it to next.anu.
+//
+// Input: PGM pictures of 256 x 256 points, 16 bits each, one after another, as the University of Calgary
+// publishes them, some twenty a minute (https://data.phys.ucalgary.ca, THEMIS/asi/stream0), unpacked with gunzip.
+// Output: the middle 192 x 192 points of each, one byte each: (light - 2200) / STEP, from 0 to 255; 2200 is
+// what the camera gives in the dark. Argument: STEP, 16 without it.
+use system::argument_byte;
+use system::read_some;
+use system::write_stdout;
+
+fn main() {
+    let mut step: u32 = 0u32;
+    let mut a: usize = 0usize;
+    let mut c: u8 = argument_byte(0usize, 0usize);
+    while c != 0u8 {
+        assert!(c >= b'0' && c <= b'9');
+        step = step * 10u32 + u32::from(c - b'0');
+        a += 1usize;
+        c = argument_byte(0usize, a);
+    }
+    if step == 0u32 { step = 16u32; }
+    let mut bytes = [0u8; 65536];
+    let mut out = [0u8; 262144];
+    // In the heading, line by line, until the greatest light, 65535, has been told; then the picture.
+    let mut line = [0u8; 8];
+    let mut long: usize = 0usize;
+    let mut inside: bool = false;
+    let mut at: usize = 0usize;
+    let mut put: usize = 0usize;
+    let mut high: u32 = 0u32;
+    let mut len: usize = read_some(&mut bytes);
+    while len > 0usize {
+        let mut i: usize = 0usize;
+        while i < len {
+            let b: u8 = bytes[i];
+            i += 1usize;
+            if !inside {
+                if b == b'\n' {
+                    if long == 5usize && line[0] == b'6' && line[1] == b'5' && line[4] == b'5' { inside = true; }
+                    long = 0usize;
+                } else {
+                    if long < 8usize { line[long] = b; }
+                    long += 1usize;
+                }
+            } else {
+                if at % 2usize == 0usize { high = u32::from(b); } else {
+                    let x: usize = at / 2usize % 256usize;
+                    let y: usize = at / 512usize;
+                    if x >= 32usize && x < 224usize && y >= 32usize && y < 224usize {
+                        let v: u32 = high * 256u32 + u32::from(b);
+                        let mut left: u32 = 0u32;
+                        if v > 2200u32 { left = (v - 2200u32) / step; }
+                        if left > 255u32 { left = 255u32; }
+                        let mut light: u8 = 0u8;
+                        let mut power: u32 = 128u32;
+                        let mut same: u8 = 128u8;
+                        while power > 0u32 {
+                            if left >= power { left -= power; light += same; }
+                            power = power / 2u32;
+                            same = same / 2u8;
+                        }
+                        out[put] = light;
+                        put += 1usize;
+                    }
+                }
+                at += 1usize;
+                if at == 131072usize {
+                    write_stdout(&out, put);
+                    at = 0usize;
+                    put = 0usize;
+                    inside = false;
+                }
+            }
+        }
+        len = read_some(&mut bytes);
+    }
+    assert!(!inside && long == 0usize);
+}
