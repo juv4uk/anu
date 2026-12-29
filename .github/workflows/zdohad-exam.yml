@@ -5,7 +5,7 @@ name: Zdohad exam
 
 on:
   push:
-    paths: ['examples/zdohad/film.anu', 'examples/zdohad/peak.anu', 'examples/zdohad/next.anu', 'examples/zdohad/flow.anu', 'examples/zdohad/streak.anu', 'examples/zdohad/exam.sh', '.github/workflows/zdohad-exam.yml']
+    paths: ['examples/zdohad/film.anu', 'examples/zdohad/next.anu', 'examples/zdohad/flow.anu', 'examples/zdohad/streak.anu', 'examples/zdohad/exam.sh', '.github/workflows/zdohad-exam.yml']
   schedule:
     - cron: '7 3 * * 3'
   workflow_dispatch:
@@ -34,7 +34,7 @@ jobs:
       - shell: bash
         run: |
           mkdir programs
-          for p in film next flow streak peak; do
+          for p in film next flow streak; do
             target/release/anu.exe build examples/zdohad/$p.anu programs/$p.exe
           done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -95,12 +95,12 @@ jobs:
             echo
             echo 'Speed in hundredths of a point for a picture. Errors are mean squares in hundredths; no guess can be better than the noise itself.'
             echo
-            echo '| Speed | Noise itself | As it was | Moved on | **next** | flow: as it was | **flow** | Streaks found | Flashes among 5 brightest | Streaks invented |'
-            echo '|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|'
-            awk -F '\t' '{ w = 2 * $2 + 1; printf "| %s | %d | %s | %s | **%s** | %s | **%s** | %s | %s | %s |\n", $1, 100 * (w * w - 1) / 3, $4, $5, $6, $7, $8, $9, $10, $11 }' all.txt
+            echo '| Speed | Noise itself | As it was | Moved on | **next** | flow: as it was | **flow** | Streaks found | Streaks invented | Flashes found | Flashes invented |'
+            echo '|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|'
+            awk -F '\t' '{ w = 2 * $2 + 1; printf "| %s | %d | %s | %s | **%s** | %s | **%s** | %s | %s | %s | %s |\n", $1, 100 * (w * w - 1) / 3, $4, $5, $6, $7, $8, $9, $10, $11, $12 }' all.txt
           } | tee -a "$GITHUB_STEP_SUMMARY"
           awk -F '\t' '
-            NF != 11 { print "::error::a line is broken: " $0; bad = 1; next }
+            NF != 12 { print "::error::a line is broken: " $0; bad = 1; next }
             $6 >= $4 || $6 >= $5 { print "::error::next.anu is no better than a simple guess at speed " $1 ", noise " $2; bad = 1 }
             # Known and open: on a sky that hardly moves flow.anu learns to smooth the stars away.
             $8 >= $7 && $1 == 0 { print "::warning::flow.anu is no better than a simple guess on a sky that stands still, noise " $2; next }

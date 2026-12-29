@@ -17,6 +17,10 @@
 //   same    the next picture will be as the last one
 //   moved   the last picture moved on as it moved the time before (best of 49 shifts for each piece)
 //   learned this program
+// With 2 [LIMIT]: the flashes, from picture 100 on, counted from 0: flash PICTURE X Y STRENGTH, at most five of a
+// picture. STRENGTH is how much brighter than foretold the point and its neighbours are, in tenths of what is usual in
+// such surroundings; LIMIT is 140 without it. The program learns where it is usually wrong: a miss that is common
+// beside a bright star is a wonder in an empty place.
 // With 1: for each picture from the third on, a picture of the surprise, 192 x 192 bytes: 80 where the
 // truth was as foretold, more where it was brighter, 0 at the border. For streak.anu and the like.
 use system::read_some;
@@ -33,7 +37,25 @@ const RATE: i64 = 64i64;
 struct Pictures { now: [i64; 36864], last: [i64; 36864], older: [i64; 36864], told: [i64; 36864] }
 struct Weights { w: [i64; 882] }
 struct Sums { same: i64, moved: i64, learned: i64, n: i64 }
+// How wrong the program usually is, for 64 kinds of surroundings from empty to full of light: the mean square
+// of its errors, and its root for the picture now looked at.
+struct Usual { square: [i64; 64], root: [i64; 64] }
+struct Wonder { kind: [usize; 36864], z: [i64; 36864], score: [i64; 36864] }
 struct Shifts { at: [usize; 9] }
+
+fn number(which: usize, otherwise: i64) -> i64 {
+    let mut value: i64 = 0i64;
+    let mut i: usize = 0usize;
+    let mut c: u8 = argument_byte(which, i);
+    if c == 0u8 { return otherwise; }
+    while c != 0u8 {
+        assert!(c >= b'0' && c <= b'9');
+        value = value * 10i64 + i64::from(c - b'0');
+        i += 1usize;
+        c = argument_byte(which, i);
+    }
+    return value;
+}
 
 fn byte(value: i64) -> u8 {
     let mut left: i64 = value;
@@ -59,7 +81,7 @@ fn inside(i: usize) -> bool {
 }
 
 // Foretell one point in 256ths, before the truth is looked at; then learn from the truth.
-fn point(p: &mut Pictures, m: &mut Weights, i: usize) {
+fn point(p: &mut Pictures, m: &mut Weights, i: usize) -> i64 {
     let base: i64 = p.last[i];
     let own: usize = piece(i) * FEATURES;
     let corner: usize = i - 579usize;
@@ -94,6 +116,7 @@ fn point(p: &mut Pictures, m: &mut Weights, i: usize) {
         }
         row += SIDE;
     }
+    return size;
 }
 
 // For each piece the shift that best turned the picture before into the last one, as a place in 7 x 7.
@@ -122,12 +145,105 @@ fn follow(p: &Pictures, s: &mut Shifts) {
     }
 }
 
+// Two kinds for each doubling of the light around the point.
+fn kind(size: i64) -> usize {
+    let mut left: i64 = size;
+    let mut k: usize = 0usize;
+    while left >= 4i64 && k < 62usize { left = left / 2i64; k += 2usize; }
+    if left >= 3i64 { k += 1usize; }
+    return k;
+}
+
+fn root(of: i64) -> i64 {
+    let mut r: i64 = 0i64;
+    let mut step: i64 = 1048576i64;
+    while step > 0i64 {
+        if (r + step) * (r + step) <= of { r += step; }
+        step = step / 2i64;
+    }
+    return r;
+}
+
+// How strange the picture is as a whole, 64 for a usual one. When all of it is stranger than usual, the camera, a
+// cloud or the packing of the film did it, not a star. One strong light counts little.
+fn whole(v: &Wonder) -> i64 {
+    let mut all: i64 = 0i64;
+    let mut n: i64 = 0i64;
+    let mut i: usize = 0usize;
+    while i < POINTS {
+        if inside(i) {
+            let mut a: i64 = v.z[i] * v.z[i];
+            if a > 65536i64 { a = 65536i64; }
+            all += a;
+            n += 1i64;
+        }
+        i += 1usize;
+    }
+    let r: i64 = root(all / n);
+    if r < 64i64 { return 64i64; }
+    return r;
+}
+
+// Names the points of the picture that shine more than anything usual explains, and then learns from
+// this picture what is usual.
+fn flashes(p: &Pictures, u: &mut Usual, v: &mut Wonder, picture: i64, limit: i64) {
+    let mut k: usize = 0usize;
+    while k < 64usize { u.root[k] = root(u.square[k]) + 1i64; k += 1usize; }
+    let mut i: usize = 0usize;
+    while i < POINTS {
+        v.z[i] = 0i64;
+        v.score[i] = 0i64;
+        if inside(i) { v.z[i] = (p.now[i] * 256i64 - p.told[i]) * 64i64 / u.root[v.kind[i]]; }
+        i += 1usize;
+    }
+    let scale: i64 = 6i64 * whole(v);
+    // A star is wider than a point: 4 for the point itself, 2 for each side, 1 for each corner. The root of
+    // the sum of their squares is 6.
+    i = 0usize;
+    while i < POINTS {
+        if inside(i) {
+            let side: i64 = v.z[i - 1usize] + v.z[i + 1usize] + v.z[i - SIDE] + v.z[i + SIDE];
+            let corner: i64 = v.z[i - 193usize] + v.z[i - 191usize] + v.z[i + 191usize] + v.z[i + 193usize];
+            v.score[i] = (4i64 * v.z[i] + 2i64 * side + corner) * 10i64 / scale;
+        }
+        i += 1usize;
+    }
+    let mut turn: usize = 0usize;
+    while turn < 5usize && picture >= 100i64 {
+        let mut best: usize = 0usize;
+        i = 0usize;
+        while i < POINTS { if v.score[i] > v.score[best] { best = i; } i += 1usize; }
+        if v.score[best] < limit { turn = 5usize; } else {
+            println!("flash {} {} {} {}", picture, best % SIDE, best / SIDE, v.score[best]);
+            k = 0usize;
+            while k < 81usize {
+                let at: usize = best + k / 9usize * SIDE + k % 9usize;
+                if at >= 772usize && at - 772usize < POINTS { v.score[at - 772usize] = 0i64; }
+                k += 1usize;
+            }
+            turn += 1usize;
+        }
+    }
+    i = 0usize;
+    while i < POINTS {
+        if inside(i) {
+            let e: i64 = p.now[i] * 256i64 - p.told[i];
+            u.square[v.kind[i]] += (e * e - u.square[v.kind[i]]) / 1024i64;
+        }
+        i += 1usize;
+    }
+}
+
 fn say(name: i64, s: &Sums) {
     println!("{} same {} moved {} learned {}", name, 100i64 * s.same / s.n, 100i64 * s.moved / s.n, 100i64 * s.learned / s.n / 65536i64);
 }
 
 fn main() {
     let surprise: bool = argument_byte(0usize, 0usize) == b'1';
+    let flash: bool = argument_byte(0usize, 0usize) == b'2';
+    let limit: i64 = number(1usize, 140i64);
+    let mut usual = Usual { square: [0i64; 64], root: [0i64; 64] };
+    let mut wonder = Wonder { kind: [0usize; 36864], z: [0i64; 36864], score: [0i64; 36864] };
     let mut p = Pictures { now: [0i64; 36864], last: [0i64; 36864], older: [0i64; 36864], told: [0i64; 36864] };
     let mut m = Weights { w: [0i64; 882] };
     let mut shifts = Shifts { at: [24usize; 9] };
@@ -148,12 +264,12 @@ fn main() {
                 at = 0usize;
                 let mut i: usize = 0usize;
                 if seen >= 2i64 {
-                    if !surprise { follow(&p, &mut shifts); }
+                    if !surprise && !flash { follow(&p, &mut shifts); }
                     while i < POINTS {
                         out[i] = 0u8;
                         if inside(i) {
-                            point(&mut p, &mut m, i);
-                            if surprise {
+                            wonder.kind[i] = kind(point(&mut p, &mut m, i));
+                            if flash { } else if surprise {
                                 out[i] = byte(80i64 + p.now[i] - (p.told[i] + 128i64) / 256i64);
                                 if out[i] == 0u8 { out[i] = 1u8; }
                             } else {
@@ -169,10 +285,11 @@ fn main() {
                         }
                         i += 1usize;
                     }
+                    if flash { flashes(&p, &mut usual, &mut wonder, seen, limit); }
                     if surprise { write_stdout(&out, POINTS); }
                 }
                 seen += 1i64;
-                if !surprise && seen % 100i64 == 0i64 {
+                if !surprise && !flash && seen % 100i64 == 0i64 {
                     say(seen, &part);
                     if seen > 100i64 {
                         whole.same += part.same;
@@ -189,5 +306,5 @@ fn main() {
         len = read_some(&mut bytes);
     }
     assert!(at == 0usize && seen > 2i64);
-    if !surprise && whole.n > 0i64 { say(0i64, &whole); }
+    if !surprise && !flash && whole.n > 0i64 { say(0i64, &whole); }
 }
