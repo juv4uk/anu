@@ -283,7 +283,7 @@ fn deal(r: &mut Random, quarter: &mut [u32; 4096]) {
 }
 
 // The settings. Each may be changed from the command line without compiling anew, in this order:
-//   learn-gpu seed slowness lessons bits step black calibrate
+//   learn-gpu seed slowness lessons bits step black calibrate share
 // Those left out at the end keep the values below.
 const SEED: u32 = 1u32;        // which random run
 const SLOWNESS: u32 = 16u32;   // the larger, the slower it learns
@@ -294,11 +294,12 @@ const BLACK: u32 = 40u32;      // the darkest shade, the dark of the SDSS sky
 // Places. With calibrate above 0 the learner also names places of the sky that surprised it. It
 // learns the usual error at every brightness from the second half of its lessons, looks at the whole
 // of the next `calibrate` images (unseen, not learned from) and takes as its limit the surprise that
-// only one in twenty of them passes. Then, for every later image that passes the limit, it prints
+// only one in twenty of them passes (share 95: that many of a hundred stay under it). Then, for every later image that passes the limit, it prints
 // "at IMAGE X Y SURPRISE BRIGHTNESS" for up to three of its most surprising points, none nearer than
 // 5 points to another. The limit is fixed before the
 // first of those images is read. Only points brighter than expected count.
 const CALIBRATE: u32 = 0u32;
+const SHARE: u32 = 95u32;
 
 fn setting(which: usize, usual: u32) -> u32 {
     if argument_byte(which, 0usize) == 0u8 {
@@ -378,6 +379,8 @@ fn main() {
     assert!(slowness > 0i64 && bits > 0u32 && bits <= 16u32);
     let calibrate: usize = usize_from_u32(setting(6usize, CALIBRATE));
     assert!(calibrate <= 1000usize);
+    let share: usize = usize_from_u32(setting(7usize, SHARE));
+    assert!(share < 100usize);
     let mut other = seeded(setting(0usize, SEED));
     let mut usual = [0i64; 32];
     let mut counted = [0i64; 32];
@@ -527,7 +530,7 @@ fn main() {
                     }
                     peaks[k] = peak;
                     if images + 1usize == lessons + calibrate {
-                        limit = peaks[calibrate * 95usize / 100usize];
+                        limit = peaks[calibrate * share / 100usize];
                         println!("limit {}", limit);
                     }
                 } else {
