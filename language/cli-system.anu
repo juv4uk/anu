@@ -880,7 +880,22 @@ pub mod cli_system {
         };
 
         let status = match result {
-            Ok(ChildOutcome::Exited(status)) => status.code().unwrap_or(-1),
+            // A program that the operating system stops must not end without a word.
+            Ok(ChildOutcome::Exited(status)) => match status.code() {
+                Some(code) if cfg!(target_os = "windows") && code < 0 => {
+                    if code as u32 == 0xC00000FD {
+                        eprintln!("program stopped: stack overflow");
+                    } else {
+                        eprintln!("program stopped by Windows with status 0x{:08X}", code as u32);
+                    }
+                    code
+                }
+                Some(code) => code,
+                None => {
+                    eprintln!("program stopped by the operating system: {status}");
+                    -1
+                }
+            },
             Ok(ChildOutcome::TimedOut) => {
                 eprintln!(
                     "execution timed out after {} ms",

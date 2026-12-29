@@ -113,7 +113,10 @@ or detect exhaustion. The operating system may terminate a program that exceeds
 the limit, but Anu does not promise a signal or a diagnostic. On Linux x86-64,
 `anu run` returns exit status 1 when the child terminates by signal. A regression
 test checks unsuccessful termination with a 256 KiB stack; it does not prescribe
-the operating system's signal or message.
+the operating system's signal or message. When the operating system stops a
+program, `anu run` says so on stderr; on Windows a full stack prints
+`program stopped: stack overflow`. A built executable started directly prints
+nothing of its own.
 
 ## 5. Converting numbers
 

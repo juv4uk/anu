@@ -81,3 +81,20 @@ fn nested_arrays_keep_their_bounds_and_shared_references_stay_read_only() {
     assert!(!write.status.success(), "{write:?}");
     assert!(write.stdout.is_empty(), "{write:?}");
 }
+
+#[test]
+fn a_program_that_runs_out_of_stack_says_so() {
+    let output = run(
+        "deep-recursion",
+        "fn down(n: u64) -> u64 {\n    if n == 0u64 { return 0u64; }\n    return down(n - 1u64) + 1u64;\n}\nfn main() { println!(\"{}\", down(100000000u64)); }\n",
+    );
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+    let expected = if cfg!(target_os = "windows") {
+        "program stopped: stack overflow"
+    } else {
+        "program stopped by the operating system"
+    };
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains(expected), "{stderr}");
+}
