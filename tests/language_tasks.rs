@@ -210,3 +210,18 @@ fn mars_is_where_the_elements_put_it() {
         "right ascension: 10 h 47 min 35 s\ndeclination: +11 deg 5 min 47 s\ndistance: 9377 / 10000 au\n"
     );
 }
+
+#[test]
+fn exact_fractions_find_the_calendar_cycles() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/ephemeris/periods.anu");
+    let output = Command::new(env!("CARGO_BIN_EXE_anu"))
+        .arg("run")
+        .arg(&path)
+        .output()
+        .expect("run the periods example");
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "synodic months in a tropical year\n12 : 1\n25 : 2\n37 : 3\n99 : 8\n136 : 11\n235 : 19\n4131 : 334\n12628 : 1021\ndays of the year beyond 365\n0 : 1\n1 : 4\n7 : 29\n8 : 33\n31 : 128\n752 : 3105\n4543 : 18758\n9838 : 40621\nEuropa period to Io period\n2 : 1\n275 : 137\n3027 : 1508\n15410 : 7677\n80077 : 39893\n495872 : 247035\n3551181 : 1769138\n"
+    );
+}

@@ -1,0 +1,39 @@
+// Finds the calendar and orbit cycles hidden in a ratio of two periods: the best fractions of
+// its continued fraction. All arithmetic is exact. The periods carry only five to seven digits,
+// so the last fractions of each list say more about the input than about the sky.
+fn expand(value: Fraction) {
+    let mut x = value;
+    let mut p0 = 0;
+    let mut p1 = 1;
+    let mut q0 = 1;
+    let mut q1 = 0;
+    let mut k = 0;
+    while k < 8 {
+        let mut whole = 0;
+        while x >= 1 {
+            x = x - 1;
+            whole = whole + 1;
+        }
+        let p = whole * p1 + p0;
+        let q = whole * q1 + q0;
+        println!("{} : {}", p, q);
+        p0 = p1;
+        p1 = p;
+        q0 = q1;
+        q1 = q;
+        if x == 0 {
+            k = 8;
+        } else {
+            x = 1 / x;
+            k = k + 1;
+        }
+    }
+}
+fn main() {
+    println!("synodic months in a tropical year");
+    expand(365.24219 / 29.530589);
+    println!("days of the year beyond 365");
+    expand(0.24219);
+    println!("Europa period to Io period");
+    expand(3.551181 / 1.769138);
+}
