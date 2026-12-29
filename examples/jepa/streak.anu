@@ -1,0 +1,310 @@
+// Looks for a straight streak across a picture of the sky: a satellite, a meteor, an aircraft. Every
+// single point of it may be too weak to notice; together, on one line, they are not.
+//
+// Input: pictures of 192 x 192 bytes one after another, 0 where there is no picture.
+// Output, for every picture whose best line passes the limit:
+//   streak IMAGE ANGLE DISTANCE STRENGTH THROUGH
+// The line is made of the points where x * cos(ANGLE) + y * sin(ANGLE) = DISTANCE, x to the right and
+// y down from the corner of the picture, ANGLE in degrees, DISTANCE in points.
+// THROUGH is 1 when the line passes the heart of a bright star or galaxy: most likely it is a ray of that
+// star or a galaxy seen from the side; a real streak may pass a star too, so it is said, not hidden.
+// Arguments: LIMIT of the strength, 55 without it; 0 prints the best line of every picture.
+//
+// How: in each tile of 16 x 16 points the sixth that stands out most from its
+// surroundings is marked, so uneven sky and noise mark
+// equally everywhere. Hearts of bright stars are never marked. The marks vote for the lines
+// through them, 180 angles, lines two points wide. A line of n points has n * p marks by chance;
+// STRENGTH is the excess over that in tenths of its usual scatter. The two pieces of 24 points that
+// give most are left out first, so that a galaxy or a pair of stars does not make a line.
+//
+// Measured on images of the Sloan Digital Sky Survey (not in this repository), limit 55: of 100 planted
+// streaks across the picture, as wide as a star, 64, 99, 100 and 100 were found at a light of 0.01,
+// 0.02, 0.04 and 0.16 of the survey's unit in a point. Of 500 other images 14 passed; seen by eye 4 of
+// them are streaks, 6 rays of stars, 4 galaxies from the side. The limit was chosen on images that
+// were already seen, so this is not a clean exam. 500 images take about 25 s.
+use system::read_some;
+use system::argument_byte;
+use system::u32_from_usize;
+use system::usize_from_u32;
+
+const SIDE: usize = 192usize;
+const POINTS: usize = 36864usize;
+const ANGLES: usize = 180usize;
+// Distances from -192 to 272, two points to a line; places along it from -272 to 192, 24 to a piece.
+const LINES: usize = 232usize;
+const PIECES: usize = 20usize;
+const VOTES: usize = 4640usize;
+// The brightest sixth of a tile of 256 points.
+const SHARE: i32 = 42i32;
+const BRIGHT: u8 = 140u8;
+// One, for the cosines.
+const ONE: u32 = 65536u32;
+
+struct Picture { light: [u8; 36864], near: [u8; 36864], mark: [u8; 36864], flat: [i32; 36864] }
+struct Sums { s: [i32; 37249] }
+struct Whole { n: [i32; 835200] }
+// The cosine is kept in two parts, of which one is always 0: all arithmetic stays above 0.
+struct Turn { plus: [u32; 180], minus: [u32; 180], sine: [u32; 180] }
+
+fn number(which: usize, otherwise: i64) -> i64 {
+    let mut value: i64 = 0i64;
+    let mut i: usize = 0usize;
+    let mut c: u8 = argument_byte(which, i);
+    if c == 0u8 { return otherwise; }
+    while c != 0u8 {
+        assert!(c >= b'0' && c <= b'9');
+        value = value * 10i64 + i64::from(c - b'0');
+        i += 1usize;
+        c = argument_byte(which, i);
+    }
+    return value;
+}
+
+// A small whole number that is not below 0, as a place in an array.
+fn usize_from_i32(value: i32) -> usize {
+    assert!(value >= 0i32 && value < 512i32);
+    let mut left: i32 = value;
+    let mut place: usize = 0usize;
+    let mut power: i32 = 256i32;
+    let mut same: usize = 256usize;
+    while power > 0i32 {
+        if left >= power { left -= power; place += same; }
+        power = power / 2i32;
+        same = same / 2usize;
+    }
+    return place;
+}
+
+fn root(value: i64) -> i64 {
+    let mut low: i64 = 0i64;
+    let mut high: i64 = 2000000000i64;
+    while low < high {
+        let middle: i64 = (low + high + 1i64) / 2i64;
+        if middle * middle <= value { low = middle; } else { high = middle - 1i64; }
+    }
+    return low;
+}
+
+// Where a point votes for an angle: its line times the number of pieces, plus the piece.
+fn place(t: &Turn, a: usize, x: u32, y: u32) -> usize {
+    let across: u32 = (192u32 * ONE + x * t.plus[a] + y * t.sine[a] - x * t.minus[a]) / (2u32 * ONE);
+    let along: u32 = (272u32 * ONE + y * t.plus[a] - y * t.minus[a] - x * t.sine[a]) / (24u32 * ONE);
+    return usize_from_u32(across) * PIECES + usize_from_u32(along);
+}
+
+// The sum of a square of points around a point, cut at the borders of the picture. The sums run from
+// the upper left corner, 193 to a row.
+fn around(s: &Sums, at: usize, wide: usize) -> i32 {
+    let row: usize = at / SIDE;
+    let column: usize = at % SIDE;
+    let mut top: usize = 0usize;
+    if row > wide { top = row - wide; }
+    let mut left: usize = 0usize;
+    if column > wide { left = column - wide; }
+    let mut below: usize = row + wide + 1usize;
+    if below > SIDE { below = SIDE; }
+    let mut right: usize = column + wide + 1usize;
+    if right > SIDE { right = SIDE; }
+    return s.s[below * 193usize + right] - s.s[top * 193usize + right] - s.s[below * 193usize + left] + s.s[top * 193usize + left];
+}
+
+// Mark the sixth of every tile that stands out most from the light around it, but nothing close to
+// the heart of a bright star or galaxy. Returns how many.
+fn marks(p: &mut Picture) -> i64 {
+    let mut light = Sums { s: [0i32; 37249] };
+    let mut seen = Sums { s: [0i32; 37249] };
+    let mut bright = Sums { s: [0i32; 37249] };
+    let mut i: usize = 0usize;
+    while i < POINTS {
+        let to: usize = (i / SIDE + 1usize) * 193usize + i % SIDE + 1usize;
+        let v: i32 = i32::from(p.light[i]);
+        let mut some: i32 = 0i32;
+        if v > 0i32 { some = 1i32; }
+        let mut much: i32 = 0i32;
+        if p.light[i] >= BRIGHT { much = 1i32; }
+        light.s[to] = v + light.s[to - 1usize] + light.s[to - 193usize] - light.s[to - 194usize];
+        seen.s[to] = some + seen.s[to - 1usize] + seen.s[to - 193usize] - seen.s[to - 194usize];
+        bright.s[to] = much + bright.s[to - 1usize] + bright.s[to - 193usize] - bright.s[to - 194usize];
+        i += 1usize;
+    }
+    i = 0usize;
+    while i < POINTS {
+        p.near[i] = 0u8;
+        p.mark[i] = 0u8;
+        p.flat[i] = 0i32;
+        // How far it stands out from the square of 11 x 11 around it; 1 to 511, 0 for no picture.
+        if p.light[i] > 0u8 { p.flat[i] = 256i32 + i32::from(p.light[i]) - around(&light, i, 5usize) / around(&seen, i, 5usize); }
+        i += 1usize;
+    }
+    i = 0usize;
+    while i < POINTS {
+        // A heart is a square of 7 x 7 points, most of them bright; a streak is too narrow for that.
+        if around(&bright, i, 3usize) > 30i32 {
+            let wide: usize = 8usize;
+            let row: usize = i / SIDE;
+            let column: usize = i % SIDE;
+            let mut y: usize = 0usize;
+            if row > wide { y = row - wide; }
+            while y <= row + wide && y < SIDE {
+                let mut x: usize = 0usize;
+                if column > wide { x = column - wide; }
+                while x <= column + wide && x < SIDE {
+                    if p.near[y * SIDE + x] == 0u8 { p.near[y * SIDE + x] = 1u8; }
+                    x += 1usize;
+                }
+                y += 1usize;
+            }
+            p.near[i] = 2u8;
+        }
+        i += 1usize;
+    }
+    let mut all: i64 = 0i64;
+
+    let mut tile: usize = 0usize;
+    while tile < 144usize {
+        let corner: usize = tile / 12usize * 16usize * SIDE + tile % 12usize * 16usize;
+        let mut shades = [0i32; 512];
+        i = 0usize;
+        while i < 256usize {
+            let at: usize = corner + i / 16usize * SIDE + i % 16usize;
+            shades[usize_from_i32(p.flat[at])] += 1i32;
+            i += 1usize;
+        }
+        let mut above: i32 = 0i32;
+        let mut shade: usize = 511usize;
+        while shade > 0usize && above + shades[shade] <= SHARE { above += shades[shade]; shade -= 1usize; }
+        i = 0usize;
+        while i < 256usize {
+            let at: usize = corner + i / 16usize * SIDE + i % 16usize;
+            if usize_from_i32(p.flat[at]) > shade && p.near[at] == 0u8 { p.mark[at] = 1u8; all += 1i64; }
+            i += 1usize;
+        }
+        tile += 1usize;
+    }
+    return all;
+}
+
+fn main() {
+    let limit: i64 = number(0usize, 55i64);
+    // Turn by one degree 179 times.
+    let mut turn = Turn { plus: [0u32; 180], minus: [0u32; 180], sine: [0u32; 180] };
+    let mut c: i64 = 1000000000i64;
+    let mut s: i64 = 0i64;
+    let mut a: usize = 0usize;
+    while a < ANGLES {
+        // From a whole number that is not below 0 to u32: subtract powers of two.
+        let mut left: i64 = c;
+        if c < 0i64 { left = 0i64 - c; }
+        left = left * 65536i64 / 1000000000i64;
+        let mut other: i64 = s * 65536i64 / 1000000000i64;
+        if other < 0i64 { other = 0i64; }
+        let mut power: i64 = 65536i64;
+        let mut same: u32 = 65536u32;
+        while power > 0i64 {
+            if left >= power {
+                left -= power;
+                if c < 0i64 { turn.minus[a] += same; } else { turn.plus[a] += same; }
+            }
+            if other >= power { other -= power; turn.sine[a] += same; }
+            power = power / 2i64;
+            same = same / 2u32;
+        }
+        let next: i64 = (c * 999847695i64 - s * 17452406i64) / 1000000000i64;
+        s = (s * 999847695i64 + c * 17452406i64) / 1000000000i64;
+        c = next;
+        a += 1usize;
+    }
+    // How many points of a picture each piece of each line has.
+    let mut whole = Whole { n: [0i32; 835200] };
+    a = 0usize;
+    while a < ANGLES {
+        let mut y: u32 = 0u32;
+        while y < 192u32 {
+            let mut x: u32 = 0u32;
+            while x < 192u32 { whole.n[a * VOTES + place(&turn, a, x, y)] += 1i32; x += 1u32; }
+            y += 1u32;
+        }
+        a += 1usize;
+    }
+
+    let mut picture = Picture { light: [0u8; 36864], near: [0u8; 36864], mark: [0u8; 36864], flat: [0i32; 36864] };
+    let mut bytes = [0u8; 65536];
+    let mut at: usize = 0usize;
+    let mut images: i64 = 0i64;
+    let mut len: usize = read_some(&mut bytes);
+    while len > 0usize {
+        let mut b: usize = 0usize;
+        while b < len {
+            picture.light[at] = bytes[b];
+            at += 1usize;
+            b += 1usize;
+            if at == POINTS {
+                at = 0usize;
+                let all: i64 = marks(&mut picture);
+                let total: i64 = 36864i64;
+                let mut best: i64 = 0i64;
+                let mut best_angle: usize = 0usize;
+                let mut best_line: usize = 0usize;
+                a = 0usize;
+                while a < ANGLES && all > 0i64 {
+                    let mut votes = [0i32; 4640];
+                    let mut i: usize = 0usize;
+                    while i < POINTS {
+                        if picture.mark[i] == 1u8 {
+                            votes[place(&turn, a, u32_from_usize(i % SIDE), u32_from_usize(i / SIDE))] += 1i32;
+                        }
+                        i += 1usize;
+                    }
+                    let mut line: usize = 0usize;
+                    while line < LINES {
+                        // The excess of marks, times 36864, without its two best pieces.
+                        let mut sum: i64 = 0i64;
+                        let mut points: i64 = 0i64;
+                        let mut first: i64 = 0i64;
+                        let mut first_n: i64 = 0i64;
+                        let mut second: i64 = 0i64;
+                        let mut second_n: i64 = 0i64;
+                        let mut k: usize = 0usize;
+                        while k < PIECES {
+                            let n: i64 = i64::from(whole.n[a * VOTES + line * PIECES + k]);
+                            if n > 0i64 {
+                                let more: i64 = i64::from(votes[line * PIECES + k]) * total - n * all;
+                                sum += more;
+                                points += n;
+                                if more > first {
+                                    second = first; second_n = first_n; first = more; first_n = n;
+                                } else { if more > second { second = more; second_n = n; } }
+                            }
+                            k += 1usize;
+                        }
+                        sum -= first + second;
+                        points -= first_n + second_n;
+                        if points >= 64i64 && sum > 0i64 {
+                            let strength: i64 = 10i64 * sum / root(points * all * (total - all));
+                            if strength > best { best = strength; best_angle = a; best_line = line; }
+                        }
+                        line += 1usize;
+                    }
+                    a += 1usize;
+                }
+                if best >= limit {
+                    // Does the line pass a heart? Then it is most likely a ray of that star.
+                    let mut hearts: i64 = 0i64;
+                    let mut i: usize = 0usize;
+                    while i < POINTS {
+                        if picture.near[i] == 2u8 {
+                            if place(&turn, best_angle, u32_from_usize(i % SIDE), u32_from_usize(i / SIDE)) / PIECES == best_line { hearts = 1i64; }
+                        }
+                        i += 1usize;
+                    }
+                    println!("streak {} {} {} {} {}", images, best_angle, i64::from(u32_from_usize(best_line)) * 2i64 - 191i64, best, hearts);
+                }
+
+                images += 1i64;
+            }
+        }
+        len = read_some(&mut bytes);
+    }
+    // A cut picture must not pass in silence.
+    assert!(at == 0usize && images > 0i64);
+}

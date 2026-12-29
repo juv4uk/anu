@@ -3,7 +3,7 @@
 # surprise it; the expert says which of them are known, and what nobody could explain is left.
 #
 # Usage: zdohad.sh PROGRAMS LEARN LOOK LIST MEMORY [MOST]
-#   PROGRAMS  a folder with learn-gpu.exe, rest.exe and known.exe (anu build X.anu X.exe)
+#   PROGRAMS  a folder with learn-gpu.exe, rest.exe, known.exe and streak.exe (anu build X.anu X.exe)
 #   LEARN     1000 pictures to learn from, 192 x 192 bytes each, north up (see learn-gpu.anu)
 #   LOOK      500 pictures to look at, of the same kind
 #   LIST      the middle of every picture of LOOK, a line each, millionths of a degree (see stars.sh)
@@ -30,6 +30,9 @@ work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 # The learner.
 cat "$learn" "$look" | "$programs/learn-gpu.exe" 1 16 900 8 0 40 100 > "$work/learned"
 sh "$here/places.sh" "$list" < "$work/learned" > "$work/named"
+
+# Streaks: a satellite is a line of weak points, so another program looks at the whole picture.
+"$programs/streak.exe" < "$look" > "$work/streaks"
 
 # The expert: first the stars it already has, then its memory, then the world.
 stars=$memory/stars-$(cksum < "$list" | tr ' ' '-').txt
@@ -63,3 +66,5 @@ for v in "known" "nobody knows" "not seen again" "do not know"; do
 done
 echo "worth a look:"
 awk -F '\t' '$3 != "known" { print "  " $1 " " $2 ", " $3 }' "$work/report"
+echo "streaks, $(count "$work/streaks"): picture, angle, distance, strength (see streak.anu)"
+awk '{ print "  " $2 " " $3 " " $4 " " $5 ($6 ? ", most likely the ray of a star" : "") }' "$work/streaks"
