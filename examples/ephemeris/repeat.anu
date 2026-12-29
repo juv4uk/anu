@@ -1,0 +1,116 @@
+// Finds after how many years a planet comes back to the same place among the stars as seen
+// from the Earth, using 1900 to 1962 only, and then measures how well that cycle foretells 1963
+// to 2026. Input: the lines of one planet, "day body longitude latitude", every 5 days from
+// 1900-01-01, angles in millionths of a degree. All arithmetic is in integers.
+use system::read_stdin;
+
+const DAYS: usize = 9278;
+const FULL: i64 = 360000000i64;
+const STEP: i64 = 5000000i64;
+// The first day of 1963, in millionths of a day since 1900-01-01.
+const LATER: i64 = 23010000000i64;
+// The year as the Sun showed it in 1900 to 1962 (meetings.anu): 23005 * 360000000 * 1000000
+// / 22673721169 millionths of a day.
+const YEAR: i64 = 365259850i64;
+const LONGEST: i64 = 31i64;
+
+fn number(text: &[u8; 524288], length: usize, at: &mut usize, value: &mut i64) -> bool {
+    while *at < length && text[*at] != b'-' && (text[*at] < b'0' || text[*at] > b'9') {
+        *at += 1usize;
+    }
+    if *at >= length {
+        return false;
+    }
+    let negative: bool = text[*at] == b'-';
+    if negative {
+        *at += 1usize;
+    }
+    let mut n: i64 = 0i64;
+    while *at < length && text[*at] >= b'0' && text[*at] <= b'9' {
+        n = n * 10i64 + i64::from(u32::from(text[*at] - b'0'));
+        *at += 1usize;
+    }
+    if negative {
+        n = -n;
+    }
+    *value = n;
+    return true;
+}
+
+// The shorter way from one longitude to another, without its sign.
+fn distance(a: i64, b: i64) -> i64 {
+    let mut d: i64 = (a - b + FULL) % FULL;
+    if d > FULL / 2i64 {
+        d = FULL - d;
+    }
+    return d;
+}
+
+// The mean and the largest distance between the planet on a day in [from, until) and the planet
+// one cycle earlier, taken on the straight line between two days.
+fn miss(longitude: &[i64; 9278], cycle: i64, from: i64, until: i64, largest: &mut i64) -> i64 {
+    let mut total: i64 = 0i64;
+    let mut count: i64 = 0i64;
+    *largest = 0i64;
+    let mut i: usize = 0usize;
+    let mut now: i64 = 0i64;
+    while i < DAYS {
+        let before: i64 = now - cycle;
+        if now >= from && now < until && before >= 0i64 {
+            let mut k: usize = 0usize;
+            let mut start: i64 = 0i64;
+            while start + STEP <= before {
+                start += STEP;
+                k += 1usize;
+            }
+            let mut turn: i64 = (longitude[k + 1usize] - longitude[k] + FULL) % FULL;
+            if turn > FULL / 2i64 {
+                turn += -FULL;
+            }
+            let then: i64 = (longitude[k] + turn * ((before - start) / 1000i64) / (STEP / 1000i64) + FULL) % FULL;
+            let d: i64 = distance(longitude[i], then);
+            total += d;
+            count += 1i64;
+            if d > *largest {
+                *largest = d;
+            }
+        }
+        i += 1usize;
+        now += STEP;
+    }
+    assert!(count > 0i64);
+    return total / count;
+}
+
+fn main() {
+    let mut text = [0u8; 524288];
+    let length: usize = read_stdin(&mut text);
+    let mut longitude = [0i64; 9278];
+    let mut at: usize = 0usize;
+    let mut i: usize = 0usize;
+    let mut value: i64 = 0i64;
+    while number(&text, length, &mut at, &mut value) {
+        assert!(number(&text, length, &mut at, &mut value));
+        assert!(number(&text, length, &mut at, &mut value));
+        longitude[i] = value;
+        assert!(number(&text, length, &mut at, &mut value));
+        i += 1usize;
+    }
+    assert!(i == DAYS);
+    let mut best: i64 = FULL;
+    let mut years: i64 = 0i64;
+    let mut largest: i64 = 0i64;
+    let mut n: i64 = 1i64;
+    while n <= LONGEST {
+        let mean: i64 = miss(&longitude, n * YEAR, 0i64, LATER, &mut largest);
+        if mean < best {
+            best = mean;
+            years = n;
+        }
+        n += 1i64;
+    }
+    let found: i64 = miss(&longitude, years * YEAR, 0i64, LATER, &mut largest);
+    println!("cycle of {} years: 1900-1962 mean {} largest {}", years, found, largest);
+    let later: i64 = miss(&longitude, years * YEAR, LATER, 100000000000i64, &mut largest);
+    println!("    foretelling 1963-2026: mean {} largest {}", later, largest);
+}

@@ -1,0 +1,144 @@
+// Ratios of the mean motions of six planets and the small fractions next to them, from the
+// meetings that meetings.anu counted in the positions of 1900 to 1962 (DE440 in Stellarium).
+// The rule was written down before any position was read (issue 787): for every pair with the
+// ratio r > 1 and every fraction p/q without a common divisor and p + q <= 30 the score is
+// |q r - p| (p + q), and only a score below 0.0008 is more than chance. All numbers are exact.
+
+// A whole number as an exact fraction, built from its binary digits.
+fn exact(value: i64) -> Fraction {
+    let mut bit: i64 = 1i64;
+    while bit <= value / 2i64 {
+        bit = bit * 2i64;
+    }
+    let mut rest: i64 = value;
+    let mut x = 0;
+    while bit > 0i64 {
+        x = x + x;
+        if rest >= bit {
+            x = x + 1;
+            rest += -bit;
+        }
+        bit = bit / 2i64;
+    }
+    return x;
+}
+
+fn common(a: i64, b: i64) -> i64 {
+    let mut x: i64 = a;
+    let mut y: i64 = b;
+    while y != 0i64 {
+        let rest: i64 = x % y;
+        x = y;
+        y = rest;
+    }
+    return x;
+}
+
+// The first six decimals of a value below one, rounded down.
+fn millionths(value: Fraction) -> i64 {
+    let mut left = value;
+    let mut all: i64 = 0i64;
+    let mut place: i64 = 0i64;
+    while place < 6i64 {
+        left = left * 10;
+        let mut digit: i64 = 0i64;
+        while left >= 1 {
+            left = left - 1;
+            digit += 1i64;
+        }
+        all = all * 10i64 + digit;
+        place += 1i64;
+    }
+    return all;
+}
+
+// Turns around the Sun in a day. The Earth turns as the Sun is seen to turn; a planet inside
+// makes one turn more between two meetings, a planet outside one turn less.
+fn motion(planet: i64) -> Fraction {
+    let turned = exact(22673721169i64);
+    let days = exact(23005i64);
+    let full = exact(360000000i64);
+    let whole_turns = days * full;
+    let earth = turned / whole_turns;
+    let mut meetings: i64 = 0i64;
+    let mut first: i64 = 0i64;
+    let mut last: i64 = 0i64;
+    if planet == 0i64 {
+        meetings = 198i64;
+        first = 83102020i64;
+        last = 22923650860i64;
+    } else if planet == 1i64 {
+        meetings = 40i64;
+        first = 188456226i64;
+        last = 22960841738i64;
+    } else if planet == 2i64 {
+        return earth;
+    } else if planet == 3i64 {
+        meetings = 30i64;
+        first = 15202514i64;
+        last = 22627777396i64;
+    } else if planet == 4i64 {
+        meetings = 57i64;
+        first = 347384702i64;
+        last = 22683756518i64;
+    } else {
+        meetings = 60i64;
+        first = 362551470i64;
+        last = 22666736081i64;
+    }
+    let gaps = exact(meetings - 1i64);
+    let micro = exact(1000000i64);
+    let span = exact(last - first);
+    let count = gaps * micro;
+    let between = count / span;
+    if planet < 2i64 {
+        return earth + between;
+    }
+    return earth - between;
+}
+
+// Planets: 1 Mercury, 2 Venus, 3 Earth, 4 Mars, 5 Jupiter, 6 Saturn.
+fn main() {
+    let mut fast: i64 = 0i64;
+    while fast < 6i64 {
+        let mut slow: i64 = fast + 1i64;
+        while slow < 6i64 {
+            let faster = motion(fast);
+            let slower = motion(slow);
+            let ratio = faster / slower;
+            let mut best = 1000;
+            let mut best_p: i64 = 0i64;
+            let mut best_q: i64 = 0i64;
+            let mut q: i64 = 1i64;
+            while q < 15i64 {
+                let mut p: i64 = q + 1i64;
+                while p + q <= 30i64 {
+                    if common(p, q) == 1i64 {
+                        let small = exact(q);
+                        let large = exact(p);
+                        let mut off = small * ratio - large;
+                        if off < 0 {
+                            off = 0 - off;
+                        }
+                        let size = exact(p + q);
+                        let score = off * size;
+                        if score < best {
+                            best = score;
+                            best_p = p;
+                            best_q = q;
+                        }
+                    }
+                    p += 1i64;
+                }
+                q += 1i64;
+            }
+            if best < 1 {
+                println!("{} and {}: {} to {}, score in millionths {}, beyond chance {}", fast + 1i64, slow + 1i64, best_p, best_q, millionths(best), best < 0.0008);
+            } else {
+                println!("{} and {}: no small fraction is close", fast + 1i64, slow + 1i64);
+            }
+            slow += 1i64;
+        }
+        fast += 1i64;
+    }
+}

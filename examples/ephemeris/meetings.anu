@@ -1,0 +1,94 @@
+// How often a planet meets the Sun as seen from the Earth, from positions exported by
+// stellarium.ssc. Input: the lines of the Sun (body 0) and of one planet, "day body longitude
+// latitude" with angles in millionths of a degree, the Sun first on every day.
+// A meeting is counted when the planet, ahead of the Sun, falls behind it: every conjunction of
+// an outer planet, every inferior conjunction of an inner one. All arithmetic is in integers;
+// the moment of a meeting is taken on the straight line between two days and rounded down to a
+// millionth of a day.
+use system::read_stdin;
+
+const FULL: i64 = 360000000i64;
+const HALF: i64 = 180000000i64;
+const QUARTER: i64 = 90000000i64;
+
+// The next whole number in the text. Returns false at the end.
+fn number(text: &[u8; 524288], length: usize, at: &mut usize, value: &mut i64) -> bool {
+    while *at < length && text[*at] != b'-' && (text[*at] < b'0' || text[*at] > b'9') {
+        *at += 1usize;
+    }
+    if *at >= length {
+        return false;
+    }
+    let negative: bool = text[*at] == b'-';
+    if negative {
+        *at += 1usize;
+    }
+    let mut n: i64 = 0i64;
+    while *at < length && text[*at] >= b'0' && text[*at] <= b'9' {
+        n = n * 10i64 + i64::from(u32::from(text[*at] - b'0'));
+        *at += 1usize;
+    }
+    if negative {
+        n = -n;
+    }
+    *value = n;
+    return true;
+}
+
+fn main() {
+    let mut text = [0u8; 524288];
+    let length: usize = read_stdin(&mut text);
+    let mut at: usize = 0usize;
+    let mut day: i64 = 0i64;
+    let mut body: i64 = 0i64;
+    let mut longitude: i64 = 0i64;
+    let mut latitude: i64 = 0i64;
+    let mut sun: i64 = 0i64;
+    let mut sun_before: i64 = -1i64;
+    let mut sun_turned: i64 = 0i64;
+    let mut first_day: i64 = -1i64;
+    let mut last_day: i64 = 0i64;
+    let mut apart_before: i64 = 0i64;
+    let mut day_before: i64 = -1i64;
+    let mut count: i64 = 0i64;
+    let mut first: i64 = 0i64;
+    let mut last: i64 = 0i64;
+    while number(&text, length, &mut at, &mut day) {
+        assert!(number(&text, length, &mut at, &mut body));
+        assert!(number(&text, length, &mut at, &mut longitude));
+        assert!(number(&text, length, &mut at, &mut latitude));
+        if body == 0i64 {
+            sun = longitude;
+            if sun_before >= 0i64 {
+                sun_turned += (sun - sun_before + FULL) % FULL;
+            }
+            sun_before = sun;
+            if first_day < 0i64 {
+                first_day = day;
+            }
+            last_day = day;
+        } else {
+            let mut apart: i64 = longitude - sun;
+            if apart > HALF {
+                apart += -FULL;
+            }
+            if apart <= -HALF {
+                apart += FULL;
+            }
+            if day_before >= 0i64 && apart_before > 0i64 && apart <= 0i64 {
+                if apart_before < QUARTER && apart > -QUARTER {
+                    let part: i64 = (day - day_before) * 1000000i64 * apart_before / (apart_before - apart);
+                    last = day_before * 1000000i64 + part;
+                    if count == 0i64 {
+                        first = last;
+                    }
+                    count += 1i64;
+                }
+            }
+            apart_before = apart;
+            day_before = day;
+        }
+    }
+    println!("meetings {} first {} last {}", count, first, last);
+    println!("sun turned {} in days {}", sun_turned, last_day - first_day);
+}
