@@ -27,6 +27,13 @@ mod system {
         n
     }
 
+    /// Read one chunk from standard input; repeat calls until this returns zero.
+    #[allow(dead_code)] // called by generated Anu programs, not by the compiler host
+    pub fn read_some<const N: usize>(buf: &mut [u8; N]) -> usize {
+        let mut input = std::io::stdin();
+        input.read(buf).expect("failed to read standard input")
+    }
+
     /// Convert `usize` to `u32`; stop if the value does not fit.
     pub fn u32_from_usize(x: usize) -> u32 {
         assert!(x <= 4294967295); // Value does not fit in u32.

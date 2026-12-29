@@ -1,0 +1,25 @@
+use system::read_some;
+
+fn main() {
+    let mut buffer: [u8; 1024] = [0u8; 1024];
+    let mut total: usize = 0;
+    let mut calls: usize = 0;
+    let mut checksum: u32 = 0;
+    let mut finished = false;
+    while !finished && calls < 1024usize {
+        let count = read_some(&mut buffer);
+        calls += 1usize;
+        if count == 0usize {
+            finished = true;
+        } else {
+            total += count;
+            let mut i: usize = 0;
+            while i < count {
+                checksum += u32::from(buffer[i]);
+                i += 1usize;
+            }
+        }
+    }
+    assert!(finished);
+    println!("{} {} {}", total, calls, checksum);
+}

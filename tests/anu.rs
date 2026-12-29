@@ -1293,6 +1293,69 @@ fn windows_program_enforces_stdin_limit() {
     fs::remove_dir_all(directory).expect("remove Windows stdin-limit test directory");
 }
 
+#[test]
+fn read_some_repeats_until_eof_beyond_the_old_input_limit() {
+    const INPUT_LENGTH: usize = 600_001;
+    let directory = test_directory("read-some-over-old-limit");
+    let source = root().join("tests/self-hosting/read-some.anu");
+    let executable = directory.join(if cfg!(windows) {
+        "read-some.exe"
+    } else {
+        "read-some"
+    });
+    let build = anu(&[
+        "build",
+        source.to_str().expect("UTF-8 source path"),
+        executable.to_str().expect("UTF-8 executable path"),
+    ]);
+    assert!(
+        build.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&build.stdout),
+        String::from_utf8_lossy(&build.stderr)
+    );
+
+    let mut child = Command::new(&executable)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("run read_some fixture");
+    let input = vec![b'a'; INPUT_LENGTH];
+    let write_result = child
+        .stdin
+        .take()
+        .expect("open child stdin")
+        .write_all(&input);
+    let output = child
+        .wait_with_output()
+        .expect("wait for read_some fixture");
+    assert!(
+        write_result.is_ok(),
+        "stdin write failed: {write_result:?}; child status: {:?}; stderr: {}",
+        output.status.code(),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        output.status.success(),
+        "status: {:?}\nstdout: {}\nstderr: {}",
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let fields: Vec<&str> = stdout.split_whitespace().collect();
+    assert_eq!(fields.len(), 3, "unexpected output: {stdout:?}");
+    assert_eq!(fields[0], "600001");
+    assert!(
+        fields[1].parse::<usize>().expect("read call count") > 1,
+        "read_some did not return multiple chunks: {stdout:?}"
+    );
+    assert_eq!(fields[2], "58200097");
+    assert!(output.stderr.is_empty());
+    fs::remove_dir_all(directory).expect("remove read_some test directory");
+}
+
 #[cfg(target_os = "windows")]
 #[test]
 fn windows_program_reads_process_argument_count() {

@@ -226,6 +226,7 @@ struct C {
     printers: [usize; 8],
     printer_fractions: [bool; 8],
     read: usize,
+    read_some: usize,
     add_stop: usize,
     sub_stop: usize,
     mul_stop: usize,
@@ -2395,6 +2396,17 @@ fn read_routine(c: &mut C) {
     patch(c, repeat, loop_start);
 }
 
+// Read one chunk into [rsi]; rdx is the buffer capacity, rax is the byte count.
+fn read_some_routine(c: &mut C) {
+    c.read_some = c.length;
+    set_eax(c, 0); // read
+    put2(c, b'\x31', b'\xFF'); // stdin
+    syscall(c);
+    test_rax(c);
+    jump_if(c, b'\x88', c.assert_stop); // js: read error
+    put(c, b'\xC3');
+}
+
 // Write all rdx bytes from [rsi] to stdout.
 fn write_all(c: &mut C) {
     put3(c, b'\x48', b'\x85', b'\xD2'); // test rdx, rdx
@@ -3893,6 +3905,20 @@ fn builtin(c: &mut C, k: usize) -> u32 {
             patch(c, finished, c.length);
         }
         result = U8;
+    } else if length == 9 && token_part(c, k, 0, b"read_som", 8)
+        && c.t[c.start[k] + 8] == b'e'
+    {
+        borrow(c);
+        let capacity = c.address_length;
+        if c.address_kind != U8 || c.address_mode < 2 || capacity == 0 {
+            refuse(c);
+        }
+        put(c, b'\x5E'); // pop rsi: buffer
+        set_edx(c, capacity);
+        put(c, b'\xE8');
+        jump_to(c, c.read_some);
+        push(c);
+        result = USIZE;
     } else if length == 10 && first == b'r' {
         buffer(c, 2);
         put(c, b'\x5E'); // pop rsi
@@ -7346,6 +7372,7 @@ fn program(c: &mut C) {
     print_signed_routine(c);
     bool_routine(c);
     read_routine(c);
+    read_some_routine(c);
     declarations(c);
     signatures(c);
     let mut main_at = 0usize;
@@ -7527,6 +7554,7 @@ pub fn compile_stdin() {
         printers: [0usize; 8],
         printer_fractions: [false; 8],
         read: 0,
+        read_some: 0,
         add_stop: 0,
         sub_stop: 0,
         mul_stop: 0,
