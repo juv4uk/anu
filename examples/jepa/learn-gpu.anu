@@ -21,6 +21,10 @@
 // clipped copy of every seen point as a second feature. Finer weighing of the same 7 x 7 points
 // does not seem to be where a gain is.
 //
+// Places (calibrate 100, lessons 900, the same data): 57 of the 500 exam images passed the limit, where
+// one in twenty was meant; the limit comes from only 100 images of another part of the sky. The first
+// 8 places asked about all have a star in the Gaia catalogue: what surprises it is mostly stars.
+//
 // Input is that of learn.anu; the settings are below.
 mod random;
 use crate::random::Random;
@@ -214,6 +218,17 @@ fn number(which: usize) -> u32 {
     return value;
 }
 
+// Which of 32 bands of brightness a true value (16 to a shade) falls in.
+fn level(truth: i64) -> usize {
+    let mut band: usize = 0usize;
+    let mut top: i64 = 128i64;
+    while truth >= top && band < 31usize {
+        top += 128i64;
+        band += 1usize;
+    }
+    return band;
+}
+
 // Deal the 4096 points into four quarters of 1024 in random order.
 fn deal(r: &mut Random, quarter: &mut [u32; 4096]) {
     let mut i: usize = 0usize;
@@ -236,7 +251,7 @@ fn deal(r: &mut Random, quarter: &mut [u32; 4096]) {
 }
 
 // The settings. Each may be changed from the command line without compiling anew, in this order:
-//   learn-gpu seed slowness lessons bits step black
+//   learn-gpu seed slowness lessons bits step black calibrate
 // Those left out at the end keep the values below.
 const SEED: u32 = 1u32;        // which random run
 const SLOWNESS: u32 = 16u32;   // the larger, the slower it learns
@@ -244,6 +259,13 @@ const LESSONS: u32 = 1000u32;  // images to learn from; the others are the exam
 const BITS: u32 = 8u32;        // bits of gray the model sees, 1 to 16
 const STEP: u32 = 0u32;        // between two shades; 0 is the usual step for these bits
 const BLACK: u32 = 40u32;      // the darkest shade, the dark of the SDSS sky
+// Places. With calibrate above 0 the learner also names places of the sky that surprised it. It
+// learns the usual error at every brightness from the second half of its lessons, looks at the whole
+// of the next `calibrate` images (unseen, not learned from) and takes as its limit the surprise that
+// only one in twenty of them passes. Then, for every later image that passes the limit, it prints
+// "at IMAGE X Y SURPRISE BRIGHTNESS" for its most surprising point. The limit is fixed before the
+// first of those images is read. Only points brighter than expected count.
+const CALIBRATE: u32 = 0u32;
 
 fn setting(which: usize, usual: u32) -> u32 {
     if argument_byte(which, 0usize) == 0u8 {
@@ -287,6 +309,32 @@ fn shade(value: u32, bits: u32, given: u32, black: u32) -> u32 {
     return black + number * step;
 }
 
+// Cut the piece whose corner is (from, top) into part `part` of the array for the card: deal its
+// points into the four quarters and remember the true value of every hidden one.
+fn cut(image: &[u8; 36864], top: usize, from: usize, part: usize, r: &mut Random, quarter: &mut [u32; 4096], input: &mut [i32; 262144], truths: &mut [i64; 16384], spots: &mut [u32; 16384], bits: u32, step_given: u32, black: u32) {
+    deal(r, quarter);
+    let mut hidden = [0usize; 4];
+    let mut kind: usize = 0usize;
+    while kind < 4usize {
+        hidden[kind] = (part * 4usize + kind) * 1024usize;
+        kind += 1usize;
+    }
+    let mut i: usize = 0usize;
+    while i < 4096usize {
+        let exact: u32 = u32::from(image[(top + i / 64usize) * 192usize + from + i % 64usize]);
+        let value: i64 = i64::from(shade(exact, bits, step_given, black)) * 16i64;
+        let q: usize = usize_from_u32(quarter[i]);
+        let p: usize = hidden[q];
+        input[part * 4096usize + i] = i32_from_i64(value);
+        input[16384usize + part * 4096usize + i] = i32_from_i64(i64::from(quarter[i]));
+        input[32768usize + p] = i32_from_i64(i64::from(system::u32_from_usize(i)));
+        truths[p] = i64::from(exact) * 16i64;
+        spots[p] = system::u32_from_usize(i);
+        hidden[q] = p + 1usize;
+        i += 1usize;
+    }
+}
+
 fn main() {
     let mut r = seeded(setting(0usize, SEED));
     let slowness: i64 = i64::from(setting(1usize, SLOWNESS));
@@ -295,6 +343,14 @@ fn main() {
     let step_given: u32 = setting(4usize, STEP);
     let black: u32 = setting(5usize, BLACK);
     assert!(slowness > 0i64 && bits > 0u32 && bits <= 16u32);
+    let calibrate: usize = usize_from_u32(setting(6usize, CALIBRATE));
+    assert!(calibrate <= 1000usize);
+    let mut other = seeded(setting(0usize, SEED));
+    let mut usual = [0i64; 32];
+    let mut counted = [0i64; 32];
+    let mut peaks = [0i64; 1000];
+    let mut limit: i64 = 0i64;
+    let mut named: i64 = 0i64;
     let mut at: usize = 0usize;
     let mut len: usize = 0usize;
     let mut filled: usize = 0usize;
@@ -303,6 +359,7 @@ fn main() {
     let mut image = [0u8; 36864];
     let mut quarter = [0u32; 4096];
     let mut truths = [0i64; 16384];
+    let mut spots = [0u32; 16384];
     let mut input = [0i32; 262144];
     let mut answers = [0i32; 65536];
     let mut sums = [0i32; 200704];
@@ -332,27 +389,7 @@ fn main() {
             while part < 4usize {
                 let top: usize = usize_from_u32(below(&mut r, 129u32));
                 let from: usize = usize_from_u32(below(&mut r, 129u32));
-                deal(&mut r, &mut quarter);
-                let mut hidden = [0usize; 4];
-                let mut kind: usize = 0usize;
-                while kind < 4usize {
-                    hidden[kind] = field * 1024usize;
-                    field += 1usize;
-                    kind += 1usize;
-                }
-                let mut i: usize = 0usize;
-                while i < 4096usize {
-                    let exact: u32 = u32::from(image[(top + i / 64usize) * 192usize + from + i % 64usize]);
-                    let value: i64 = i64::from(shade(exact, bits, step_given, black)) * 16i64;
-                    let q: usize = usize_from_u32(quarter[i]);
-                    let p: usize = hidden[q];
-                    input[part * 4096usize + i] = i32_from_i64(value);
-                    input[16384usize + part * 4096usize + i] = i32_from_i64(i64::from(quarter[i]));
-                    input[32768usize + p] = i32_from_i64(i64::from(system::u32_from_usize(i)));
-                    truths[p] = i64::from(exact) * 16i64;
-                    hidden[q] = p + 1usize;
-                    i += 1usize;
-                }
+                cut(&image, top, from, part, &mut r, &mut quarter, &mut input, &mut truths, &mut spots, bits, step_given, black);
                 part += 1usize;
             }
             let mut w: usize = 0usize;
@@ -385,6 +422,11 @@ fn main() {
                     input[67104usize + p] = set;
                     input[83488usize + p] = i32_from_i64(step / 4096i64);
                     input[99872usize + p] = i32_from_i64(step % 4096i64);
+                    if calibrate > 0usize && images >= lessons / 2usize {
+                        let band: usize = level(truth);
+                        if error < 0i64 { usual[band] += 0i64 - error; } else { usual[band] += error; }
+                        counted[band] += 1i64;
+                    }
                 } else {
                     let e: i64 = truth - base;
                     n += 1i64;
@@ -409,6 +451,62 @@ fn main() {
                     w += 1usize;
                 }
             }
+            if calibrate > 0usize && images >= lessons {
+                // The whole image in nine pieces, four at a time; the last one fills the three free parts.
+                let mut peak: i64 = 0i64;
+                let mut peak_x: usize = 0usize;
+                let mut peak_y: usize = 0usize;
+                let mut light: i64 = 0i64;
+                let mut first: usize = 0usize;
+                while first < 9usize {
+                    let mut part: usize = 0usize;
+                    while part < 4usize {
+                        let mut tile: usize = first + part;
+                        if tile > 8usize { tile = 8usize; }
+                        cut(&image, tile / 3usize * 64usize, tile % 3usize * 64usize, part, &mut other, &mut quarter, &mut input, &mut truths, &mut spots, bits, step_given, black);
+                        part += 1usize;
+                    }
+                    on_card = system::gpu_map_read(forward, &input, &mut answers);
+                    let mut p: usize = 0usize;
+                    while p < 16384usize {
+                        let sum: i64 = i64::from(answers[p]) * 1024i64 + i64::from(answers[16384usize + p]);
+                        let excess: i64 = truths[p] - i64::from(answers[49152usize + p]) - sum / 1048576i64;
+                        let band: usize = level(truths[p]);
+                        let mut common: i64 = 0i64;
+                        if counted[band] > 0i64 { common = usual[band] / counted[band]; }
+                        let surprise: i64 = excess * 1000i64 / (common + 16i64);
+                        if surprise > peak {
+                            let mut tile: usize = first + p / 4096usize;
+                            if tile > 8usize { tile = 8usize; }
+                            let i: usize = usize_from_u32(spots[p]);
+                            peak = surprise;
+                            peak_x = tile % 3usize * 64usize + i % 64usize;
+                            peak_y = tile / 3usize * 64usize + i / 64usize;
+                            light = truths[p] / 16i64;
+                        }
+                        p += 1usize;
+                    }
+                    first += 4usize;
+                }
+                if images < lessons + calibrate {
+                    // Kept in order, the smallest first.
+                    let mut k: usize = images - lessons;
+                    while k > 0usize && peaks[k - 1usize] > peak {
+                        peaks[k] = peaks[k - 1usize];
+                        k -= 1usize;
+                    }
+                    peaks[k] = peak;
+                    if images + 1usize == lessons + calibrate {
+                        limit = peaks[calibrate * 95usize / 100usize];
+                        println!("limit {}", limit);
+                    }
+                } else {
+                    if peak > limit {
+                        named += 1i64;
+                        println!("at {} {} {} {} {}", images - lessons - calibrate, peak_x, peak_y, peak, light);
+                    }
+                }
+            }
             images += 1usize;
             filled = 0usize;
         }
@@ -421,4 +519,5 @@ fn main() {
     println!("images {} points {} card {}", images, n, on_card);
     println!("nearest points, no learning: {}", nearest / (spread / 1000i64));
     println!("learned on whole images: {}", learned / (spread / 1000i64));
+    if calibrate > 0usize { println!("named {}", named); }
 }

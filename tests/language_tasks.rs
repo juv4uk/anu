@@ -642,3 +642,44 @@ fn every_element_size_is_indexed_right_and_the_end_is_guarded() {
         assert!(output.stdout.is_empty(), "{kind}: {output:?}");
     }
 }
+
+// The learner names a place that surprised it: a bright point put on a dim, grainy sky is named
+// where it was put, and the same sky without it is not.
+#[test]
+fn the_learner_names_a_bright_point_put_on_a_dim_sky() {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let program = std::env::temp_dir().join(format!("anu_places_{}.exe", std::process::id()));
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/jepa/learn-gpu.anu");
+    let built = Command::new(env!("CARGO_BIN_EXE_anu"))
+        .arg("build")
+        .arg(&source)
+        .arg(&program)
+        .output()
+        .unwrap();
+    assert!(built.status.success(), "{built:?}");
+    let mut seed = 1u32;
+    let mut sky: Vec<u8> = (0..10 * 36864)
+        .map(|_| {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+            40 + ((seed >> 16) % 8) as u8
+        })
+        .collect();
+    // Four lessons, four images for the limit, two for the exam; only the last has the point.
+    sky[9 * 36864 + 50 * 192 + 100] = 250;
+    let mut child = Command::new(&program)
+        .args(["1", "16", "4", "8", "0", "40", "4"])
+        .env("ANU_FORCE_CPU", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(&sky).unwrap();
+    let output = child.wait_with_output().unwrap();
+    let _ = std::fs::remove_file(&program);
+    let text = String::from_utf8_lossy(&output.stdout);
+    let named: Vec<&str> = text.lines().filter(|l| l.starts_with("at ")).collect();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(named.len(), 1, "{text}");
+    assert!(named[0].starts_with("at 1 100 50 "), "{text}");
+}
