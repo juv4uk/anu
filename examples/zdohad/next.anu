@@ -1,0 +1,190 @@
+// Foretells the next picture of the sky from the two before it, then looks and learns.
+//
+// Input: pictures of 192 x 192 bytes, one place of the sky, one after another in time.
+// For every picture the program first says what each point will be, only then compares it with the
+// truth and corrects itself. Nothing is learned beforehand and nothing of the future is used.
+//
+// How: a point is foretold from the 7 x 7 points around it one picture ago and the 7 x 7 two pictures
+// ago: the brightness of the same point last time plus 98 weighted differences from it. Each of the 9
+// pieces of 64 x 64 has weights of its own, because the sky does not move alike everywhere. Whole
+// numbers only.
+//
+// Output without an argument or with 0: a line for each hundred pictures and one for all from the
+// picture 100 on: mean square errors, in hundredths, of
+//   same    the next picture will be as the last one
+//   moved   the last picture moved on as it moved the time before (best of 49 shifts for each piece)
+//   learned this program
+// With 1: for each picture from the third on, a picture of the surprise, 192 x 192 bytes: 80 where the
+// truth was as foretold, more where it was brighter, 0 at the border. For streak.anu and the like.
+use system::read_some;
+use system::write_stdout;
+use system::argument_byte;
+
+const SIDE: usize = 192usize;
+const POINTS: usize = 36864usize;
+const FEATURES: usize = 98usize;
+// The weights are in parts of 1048576; a correction is 1/RATE of what would mend the point alone.
+const ONE: i64 = 1048576i64;
+const RATE: i64 = 64i64;
+
+struct Pictures { now: [i64; 36864], last: [i64; 36864], older: [i64; 36864], told: [i64; 36864] }
+struct Weights { w: [i64; 882] }
+struct Sums { same: i64, moved: i64, learned: i64, n: i64 }
+struct Shifts { at: [usize; 9] }
+
+fn byte(value: i64) -> u8 {
+    let mut left: i64 = value;
+    if left < 0i64 { left = 0i64; }
+    if left > 255i64 { left = 255i64; }
+    let mut out: u8 = 0u8;
+    let mut power: i64 = 128i64;
+    let mut same: u8 = 128u8;
+    while power > 0i64 {
+        if left >= power { left -= power; out += same; }
+        power = power / 2i64;
+        same = same / 2u8;
+    }
+    return out;
+}
+
+fn piece(i: usize) -> usize { return i / SIDE / 64usize * 3usize + i % SIDE / 64usize; }
+
+fn inside(i: usize) -> bool {
+    let x: usize = i % SIDE;
+    let y: usize = i / SIDE;
+    return x >= 3usize && x < 189usize && y >= 3usize && y < 189usize;
+}
+
+// Foretell one point in 256ths, before the truth is looked at; then learn from the truth.
+fn point(p: &mut Pictures, m: &mut Weights, i: usize) {
+    let base: i64 = p.last[i];
+    let own: usize = piece(i) * FEATURES;
+    let corner: usize = i - 579usize;
+    let mut sum: i64 = 0i64;
+    let mut size: i64 = 256i64;
+    let mut k: usize = 0usize;
+    let mut row: usize = corner;
+    while k < 49usize {
+        let mut c: usize = 0usize;
+        while c < 7usize {
+            let a: i64 = p.last[row + c] - base;
+            let b: i64 = p.older[row + c] - base;
+            sum += a * m.w[own + k] + b * m.w[own + 49usize + k];
+            size += a * a + b * b;
+            k += 1usize;
+            c += 1usize;
+        }
+        row += SIDE;
+    }
+    let told: i64 = base * 256i64 + sum / 4096i64;
+    p.told[i] = told;
+    let step: i64 = (p.now[i] * 256i64 - told) * 4096i64 / RATE;
+    k = 0usize;
+    row = corner;
+    while k < 49usize {
+        let mut c: usize = 0usize;
+        while c < 7usize {
+            m.w[own + k] += step * (p.last[row + c] - base) / size;
+            m.w[own + 49usize + k] += step * (p.older[row + c] - base) / size;
+            k += 1usize;
+            c += 1usize;
+        }
+        row += SIDE;
+    }
+}
+
+// For each piece the shift that best turned the picture before into the last one, as a place in 7 x 7.
+fn follow(p: &Pictures, s: &mut Shifts) {
+    let mut q: usize = 0usize;
+    while q < 9usize {
+        let mut best: i64 = 9000000000000i64;
+        let mut k: usize = 0usize;
+        while k < 49usize {
+            let mut wrong: i64 = 0i64;
+            let mut y: usize = 4usize;
+            while y < 60usize {
+                let mut x: usize = 4usize;
+                while x < 60usize {
+                    let i: usize = (q / 3usize * 64usize + y) * SIDE + q % 3usize * 64usize + x;
+                    let d: i64 = p.last[i] - p.older[i + k / 7usize * SIDE + k % 7usize - 579usize];
+                    wrong += d * d;
+                    x += 2usize;
+                }
+                y += 2usize;
+            }
+            if wrong < best { best = wrong; s.at[q] = k; }
+            k += 1usize;
+        }
+        q += 1usize;
+    }
+}
+
+fn say(name: i64, s: &Sums) {
+    println!("{} same {} moved {} learned {}", name, 100i64 * s.same / s.n, 100i64 * s.moved / s.n, 100i64 * s.learned / s.n / 65536i64);
+}
+
+fn main() {
+    let surprise: bool = argument_byte(0usize, 0usize) == b'1';
+    let mut p = Pictures { now: [0i64; 36864], last: [0i64; 36864], older: [0i64; 36864], told: [0i64; 36864] };
+    let mut m = Weights { w: [0i64; 882] };
+    let mut shifts = Shifts { at: [24usize; 9] };
+    let mut part = Sums { same: 0i64, moved: 0i64, learned: 0i64, n: 0i64 };
+    let mut whole = Sums { same: 0i64, moved: 0i64, learned: 0i64, n: 0i64 };
+    let mut out = [0u8; 262144];
+    let mut bytes = [0u8; 65536];
+    let mut at: usize = 0usize;
+    let mut seen: i64 = 0i64;
+    let mut len: usize = read_some(&mut bytes);
+    while len > 0usize {
+        let mut b: usize = 0usize;
+        while b < len {
+            p.now[at] = i64::from(bytes[b]);
+            at += 1usize;
+            b += 1usize;
+            if at == POINTS {
+                at = 0usize;
+                let mut i: usize = 0usize;
+                if seen >= 2i64 {
+                    if !surprise { follow(&p, &mut shifts); }
+                    while i < POINTS {
+                        out[i] = 0u8;
+                        if inside(i) {
+                            point(&mut p, &mut m, i);
+                            if surprise {
+                                out[i] = byte(80i64 + p.now[i] - (p.told[i] + 128i64) / 256i64);
+                                if out[i] == 0u8 { out[i] = 1u8; }
+                            } else {
+                                let k: usize = shifts.at[piece(i)];
+                                let same: i64 = p.now[i] - p.last[i];
+                                let moved: i64 = p.now[i] - p.last[i + k / 7usize * SIDE + k % 7usize - 579usize];
+                                let learned: i64 = p.now[i] * 256i64 - p.told[i];
+                                part.same += same * same;
+                                part.moved += moved * moved;
+                                part.learned += learned * learned;
+                                part.n += 1i64;
+                            }
+                        }
+                        i += 1usize;
+                    }
+                    if surprise { write_stdout(&out, POINTS); }
+                }
+                seen += 1i64;
+                if !surprise && seen % 100i64 == 0i64 {
+                    say(seen, &part);
+                    if seen > 100i64 {
+                        whole.same += part.same;
+                        whole.moved += part.moved;
+                        whole.learned += part.learned;
+                        whole.n += part.n;
+                    }
+                    part.same = 0i64; part.moved = 0i64; part.learned = 0i64; part.n = 0i64;
+                }
+                i = 0usize;
+                while i < POINTS { p.older[i] = p.last[i]; p.last[i] = p.now[i]; i += 1usize; }
+            }
+        }
+        len = read_some(&mut bytes);
+    }
+    assert!(at == 0usize && seen > 2i64);
+    if !surprise && whole.n > 0i64 { say(0i64, &whole); }
+}
