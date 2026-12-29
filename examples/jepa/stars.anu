@@ -1,22 +1,24 @@
 // Zdohad finds where it looks: it sees some stars, without names and in its own turned frame,
-// and names the square of the sky by the angles between them alone. The angles between far
+// and names the direction of its view by the angles between them alone. The angles between far
 // stars stay the same however the Earth turns. Nothing is learned here: this is the exact,
 // expert part. The catalogue is made from a seed; these are not real stars.
 //
-// Only whole numbers and fractions: no sine, no root, no rounding. The sky is a cube around
-// the Earth, cut into squares. A star is the direction to a point (a, b, 64) on one of the six
-// faces. The angle between two directions p and q is told apart by one fraction,
-// (p.q)^2 / ((p.p) (q.q)), the squared cosine, so directions of any length can be compared.
-// It is kept as two whole numbers without a common divisor, so equal angles look the same.
-// The squares near the corners of a face look smaller than those in its middle.
+// Only whole numbers and fractions on the sphere itself: no sine, no root, no rounding. For
+// whole a, b and M the point with
+//
+//   X = 2 a M,  Y = 2 b M,  Z = M^2 - a^2 - b^2,  D = M^2 + a^2 + b^2
+//
+// has X^2 + Y^2 + Z^2 = D^2, so (X/D, Y/D, Z/D) lies exactly on the unit sphere, and the
+// cosine of the angle between two such points is one fraction. It is kept as two whole numbers
+// without a common divisor, so equal angles look the same.
 mod random;
 
 use crate::random::seeded;
 use crate::random::below;
+use crate::random::Random;
 
-// Half the side of a face, and the side of a square.
-const HALF: i64 = 64i64;
-const SQUARE: i64 = 8i64;
+// The fineness M of the points; their step on the sky is about 2 / M of a radian.
+const M: i64 = 512i64;
 const STARS: usize = 600;
 // Stars used from one view.
 const SEEN: usize = 6;
@@ -45,63 +47,59 @@ fn ratio(num: i64, den: i64) -> Ratio {
     return Ratio { num: num / g, den: den / g };
 }
 
-// The point (a, b) of a face as a direction.
-fn point(face: u32, a: i64, b: i64, v: &mut [i64; 3]) {
-    let mut high: i64 = HALF;
-    if face % 2u32 == 1u32 {
-        high = -HALF;
+// A random point of the sphere: a and b inside the disc, north or south by one more draw.
+// v holds X, Y, Z, D.
+fn point(r: &mut Random, v: &mut [i64; 4]) {
+    let mut a: i64 = M;
+    let mut b: i64 = M;
+    while a * a + b * b > M * M {
+        a = i64::from(below(r, 1025u32)) - M;
+        b = i64::from(below(r, 1025u32)) - M;
     }
-    if face < 2u32 {
-        v[0usize] = high;
-        v[1usize] = a;
-        v[2usize] = b;
-    } else if face < 4u32 {
-        v[0usize] = a;
-        v[1usize] = high;
-        v[2usize] = b;
-    } else {
-        v[0usize] = a;
-        v[1usize] = b;
-        v[2usize] = high;
+    let mut height: i64 = M * M - a * a - b * b;
+    if below(r, 2u32) == 1u32 {
+        height = -height;
     }
+    v[0usize] = 2i64 * a * M;
+    v[1usize] = 2i64 * b * M;
+    v[2usize] = height;
+    v[3usize] = M * M + a * a + b * b;
 }
 
-// The frame of the observer: a turn by the right triangle 3 4 5. Every direction comes out
-// five times as long, which changes no angle.
-fn turned(v: &[i64; 3], out: &mut [i64; 3]) {
+// The frame of the observer: a turn by the right triangle 3 4 5. All four numbers come out
+// five times as large, so the point is the same point of the unit sphere, only turned.
+fn turned(v: &[i64; 4], out: &mut [i64; 4]) {
     out[0usize] = 3i64 * v[0usize] - 4i64 * v[1usize];
     out[1usize] = 4i64 * v[0usize] + 3i64 * v[1usize];
     out[2usize] = 5i64 * v[2usize];
+    out[3usize] = 5i64 * v[3usize];
 }
 
 fn dot(x: &[i64; 600], y: &[i64; 600], z: &[i64; 600], a: usize, b: usize) -> i64 {
     return x[a] * x[b] + y[a] * y[b] + z[a] * z[b];
 }
 
-fn dot_seen(seen: &[i64; 18], a: usize, b: usize) -> i64 {
-    return seen[a * 3usize] * seen[b * 3usize] + seen[a * 3usize + 1usize] * seen[b * 3usize + 1usize] + seen[a * 3usize + 2usize] * seen[b * 3usize + 2usize];
+fn dot_seen(seen: &[i64; 24], a: usize, b: usize) -> i64 {
+    return seen[a * 4usize] * seen[b * 4usize] + seen[a * 4usize + 1usize] * seen[b * 4usize + 1usize] + seen[a * 4usize + 2usize] * seen[b * 4usize + 2usize];
 }
 
-// Is the squared cosine of the catalogue pair exactly this fraction? Seen stars are never a
-// right angle or more apart, so the dot product must be positive as well.
-fn same(x: &[i64; 600], y: &[i64; 600], z: &[i64; 600], a: usize, b: usize, angle: &Ratio) -> bool {
+// Is the cosine of the catalogue pair exactly this fraction? Seen stars are never a right
+// angle or more apart, so the dot product must be positive as well.
+fn same(x: &[i64; 600], y: &[i64; 600], z: &[i64; 600], w: &[i64; 600], a: usize, b: usize, angle: &Ratio) -> bool {
     let d: i64 = dot(x, y, z, a, b);
     if d <= 0i64 {
         return false;
     }
-    let lengths: i64 = dot(x, y, z, a, a) * dot(x, y, z, b, b);
-    let found = ratio(d * d, lengths);
+    let found = ratio(d, w[a] * w[b]);
     return found.num == angle.num && found.den == angle.den;
 }
 
-fn seen_angle(seen: &[i64; 18], a: usize, b: usize) -> Ratio {
-    let d: i64 = dot_seen(seen, a, b);
-    let lengths: i64 = dot_seen(seen, a, a) * dot_seen(seen, b, b);
-    return ratio(d * d, lengths);
+fn seen_angle(seen: &[i64; 24], a: usize, b: usize) -> Ratio {
+    return ratio(dot_seen(seen, a, b), seen[a * 4usize + 3usize] * seen[b * 4usize + 3usize]);
 }
 
 // Names the seen stars. Returns how many different namings fit all of them; name holds one.
-fn recognise(x: &[i64; 600], y: &[i64; 600], z: &[i64; 600], seen: &[i64; 18], name: &mut [usize; 6]) -> u32 {
+fn recognise(x: &[i64; 600], y: &[i64; 600], z: &[i64; 600], w: &[i64; 600], seen: &[i64; 24], name: &mut [usize; 6]) -> u32 {
     let ab = seen_angle(seen, 0usize, 1usize);
     let ac = seen_angle(seen, 0usize, 2usize);
     let bc = seen_angle(seen, 1usize, 2usize);
@@ -110,10 +108,10 @@ fn recognise(x: &[i64; 600], y: &[i64; 600], z: &[i64; 600], seen: &[i64; 18], n
     while i < STARS {
         let mut j: usize = 0usize;
         while j < STARS {
-            if j != i && same(x, y, z, i, j, &ab) {
+            if j != i && same(x, y, z, w, i, j, &ab) {
                 let mut k: usize = 0usize;
                 while k < STARS {
-                    if k != i && k != j && same(x, y, z, i, k, &ac) && same(x, y, z, j, k, &bc) {
+                    if k != i && k != j && same(x, y, z, w, i, k, &ac) && same(x, y, z, w, j, k, &bc) {
                         // Every further seen star must have its own place beside these three.
                         let mut found = [0usize; 6];
                         found[0usize] = i;
@@ -128,7 +126,7 @@ fn recognise(x: &[i64; 600], y: &[i64; 600], z: &[i64; 600], seen: &[i64; 18], n
                             all = false;
                             let mut m: usize = 0usize;
                             while m < STARS && !all {
-                                if same(x, y, z, i, m, &first) && same(x, y, z, j, m, &second) && same(x, y, z, k, m, &third) {
+                                if same(x, y, z, w, i, m, &first) && same(x, y, z, w, j, m, &second) && same(x, y, z, w, k, m, &third) {
                                     found[s] = m;
                                     all = true;
                                 }
@@ -162,19 +160,15 @@ fn trials(strangers: bool) {
     let mut x = [0i64; 600];
     let mut y = [0i64; 600];
     let mut z = [0i64; 600];
-    // The square of each star: face * 256 + row * 16 + column.
-    let mut square = [0i64; 600];
-    let mut v = [0i64; 3];
+    let mut w = [0i64; 600];
+    let mut v = [0i64; 4];
     let mut i: usize = 0usize;
     while i < STARS {
-        let face: u32 = below(&mut r, 6u32);
-        let a: i64 = i64::from(below(&mut r, 128u32)) - HALF;
-        let b: i64 = i64::from(below(&mut r, 128u32)) - HALF;
-        point(face, a, b, &mut v);
+        point(&mut r, &mut v);
         x[i] = v[0usize];
         y[i] = v[1usize];
         z[i] = v[2usize];
-        square[i] = i64::from(face) * 256i64 + (b + HALF) / SQUARE * 16i64 + (a + HALF) / SQUARE;
+        w[i] = v[3usize];
         // Two stars at one point cannot be told apart: draw this one again.
         let mut taken: bool = false;
         let mut j: usize = 0usize;
@@ -195,41 +189,35 @@ fn trials(strangers: bool) {
     let mut few: u32 = 0u32;
     let mut view: u32 = 0u32;
     while view < VIEWS {
-        let face: u32 = below(&mut r, 6u32);
-        let a: i64 = i64::from(below(&mut r, 128u32)) - HALF;
-        let b: i64 = i64::from(below(&mut r, 128u32)) - HALF;
-        point(face, a, b, &mut v);
-        let across: i64 = v[0usize] * v[0usize] + v[1usize] * v[1usize] + v[2usize] * v[2usize];
-        let mut seen = [0i64; 18];
+        point(&mut r, &mut v);
+        let mut seen = [0i64; 24];
         let mut truth = [0usize; 6];
         let mut count: usize = 0usize;
-        // The star nearest to the middle of the view, and its squared cosine to the middle.
+        // The star nearest to the middle of the view: its cosine to the middle is top / under.
         let mut middle: usize = 0usize;
         let mut best_top: i64 = 0i64;
         let mut best_under: i64 = 1i64;
         i = 0usize;
         while i < STARS && count < SEEN {
             let toward: i64 = x[i] * v[0usize] + y[i] * v[1usize] + z[i] * v[2usize];
-            let lengths: i64 = across * dot(&x, &y, &z, i, i);
-            // Within 20 degrees: the squared cosine is above 883/1000.
-            if toward > 0i64 && toward * toward * 1000i64 > lengths * 883i64 {
-                let mut real = [x[i], y[i], z[i]];
+            // Within 20 degrees: the cosine is above 940/1000.
+            if toward * 1000i64 > w[i] * v[3usize] * 940i64 {
+                let mut real = [x[i], y[i], z[i], w[i]];
                 if strangers {
-                    let face2: u32 = below(&mut r, 6u32);
-                    let a2: i64 = i64::from(below(&mut r, 128u32)) - HALF;
-                    let b2: i64 = i64::from(below(&mut r, 128u32)) - HALF;
-                    point(face2, a2, b2, &mut real);
+                    point(&mut r, &mut real);
                 }
-                let mut own = [0i64; 3];
+                let mut own = [0i64; 4];
                 turned(&real, &mut own);
-                seen[count * 3usize] = own[0usize];
-                seen[count * 3usize + 1usize] = own[1usize];
-                seen[count * 3usize + 2usize] = own[2usize];
+                let mut c: usize = 0usize;
+                while c < 4usize {
+                    seen[count * 4usize + c] = own[c];
+                    c += 1usize;
+                }
                 truth[count] = i;
-                // toward^2 / lengths > best_top / best_under, without dividing.
-                if toward * toward * best_under > best_top * lengths {
-                    best_top = toward * toward;
-                    best_under = lengths;
+                // toward / w > best_top / best_under, without dividing.
+                if toward * best_under > best_top * w[i] {
+                    best_top = toward;
+                    best_under = w[i];
                     middle = count;
                 }
                 count += 1usize;
@@ -239,14 +227,14 @@ fn trials(strangers: bool) {
         let mut name = [0usize; 6];
         let mut fits: u32 = 0u32;
         if count == SEEN {
-            fits = recognise(&x, &y, &z, &seen, &mut name);
+            fits = recognise(&x, &y, &z, &w, &seen, &mut name);
         }
         if count < SEEN {
             few += 1u32;
         }
         if fits != 1u32 {
             unknown += 1u32;
-        } else if square[name[middle]] == square[truth[middle]] {
+        } else if name[middle] == truth[middle] {
             right += 1u32;
         } else {
             wrong += 1u32;
