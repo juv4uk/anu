@@ -301,6 +301,8 @@ A call site remembers the input it sent: later calls send only the 64 KiB pieces
 
 `mod random;` gives repeatable numbers from a seed (L'Ecuyer's combined generator, not for secrets): `seeded(seed)`, `next(&mut r)` in `0 .. RANGE`, and `below(&mut r, n)` without bias.
 
+`mod gravity;` moves up to 16 bodies in a plane under gravity, in integers only: `empty(g)`, `add(&mut s, mass, x, y, px, py)`, `step(&mut s)`, `back(&mut s)`, `x_of`, `y_of`, `momentum_x`, `momentum_y`. Total momentum never changes and `back` undoes `step` to the last bit; energy is not exact. A pull below one unit of momentum per step is nothing, so give large masses or a large `g`. See `examples/physics/orbit.anu`.
+
 `system::i32_from_i64(x)` converts `i64` to `i32` and stops the program if the value does not fit.
 
 Known limits: `println!` takes at most eight values, and the literal `-2147483648i32` is refused.

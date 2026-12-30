@@ -1,0 +1,132 @@
+// Bodies in a plane that pull one another, in integers only. Two things hold to the last bit:
+// the total momentum never changes, and back() undoes step() exactly. Energy is not exact,
+// because a step of time has a finite length. The integer leapfrog is that of D. J. D. Earn
+// and S. Tremaine (1992).
+//
+// A position is a whole number of length units, momentum is mass times units per step.
+// A pair pulls with g * mass * mass / distance^2, rounded toward zero, so a weak pull on small
+// masses gives nothing: keep g * mass * mass large. g * mass * mass * distance must fit i64,
+// and so must the cube of the distance (up to 2000000); a program that leaves this stops.
+
+pub const CAPACITY: usize = 16;
+// Added to the squared distance, so that two bodies in one place do not divide by zero.
+const SOFT: i64 = 100i64;
+
+pub struct Sky {
+    x: [i64; CAPACITY],
+    y: [i64; CAPACITY],
+    px: [i64; CAPACITY],
+    py: [i64; CAPACITY],
+    mass: [i64; CAPACITY],
+    count: usize,
+    g: i64,
+}
+
+pub fn empty(g: i64) -> Sky {
+    return Sky {
+        x: [0i64; CAPACITY],
+        y: [0i64; CAPACITY],
+        px: [0i64; CAPACITY],
+        py: [0i64; CAPACITY],
+        mass: [0i64; CAPACITY],
+        count: 0usize,
+        g: g,
+    };
+}
+
+// The number of the new body.
+pub fn add(s: &mut Sky, mass: i64, x: i64, y: i64, px: i64, py: i64) -> usize {
+    assert!(mass > 0i64 && s.count < CAPACITY);
+    let i: usize = s.count;
+    s.mass[i] = mass;
+    s.x[i] = x;
+    s.y[i] = y;
+    s.px[i] = px;
+    s.py[i] = py;
+    s.count += 1;
+    return i;
+}
+
+pub fn x_of(s: &Sky, i: usize) -> i64 {
+    assert!(i < s.count);
+    return s.x[i];
+}
+
+pub fn y_of(s: &Sky, i: usize) -> i64 {
+    assert!(i < s.count);
+    return s.y[i];
+}
+
+pub fn momentum_x(s: &Sky) -> i64 {
+    let mut sum: i64 = 0i64;
+    let mut i: usize = 0usize;
+    while i < s.count {
+        sum += s.px[i];
+        i += 1;
+    }
+    return sum;
+}
+
+pub fn momentum_y(s: &Sky) -> i64 {
+    let mut sum: i64 = 0i64;
+    let mut i: usize = 0usize;
+    while i < s.count {
+        sum += s.py[i];
+        i += 1;
+    }
+    return sum;
+}
+
+// The square root, rounded down; n is positive.
+fn root(n: i64) -> i64 {
+    let mut a: i64 = n;
+    let mut b: i64 = n / 2i64 + 1i64;
+    while b < a {
+        a = b;
+        b = (a + n / a) / 2i64;
+    }
+    return a;
+}
+
+// Every pair exchanges momentum: what one gets, the other loses. It depends on places only.
+fn pull(s: &mut Sky, way: i64) {
+    let mut i: usize = 0usize;
+    while i < s.count {
+        let mut j: usize = i + 1usize;
+        while j < s.count {
+            let dx: i64 = s.x[j] - s.x[i];
+            let dy: i64 = s.y[j] - s.y[i];
+            let square: i64 = dx * dx + dy * dy + SOFT;
+            let cube: i64 = square * root(square);
+            let strength: i64 = s.g * s.mass[i] * s.mass[j];
+            let jx: i64 = strength * dx / cube * way;
+            let jy: i64 = strength * dy / cube * way;
+            s.px[i] += jx;
+            s.py[i] += jy;
+            s.px[j] -= jx;
+            s.py[j] -= jy;
+            j += 1;
+        }
+        i += 1;
+    }
+}
+
+// Every body moves by its own momentum. It depends on momenta only.
+fn drift(s: &mut Sky, way: i64) {
+    let mut i: usize = 0usize;
+    while i < s.count {
+        s.x[i] += s.px[i] / s.mass[i] * way;
+        s.y[i] += s.py[i] / s.mass[i] * way;
+        i += 1;
+    }
+}
+
+pub fn step(s: &mut Sky) {
+    pull(s, 1i64);
+    drift(s, 1i64);
+}
+
+pub fn back(s: &mut Sky) {
+    drift(s, -1i64);
+    pull(s, -1i64);
+}

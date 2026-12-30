@@ -9,3 +9,6 @@ This directory contains small standalone Rattle examples. They are not Anu compi
 - `rattle/trap.rt` — an out-of-bounds access case used to demonstrate runtime checking.
 
 Run the examples with the scripts in `../scripts/`.
+## Anu programs
+
+- `physics/orbit.anu` — a sun and two planets with `mod gravity;`: 100000 steps forward and back to the very start. Run it with `anu run`.

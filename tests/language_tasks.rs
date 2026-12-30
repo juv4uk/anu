@@ -831,3 +831,25 @@ fn the_bounds_of_the_integer_types_have_their_names() {
         "255 -128 65535 4294967295\n18446744073709551615 9223372036854775807 -9223372036854775808\n-2147483648 32766\n"
     );
 }
+
+#[test]
+fn gravity_keeps_momentum_and_runs_back_to_the_start() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/physics/orbit.anu");
+    let output = Command::new(env!("CARGO_BIN_EXE_anu"))
+        .arg("run")
+        .arg(path)
+        .output()
+        .expect("run anu");
+    assert!(output.status.success(), "{output:?}");
+    let text = String::from_utf8_lossy(&output.stdout);
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 12, "{text}");
+    for momentum in lines.iter().skip(1).step_by(2) {
+        assert_eq!(*momentum, "momentum 0 0", "{text}");
+    }
+    assert_eq!(
+        lines[0], lines[10],
+        "back() must return to the start: {text}"
+    );
+    assert_ne!(lines[0], lines[8], "the planets must have moved: {text}");
+}
