@@ -46,6 +46,9 @@ A packed array is `mod packed_u12x8;`: 8 numbers of 12 bits in 12 bytes, with
 `u12x8_new`, `u12x8_get`, `u12x8_set` (see example 14-packed-array.anu). It saves
 memory, and each operation costs more than with an ordinary array.
 
+A rational value is always kept in lowest terms: after every operation the numerator and
+the denominator are divided by their greatest common divisor, so `6 / 8` prints `3/4`.
+
 An unsuffixed number is an exact rational value by default. `1` is `1/1`,
 `1/3` is one third, and `0.125` is exactly `1/8`; no floating-point rounding
 is used. No `mod fraction;` import is needed for these values. The current
