@@ -4309,6 +4309,45 @@ fn emit_gcd(c: &mut C) {
     push(c);
 }
 
+// system::times_over(a, b, c): a * b / c with a product of 128 bits, to the nearest, halves away
+// from zero. It divides the magnitudes and gives the sign back.
+fn emit_times_over(c: &mut C) {
+    put2(c, b'\x41', b'\x59'); // pop r9: c
+    put(c, b'\x59'); // pop rcx: b
+    pop(c); // a
+    put3(c, b'\x4D', b'\x85', b'\xC9'); // test r9, r9
+    jump_if(c, b'\x84', c.div_stop); // jz
+    put3(c, b'\x49', b'\x89', b'\xC2'); // mov r10, rax: the sign of the result
+    put3(c, b'\x49', b'\x31', b'\xCA'); // xor r10, rcx
+    put3(c, b'\x4D', b'\x31', b'\xCA'); // xor r10, r9
+    put3(c, b'\x48', b'\x89', b'\xC2'); // mov rdx, rax
+    put3(c, b'\x48', b'\xF7', b'\xD8'); // neg rax
+    put4(c, b'\x48', b'\x0F', b'\x48', b'\xC2'); // cmovs rax, rdx
+    put3(c, b'\x48', b'\x89', b'\xCA'); // mov rdx, rcx
+    put3(c, b'\x48', b'\xF7', b'\xD9'); // neg rcx
+    put4(c, b'\x48', b'\x0F', b'\x48', b'\xCA'); // cmovs rcx, rdx
+    put3(c, b'\x4C', b'\x89', b'\xCA'); // mov rdx, r9
+    put3(c, b'\x49', b'\xF7', b'\xD9'); // neg r9
+    put4(c, b'\x4C', b'\x0F', b'\x48', b'\xCA'); // cmovs r9, rdx
+    put3(c, b'\x48', b'\xF7', b'\xE1'); // mul rcx: rdx:rax
+    put3(c, b'\x4D', b'\x89', b'\xCB'); // mov r11, r9
+    put3(c, b'\x49', b'\xD1', b'\xEB'); // shr r11, 1
+    put3(c, b'\x4C', b'\x01', b'\xD8'); // add rax, r11
+    put4(c, b'\x48', b'\x83', b'\xD2', 0); // adc rdx, 0
+    put3(c, b'\x4C', b'\x39', b'\xCA'); // cmp rdx, r9
+    jump_if(c, b'\x83', c.mul_stop); // jae: the quotient does not fit 64 bits
+    put3(c, b'\x49', b'\xF7', b'\xF1'); // div r9
+    put3(c, b'\x4D', b'\x85', b'\xD2'); // test r10, r10
+    put2(c, b'\x78', b'\x0B'); // js negative
+    put3(c, b'\x48', b'\x85', b'\xC0'); // test rax, rax
+    jump_if(c, b'\x88', c.mul_stop); // js: 2^63 or more
+    put2(c, b'\xEB', b'\x0C'); // jmp done
+    put3(c, b'\x48', b'\xF7', b'\xD8'); // negative: neg rax
+    put3(c, b'\x48', b'\x85', b'\xC0'); // test rax, rax
+    jump_if(c, b'\x8F', c.mul_stop); // jg: below i64::MIN
+    push(c); // done
+}
+
 // Procedures in the system module; the name has already been read.
 fn builtin(c: &mut C, k: usize) -> u32 {
     let length = c.span[k];
@@ -4316,6 +4355,7 @@ fn builtin(c: &mut C, k: usize) -> u32 {
     expect(c, b'(');
     if !(length == 14 && first == b'u') && !(length == 12 && first == b'i') && !is_text(c, k, b"avx2    ", 4)
         && !name_is(c, k, b"gcd~                            ")
+        && !name_is(c, k, b"times_over~                     ")
     {
         mark_shared_state(c);
     }
@@ -4612,6 +4652,17 @@ fn builtin(c: &mut C, k: usize) -> u32 {
         let second_value = expression(c);
         need(c, I64, second_value);
         emit_gcd(c);
+        result = I64;
+    } else if name_is(c, k, b"times_over~                     ") {
+        let multiplicand = expression(c);
+        need(c, I64, multiplicand);
+        expect(c, b',');
+        let multiplier = expression(c);
+        need(c, I64, multiplier);
+        expect(c, b',');
+        let divisor = expression(c);
+        need(c, I64, divisor);
+        emit_times_over(c);
         result = I64;
     } else {
         refuse(c);

@@ -66,6 +66,32 @@ mod system {
         return x;
     }
 
+    /// `a * b / c` with a product of 128 bits, to the nearest, halves away from zero. Stop the
+    /// program when `c` is 0 or the result does not fit.
+    #[allow(dead_code)] // for Anu programs; the compiler itself does not call it
+    pub fn times_over(a: i64, b: i64, c: i64) -> i64 {
+        assert!(c != 0i64); // divide by zero
+        let product: i128 = i128::from(a) * i128::from(b);
+        let divisor: i128 = i128::from(c);
+        let mut quotient: i128 = product / divisor;
+        let mut rest: i128 = product % divisor;
+        if rest < 0i128 {
+            rest = -rest;
+        }
+        let mut size: i128 = divisor;
+        if size < 0i128 {
+            size = -size;
+        }
+        if rest >= size - rest {
+            if (product < 0i128) == (divisor < 0i128) {
+                quotient += 1i128;
+            } else {
+                quotient -= 1i128;
+            }
+        }
+        i64::try_from(quotient).expect("mul overflow")
+    }
+
     /// Convert `usize` to `u32`; stop if the value does not fit.
     pub fn u32_from_usize(x: usize) -> u32 {
         assert!(x <= 4294967295); // Value does not fit in u32.

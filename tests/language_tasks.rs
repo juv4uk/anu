@@ -1029,3 +1029,21 @@ fn siddhanta_epicycles_and_sines_against_modern_values() {
         "{text}"
     );
 }
+
+#[test]
+fn system_times_over_keeps_the_whole_product() {
+    // The product is wider than i64; halves go away from zero; a quotient that does not fit stops.
+    let output = run(
+        "times-over",
+        "use system::times_over;\nfn main() {\n    println!(\"{} {} {}\", times_over(i64::MAX, 1000000000i64, 2000000000i64), times_over(5i64, 1i64, 2i64), times_over(-5i64, 1i64, 2i64));\n    println!(\"{} {}\", times_over(i64::MIN, 1i64, 1i64), times_over(i64::MAX, 2i64, -2i64));\n    println!(\"{}\", times_over(i64::MIN, -1i64, 1i64));\n}\n",
+    );
+    assert!(!output.status.success(), "{output:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "4611686018427387904 3 -3\n-9223372036854775808 -9223372036854775807\n"
+    );
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("mul overflow"),
+        "{output:?}"
+    );
+}

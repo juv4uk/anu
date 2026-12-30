@@ -11,6 +11,9 @@
 // the nearest: choose units, or grain(), that make these numbers large. The square of a distance must fit i64,
 // so a distance stays below about 3000000000 units; momentum too. A program that leaves this stops.
 
+// a * b / c with a product of 128 bits, to the nearest, halves away from zero.
+use crate::system::times_over;
+
 pub const CAPACITY: usize = 16;
 // Parts of a unit of length in which a place is kept.
 const PART: i64 = 1000000000i64;
@@ -62,15 +65,6 @@ pub fn empty() -> Sky {
     };
 }
 
-// a * b / c to the nearest, halves away from zero, for b >= 0 and 0 < c < i64::MAX / 2. The product may be wider
-// than i64; the result must fit.
-fn scaled(a: i64, b: i64, c: i64) -> i64 {
-    if a < 0i64 {
-        return -times_over(-a, b, c);
-    }
-    return times_over(a, b, c);
-}
-
 // Keeps momentum parts times finer, before the first body is added. An impulse is a whole number,
 // so what is cut off weighs more the shorter the step: the Moon needs 256 at a step of 1/16 day.
 // GM times parts, and GM times speed times parts, must fit i64.
@@ -87,9 +81,9 @@ pub fn add(s: &mut Sky, gm: i64, x: i64, y: i64, z: i64, vx: i64, vy: i64, vz: i
     s.x[i] = x * (PART / GIVEN);
     s.y[i] = y * (PART / GIVEN);
     s.z[i] = z * (PART / GIVEN);
-    s.px[i] = scaled(vx, gm * s.grain, GIVEN);
-    s.py[i] = scaled(vy, gm * s.grain, GIVEN);
-    s.pz[i] = scaled(vz, gm * s.grain, GIVEN);
+    s.px[i] = times_over(vx, gm * s.grain, GIVEN);
+    s.py[i] = times_over(vy, gm * s.grain, GIVEN);
+    s.pz[i] = times_over(vz, gm * s.grain, GIVEN);
     s.count += 1;
     return i;
 }
@@ -124,7 +118,7 @@ pub fn momentum_x(s: &Sky) -> i64 {
         sum += s.px[i];
         i += 1;
     }
-    return scaled(sum, 1i64, s.grain);
+    return times_over(sum, 1i64, s.grain);
 }
 
 pub fn momentum_y(s: &Sky) -> i64 {
@@ -134,7 +128,7 @@ pub fn momentum_y(s: &Sky) -> i64 {
         sum += s.py[i];
         i += 1;
     }
-    return scaled(sum, 1i64, s.grain);
+    return times_over(sum, 1i64, s.grain);
 }
 
 pub fn momentum_z(s: &Sky) -> i64 {
@@ -144,7 +138,7 @@ pub fn momentum_z(s: &Sky) -> i64 {
         sum += s.pz[i];
         i += 1;
     }
-    return scaled(sum, 1i64, s.grain);
+    return times_over(sum, 1i64, s.grain);
 }
 
 // Whether two skies are the same to the last bit.
@@ -181,58 +175,15 @@ fn size(a: i64) -> i64 {
     return a;
 }
 
-// a * b / c to the nearest, for a, b >= 0 and 0 < c < i64::MAX / 2. The product may be wider than
-// i64; the result must fit.
-fn times_over(a: i64, b: i64, c: i64) -> i64 {
-    let whole: i64 = a / c * b;
-    let left: i64 = a % c;
-    let half: i64 = c / 2i64;
-    if b == 0i64 || left <= (i64::MAX - half) / b {
-        return whole + (left * b + half) / c;
-    }
-    // Long division, one binary digit of b at a time.
-    let mut quotient: i64 = 0i64;
-    let mut rest: i64 = 0i64;
-    let mut digits: i64 = b;
-    let mut digit: i64 = 4611686018427387904i64;
-    while digit > 0i64 {
-        quotient += quotient;
-        rest += rest;
-        if rest >= c {
-            rest -= c;
-            quotient += 1i64;
-        }
-        if digits >= digit {
-            digits -= digit;
-            rest += left;
-            if rest >= c {
-                rest -= c;
-                quotient += 1i64;
-            }
-        }
-        digit = digit / 2i64;
-    }
-    if rest >= c - rest {
-        quotient += 1i64;
-    }
-    return whole + quotient;
-}
-
 // The part of an impulse that falls to a part of the step.
 fn shared(impulse: i64, part: i64) -> i64 {
-    if part < 0i64 {
-        return -scaled(impulse, -part, WHOLE);
-    }
-    return scaled(impulse, part, WHOLE);
+    return times_over(impulse, part, WHOLE);
 }
 
 // How far a body of this momentum and GM moves in a part of the step, in parts of a unit:
 // PART parts of length in WHOLE parts of time.
 fn moved(momentum: i64, part: i64, gm: i64) -> i64 {
-    if part < 0i64 {
-        return -scaled(momentum, -part * (PART / WHOLE), gm);
-    }
-    return scaled(momentum, part * (PART / WHOLE), gm);
+    return times_over(momentum, part * (PART / WHOLE), gm);
 }
 
 // Every pair exchanges momentum: what one gets, the other loses. It depends on places only.
@@ -251,9 +202,9 @@ fn pull(s: &mut Sky, part: i64, way: i64) {
             while size(ax) / fine >= SIDE || size(ay) / fine >= SIDE || size(az) / fine >= SIDE {
                 fine = fine * 10i64;
             }
-            let dx: i64 = scaled(ax, 1i64, fine);
-            let dy: i64 = scaled(ay, 1i64, fine);
-            let dz: i64 = scaled(az, 1i64, fine);
+            let dx: i64 = times_over(ax, 1i64, fine);
+            let dy: i64 = times_over(ay, 1i64, fine);
+            let dz: i64 = times_over(az, 1i64, fine);
             let sides: i64 = dx * dx + dy * dy + dz * dz + SOFT;
             let distance: i64 = root(sides, size(dx) + size(dy) + size(dz) + SOFT);
             // The square of the distance in whole units.
@@ -264,9 +215,9 @@ fn pull(s: &mut Sky, part: i64, way: i64) {
                 square = sides * (fine / PART) * (fine / PART);
             }
             let strength: i64 = times_over(s.gm[i] * s.grain, s.gm[j], square);
-            let mut kx: i64 = scaled(dx, strength, distance);
-            let mut ky: i64 = scaled(dy, strength, distance);
-            let mut kz: i64 = scaled(dz, strength, distance);
+            let mut kx: i64 = times_over(dx, strength, distance);
+            let mut ky: i64 = times_over(dy, strength, distance);
+            let mut kz: i64 = times_over(dz, strength, distance);
             if s.shape != 0i64 && ((i == s.flat && j == s.near) || (i == s.near && j == s.flat)) {
                 let q: i64 = times_over(s.shape, WHOLE * WHOLE, square);
                 let lean: i64 = times_over(dz * dz, 5i64 * WHOLE, sides);
@@ -327,11 +278,7 @@ pub fn oblate(s: &mut Sky, flat: usize, near: usize, shape: i64) {
 // distance^2 in 10^-12, uz^2 the share of the z side in millionths, and turn is 1 for x and y
 // and 3 for z.
 fn bulge(impulse: i64, q: i64, turn: i64, lean: i64) -> i64 {
-    let factor: i64 = turn * WHOLE - lean;
-    if factor < 0i64 {
-        return -scaled(impulse, times_over(q, -factor, WHOLE), WHOLE * WHOLE);
-    }
-    return scaled(impulse, times_over(q, factor, WHOLE), WHOLE * WHOLE);
+    return times_over(impulse, times_over(q, turn * WHOLE - lean, WHOLE), WHOLE * WHOLE);
 }
 
 pub fn step(s: &mut Sky) {

@@ -312,4 +312,6 @@ A call site remembers the input it sent: later calls send only the 64 KiB pieces
 
 `use system::gcd;` - `gcd(a, b)` is the greatest common divisor of two `i64`, never negative; `gcd(0, 0)` is 0, and `gcd(i64::MIN, 0)` stops the program.
 
+`use system::times_over;` - `times_over(a, b, c)` is `a * b / c` in `i64` with a product of 128 bits, to the nearest, halves away from zero; it stops the program when `c` is 0 or the result does not fit.
+
 Known limits: `println!` takes at most eight values, and the literal `-2147483648i32` is refused.
