@@ -35,3 +35,11 @@ pub fn light_milliseconds(kilometres: i64) -> i64 {
     assert!(kilometres >= 0i64);
     return kilometres * 1000000i64 / SPEED_OF_LIGHT;
 }
+
+// The wavelength, in picometres, that light sent with this one arrives with after a redshift of
+// z_millionths / 1000000: the expansion of space stretches it by 1 + z.
+pub fn redshifted(picometres: i64, z_millionths: i64) -> i64 {
+    assert!(picometres >= 0i64 && z_millionths >= 0i64);
+    return picometres / 1000000i64 * (1000000i64 + z_millionths)
+        + picometres % 1000000i64 * (1000000i64 + z_millionths) / 1000000i64;
+}

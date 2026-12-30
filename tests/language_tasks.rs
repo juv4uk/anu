@@ -855,7 +855,7 @@ fn gravity_keeps_momentum_and_runs_back_to_the_start() {
 fn gravity_takes_a_product_of_two_gm_wider_than_i64() {
     let program = |gm: &str, steps: &str| {
         format!(
-            "mod gravity;\nuse crate::gravity::Sky;\nuse crate::gravity::empty;\nuse crate::gravity::add;\nuse crate::gravity::step;\nuse crate::gravity::x_of;\nuse crate::gravity::momentum_x;\nfn main() {{\n    let mut s = empty();\n    let a = add(&mut s, {gm}i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64);\n    let b = add(&mut s, {gm}i64, 10000000i64, 0i64, 0i64, 0i64, 0i64, 0i64);\n    let mut i: u32 = 0u32;\n    while i < {steps}u32 {{ step(&mut s); i += 1u32; }}\n    println!(\"{{}} {{}} {{}}\", x_of(&s, 0usize), x_of(&s, 1usize), momentum_x(&s));\n}}\n"
+            "mod gravity;\nuse crate::gravity::Sky;\nuse crate::gravity::empty;\nuse crate::gravity::add;\nuse crate::gravity::step;\nuse crate::gravity::x_of;\nuse crate::gravity::momentum_x;\nfn main() {{\n    let mut s = empty();\n    let a = add(&mut s, {gm}i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64);\n    let b = add(&mut s, {gm}i64, 10000000000000i64, 0i64, 0i64, 0i64, 0i64, 0i64);\n    let mut i: u32 = 0u32;\n    while i < {steps}u32 {{ step(&mut s); i += 1u32; }}\n    println!(\"{{}} {{}} {{}}\", x_of(&s, 0usize), x_of(&s, 1usize), momentum_x(&s));\n}}\n"
         )
     };
     // Two bodies at rest fall together. By the law each moves 500 in the first run.
@@ -903,14 +903,14 @@ fn gravity_step_is_of_the_fourth_order_in_any_plane() {
     // The same stretch of an elongated orbit, cut into steps k times finer. The second body
     // starts either along y or along z: the numbers must be the same.
     let place = |k: u64, up: bool| -> (i64, i64) {
-        let speed = 160000000u64 / k;
+        let speed = 160000000000u64 / k;
         let (vy, vz, other) = if up {
             (0, speed, "z_of")
         } else {
             (speed, 0, "y_of")
         };
         let source = format!(
-            "mod gravity;\nuse crate::gravity::Sky;\nuse crate::gravity::empty;\nuse crate::gravity::add;\nuse crate::gravity::step;\nuse crate::gravity::x_of;\nuse crate::gravity::{other};\nfn main() {{\n    let mut s = empty();\n    let sun = add(&mut s, {}i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64);\n    let p = add(&mut s, {}i64, 1000000i64, 0i64, 0i64, 0i64, {vy}i64, {vz}i64);\n    let mut i: u32 = 0u32;\n    while i < {}u32 {{ step(&mut s); i += 1u32; }}\n    println!(\"{{}} {{}}\", x_of(&s, p) - x_of(&s, sun), {other}(&s, p) - {other}(&s, sun));\n}}\n",
+            "mod gravity;\nuse crate::gravity::Sky;\nuse crate::gravity::empty;\nuse crate::gravity::add;\nuse crate::gravity::step;\nuse crate::gravity::x_of;\nuse crate::gravity::{other};\nfn main() {{\n    let mut s = empty();\n    let sun = add(&mut s, {}i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64);\n    let p = add(&mut s, {}i64, 1000000000000i64, 0i64, 0i64, 0i64, {vy}i64, {vz}i64);\n    let mut i: u32 = 0u32;\n    while i < {}u32 {{ step(&mut s); i += 1u32; }}\n    println!(\"{{}} {{}}\", x_of(&s, p) - x_of(&s, sun), {other}(&s, p) - {other}(&s, sun));\n}}\n",
             40960000000000000u64 / k / k,
             10240000u64 / k / k,
             100 * k
@@ -929,4 +929,19 @@ fn gravity_step_is_of_the_fourth_order_in_any_plane() {
     // Halving the step must cut the error far more than the four times of a second-order step.
     assert!(coarse > 8 * fine, "{coarse} {fine}");
     assert_eq!(place(4, true), place(4, false));
+}
+
+#[test]
+fn gravity_sees_a_body_where_its_light_left_it() {
+    // Light from the Sun takes 499 s, 0.83 of a 600 s step; the Earth goes 14862 km meanwhile.
+    // Lyman-alpha, 121.567 nm, sent from z = 11 arrives at 1458.804 nm.
+    let output = run(
+        "gravity-light",
+        "mod gravity;\nmod si;\nuse crate::gravity::Sky;\nuse crate::gravity::Way;\nuse crate::gravity::empty;\nuse crate::gravity::add;\nuse crate::gravity::seen;\nuse crate::si::redshifted;\nfn main() {\n    let mut s = empty();\n    let sun = add(&mut s, 47776478414860591i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64);\n    let earth = add(&mut s, 143496156783i64, 149598023000000i64, 0i64, 0i64, 0i64, 17870845000i64, 0i64);\n    let way = seen(&s, sun, earth, 179875475i64);\n    println!(\"{} {} {}\", way.x, way.y, way.z);\n    println!(\"{} {}\", redshifted(121567i64, 11000000i64), redshifted(500000i64, 0i64));\n}\n",
+    );
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "149598023 -14862 0\n1458804 500000\n"
+    );
 }

@@ -6,7 +6,7 @@
 //
 // A body is given by its GM, the gravitational constant times its mass: astronomy knows GM far
 // better than either of the two. The caller chooses the unit of length and the step of time;
-// GM is then in length^3 / step^2, a place in whole units, a speed in thousandths of a unit per
+// GM is then in length^3 / step^2, a place in millionths of a unit, a speed in millionths of a unit per
 // step. Momentum is GM times speed, and a pair pulls with GM * GM / distance^2, both rounded
 // toward zero: choose units that make these numbers large. A distance must stay below
 // 2000000000 units and a momentum must fit i64; a program that leaves this stops.
@@ -21,10 +21,10 @@ const OUTER_MOVE: i64 = 675604i64;
 const INNER_MOVE: i64 = -175604i64;
 const OUTER_PULL: i64 = 1351207i64;
 const INNER_PULL: i64 = -1702414i64;
-// Parts of a unit per step in which a caller gives a speed.
-const SPEED: i64 = 1000i64;
 // Added to the squared distance, so that two bodies in one place do not divide by zero.
-const SOFT: i64 = 100i64;
+const SOFT: i64 = 1i64;
+// The sides of a triangle are brought below this before their squares are added.
+const SIDE: i64 = 1000000000i64;
 
 pub struct Sky {
     x: [i64; CAPACITY],
@@ -64,12 +64,12 @@ pub fn add(s: &mut Sky, gm: i64, x: i64, y: i64, z: i64, vx: i64, vy: i64, vz: i
     assert!(gm > 0i64 && s.count < CAPACITY);
     let i: usize = s.count;
     s.gm[i] = gm;
-    s.x[i] = x * PART;
-    s.y[i] = y * PART;
-    s.z[i] = z * PART;
-    s.px[i] = scaled(vx, gm, SPEED);
-    s.py[i] = scaled(vy, gm, SPEED);
-    s.pz[i] = scaled(vz, gm, SPEED);
+    s.x[i] = x * (PART / PART);
+    s.y[i] = y * (PART / PART);
+    s.z[i] = z * (PART / PART);
+    s.px[i] = scaled(vx, gm, PART);
+    s.py[i] = scaled(vy, gm, PART);
+    s.pz[i] = scaled(vz, gm, PART);
     s.count += 1;
     return i;
 }
@@ -87,6 +87,13 @@ pub fn y_of(s: &Sky, i: usize) -> i64 {
 pub fn z_of(s: &Sky, i: usize) -> i64 {
     assert!(i < s.count);
     return s.z[i] / PART;
+}
+
+// A way from one body to another, in whole units.
+pub struct Way {
+    pub x: i64,
+    pub y: i64,
+    pub z: i64,
 }
 
 // The total momentum, in units of GM times length per step.
@@ -133,13 +140,20 @@ pub fn same(a: &Sky, b: &Sky) -> bool {
     return equal;
 }
 
-// The square root, rounded down; n is positive.
-fn root(n: i64) -> i64 {
-    let mut a: i64 = n;
-    let mut b: i64 = n / 2i64 + 1i64;
+// The square root, rounded down; n is positive and above is not below the root.
+fn root(n: i64, above: i64) -> i64 {
+    let mut a: i64 = above;
+    let mut b: i64 = (a + n / a) / 2i64;
     while b < a {
         a = b;
         b = (a + n / a) / 2i64;
+    }
+    return a;
+}
+
+fn size(a: i64) -> i64 {
+    if a < 0i64 {
+        return -a;
     }
     return a;
 }
@@ -201,11 +215,27 @@ fn pull(s: &mut Sky, part: i64, way: i64) {
     while i < s.count {
         let mut j: usize = i + 1usize;
         while j < s.count {
-            let dx: i64 = (s.x[j] - s.x[i]) / PART;
-            let dy: i64 = (s.y[j] - s.y[i]) / PART;
-            let dz: i64 = (s.z[j] - s.z[i]) / PART;
-            let square: i64 = dx * dx + dy * dy + dz * dz + SOFT;
-            let distance: i64 = root(square);
+            let ax: i64 = s.x[j] - s.x[i];
+            let ay: i64 = s.y[j] - s.y[i];
+            let az: i64 = s.z[j] - s.z[i];
+            // The sides are counted in the finest power of ten of the kept place that lets
+            // their squares be added: a near pair loses almost nothing.
+            let mut fine: i64 = 1i64;
+            while size(ax) / fine >= SIDE || size(ay) / fine >= SIDE || size(az) / fine >= SIDE {
+                fine = fine * 10i64;
+            }
+            let dx: i64 = ax / fine;
+            let dy: i64 = ay / fine;
+            let dz: i64 = az / fine;
+            let sides: i64 = dx * dx + dy * dy + dz * dz + SOFT;
+            let distance: i64 = root(sides, size(dx) + size(dy) + size(dz) + SOFT);
+            // The square of the distance in whole units.
+            let mut square: i64 = sides;
+            if fine <= PART {
+                square = sides / (PART / fine) / (PART / fine) + SOFT;
+            } else {
+                square = sides * (fine / PART) * (fine / PART);
+            }
             let strength: i64 = times_over(s.gm[i], s.gm[j], square);
             let jx: i64 = shared(scaled(dx, strength, distance), part) * way;
             let jy: i64 = shared(scaled(dy, strength, distance), part) * way;
@@ -251,4 +281,22 @@ pub fn step(s: &mut Sky) {
 
 pub fn back(s: &mut Sky) {
     turn(s, -1i64);
+}
+
+// Where the body `of` is seen from the body `eye`: light left it some steps ago, and it has
+// moved on since. light is the speed of light in whole units per step. The body is taken to have
+// gone straight while the light flew.
+pub fn seen(s: &Sky, eye: usize, of: usize, light: i64) -> Way {
+    assert!(eye < s.count && of < s.count && light > 0i64);
+    let x: i64 = (s.x[of] - s.x[eye]) / PART;
+    let y: i64 = (s.y[of] - s.y[eye]) / PART;
+    let z: i64 = (s.z[of] - s.z[eye]) / PART;
+    let distance: i64 = root(x * x + y * y + z * z + SOFT, size(x) + size(y) + size(z) + SOFT);
+    // Millionths of a step that the light was on its way.
+    let flight: i64 = times_over(distance, WHOLE, light);
+    return Way {
+        x: (s.x[of] - moved(s.px[of], flight, s.gm[of]) - s.x[eye]) / PART,
+        y: (s.y[of] - moved(s.py[of], flight, s.gm[of]) - s.y[eye]) / PART,
+        z: (s.z[of] - moved(s.pz[of], flight, s.gm[of]) - s.z[eye]) / PART,
+    };
 }
