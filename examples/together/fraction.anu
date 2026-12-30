@@ -69,11 +69,16 @@ fn times(x: Pair, y: Pair) -> Pair {
     return Pair { top: one.top * two.top, low: one.low * two.low };
 }
 
-// Every question is two fractions in lowest terms: a / (a k + 1) and (d m + 1) / d.
+// A fraction in lowest terms, both parts from 1 to 65281: q or p q + 1 + q over p q + 1, which share nothing.
 fn first(x: u32) -> Pair {
-    let a: u32 = x % 256u32 + 1u32;
-    let k: u32 = x / 256u32 % 256u32;
-    return Pair { top: a, low: (a * k + 1u32) % 65536u32 };
+    let q: u32 = x % 256u32 % 255u32 + 1u32;
+    let p: u32 = x / 256u32 % 128u32 * 2u32 + 1u32;
+    let low: u32 = p * q + 1u32;
+    let mut top: u32 = q;
+    if x / 32768u32 % 2u32 == 1u32 {
+        top += low;
+    }
+    return Pair { top: top, low: low };
 }
 
 fn work(x: u32) -> u32 {
