@@ -12,3 +12,6 @@ allow compiler state
 allow compiler bytes
 allow bytes state
 allow bytes system
+allow compiler scanner
+allow scanner state
+allow scanner characters

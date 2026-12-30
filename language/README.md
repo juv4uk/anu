@@ -5,6 +5,7 @@
 - `compiler.anu` is the self-hosted compiler source consumed by the root Cargo `build.rs`.
 - `characters.anu` is the lowest part of the compiler: what each byte of a program is. The compiler is built in layers: a line `mod name;` of `compiler.anu` brings in `name.anu`, and a part uses only parts named before it.
 - `state.anu` is the state of the compiler, and `bytes.anu` writes the bytes of the program on it.
+- `scanner.anu` splits the text of a program into tokens and answers questions about them.
 - `system.anu` is the built-in system module appended by the build script.
 - `grammar.ebnf` is the formal grammar for the shared Rattle core, read by the reference checker; it is not a complete grammar for every Anu compiler form.
 

@@ -23,10 +23,8 @@ use system::write_stdout;
 mod characters;
 mod state;
 mod bytes;
-use crate::characters::is_letter;
+mod scanner;
 use crate::characters::is_digit;
-use crate::characters::is_blank;
-use crate::characters::is_pair;
 use crate::characters::hex;
 use crate::state::C;
 use crate::bytes::put;
@@ -44,14 +42,24 @@ use crate::bytes::jump_to;
 use crate::bytes::replace_number;
 use crate::bytes::put_text;
 use crate::bytes::align_up;
+use crate::scanner::END;
+use crate::scanner::NAME;
+use crate::scanner::NUMBER;
+use crate::scanner::STRING;
+use crate::scanner::SIGN;
+use crate::scanner::BYTE;
+use crate::scanner::BYTES;
+use crate::scanner::tokenize;
+use crate::scanner::source_byte_column;
+use crate::scanner::same_token;
+use crate::scanner::is_text;
+use crate::scanner::is;
+use crate::scanner::sign;
+use crate::scanner::double;
+use crate::scanner::mark;
+use crate::scanner::advance;
+use crate::scanner::name_is;
 
-const END: u8 = 0;
-const NAME: u8 = 1;
-const NUMBER: u8 = 2;
-const STRING: u8 = 3;
-const SIGN: u8 = 4;
-const BYTE: u8 = 5;
-const BYTES: u8 = 6;
 
 // Types. ANY is an untyped unsuffixed literal; I64 is a signed 64-bit integer.
 const ANY: u32 = 0;
@@ -140,104 +148,6 @@ const TARGET_PE: u32 = 0;
 
 const MESSAGES: [u8; 194] = *b"panicked: add overflow\npanicked: sub overflow\npanicked: mul overflow\npanicked: divide by zero\npanicked: index out of bounds\npanicked: assertion failed\npanicked: no return\npanicked: div overflow\n";
 
-// ---- Tokens ----
-
-fn tokenize(c: &mut C) {
-    let mut i = 0usize;
-    let mut line = 1u32;
-    while i < c.n {
-        let b = c.t[i];
-        let mut next = 0u8;
-        if i + 1 < c.n {
-            next = c.t[i + 1];
-        }
-        let first = i;
-        let mut kind = SIGN;
-        if b == b'\n' {
-            line += 1;
-            i += 1;
-        } else if is_blank(b) {
-            i += 1;
-        } else if b == b'/' && next == b'/' {
-            while i < c.n && c.t[i] != b'\n' {
-                i += 1;
-            }
-        } else {
-            if b == b'b' && next == b'\'' {
-                kind = BYTE;
-                i += 2;
-                if i < c.n && c.t[i] == b'\\' {
-                    i += 1;
-                    if i < c.n && c.t[i] == b'x' {
-                        i += 2;
-                    }
-                }
-                i += 2;
-            } else if b == b'"' || (b == b'b' && next == b'"') {
-                kind = STRING;
-                if b == b'b' {
-                    kind = BYTES;
-                    i += 1;
-                }
-                i += 1;
-                while i < c.n && c.t[i] != b'"' {
-                    if c.t[i] == b'\\' {
-                        i += 1;
-                    }
-                    i += 1;
-                }
-                i += 1;
-            } else if is_digit(b) {
-                kind = NUMBER;
-                let mut decimal = false;
-                let mut scanning = true;
-                i += 1;
-                while i < c.n && scanning {
-                    if is_letter(c.t[i]) || is_digit(c.t[i]) || c.t[i] == b'_' {
-                        i += 1;
-                    } else if c.t[i] == b'.' && !decimal && i + 1 < c.n && is_digit(c.t[i + 1]) {
-                        decimal = true;
-                        i += 1;
-                    } else {
-                        scanning = false;
-                    }
-                }
-            } else if is_letter(b) {
-                kind = NAME;
-                i += 1;
-                while i < c.n && (is_letter(c.t[i]) || is_digit(c.t[i])) {
-                    i += 1;
-                }
-            } else if is_pair(b, next) {
-                i += 2;
-            } else {
-                i += 1;
-            }
-            let k = c.count;
-            assert!(k < 131071);
-            c.kind[k] = kind;
-            c.start[k] = first;
-            c.span[k] = i - first;
-            c.line[k] = line;
-            c.count += 1;
-        }
-    }
-    let k = c.count;
-    c.kind[k] = END;
-    c.start[k] = c.n;
-    c.span[k] = 0;
-    c.line[k] = line;
-}
-
-// The first failure stops translation; all later loops see end of input.
-fn source_byte_column(c: &C, k: usize) -> usize {
-    let mut start = c.start[k];
-    while start > 0 && c.t[start - 1] != b'\n' {
-        start -= 1;
-    }
-    return c.start[k] - start + 1;
-}
-
 fn print_type_name(kind: u32) {
     if kind == ANY {
         println!("unsuffixed number");
@@ -321,7 +231,7 @@ fn refuse(c: &mut C) {
         } else if is_text(c, k, b"ensures ", 7) {
             println!("unsupported syntax: `ensures` is not Anu syntax");
             println!("hint: use `assert!(condition);` in the function body; Rattle proof cases live in `tests/verification/`");
-        } else if is_text(c, k, b"print   ", 5) && k + 1 < c.count && punct(c, k + 1, b'!') {
+        } else if is_text(c, k, b"print   ", 5) && k + 1 < c.count && mark(c, k + 1, b'!') {
             println!("unsupported syntax: `print!` is not supported");
             println!("hint: use `println!` for a newline, or `system::write_stdout` to write bytes without one");
         } else if is_text(c, k, b"for     ", 3) {
@@ -430,35 +340,6 @@ fn refuse_unknown_name(c: &mut C, token: usize) {
     c.at = c.count;
 }
 
-fn is_text(c: &C, k: usize, word: &[u8; 8], length: usize) -> bool {
-    if c.span[k] != length {
-        return false;
-    }
-    let mut i = 0usize;
-    while i < length && c.t[c.start[k] + i] == word[i] {
-        i += 1;
-    }
-    return i == length;
-}
-
-fn is(c: &C, word: &[u8; 8], length: usize) -> bool {
-    return is_text(c, c.at, word, length);
-}
-
-fn sign(c: &C, a: u8) -> bool {
-    return c.kind[c.at] == SIGN && c.span[c.at] == 1 && c.t[c.start[c.at]] == a;
-}
-
-fn double(c: &C, a: u8, b: u8) -> bool {
-    return c.kind[c.at] == SIGN && c.span[c.at] == 2 && c.t[c.start[c.at]] == a && c.t[c.start[c.at] + 1] == b;
-}
-
-fn advance(c: &mut C) {
-    if c.at < c.count {
-        c.at += 1;
-    }
-}
-
 fn expect(c: &mut C, a: u8) {
     if sign(c, a) {
         advance(c);
@@ -491,11 +372,6 @@ fn module_named(c: &C, k: usize) -> u8 {
         number += 1;
     }
     return 0;
-}
-
-// Whether token k is symbol a.
-fn mark(c: &C, k: usize, a: u8) -> bool {
-    return c.kind[k] == SIGN && c.span[k] == 1 && c.t[c.start[k]] == a;
 }
 
 fn grouped_use(c: &C, k: usize) -> bool {
@@ -4504,18 +4380,6 @@ fn say(c: &mut C, t: &[u8; 32]) {
     }
 }
 
-// Is the token at k exactly this name, written up to '~'?
-fn name_is(c: &C, k: usize, t: &[u8; 32]) -> bool {
-    let mut i = 0usize;
-    while t[i] != b'~' {
-        if i >= c.span[k] || c.t[c.start[k] + i] != t[i] {
-            return false;
-        }
-        i += 1;
-    }
-    return i == c.span[k];
-}
-
 // input[usize_from_u32(e)] in a gpu_map_read function: an element of the array that the card
 // was given. An index outside the array sets the flag, and the processor stops as it always does.
 fn gpu_read(c: &mut C) -> usize {
@@ -5270,17 +5134,6 @@ fn borrowed_name(c: &C, from: usize) -> usize {
     return k;
 }
 
-// Are the tokens at a and b the same text?
-fn same_token(c: &C, a: usize, b: usize) -> bool {
-    if c.span[a] != c.span[b] { return false; }
-    let mut i = 0usize;
-    while i < c.span[a] {
-        if c.t[c.start[a] + i] != c.t[c.start[b] + i] { return false; }
-        i += 1;
-    }
-    return true;
-}
-
 // system::parallel_each(f, &input, &mut parts): f(i, input, &mut parts[i]) for every part. Each part is
 // written by one thread only and `input` by none, so no order of the threads can be seen.
 fn parallel_each(c: &mut C) {
@@ -5499,10 +5352,6 @@ fn parallel_map(c: &mut C, gpu: bool) {
 
 // ---- Borrows of one call ----
 
-fn punct(c: &C, k: usize, a: u8) -> bool {
-    return c.kind[k] == SIGN && c.span[k] == 1 && c.t[c.start[k]] == a;
-}
-
 // Do the places that begin at the names a and b overlap? A place is a name and its fields; one holds the
 // other when the fields agree as far as the shorter goes. An index ends it: the whole array is borrowed.
 fn overlap(c: &C, a: usize, b: usize) -> bool {
@@ -5511,7 +5360,7 @@ fn overlap(c: &C, a: usize, b: usize) -> bool {
     }
     let mut x = a;
     let mut y = b;
-    while punct(c, x + 1, b'.') && punct(c, y + 1, b'.') {
+    while mark(c, x + 1, b'.') && mark(c, y + 1, b'.') {
         if !same_token(c, x + 2, y + 2) {
             return false;
         }
@@ -5524,7 +5373,7 @@ fn overlap(c: &C, a: usize, b: usize) -> bool {
 // How the argument that begins at k borrows: 0 not at all, 1 to read, 2 to change. A reference that is a
 // parameter and is passed on whole borrows as the procedure called takes it: `wanted` is that mode.
 fn borrows(c: &C, k: usize, wanted: u8) -> u32 {
-    if punct(c, k, b'&') {
+    if mark(c, k, b'&') {
         if c.kind[k + 1] == NAME && name_is(c, k + 1, b"mut~                            ") {
             return 2;
         }
@@ -5533,7 +5382,7 @@ fn borrows(c: &C, k: usize, wanted: u8) -> u32 {
         }
         return 0;
     }
-    if c.kind[k] != NAME || !(punct(c, k + 1, b',') || punct(c, k + 1, b')')) {
+    if c.kind[k] != NAME || !(mark(c, k + 1, b',') || mark(c, k + 1, b')')) {
         return 0;
     }
     let slot = find_local(c, c.start[k], c.span[k]);
@@ -5562,14 +5411,14 @@ fn argument_end(c: &C, k: usize) -> usize {
     let mut at = k;
     let mut depth = 0u32;
     while at < c.count {
-        if punct(c, at, b'(') || punct(c, at, b'[') || punct(c, at, b'{') {
+        if mark(c, at, b'(') || mark(c, at, b'[') || mark(c, at, b'{') {
             depth += 1;
-        } else if punct(c, at, b')') || punct(c, at, b']') || punct(c, at, b'}') {
+        } else if mark(c, at, b')') || mark(c, at, b']') || mark(c, at, b'}') {
             if depth == 0 {
                 return at;
             }
             depth -= 1;
-        } else if depth == 0 && punct(c, at, b',') {
+        } else if depth == 0 && mark(c, at, b',') {
             return at;
         }
         at += 1;
@@ -5585,12 +5434,12 @@ fn check_borrows(c: &mut C, open: usize, f: usize) {
     }
     let mut first = open + 1;
     let mut number = 0u32;
-    while first < c.count && !punct(c, first, b')') {
+    while first < c.count && !mark(c, first, b')') {
         let end = argument_end(c, first);
         let how = borrows(c, first, mode_of(c, f, number));
         if how != 0 {
             let mut place = first;
-            if punct(c, first, b'&') {
+            if mark(c, first, b'&') {
                 place = first + 1;
                 if how == 2 {
                     place = first + 2;
@@ -5598,22 +5447,22 @@ fn check_borrows(c: &mut C, open: usize, f: usize) {
             }
             let mut later = end;
             let mut other = number;
-            while punct(c, later, b',') && !punct(c, later + 1, b')') {
+            while mark(c, later, b',') && !mark(c, later + 1, b')') {
                 let start = later + 1;
                 other += 1;
                 later = argument_end(c, start);
                 let mut k = start;
                 while k < later {
-                    let used = c.kind[k] == NAME && !punct(c, k - 1, b'.') && !punct(c, k + 1, b'(')
-                        && !punct(c, k + 1, b':');
+                    let used = c.kind[k] == NAME && !mark(c, k - 1, b'.') && !mark(c, k + 1, b'(')
+                        && !mark(c, k + 1, b':');
                     if used && overlap(c, place, k) {
                         let changed = (c.kind[k - 1] == NAME && name_is(c, k - 1, b"mut~                            "))
                             || (k == start && borrows(c, k, mode_of(c, f, other)) == 2);
                         // A reference passed on whole lets later arguments read through it, as Rust does; it
                         // still may not be borrowed again beside it.
                         let borrowed = (k == start && borrows(c, k, mode_of(c, f, other)) != 0)
-                            || (k == start + 1 && punct(c, start, b'&'));
-                        if changed || (how == 2 && (punct(c, first, b'&') || borrowed)) {
+                            || (k == start + 1 && mark(c, start, b'&'));
+                        if changed || (how == 2 && (mark(c, first, b'&') || borrowed)) {
                             refuse_borrowed_twice(c, k);
                             return;
                         }
@@ -5622,7 +5471,7 @@ fn check_borrows(c: &mut C, open: usize, f: usize) {
                 }
             }
         }
-        if !punct(c, end, b',') {
+        if !mark(c, end, b',') {
             return;
         }
         first = end + 1;
@@ -7671,7 +7520,7 @@ fn statement(c: &mut C) {
             expect(c, b';');
         }
         leave(c);
-    } else if is(c, b"print   ", 5) && c.at + 1 < c.count && punct(c, c.at + 1, b'!') {
+    } else if is(c, b"print   ", 5) && c.at + 1 < c.count && mark(c, c.at + 1, b'!') {
         refuse(c);
     } else if is(c, b"println ", 7) {
         print_statement(c);
