@@ -1,6 +1,7 @@
 // The compiler source as one text, for what reads it without the `anu` command: every line `mod name;`
 // of language/compiler.anu is replaced by the module in language/name.anu. build.rs, the tests and the
 // benches include this file; scripts/bootstrap-self-hosted.sh does the same with awk.
+#[allow(dead_code)] // a test that runs on one system only includes it on both
 fn expanded_compiler(root: &std::path::Path) -> std::io::Result<(String, Vec<String>)> {
     let language = root.join("language");
     let mut source = String::new();
