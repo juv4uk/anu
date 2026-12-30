@@ -14,6 +14,7 @@
 // only. A step is a 32nd part of a day by the fourth-order rule of Forest, Ruth and Yoshida (1990): the bodies move
 // freely, are pulled, move again. The start and the masses are from NASA JPL Horizons (DE441),
 // https://ssd.jpl.nasa.gov/horizons/, read 30.12.2026. The Earth pulls the Moon as a body flat at the poles.
+// With a view that has "focus", a camera with a lens, a flash is given to the Moon within 1.4 degrees of it.
 // Left out: the tides, relativity, the
 // time light needs. The axis of the Earth circles the pole of its path once in 25770 years, as a top does.
 //
@@ -129,8 +130,14 @@ fn step(b: &mut Bodies) {
 }
 
 // Where in the picture body `of` stands, in tenths of a point; far outside when it is under the camera.
-fn seen(b: &Bodies, of: usize, eye: &[i64; 8], picture: i64, hundredths: i64) -> Arrow {
+fn seen(b: &Bodies, of: usize, eye: &[i64; 16], picture: i64, hundredths: i64) -> Arrow {
     let far = arrow(b.x[3usize * of] - b.x[9usize], b.x[3usize * of + 1usize] - b.x[10usize], b.x[3usize * of + 2usize] - b.x[11usize]);
+    if eye[0] == 2i64 {
+        let mut at: [i64; 2] = [0i64; 2];
+        let to: [i64; 3] = [far.x, far.y, far.z];
+        if sight::point_of(eye, picture, &to, &mut at) { return Arrow { x: at[0], y: at[1], z: 0i64, bits: 0i64 }; }
+        return Arrow { x: -9999999i64, y: -9999999i64, z: 0i64, bits: 0i64 };
+    }
     // From the equator of 2000 to the path of the Earth, along it by the turning of the axis, and back.
     let ec: i64 = 985138863i64;
     let es: i64 = 427109969i64;
@@ -185,7 +192,7 @@ fn tell(b: &Bodies, day: i64) {
 struct Limits { moon: i64, wanderer: i64 }
 
 // Adds to the line that this program was asked, and the cause when a body stands there.
-fn name(b: &Bodies, eye: &[i64; 8], near: &Limits, l: &mut [u8; 1024], when: i64) {
+fn name(b: &Bodies, eye: &[i64; 16], near: &Limits, l: &mut [u8; 1024], when: i64) {
     let picture: i64 = sight::value_of(l, b"picture_");
     let x: i64 = sight::value_of(l, b"x_______");
     let y: i64 = sight::value_of(l, b"y_______");
@@ -200,8 +207,10 @@ fn name(b: &Bodies, eye: &[i64; 8], near: &Limits, l: &mut [u8; 1024], when: i64
             let dy: i64 = y * 10i64 + 5i64 - at.y;
             let mut far: i64 = near.wanderer * 10i64;
             if i == 4usize { far = near.moon * 10i64; }
+            // A lens shows the Moon much larger, and nobody told where on the Earth it stands: that moves the Moon by up to a degree.
+            if i == 4usize && eye[0] == 2i64 { far = eye[3] / 40i64; }
             // A sharp light is no glow of the Moon: only its own face may be sharp.
-            if i == 4usize && soft < 30i64 { far = 80i64; }
+            if i == 4usize && soft < 30i64 && eye[0] == 1i64 { far = 80i64; }
             if dx * dx + dy * dy <= far * far { found = i; }
         }
         i += 1usize;
@@ -231,7 +240,7 @@ fn main() {
         return;
     }
     let near = Limits { moon: number(0usize, 60i64), wanderer: number(1usize, 4i64) };
-    let mut eye: [i64; 8] = [0i64; 8];
+    let mut eye: [i64; 16] = [0i64; 16];
     let mut bytes: [u8; 65536] = [0u8; 65536];
     let mut at: [usize; 2] = [0usize; 2];
     let mut l: [u8; 1024] = [0u8; 1024];
@@ -239,7 +248,7 @@ fn main() {
         if sight::is_view(&l) { sight::take_view(&l, &mut eye); }
         if sight::is_kind(&l, b"flash___") && !sight::has(&l, b"cause___") {
             // Without a view nobody knows where the picture looked, and an answer would be invented.
-            assert!(eye[0] == 1i64);
+            assert!(eye[0] > 0i64);
             let when: i64 = eye[6] + sight::value_of(&l, b"picture_") * eye[7];
             // The pictures come in order of time; the bodies do not go back.
             assert!(when >= 0i64 && done * 3125i64 <= when + 3125i64);

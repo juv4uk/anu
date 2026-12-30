@@ -1,0 +1,39 @@
+// Lays the points of a photograph on the sphere, and places of the sphere on the photograph.
+//
+// Input: lines of sight.anu, the line "view" first. A sight with x and y but without ra gets day, ra and dec; one with ra and dec
+// but without x gets the words x10 y10, its point in tenths, or "outside" and 1 when the camera cannot see it. Every other
+// line is given back as it was. No argument.
+//
+// The photograph is not bent and its light not laid out anew: only addresses go to the sphere. A particle that struck one point
+// stays one point.
+mod sight;
+
+fn main() {
+    let mut eye: [i64; 16] = [0i64; 16];
+    let mut bytes: [u8; 65536] = [0u8; 65536];
+    let mut at: [usize; 2] = [0usize; 2];
+    let mut l: [u8; 1024] = [0u8; 1024];
+    let mut d: [i64; 3] = [0i64; 3];
+    let mut p: [i64; 2] = [0i64; 2];
+    while sight::read_line(&mut bytes, &mut at, &mut l) {
+        if sight::is_view(&l) { sight::take_view(&l, &mut eye); } else if sight::has(&l, b"picture_") {
+            // Without a view a place would be invented.
+            assert!(eye[0] > 0i64);
+            let picture: i64 = sight::value_of(&l, b"picture_");
+            if sight::has(&l, b"ra______") {
+                if !sight::has(&l, b"x_______") && eye[0] == 2i64 {
+                    sight::arrow_to(sight::value_of(&l, b"ra______"), sight::value_of(&l, b"dec_____"), &mut d);
+                    if sight::point_of(&eye, picture, &d, &mut p) {
+                        sight::add(&mut l, b"x10_____", p[0]);
+                        sight::add(&mut l, b"y10_____", p[1]);
+                    } else { sight::add(&mut l, b"outside_", 1i64); }
+                }
+            } else if sight::has(&l, b"x_______") {
+                let x: i64 = sight::value_of(&l, b"x_______");
+                let y: i64 = sight::value_of(&l, b"y_______");
+                sight::add_place(&mut l, &eye, picture, x, y);
+            }
+        }
+        sight::write_line(&l);
+    }
+}
