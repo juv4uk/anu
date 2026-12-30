@@ -16,6 +16,13 @@
 // lights are laid on every two lights of the other one that are 0.7 to 1.42 times as far apart. That fixes scale,
 // turn and place, and the other lights must then fall on lights. What chance would do is counted from how much of
 // the picture the lights cover. Whole numbers only.
+//
+// Measured on four places of the sky (SMACS 0723, COSMOS, the Hubble Ultra Deep Field, M51), 62 pictures from Webb, Hubble, the DESI
+// Legacy Surveys, photographic plates, 2MASS and WISE, with scales from 0.06 to 8 seconds of arc a point, turned at random: at LIMIT
+// 40 it gave 173 pairs, all right within 3 of 100. At 30 it had been right in all 54 pairs of the Ultra Deep Field,
+// which it had not met, but wrong in 3 of M51; so the limit was raised, and 40 has not met a new place yet. In the
+// first three places every picture was reached from the first one, through up to 13 pairs, within 1 of 100. In M51 it
+// does not know how to get from Hubble to the telescopes on the ground, and says so.
 use system::argument_byte;
 use system::read_some;
 
