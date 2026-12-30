@@ -66,6 +66,8 @@ Unsupported features are rejected with `not yet supported`.
 
 **Language reference:** [English description](docs/reference/language.md) · [Ukrainian description](docs/reference/language.uk.md).
 
+**For agents:** [skills/](skills/README.md) - how to write Anu, compute with it and change the compiler; every example there is run by the tests.
+
 **For AI agents:** start with the [concise quickstart](docs/AI-QUICKSTART.md) and its
 [Ukrainian translation](docs/AI-QUICKSTART.uk.md), then use the reference for details.
 
