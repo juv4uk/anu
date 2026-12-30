@@ -15,3 +15,4 @@ Run the examples with the scripts in `../scripts/`.
 - `physics/earth.anu` — the Sun, the Earth and the Moon with their real GM: how long a month and a year take.
 - `siddhanta/check.anu`, `epoch.anu` — the periods of the Surya Siddhanta and of Aryabhata against modern measurements in exact fractions, and where the planets really stood when the Kali yuga began.
 - `siddhanta/parade.anu` — when the mean Sun and five planets stood closest between 3000 BC and AD 3000.
+- `siddhanta/ratios.anu` — the distances of the planets from the Sun that the epicycles of the Surya Siddhanta hold, its sine table, the sizes of the Moon and the Sun, and pi.

@@ -1011,3 +1011,21 @@ fn siddhanta_mean_planets_never_all_meet() {
         "{text}"
     );
 }
+
+#[test]
+fn siddhanta_epicycles_and_sines_against_modern_values() {
+    let output = run(
+        "siddhanta-ratios",
+        include_str!("../examples/siddhanta/ratios.anu"),
+    );
+    assert!(output.status.success(), "{output:?}");
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        text.contains("  Venus\n    text 0.725, measured 0.723\n      off +0.2 %\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("19 of 24 are the nearest whole number"),
+        "{text}"
+    );
+}
