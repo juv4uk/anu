@@ -5,7 +5,7 @@
 //   wander.exe FIRST POLE SCALE TURN [STEP [MOON [WANDERER]]] < lines of next.anu
 //
 // The second way gives each line "flash PICTURE X Y STRENGTH SPREAD" back with one more word: moon, mercury, venus,
-// mars, jupiter, saturn, uranus, neptune, or new when none of them stands there. Other lines are dropped.
+// mars, jupiter, saturn, uranus, neptune, or new when none of them stands there. Other lines are dropped. Numbers after SPREAD are not given back.
 //   FIRST                  time of the first picture, in 1/100000 of a day from Julian date 2415020.5; one picture a day
 //   POLE SCALE TURN STEP   the camera, as next.anu takes them
 //   MOON, WANDERER         how near a flash must be, in points: 60 to the Moon with its glow, 4 to a planet
@@ -203,16 +203,15 @@ fn name(b: &Bodies, eye: &Eye, l: &Limits, f: &[i64; 5], when: i64) {
         }
         i += 1usize;
     }
-    print!("flash {} {} {} {} {} ", f[0], f[1], f[2], f[3], f[4]);
-    if found == 0usize { println!("new"); }
-    if found == 1usize { println!("mercury"); }
-    if found == 2usize { println!("venus"); }
-    if found == 4usize { println!("moon"); }
-    if found == 5usize { println!("mars"); }
-    if found == 6usize { println!("jupiter"); }
-    if found == 7usize { println!("saturn"); }
-    if found == 8usize { println!("uranus"); }
-    if found == 9usize { println!("neptune"); }
+    if found == 0usize { println!("flash {} {} {} {} {} new", f[0], f[1], f[2], f[3], f[4]); }
+    if found == 1usize { println!("flash {} {} {} {} {} mercury", f[0], f[1], f[2], f[3], f[4]); }
+    if found == 2usize { println!("flash {} {} {} {} {} venus", f[0], f[1], f[2], f[3], f[4]); }
+    if found == 4usize { println!("flash {} {} {} {} {} moon", f[0], f[1], f[2], f[3], f[4]); }
+    if found == 5usize { println!("flash {} {} {} {} {} mars", f[0], f[1], f[2], f[3], f[4]); }
+    if found == 6usize { println!("flash {} {} {} {} {} jupiter", f[0], f[1], f[2], f[3], f[4]); }
+    if found == 7usize { println!("flash {} {} {} {} {} saturn", f[0], f[1], f[2], f[3], f[4]); }
+    if found == 8usize { println!("flash {} {} {} {} {} uranus", f[0], f[1], f[2], f[3], f[4]); }
+    if found == 9usize { println!("flash {} {} {} {} {} neptune", f[0], f[1], f[2], f[3], f[4]); }
 }
 
 fn main() {
@@ -244,13 +243,12 @@ fn main() {
             let c: u8 = bytes[i];
             if start { skip = c != b'f'; start = false; n = 0usize; f = [0i64; 5]; any = false; }
             if c >= b'0' && c <= b'9' && !skip {
-                assert!(n < 5usize);
-                f[n] = f[n] * 10i64 + i64::from(c - b'0');
+                if n < 5usize { f[n] = f[n] * 10i64 + i64::from(c - b'0'); }
                 any = true;
             } else if any { n += 1usize; any = false; }
             if c == b'\n' {
                 if !skip {
-                    assert!(n == 5usize);
+                    assert!(n >= 5usize);
                     let when: i64 = first + f[0] * 100000i64;
                     // The nearest sixteenth of a day; the pictures come in order of time.
                     while done * 6250i64 + 3125i64 < when { step(&mut b); done += 1i64; }
