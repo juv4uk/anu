@@ -10,6 +10,7 @@ use crate::bytes::put4;
 use crate::bytes::put_number;
 use crate::bytes::zeros;
 use crate::diagnostics::refuse;
+use crate::expressions::value_of;
 use crate::expressions::array_value;
 use crate::expressions::builtin;
 use crate::expressions::call;
@@ -99,8 +100,7 @@ use crate::system::usize_from_u32;
 
 
 pub fn condition_of(c: &mut C) {
-    let kind = expression(c);
-    need(c, BOOL, kind);
+    value_of(c, BOOL);
 }
 
 // Condition is on top of the stack; jump if false. Return the position where the address must be written.
@@ -710,8 +710,7 @@ pub fn statement(c: &mut C) {
         advance(c);
         expect(c, b'!');
         expect(c, b'(');
-        let claim = expression(c);
-        need(c, BOOL, claim);
+        value_of(c, BOOL);
         expect(c, b')');
         expect(c, b';');
         pop(c);

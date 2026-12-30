@@ -10,19 +10,7 @@ use crate::bytes::put4;
 use crate::bytes::put_number;
 use crate::bytes::zeros;
 use crate::cuda::CUDA_DATA_COUNT;
-use crate::cuda::CUDA_DATA_CU_CONTEXT_CREATE;
-use crate::cuda::CUDA_DATA_CU_CONTEXT_DESTROY;
-use crate::cuda::CUDA_DATA_CU_COPY_D_TO_H;
-use crate::cuda::CUDA_DATA_CU_COPY_H_TO_D;
-use crate::cuda::CUDA_DATA_CU_DEVICE_GET;
 use crate::cuda::CUDA_DATA_CU_INIT;
-use crate::cuda::CUDA_DATA_CU_LAUNCH;
-use crate::cuda::CUDA_DATA_CU_MEMORY_ALLOCATE;
-use crate::cuda::CUDA_DATA_CU_MEMORY_FREE;
-use crate::cuda::CUDA_DATA_CU_MODULE_FUNCTION;
-use crate::cuda::CUDA_DATA_CU_MODULE_LOAD;
-use crate::cuda::CUDA_DATA_CU_MODULE_UNLOAD;
-use crate::cuda::CUDA_DATA_CU_SYNCHRONIZE;
 use crate::cuda::CUDA_DATA_DLL;
 use crate::cuda::CUDA_DATA_FORCE_CPU;
 use crate::cuda::CUDA_DATA_KERNEL_NAME;
@@ -142,13 +130,30 @@ pub fn cuda_lea_data(c: &mut C, register: u32, data: usize) {
     c.pe_data_ref_count += 1;
 }
 
-pub fn cuda_resolve_function(c: &mut C, name_data: usize, function_index: u32, failures: &mut [usize; 64], failure_count: &mut usize) {
+// The places that jump to the cleanup when a step fails.
+pub struct Failures {
+    pub sites: [usize; 64],
+    pub count: usize,
+}
+
+pub fn fail_if(c: &mut C, condition: u8, failures: &mut Failures) {
+    failures.sites[failures.count] = cuda_jump_hole(c, condition);
+    failures.count += 1;
+}
+
+// Call function number `function` of the driver; it answers 0 when it did what was asked.
+pub fn driver(c: &mut C, function: u32, failures: &mut Failures) {
+    cuda_call_slot(c, CUDA_FUNCTION_TABLE + function * 8);
+    put2(c, b'\x85', b'\xC0');
+    fail_if(c, b'\x85', failures);
+}
+
+pub fn cuda_resolve_function(c: &mut C, name_data: usize, function_index: u32, failures: &mut Failures) {
     cuda_load_rsp(c, 1, 136); // rcx = nvcuda.dll handle
     cuda_lea_data(c, 2, name_data); // rdx = function name
     call_import(c, API_GET_PROC_ADDRESS);
     put3(c, b'\x48', b'\x85', b'\xC0');
-    failures[*failure_count] = cuda_jump_hole(c, b'\x84');
-    *failure_count += 1;
+    fail_if(c, b'\x84', failures);
     cuda_store_rsp(c, 0, CUDA_FUNCTION_TABLE + function_index * 8);
 }
 
@@ -183,8 +188,7 @@ pub fn cuda_flag_size(c: &mut C) {
 // Send the input to the card. A gpu_map call site remembers what it sent in host memory
 // ([rsp+432]) and afterwards sends only the 64 KiB pieces that differ, so data that stays the same
 // stays on the card. The card always holds exactly what the processor would read.
-pub fn cuda_upload(c: &mut C, map: bool, failures: &mut [usize; 64], failure_count: &mut usize) {
-
+pub fn cuda_upload(c: &mut C, map: bool, failures: &mut Failures) {
     if map {
         put4(c, b'\x48', b'\x83', b'\xBC', b'\x24'); // cmp qword [shadow], 0
         put_number(c, 432, 4);
@@ -194,8 +198,7 @@ pub fn cuda_upload(c: &mut C, map: bool, failures: &mut [usize; 64], failure_cou
         cuda_load_rsp(c, 2, 128);
         call_import(c, API_LOCAL_ALLOC);
         put3(c, b'\x48', b'\x85', b'\xC0');
-        failures[*failure_count] = cuda_jump_hole(c, b'\x84');
-        *failure_count += 1;
+        fail_if(c, b'\x84', failures);
         cuda_store_rsp(c, 0, 432);
         cuda_load_rsp(c, 6, 112); // rsi = input
         cuda_load_rsp(c, 7, 432); // rdi = shadow
@@ -244,10 +247,7 @@ pub fn cuda_upload(c: &mut C, map: bool, failures: &mut [usize; 64], failure_cou
         put4(c, b'\x48', b'\x03', b'\x94', b'\x24');
         put_number(c, 440, 4);
         cuda_load_rsp(c, 8, 464);
-        cuda_call_slot(c, CUDA_FUNCTION_TABLE + 48);
-        put2(c, b'\x85', b'\xC0');
-        failures[*failure_count] = cuda_jump_hole(c, b'\x85');
-        *failure_count += 1;
+        driver(c, 6, failures);
         here(c, same_piece);
         put4(c, b'\x48', b'\x81', b'\x84', b'\x24'); // add qword [offset], 65536
         put_number(c, 440, 4);
@@ -259,19 +259,13 @@ pub fn cuda_upload(c: &mut C, map: bool, failures: &mut [usize; 64], failure_cou
         cuda_load_rsp(c, 1, 176); // the first call of the site sends everything
         cuda_load_rsp(c, 2, 432);
         cuda_load_rsp(c, 8, 128);
-        cuda_call_slot(c, CUDA_FUNCTION_TABLE + 48);
-        put2(c, b'\x85', b'\xC0');
-        failures[*failure_count] = cuda_jump_hole(c, b'\x85');
-        *failure_count += 1;
+        driver(c, 6, failures);
         here(c, seen);
     } else {
         cuda_load_rsp(c, 1, 176); // copy original input before any host mutation
         cuda_load_rsp(c, 2, 112);
         cuda_load_rsp(c, 8, 128);
-        cuda_call_slot(c, CUDA_FUNCTION_TABLE + 48);
-        put2(c, b'\x85', b'\xC0');
-        failures[*failure_count] = cuda_jump_hole(c, b'\x85');
-        *failure_count += 1;
+        driver(c, 6, failures);
     }
 }
 
@@ -314,8 +308,7 @@ pub fn emit_cuda_helper(c: &mut C, map: bool) -> usize {
         i += 1;
     }
 
-    let mut failures = [0usize; 64];
-    let mut failure_count = 0usize;
+    let mut failures: Failures = Failures { sites: [0usize; 64], count: 0usize };
 
     // ANU_FORCE_CPU=1 is an explicit, deterministic way to select the fallback.
     cuda_lea_data(c, 1, CUDA_DATA_FORCE_CPU);
@@ -328,43 +321,27 @@ pub fn emit_cuda_helper(c: &mut C, map: bool) -> usize {
     put3(c, b'\x80', b'\xBC', b'\x24');
     put_number(c, 240, 4);
     put(c, b'1');
-    failures[failure_count] = cuda_jump_hole(c, b'\x84');
-    failure_count += 1;
+    fail_if(c, b'\x84', &mut failures);
     patch(c, not_forced, c.length);
 
     cuda_lea_data(c, 1, CUDA_DATA_DLL);
     call_import(c, API_LOAD_LIBRARY_A);
     put3(c, b'\x48', b'\x85', b'\xC0');
-    failures[failure_count] = cuda_jump_hole(c, b'\x84');
-    failure_count += 1;
+    fail_if(c, b'\x84', &mut failures);
     cuda_store_rsp(c, 0, 136);
 
-    cuda_resolve_function(c, CUDA_DATA_CU_INIT, 0, &mut failures, &mut failure_count);
-    cuda_resolve_function(c, CUDA_DATA_CU_DEVICE_GET, 1, &mut failures, &mut failure_count);
-    cuda_resolve_function(c, CUDA_DATA_CU_CONTEXT_CREATE, 2, &mut failures, &mut failure_count);
-    cuda_resolve_function(c, CUDA_DATA_CU_MODULE_LOAD, 3, &mut failures, &mut failure_count);
-    cuda_resolve_function(c, CUDA_DATA_CU_MODULE_FUNCTION, 4, &mut failures, &mut failure_count);
-    cuda_resolve_function(c, CUDA_DATA_CU_MEMORY_ALLOCATE, 5, &mut failures, &mut failure_count);
-    cuda_resolve_function(c, CUDA_DATA_CU_COPY_H_TO_D, 6, &mut failures, &mut failure_count);
-    cuda_resolve_function(c, CUDA_DATA_CU_LAUNCH, 7, &mut failures, &mut failure_count);
-    cuda_resolve_function(c, CUDA_DATA_CU_SYNCHRONIZE, 8, &mut failures, &mut failure_count);
-    cuda_resolve_function(c, CUDA_DATA_CU_COPY_D_TO_H, 9, &mut failures, &mut failure_count);
-    cuda_resolve_function(c, CUDA_DATA_CU_MEMORY_FREE, 10, &mut failures, &mut failure_count);
-    cuda_resolve_function(c, CUDA_DATA_CU_MODULE_UNLOAD, 11, &mut failures, &mut failure_count);
-    cuda_resolve_function(c, CUDA_DATA_CU_CONTEXT_DESTROY, 12, &mut failures, &mut failure_count);
+    let mut function = 0usize;
+    while function < CUDA_FUNCTION_COUNT {
+        cuda_resolve_function(c, CUDA_DATA_CU_INIT + function, u32_from_usize(function), &mut failures);
+        function += 1;
+    }
 
     put2(c, b'\x31', b'\xC9'); // cuInit(0)
-    cuda_call_slot(c, CUDA_FUNCTION_TABLE);
-    put2(c, b'\x85', b'\xC0');
-    failures[failure_count] = cuda_jump_hole(c, b'\x85');
-    failure_count += 1;
+    driver(c, 0, &mut failures);
 
     cuda_lea_rsp(c, 1, 144); // cuDeviceGet(&device, 0)
     put2(c, b'\x31', b'\xD2');
-    cuda_call_slot(c, CUDA_FUNCTION_TABLE + 8);
-    put2(c, b'\x85', b'\xC0');
-    failures[failure_count] = cuda_jump_hole(c, b'\x85');
-    failure_count += 1;
+    driver(c, 1, &mut failures);
 
     // A context kept by an earlier call is still current on this thread.
     cuda_lea_data(c, 1, CUDA_DATA_COUNT); // rcx = the context slot
@@ -378,10 +355,7 @@ pub fn emit_cuda_helper(c: &mut C, map: bool) -> usize {
     cuda_lea_rsp(c, 1, 152); // cuCtxCreate_v2(&context, 0, device)
     put2(c, b'\x31', b'\xD2');
     cuda_load32_rsp(c, 8, 144);
-    cuda_call_slot(c, CUDA_FUNCTION_TABLE + 16);
-    put2(c, b'\x85', b'\xC0');
-    failures[failure_count] = cuda_jump_hole(c, b'\x85');
-    failure_count += 1;
+    driver(c, 2, &mut failures);
     cuda_lea_data(c, 1, CUDA_DATA_COUNT);
     cuda_load_rsp(c, 0, 152);
     put3(c, b'\x48', b'\x89', b'\x01'); // mov [rcx], rax
@@ -417,48 +391,33 @@ pub fn emit_cuda_helper(c: &mut C, map: bool) -> usize {
     } else {
         cuda_lea_data(c, 2, CUDA_DATA_PTX);
     }
-    cuda_call_slot(c, CUDA_FUNCTION_TABLE + 24);
-    put2(c, b'\x85', b'\xC0');
-    failures[failure_count] = cuda_jump_hole(c, b'\x85');
-    failure_count += 1;
+    driver(c, 3, &mut failures);
 
     cuda_lea_rsp(c, 1, 168); // cuModuleGetFunction(&function, module, name)
     cuda_load_rsp(c, 2, 160);
     cuda_lea_data(c, 8, CUDA_DATA_KERNEL_NAME);
-    cuda_call_slot(c, CUDA_FUNCTION_TABLE + 32);
-    put2(c, b'\x85', b'\xC0');
-    failures[failure_count] = cuda_jump_hole(c, b'\x85');
-    failure_count += 1;
+    driver(c, 4, &mut failures);
 
     cuda_lea_rsp(c, 1, 176); // allocate input device buffer
     cuda_load_rsp(c, 2, 128);
-    cuda_call_slot(c, CUDA_FUNCTION_TABLE + 40);
-    put2(c, b'\x85', b'\xC0');
-    failures[failure_count] = cuda_jump_hole(c, b'\x85');
-    failure_count += 1;
+    driver(c, 5, &mut failures);
 
     cuda_lea_rsp(c, 1, 184); // allocate output device buffer
     cuda_load_rsp(c, 2, 128);
     if map {
         put4(c, b'\x48', b'\x83', b'\xC2', 4); // add rdx, 4: the kernel's error flag
     }
-    cuda_call_slot(c, CUDA_FUNCTION_TABLE + 40);
-    put2(c, b'\x85', b'\xC0');
-    failures[failure_count] = cuda_jump_hole(c, b'\x85');
-    failure_count += 1;
+    driver(c, 5, &mut failures);
     if map {
         here(c, cached);
         cuda_store32_immediate(c, 408, 0);
         cuda_flag_address(c, 1);
         cuda_lea_rsp(c, 2, 408);
         cuda_flag_size(c);
-        cuda_call_slot(c, CUDA_FUNCTION_TABLE + 48); // clear the flag
-        put2(c, b'\x85', b'\xC0');
-        failures[failure_count] = cuda_jump_hole(c, b'\x85');
-        failure_count += 1;
+        driver(c, 6, &mut failures); // clear the flag
     }
 
-    cuda_upload(c, map, &mut failures, &mut failure_count);
+    cuda_upload(c, map, &mut failures);
 
     put4(c, b'\x48', b'\x83', b'\xBC', b'\x24'); // cmp qword [temporary], 0
     put_number(c, 192, 4);
@@ -468,8 +427,7 @@ pub fn emit_cuda_helper(c: &mut C, map: bool) -> usize {
     cuda_load_rsp(c, 2, 128);
     call_import(c, API_LOCAL_ALLOC);
     put3(c, b'\x48', b'\x85', b'\xC0');
-    failures[failure_count] = cuda_jump_hole(c, b'\x84');
-    failure_count += 1;
+    fail_if(c, b'\x84', &mut failures);
     cuda_store_rsp(c, 0, 192);
     here(c, have_temporary);
 
@@ -505,15 +463,9 @@ pub fn emit_cuda_helper(c: &mut C, map: bool) -> usize {
     cuda_lea_rsp(c, 0, 200);
     cuda_store_rsp(c, 0, 72); // kernelParams
     cuda_store_immediate(c, 80, 0); // extra
-    cuda_call_slot(c, CUDA_FUNCTION_TABLE + 56);
-    put2(c, b'\x85', b'\xC0');
-    failures[failure_count] = cuda_jump_hole(c, b'\x85');
-    failure_count += 1;
+    driver(c, 7, &mut failures);
 
-    cuda_call_slot(c, CUDA_FUNCTION_TABLE + 64); // cuCtxSynchronize
-    put2(c, b'\x85', b'\xC0');
-    failures[failure_count] = cuda_jump_hole(c, b'\x85');
-    failure_count += 1;
+    driver(c, 8, &mut failures); // cuCtxSynchronize
 
     cuda_load_rsp(c, 1, 192); // cuMemcpyDtoH_v2 into temporary host output
     cuda_load_rsp(c, 2, 184);
@@ -523,23 +475,16 @@ pub fn emit_cuda_helper(c: &mut C, map: bool) -> usize {
     } else {
         cuda_load_rsp(c, 8, 128);
     }
-    cuda_call_slot(c, CUDA_FUNCTION_TABLE + 72);
-    put2(c, b'\x85', b'\xC0');
-    failures[failure_count] = cuda_jump_hole(c, b'\x85');
-    failure_count += 1;
+    driver(c, 9, &mut failures);
     if map {
         cuda_lea_rsp(c, 1, 408); // read the flag back
         cuda_flag_address(c, 2);
         cuda_flag_size(c);
-        cuda_call_slot(c, CUDA_FUNCTION_TABLE + 72);
-        put2(c, b'\x85', b'\xC0');
-        failures[failure_count] = cuda_jump_hole(c, b'\x85');
-        failure_count += 1;
+        driver(c, 9, &mut failures);
         put3(c, b'\x83', b'\xBC', b'\x24'); // cmp dword [flag], 0
         put_number(c, 408, 4);
         put(c, 0);
-        failures[failure_count] = cuda_jump_hole(c, b'\x85');
-        failure_count += 1;
+        fail_if(c, b'\x85', &mut failures);
     }
     cuda_store32_immediate(c, 244, 1);
 
@@ -547,8 +492,8 @@ pub fn emit_cuda_helper(c: &mut C, map: bool) -> usize {
     cuda_load_rsp(c, 6, 448);
     cuda_load_rsp(c, 7, 456);
     let mut failure_index = 0usize;
-    while failure_index < failure_count {
-        patch(c, failures[failure_index], cleanup);
+    while failure_index < failures.count {
+        patch(c, failures.sites[failure_index], cleanup);
         failure_index += 1;
     }
 

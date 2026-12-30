@@ -6,6 +6,7 @@ use crate::state::C;
 pub const CUDA_DATA_FORCE_CPU: usize = 0;
 pub const CUDA_DATA_FORCE_CPU_ONE: usize = 1;
 pub const CUDA_DATA_DLL: usize = 2;
+// The thirteen names of functions of the driver follow one another: they are resolved in this order.
 pub const CUDA_DATA_CU_INIT: usize = 3;
 pub const CUDA_DATA_CU_DEVICE_GET: usize = 4;
 pub const CUDA_DATA_CU_CONTEXT_CREATE: usize = 5;

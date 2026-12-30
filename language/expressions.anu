@@ -260,6 +260,212 @@ pub fn buffer(c: &mut C, mode: u8) {
     }
 }
 
+// Compile an expression that must have this kind.
+pub fn value_of(c: &mut C, kind: u32) {
+    let found = expression(c);
+    need(c, kind, found);
+}
+
+pub fn compile_argument_byte(c: &mut C) {
+    let index = expression(c);
+    need(c, USIZE, index);
+    expect(c, b',');
+    let offset = expression(c);
+    need(c, USIZE, offset);
+    if c.target_pe {
+        emit_pe_argument_byte(c);
+    } else {
+        put2(c, b'\x59', b'\x5A'); // pop rcx (byte offset); pop rdx (argument index)
+        put3(c, b'\x49', b'\x8B', b'\x07'); // mov rax, [r15]: argc
+        put3(c, b'\x48', b'\xFF', b'\xC8'); // dec rax: user argument count
+        put3(c, b'\x48', b'\x39', b'\xC2'); // cmp rdx, rax
+        jump_if(c, b'\x83', c.length); // placeholder for an out-of-range index
+        let invalid_index = c.length - 4;
+        put4(c, b'\x49', b'\x8B', b'\x44', b'\xD7'); // mov rax, [r15+rdx*8+16]
+        put(c, 16);
+        put3(c, b'\x49', b'\x89', b'\xC0'); // mov r8, rax: argument pointer
+        let scan = c.length;
+        put4(c, b'\x41', b'\x0F', b'\xB6', b'\x00'); // movzx eax, byte [r8]
+        put3(c, b'\x48', b'\x85', b'\xC0'); // test rax, rax
+        jump_if(c, b'\x84', c.length); // placeholder for the end of the argument
+        let end_of_argument = c.length - 4;
+        put3(c, b'\x48', b'\x85', b'\xC9'); // test rcx, rcx
+        jump_if(c, b'\x84', c.length); // placeholder for the requested byte
+        let requested_byte = c.length - 4;
+        put3(c, b'\x49', b'\xFF', b'\xC0'); // inc r8
+        put3(c, b'\x48', b'\xFF', b'\xC9'); // dec rcx
+        put(c, b'\xE9');
+        let repeat_scan = hole(c);
+        patch(c, repeat_scan, scan);
+        let found = c.length;
+        patch(c, requested_byte, found);
+        push(c);
+        put(c, b'\xE9');
+        let finished = hole(c);
+        let zero = c.length;
+        patch(c, invalid_index, zero);
+        patch(c, end_of_argument, zero);
+        set_eax(c, 0);
+        push(c);
+        patch(c, finished, c.length);
+    }
+}
+
+pub fn compile_read_some(c: &mut C) {
+    if sign(c, b'&') {
+        borrow(c);
+    } else {
+        let buffer = name(c);
+        let slot = find_local(c, c.start[buffer], c.span[buffer]);
+        if slot == 256 || !c.by_reference[slot] || !c.writable[slot] {
+            refuse(c);
+        } else {
+            place(c, buffer);
+            c.address_kind = c.type_kind;
+            c.address_length = c.type_length;
+            c.address_mode = 2;
+        }
+    }
+    let capacity = c.address_length;
+    if c.address_kind != U8 || c.address_mode < 2 || capacity == 0 {
+        refuse(c);
+    }
+    put(c, b'\x5E'); // pop rsi: buffer
+    set_edx(c, capacity);
+    put(c, b'\xE8');
+    jump_to(c, c.read_some);
+    push(c);
+}
+
+pub fn compile_heap_alloc(c: &mut C) {
+    let size = expression(c);
+    need(c, USIZE, size);
+    put(c, b'\x5E'); // pop rsi: limb count
+    put3(c, b'\x48', b'\x85', b'\xF6'); // test rsi, rsi
+    jump_if(c, b'\x88', c.assert_stop); // js: byte-size overflow
+    put3(c, b'\x48', b'\xC1', b'\xE6'); // shl rsi, 1: bytes
+    put(c, 1);
+    jump_if(c, b'\x82', c.assert_stop); // reject byte-size overflow
+    if c.target_pe {
+        call_import_with_windows_stack(c, API_GET_PROCESS_HEAP);
+        put3(c, b'\x48', b'\x89', b'\xC1'); // rcx = process heap
+        put(c, b'\xBA');
+        put_number(c, 8, 4); // HEAP_ZERO_MEMORY
+        put3(c, b'\x49', b'\x89', b'\xF0'); // r8 = allocation size
+        call_import_with_windows_stack(c, API_HEAP_ALLOC);
+        test_rax(c);
+        jump_if(c, b'\x84', c.assert_stop); // allocation failed
+    } else {
+        set_eax(c, 12); // brk(0): get the current end of the data segment
+        put2(c, b'\x31', b'\xFF');
+        syscall(c);
+        put3(c, b'\x49', b'\x89', b'\xC0'); // mov r8, rax: save the allocation start
+        put3(c, b'\x48', b'\x89', b'\xC7'); // mov rdi, rax: requested new break
+        put3(c, b'\x48', b'\x01', b'\xF7'); // add rdi, rsi
+        jump_if(c, b'\x82', c.assert_stop); // jc: address overflow
+        set_eax(c, 12); // brk(new_break)
+        syscall(c);
+        put3(c, b'\x48', b'\x39', b'\xF8'); // cmp rax, rdi
+        jump_if(c, b'\x85', c.assert_stop); // jne: allocation failed
+        put3(c, b'\x4C', b'\x89', b'\xC0'); // mov rax, r8
+    }
+    push(c);
+}
+
+pub fn compile_heap_read(c: &mut C) {
+    let pointer = expression(c);
+    need(c, USIZE, pointer);
+    expect(c, b',');
+    let index = expression(c);
+    need(c, USIZE, index);
+    put2(c, b'\x59', b'\x58'); // pop rcx (index); pop rax (pointer)
+    put4(c, b'\x48', b'\xC1', b'\xE1', b'\x01'); // shl rcx, 1
+    put3(c, b'\x48', b'\x01', b'\xC8'); // add rax, rcx
+    put3(c, b'\x0F', b'\xB7', b'\x00'); // movzx eax, word [rax]
+    push(c);
+}
+
+pub fn compile_heap_write(c: &mut C) {
+    let pointer = expression(c);
+    need(c, USIZE, pointer);
+    expect(c, b',');
+    let index = expression(c);
+    need(c, USIZE, index);
+    expect(c, b',');
+    let value = expression(c);
+    need(c, U16, value);
+    put(c, b'\x5A'); // pop rdx (value)
+    put2(c, b'\x59', b'\x58'); // pop rcx (index); pop rax (pointer)
+    put4(c, b'\x48', b'\xC1', b'\xE1', b'\x01'); // shl rcx, 1
+    put3(c, b'\x48', b'\x01', b'\xC8'); // add rax, rcx
+    put3(c, b'\x66', b'\x89', b'\x10'); // mov word [rax], dx
+}
+
+pub fn compile_u32_from_usize(c: &mut C) {
+    let wide = expression(c);
+    need(c, USIZE, wide);
+    put4(c, b'\x48', b'\x8B', b'\x04', b'\x24'); // mov rax, [rsp]
+    put4(c, b'\x48', b'\xC1', b'\xE8', b'\x20'); // shr rax, 32
+    jump_if(c, b'\x85', c.assert_stop);
+}
+
+pub fn compile_i32_from_i64(c: &mut C) {
+    let wide = expression(c);
+    need(c, I64, wide);
+    put4(c, b'\x48', b'\x8B', b'\x04', b'\x24'); // mov rax, [rsp]
+    put3(c, b'\x48', b'\x63', b'\xC8'); // movsxd rcx, eax
+    put3(c, b'\x48', b'\x39', b'\xC8'); // cmp rax, rcx
+    jump_if(c, b'\x85', c.assert_stop); // jne: the value does not fit
+}
+
+pub fn compile_xor_u32(c: &mut C) {
+    let array = expression(c);
+    let array_kind = c.address_kind;
+    let array_length = c.address_length;
+    let array_mode = c.address_mode;
+    if array != ADDRESS || array_mode != 2 || array_kind != U32 || array_length == 0 {
+        refuse(c);
+    }
+    expect(c, b',');
+    let mask = expression(c);
+    need(c, U32, mask);
+    if !c.failed {
+        if c.target_pe {
+            c.cuda_used = true;
+            put(c, b'\x5A'); // pop rdx
+            put(c, b'\x58'); // pop rax
+            put3(c, b'\x48', b'\x89', b'\xC1'); // mov rcx, rax
+            put2(c, b'\x41', b'\xB8'); // mov r8d, array length
+            put_number(c, array_length, 4);
+            put2(c, b'\x41', b'\x55'); // save r13
+            put3(c, b'\x49', b'\x89', b'\xE5'); // preserve rsp
+            put4(c, b'\x48', b'\x83', b'\xE4', b'\xF0'); // align for Win64 call
+            put4(c, b'\x48', b'\x83', b'\xEC', b'\x20'); // shadow space
+            put(c, b'\xE8');
+            assert!(c.cuda_call_count < 128);
+            c.cuda_call_sites[c.cuda_call_count] = hole(c);
+            c.cuda_call_count += 1;
+            put3(c, b'\x4C', b'\x89', b'\xEC'); // restore rsp
+            put2(c, b'\x41', b'\x5D'); // restore r13
+            push(c);
+        } else {
+            put(c, b'\x5A'); // pop rdx (mask)
+            pop(c); // pop array pointer
+            put(c, b'\xB9'); // mov ecx, array length
+            put_number(c, array_length, 4);
+            let loop_start = c.length;
+            put2(c, b'\x31', b'\x10'); // xor dword [rax], edx
+            put4(c, b'\x48', b'\x83', b'\xC0', 4); // add rax, 4
+            put2(c, b'\xFF', b'\xC9'); // dec ecx
+            put2(c, b'\x0F', b'\x85'); // jne loop_start
+            let repeat = hole(c);
+            patch(c, repeat, loop_start);
+            set_eax(c, 0);
+            push(c);
+        }
+    }
+}
+
 // Procedures in the system module; the name has already been read.
 pub fn builtin(c: &mut C, k: usize) -> u32 {
     expect(c, b'(');
@@ -289,73 +495,10 @@ pub fn builtin(c: &mut C, k: usize) -> u32 {
         }
         result = USIZE;
     } else if name_is(c, k, b"argument_byte~                  ") {
-        let index = expression(c);
-        need(c, USIZE, index);
-        expect(c, b',');
-        let offset = expression(c);
-        need(c, USIZE, offset);
-        if c.target_pe {
-            emit_pe_argument_byte(c);
-        } else {
-            put2(c, b'\x59', b'\x5A'); // pop rcx (byte offset); pop rdx (argument index)
-            put3(c, b'\x49', b'\x8B', b'\x07'); // mov rax, [r15]: argc
-            put3(c, b'\x48', b'\xFF', b'\xC8'); // dec rax: user argument count
-            put3(c, b'\x48', b'\x39', b'\xC2'); // cmp rdx, rax
-            jump_if(c, b'\x83', c.length); // placeholder for an out-of-range index
-            let invalid_index = c.length - 4;
-            put4(c, b'\x49', b'\x8B', b'\x44', b'\xD7'); // mov rax, [r15+rdx*8+16]
-            put(c, 16);
-            put3(c, b'\x49', b'\x89', b'\xC0'); // mov r8, rax: argument pointer
-            let scan = c.length;
-            put4(c, b'\x41', b'\x0F', b'\xB6', b'\x00'); // movzx eax, byte [r8]
-            put3(c, b'\x48', b'\x85', b'\xC0'); // test rax, rax
-            jump_if(c, b'\x84', c.length); // placeholder for the end of the argument
-            let end_of_argument = c.length - 4;
-            put3(c, b'\x48', b'\x85', b'\xC9'); // test rcx, rcx
-            jump_if(c, b'\x84', c.length); // placeholder for the requested byte
-            let requested_byte = c.length - 4;
-            put3(c, b'\x49', b'\xFF', b'\xC0'); // inc r8
-            put3(c, b'\x48', b'\xFF', b'\xC9'); // dec rcx
-            put(c, b'\xE9');
-            let repeat_scan = hole(c);
-            patch(c, repeat_scan, scan);
-            let found = c.length;
-            patch(c, requested_byte, found);
-            push(c);
-            put(c, b'\xE9');
-            let finished = hole(c);
-            let zero = c.length;
-            patch(c, invalid_index, zero);
-            patch(c, end_of_argument, zero);
-            set_eax(c, 0);
-            push(c);
-            patch(c, finished, c.length);
-        }
+        compile_argument_byte(c);
         result = U8;
     } else if name_is(c, k, b"read_some~                      ") {
-        if sign(c, b'&') {
-            borrow(c);
-        } else {
-            let buffer = name(c);
-            let slot = find_local(c, c.start[buffer], c.span[buffer]);
-            if slot == 256 || !c.by_reference[slot] || !c.writable[slot] {
-                refuse(c);
-            } else {
-                place(c, buffer);
-                c.address_kind = c.type_kind;
-                c.address_length = c.type_length;
-                c.address_mode = 2;
-            }
-        }
-        let capacity = c.address_length;
-        if c.address_kind != U8 || c.address_mode < 2 || capacity == 0 {
-            refuse(c);
-        }
-        put(c, b'\x5E'); // pop rsi: buffer
-        set_edx(c, capacity);
-        put(c, b'\xE8');
-        jump_to(c, c.read_some);
-        push(c);
+        compile_read_some(c);
         result = USIZE;
     } else if name_is(c, k, b"read_stdin~                     ") {
         buffer(c, 2);
@@ -386,65 +529,13 @@ pub fn builtin(c: &mut C, k: usize) -> u32 {
         write_all(c);
         put(c, b'\x58'); // discard the temporary byte
     } else if name_is(c, k, b"heap_alloc~                     ") {
-        let size = expression(c);
-        need(c, USIZE, size);
-        put(c, b'\x5E'); // pop rsi: limb count
-        put3(c, b'\x48', b'\x85', b'\xF6'); // test rsi, rsi
-        jump_if(c, b'\x88', c.assert_stop); // js: byte-size overflow
-        put3(c, b'\x48', b'\xC1', b'\xE6'); // shl rsi, 1: bytes
-        put(c, 1);
-        jump_if(c, b'\x82', c.assert_stop); // reject byte-size overflow
-        if c.target_pe {
-            call_import_with_windows_stack(c, API_GET_PROCESS_HEAP);
-            put3(c, b'\x48', b'\x89', b'\xC1'); // rcx = process heap
-            put(c, b'\xBA');
-            put_number(c, 8, 4); // HEAP_ZERO_MEMORY
-            put3(c, b'\x49', b'\x89', b'\xF0'); // r8 = allocation size
-            call_import_with_windows_stack(c, API_HEAP_ALLOC);
-            test_rax(c);
-            jump_if(c, b'\x84', c.assert_stop); // allocation failed
-        } else {
-            set_eax(c, 12); // brk(0): get the current end of the data segment
-            put2(c, b'\x31', b'\xFF');
-            syscall(c);
-            put3(c, b'\x49', b'\x89', b'\xC0'); // mov r8, rax: save the allocation start
-            put3(c, b'\x48', b'\x89', b'\xC7'); // mov rdi, rax: requested new break
-            put3(c, b'\x48', b'\x01', b'\xF7'); // add rdi, rsi
-            jump_if(c, b'\x82', c.assert_stop); // jc: address overflow
-            set_eax(c, 12); // brk(new_break)
-            syscall(c);
-            put3(c, b'\x48', b'\x39', b'\xF8'); // cmp rax, rdi
-            jump_if(c, b'\x85', c.assert_stop); // jne: allocation failed
-            put3(c, b'\x4C', b'\x89', b'\xC0'); // mov rax, r8
-        }
-        push(c);
+        compile_heap_alloc(c);
         result = USIZE;
     } else if name_is(c, k, b"heap_read~                      ") {
-        let pointer = expression(c);
-        need(c, USIZE, pointer);
-        expect(c, b',');
-        let index = expression(c);
-        need(c, USIZE, index);
-        put2(c, b'\x59', b'\x58'); // pop rcx (index); pop rax (pointer)
-        put4(c, b'\x48', b'\xC1', b'\xE1', b'\x01'); // shl rcx, 1
-        put3(c, b'\x48', b'\x01', b'\xC8'); // add rax, rcx
-        put3(c, b'\x0F', b'\xB7', b'\x00'); // movzx eax, word [rax]
-        push(c);
+        compile_heap_read(c);
         result = U16;
     } else if name_is(c, k, b"heap_write~                     ") {
-        let pointer = expression(c);
-        need(c, USIZE, pointer);
-        expect(c, b',');
-        let index = expression(c);
-        need(c, USIZE, index);
-        expect(c, b',');
-        let value = expression(c);
-        need(c, U16, value);
-        put(c, b'\x5A'); // pop rdx (value)
-        put2(c, b'\x59', b'\x58'); // pop rcx (index); pop rax (pointer)
-        put4(c, b'\x48', b'\xC1', b'\xE1', b'\x01'); // shl rcx, 1
-        put3(c, b'\x48', b'\x01', b'\xC8'); // add rax, rcx
-        put3(c, b'\x66', b'\x89', b'\x10'); // mov word [rax], dx
+        compile_heap_write(c);
     } else if name_is(c, k, b"u16_from_u32~                   ") {
         let value = expression(c);
         need(c, U32, value);
@@ -454,23 +545,13 @@ pub fn builtin(c: &mut C, k: usize) -> u32 {
         jump_if(c, b'\x87', c.assert_stop); // ja
         result = U16;
     } else if name_is(c, k, b"u32_from_usize~                 ") {
-        let wide = expression(c);
-        need(c, USIZE, wide);
-        put4(c, b'\x48', b'\x8B', b'\x04', b'\x24'); // mov rax, [rsp]
-        put4(c, b'\x48', b'\xC1', b'\xE8', b'\x20'); // shr rax, 32
-        jump_if(c, b'\x85', c.assert_stop);
+        compile_u32_from_usize(c);
         result = U32;
     } else if name_is(c, k, b"i32_from_i64~                   ") {
-        let wide = expression(c);
-        need(c, I64, wide);
-        put4(c, b'\x48', b'\x8B', b'\x04', b'\x24'); // mov rax, [rsp]
-        put3(c, b'\x48', b'\x63', b'\xC8'); // movsxd rcx, eax
-        put3(c, b'\x48', b'\x39', b'\xC8'); // cmp rax, rcx
-        jump_if(c, b'\x85', c.assert_stop); // jne: the value does not fit
+        compile_i32_from_i64(c);
         result = I32;
     } else if name_is(c, k, b"usize_from_u32~                 ") {
-        let narrow = expression(c);
-        need(c, U32, narrow);
+        value_of(c, U32);
         result = USIZE;
     } else if is_text(c, k, b"ticks   ", 5) {
         emit_ticks(c);
@@ -493,72 +574,23 @@ pub fn builtin(c: &mut C, k: usize) -> u32 {
         parallel_map(c, true);
         result = BOOL;
     } else if is_text(c, k, b"xor_u32 ", 7) {
-        let array = expression(c);
-        let array_kind = c.address_kind;
-        let array_length = c.address_length;
-        let array_mode = c.address_mode;
-        if array != ADDRESS || array_mode != 2 || array_kind != U32 || array_length == 0 {
-            refuse(c);
-        }
-        expect(c, b',');
-        let mask = expression(c);
-        need(c, U32, mask);
-        if !c.failed {
-            if c.target_pe {
-                c.cuda_used = true;
-                put(c, b'\x5A'); // pop rdx
-                put(c, b'\x58'); // pop rax
-                put3(c, b'\x48', b'\x89', b'\xC1'); // mov rcx, rax
-                put2(c, b'\x41', b'\xB8'); // mov r8d, array length
-                put_number(c, array_length, 4);
-                put2(c, b'\x41', b'\x55'); // save r13
-                put3(c, b'\x49', b'\x89', b'\xE5'); // preserve rsp
-                put4(c, b'\x48', b'\x83', b'\xE4', b'\xF0'); // align for Win64 call
-                put4(c, b'\x48', b'\x83', b'\xEC', b'\x20'); // shadow space
-                put(c, b'\xE8');
-                assert!(c.cuda_call_count < 128);
-                c.cuda_call_sites[c.cuda_call_count] = hole(c);
-                c.cuda_call_count += 1;
-                put3(c, b'\x4C', b'\x89', b'\xEC'); // restore rsp
-                put2(c, b'\x41', b'\x5D'); // restore r13
-                push(c);
-            } else {
-                put(c, b'\x5A'); // pop rdx (mask)
-                pop(c); // pop array pointer
-                put(c, b'\xB9'); // mov ecx, array length
-                put_number(c, array_length, 4);
-                let loop_start = c.length;
-                put2(c, b'\x31', b'\x10'); // xor dword [rax], edx
-                put4(c, b'\x48', b'\x83', b'\xC0', 4); // add rax, 4
-                put2(c, b'\xFF', b'\xC9'); // dec ecx
-                put2(c, b'\x0F', b'\x85'); // jne loop_start
-                let repeat = hole(c);
-                patch(c, repeat, loop_start);
-                set_eax(c, 0);
-                push(c);
-            }
-        }
+        compile_xor_u32(c);
         result = BOOL;
     } else if name_is(c, k, b"clock~                          ") {
         emit_clock(c);
         result = I64;
     } else if name_is(c, k, b"gcd~                            ") {
-        let first_value = expression(c);
-        need(c, I64, first_value);
+        value_of(c, I64);
         expect(c, b',');
-        let second_value = expression(c);
-        need(c, I64, second_value);
+        value_of(c, I64);
         emit_gcd(c);
         result = I64;
     } else if name_is(c, k, b"times_over~                     ") {
-        let multiplicand = expression(c);
-        need(c, I64, multiplicand);
+        value_of(c, I64);
         expect(c, b',');
-        let multiplier = expression(c);
-        need(c, I64, multiplier);
+        value_of(c, I64);
         expect(c, b',');
-        let divisor = expression(c);
-        need(c, I64, divisor);
+        value_of(c, I64);
         emit_times_over(c);
         result = I64;
     } else {
