@@ -1,0 +1,122 @@
+// Writing bytes of the program: numbers, holes for jumps and their filling.
+use crate::state::C;
+use crate::system::u32_from_usize;
+
+pub fn put(c: &mut C, b: u8) {
+    c.out[c.length] = b;
+    c.length += 1;
+}
+
+pub fn put2(c: &mut C, a: u8, b: u8) {
+    put(c, a);
+    put(c, b);
+}
+
+pub fn put3(c: &mut C, a: u8, b: u8, d: u8) {
+    put(c, a);
+    put(c, b);
+    put(c, d);
+}
+
+pub fn put4(c: &mut C, a: u8, b: u8, d: u8, e: u8) {
+    put2(c, a, b);
+    put2(c, d, e);
+}
+
+// The kernel cannot narrow u32 to u8, so the low byte must be extracted.
+pub fn low(value: u32) -> u8 {
+    let mut left = value % 256;
+    let mut byte = 0u8;
+    while left > 0 {
+        byte += 1;
+        left -= 1;
+    }
+    return byte;
+}
+
+// Number of bytes; least significant byte first.
+pub fn put_number(c: &mut C, value: u32, size: u32) {
+    let mut rest = value;
+    let mut i = 0u32;
+    while i < size {
+        put(c, low(rest));
+        rest = rest / 256;
+        i += 1;
+    }
+}
+
+pub fn zeros(c: &mut C, count: u32) {
+    let mut i = 0u32;
+    while i < count {
+        put(c, b'\x00');
+        i += 1;
+    }
+}
+
+// A backward offset is stored as its two's-complement distance: 2^32 - distance.
+pub fn negative(distance: u32) -> u32 {
+    if distance == 0 {
+        return 0;
+    }
+    return 4294967295 - (distance - 1);
+}
+
+// Write the distance from the end of these four bytes back to target.
+pub fn patch(c: &mut C, at: usize, target: usize) {
+    // A jump lands where code is being written: nothing before this place may be folded away.
+    if target == c.length {
+        c.label = target;
+    }
+    let from_at = u32_from_usize(at + 4);
+    let to = u32_from_usize(target);
+    let end = c.length;
+    c.length = at;
+    if to >= from_at {
+        put_number(c, to - from_at, 4);
+    } else {
+        put_number(c, negative(from_at - to), 4);
+    }
+    c.length = end;
+}
+
+pub fn here(c: &mut C, at: usize) {
+    c.label = c.length;
+    let target = c.length;
+    patch(c, at, target);
+}
+
+// Reserve four zero bytes for a jump; return their position.
+pub fn hole(c: &mut C) -> usize {
+    let at = c.length;
+    zeros(c, 4);
+    return at;
+}
+
+pub fn jump_to(c: &mut C, target: usize) {
+    let at = hole(c);
+    patch(c, at, target);
+}
+
+pub fn replace_number(c: &mut C, at: usize, value: u32) {
+    let end = c.length;
+    c.length = at;
+    put_number(c, value, 4);
+    c.length = end;
+}
+
+// Write the bytes of a word up to its '~'.
+pub fn put_text(c: &mut C, t: &[u8; 32]) {
+    let mut i = 0usize;
+    while t[i] != b'~' {
+        put(c, t[i]);
+        i += 1;
+    }
+}
+
+pub fn align_up(value: usize, alignment: usize) -> usize {
+    let mut result = value;
+    while result % alignment != 0 {
+        result += 1;
+    }
+    return result;
+}

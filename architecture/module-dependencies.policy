@@ -8,3 +8,7 @@ allow fixed system
 allow random system
 deny fraction compiler
 allow time system
+allow compiler state
+allow compiler bytes
+allow bytes state
+allow bytes system

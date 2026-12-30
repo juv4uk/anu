@@ -31,13 +31,17 @@ fn main() {
     );
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
     let out = out_dir.join("compiler.rs");
-    // The file is included inside a module, where a module of its own is named from `self`.
-    let mut rust = source.clone();
-    for name in &modules {
-        rust = rust.replace(
-            &format!("use crate::{name}::"),
-            &format!("use self::{name}::"),
-        );
+    // The file is included inside a module, so `crate::` is not where it looks: a module of its
+    // own is `self` at the top and `super` from a sibling.
+    let mut rust = String::new();
+    let mut inside = false;
+    for line in source.lines() {
+        inside = (inside || line.starts_with("mod ")) && line != "}";
+        let near = if inside { "use super::" } else { "use self::" };
+        match line.strip_prefix("use crate::") {
+            Some(rest) => rust.push_str(&format!("{near}{rest}\n")),
+            None => rust.push_str(&format!("{line}\n")),
+        }
     }
     let generated = format!("{rust}\npub mod cli {{\n{cli}\n{cli_system}\n}}\n{system_rust}");
     fs::write(out, generated).expect("compiler.rs");

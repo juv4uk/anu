@@ -21,11 +21,29 @@
 use system::write_stdout;
 // The compiler is built in layers. A part uses only the parts named before it, never this file.
 mod characters;
+mod state;
+mod bytes;
 use crate::characters::is_letter;
 use crate::characters::is_digit;
 use crate::characters::is_blank;
 use crate::characters::is_pair;
 use crate::characters::hex;
+use crate::state::C;
+use crate::bytes::put;
+use crate::bytes::put2;
+use crate::bytes::put3;
+use crate::bytes::put4;
+use crate::bytes::low;
+use crate::bytes::put_number;
+use crate::bytes::zeros;
+use crate::bytes::negative;
+use crate::bytes::patch;
+use crate::bytes::here;
+use crate::bytes::hole;
+use crate::bytes::jump_to;
+use crate::bytes::replace_number;
+use crate::bytes::put_text;
+use crate::bytes::align_up;
 
 const END: u8 = 0;
 const NAME: u8 = 1;
@@ -119,180 +137,6 @@ const CUDA_PTX5: [u8; 86] = *b"    mad.lo.u32 %r3, %r3, %r4, %r5;\n    setp.ge.u
 const CUDA_PTX6: [u8; 119] = *b"    mul.wide.u32 %rd3, %r3, 4;\n    add.u64 %rd4, %rd1, %rd3;\n    ld.global.u32 %r4, [%rd4];\n    xor.b32 %r4, %r4, %r2;\n";
 const CUDA_PTX7: [u8; 79] = *b"    add.u64 %rd4, %rd2, %rd3;\n    st.global.u32 [%rd4], %r4;\n\nDONE:\n    ret;\n}\n";
 const TARGET_PE: u32 = 0;
-
-struct C {
-    t: [u8; 524288],
-    n: usize,
-    kind: [u8; 131072],
-    start: [usize; 131072],
-    span: [usize; 131072],
-    line: [u32; 131072],
-    count: usize,
-    at: usize,
-    failed: bool,
-    depth: u32,
-    // Output program: it is assembled here; forward jumps are patched later.
-    out: [u8; 524288],
-    length: usize,
-    // Visible variables: name (token index), type, array length (0 means not an array),
-    // whether it is a reference, and the start offset from rbp.
-    locals: [usize; 256],
-    local_types: [u32; 256],
-    local_lengths: [u32; 256],
-    by_reference: [bool; 256],
-    // Whether a variable is writable: let mut or an &mut parameter.
-    writable: [bool; 256],
-    mutable_next: bool,
-    offsets: [u32; 256],
-    local_count: usize,
-    used: u32,
-    most_used: u32,
-    // Constants: a number or the address of array data in the program (then length is nonzero).
-    constants: [usize; 264],
-    values: [usize; 264],
-    constant_types: [u32; 264],
-    constant_lengths: [u32; 264],
-    constant_count: usize,
-    structs: [usize; 22],
-    struct_sizes: [u32; 22],
-    struct_copy: [bool; 22],
-    copy_next: bool,
-    struct_count: usize,
-    fields: [usize; 192],
-    owners: [u32; 192],
-    field_types: [u32; 192],
-    field_lengths: [u32; 192],
-    field_offsets: [u32; 192],
-    field_count: usize,
-    functions: [usize; 384],
-    addresses: [usize; 384],
-    results: [u32; 384],
-    // Array length returned by a procedure; 0 means the result is not an array.
-    results_length: [u32; 384],
-    // Number of parameters and result type of the procedure being compiled.
-    arity: [u32; 384],
-    // Parameters of all procedures, stored in sequence: type, array length, and passing mode:
-    // 0 by value, 1 by &, 2 by &mut. first is the first parameter of the procedure.
-    first: [usize; 384],
-    parameter_kinds: [u32; 1280],
-    parameter_lengths: [u32; 1280],
-    parameter_modes: [u8; 1280],
-    parameter_count: usize,
-    function_type_first: [usize; 64],
-    function_type_arity: [u32; 64],
-    function_type_results: [u32; 64],
-    function_type_parameters: [u32; 1024],
-    function_type_count: usize,
-    function_type_parameter_count: usize,
-    // What the last computed address points to; mode 0 means it is not a reference.
-    address_kind: u32,
-    address_length: u32,
-    address_mode: u8,
-    // The number follows the minus sign: -128i8 fits, although 128i8 does not.
-    negative: bool,
-    expected_kind: u32,
-    // Modules: the module containing a token, whether pub precedes it,
-    // and the written "module::" prefix. These words are removed from the token stream.
-    module: [u8; 131072],
-    exported: [bool; 131072],
-    qualified: [u8; 131072],
-    module_start: [usize; 9],
-    module_span: [usize; 9],
-    module_count: usize,
-    // Imports record the owner module, target module, and imported name.
-    import_start: [usize; 65],
-    import_span: [usize; 65],
-    import_from: [u8; 65],
-    import_in: [u8; 65],
-    import_line: [u32; 65],
-    import_column: [usize; 65],
-    import_count: usize,
-    result: u32,
-    result_length: u32,
-    function_count: usize,
-    calls: [usize; 8192],
-    called: [usize; 8192],
-    call_count: usize,
-    function_values: [usize; 4096],
-    function_value_names: [usize; 4096],
-    function_value_count: usize,
-    // Type of the last parsed place or declaration.
-    type_kind: u32,
-    type_length: u32,
-    // Nested arrays: ARRAY plus an index. The element type is
-    // (array_elem_kinds[i], array_elem_lengths[i]); the number of elements is array_counts[i].
-    array_elem_kinds: [u32; 40],
-    array_elem_lengths: [u32; 40],
-    array_counts: [u32; 40],
-    array_type_count: usize,
-    // Type of the value returned by an expression: kind and array length.
-    value_kind: u32,
-    value_length: u32,
-    print: usize,
-    print_bool: usize,
-    print_signed: usize,
-    // How to print each argument of the current println!.
-    printers: [usize; 8],
-    printer_fractions: [bool; 8],
-    read: usize,
-    read_some: usize,
-    add_stop: usize,
-    sub_stop: usize,
-    mul_stop: usize,
-    div_stop: usize,
-    bounds_stop: usize,
-    index_stop: usize,
-    assert_stop: usize,
-    return_stop: usize,
-    over_stop: usize,
-    line_stops: [usize; 8],
-    stop_count: usize,
-    stop_sites: [usize; 32768],
-    stop_lines: [u32; 32768],
-    stop_targets: [usize; 32768],
-    avx2_init_slot: usize,
-    avx2_used: bool,
-    target_pe: bool,
-    pe_api_calls: [usize; 4096],
-    pe_api_ids: [usize; 4096],
-    pe_api_count: usize,
-    cuda_used: bool,
-    cuda_call_sites: [usize; 128],
-    cuda_call_count: usize,
-    pe_data_refs: [usize; 512],
-    pe_data_ref_ids: [usize; 512],
-    pe_data_ref_count: usize,
-    pushed_at: usize,
-    simple_at: usize,
-    simple_end: usize,
-    simple_constant: bool,
-    compared_end: usize,
-    compared: u8,
-    label: usize,
-    function_now: usize,
-    ends: [usize; 384],
-    impure: [bool; 384],
-    parallel_targets: [usize; 64],
-    parallel_count: usize,
-    // system::gpu_map: the functions, where their kernel address and helper call are written,
-    // and the translator's variables.
-    gpu_targets: [usize; 64],
-    gpu_kernel_sites: [usize; 64],
-    // How many results a gpu_map site wants: the threads its kernel runs.
-    gpu_limits: [u32; 64],
-    gpu_call_sites: [usize; 64],
-    gpu_map_count: usize,
-    gpu_names: [usize; 64],
-    gpu_registers: [usize; 64],
-    gpu_count: usize,
-    gpu_register: usize,
-    gpu_labels: usize,
-    // The token that names the array parameter of a gpu_map_read function, or 0.
-    gpu_input: usize,
-    // Which registers of the kernel hold i32, and whether the input array does.
-    gpu_signed: [bool; 4096],
-    gpu_input_signed: bool,
-}
 
 const MESSAGES: [u8; 194] = *b"panicked: add overflow\npanicked: sub overflow\npanicked: mul overflow\npanicked: divide by zero\npanicked: index out of bounds\npanicked: assertion failed\npanicked: no return\npanicked: div overflow\n";
 
@@ -898,101 +742,6 @@ fn check_imports(c: &mut C) {
 
 // ---- Bytes and instructions ----
 
-fn put(c: &mut C, b: u8) {
-    c.out[c.length] = b;
-    c.length += 1;
-}
-
-fn put2(c: &mut C, a: u8, b: u8) {
-    put(c, a);
-    put(c, b);
-}
-
-fn put3(c: &mut C, a: u8, b: u8, d: u8) {
-    put(c, a);
-    put(c, b);
-    put(c, d);
-}
-
-fn put4(c: &mut C, a: u8, b: u8, d: u8, e: u8) {
-    put2(c, a, b);
-    put2(c, d, e);
-}
-
-// The kernel cannot narrow u32 to u8, so the low byte must be extracted.
-fn low(value: u32) -> u8 {
-    let mut left = value % 256;
-    let mut byte = 0u8;
-    while left > 0 {
-        byte += 1;
-        left -= 1;
-    }
-    return byte;
-}
-
-// Number of bytes; least significant byte first.
-fn put_number(c: &mut C, value: u32, size: u32) {
-    let mut rest = value;
-    let mut i = 0u32;
-    while i < size {
-        put(c, low(rest));
-        rest = rest / 256;
-        i += 1;
-    }
-}
-
-fn zeros(c: &mut C, count: u32) {
-    let mut i = 0u32;
-    while i < count {
-        put(c, b'\x00');
-        i += 1;
-    }
-}
-
-// A backward offset is stored as its two's-complement distance: 2^32 - distance.
-fn negative(distance: u32) -> u32 {
-    if distance == 0 {
-        return 0;
-    }
-    return 4294967295 - (distance - 1);
-}
-
-// Write the distance from the end of these four bytes back to target.
-fn patch(c: &mut C, at: usize, target: usize) {
-    // A jump lands where code is being written: nothing before this place may be folded away.
-    if target == c.length {
-        c.label = target;
-    }
-    let from_at = system::u32_from_usize(at + 4);
-    let to = system::u32_from_usize(target);
-    let end = c.length;
-    c.length = at;
-    if to >= from_at {
-        put_number(c, to - from_at, 4);
-    } else {
-        put_number(c, negative(from_at - to), 4);
-    }
-    c.length = end;
-}
-
-fn here(c: &mut C, at: usize) {
-    c.label = c.length;
-    let target = c.length;
-    patch(c, at, target);
-}
-
-// Reserve four zero bytes for a jump; return their position.
-fn hole(c: &mut C) -> usize {
-    let at = c.length;
-    zeros(c, 4);
-    return at;
-}
-
-fn jump_to(c: &mut C, target: usize) {
-    let at = hole(c);
-    patch(c, at, target);
-}
-
 // Address of the program byte at offset at.
 fn address(c: &C, at: usize) -> u32 {
     if c.target_pe {
@@ -1113,13 +862,6 @@ fn syscall(c: &mut C) {
     } else {
         put2(c, b'\x0F', b'\x05');
     }
-}
-
-fn replace_number(c: &mut C, at: usize, value: u32) {
-    let end = c.length;
-    c.length = at;
-    put_number(c, value, 4);
-    c.length = end;
 }
 
 fn pe_rva(file_offset: usize, idata_offset: usize, idata_rva: u32) -> u32 {
@@ -1329,15 +1071,6 @@ fn call_import_with_windows_stack_eight_args(c: &mut C, api: usize) {
     put2(c, b'\x41', b'\x5D'); // restore r13
 }
 
-// Write the bytes of a word up to its '~'.
-fn put_text(c: &mut C, t: &[u8; 32]) {
-    let mut i = 0usize;
-    while t[i] != b'~' {
-        put(c, t[i]);
-        i += 1;
-    }
-}
-
 fn put_api_name(c: &mut C, api: usize) {
     if api == API_GET_SYSTEM_TIME {
         put_text(c, b"GetSystemTimePreciseAsFileTime~ ");
@@ -1391,14 +1124,6 @@ fn put_api_name(c: &mut C, api: usize) {
         put_text(c, b"CommandLineToArgvW~             ");
     }
     put(c, 0);
-}
-
-fn align_up(value: usize, alignment: usize) -> usize {
-    let mut result = value;
-    while result % alignment != 0 {
-        result += 1;
-    }
-    return result;
 }
 
 fn cuda_modrm_register(register: u32) -> u8 {
