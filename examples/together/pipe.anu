@@ -32,7 +32,20 @@ mod source;
 use crate::source::Source;
 use crate::source::cut;
 use crate::source::is;
-use crate::source::letter;
+use crate::source::new_source;
+use crate::source::worded;
+use crate::source::numeric;
+use crate::source::amount;
+use crate::source::counted;
+use crate::source::suffix;
+use crate::source::spelled;
+use crate::source::spelling;
+use crate::source::is_count_from_u32;
+use crate::source::is_u32_from_count;
+use crate::source::AS_USIZE;
+use crate::source::AS_I64;
+use crate::source::AS_U32;
+use crate::source::AS_U8;
 use crate::source::same_name;
 use crate::source::line_of;
 use crate::source::refuse;
@@ -1165,24 +1178,16 @@ fn spot(s: &mut Source, p: &mut Program, m: &mut Memory, g: &mut Net) -> Spot {
 // The value is a node, or for an array or a structure its first cell; p.kind says which.
 
 fn literal(s: &Source, p: &mut Program, g: &mut Net, t: usize) -> usize {
-    let start: usize = s.start[t];
-    let long: usize = s.long[t];
-    let mut value: i64 = 0i64;
-    let mut i: usize = 0usize;
-    while i < long && ((s.text[start + i] >= b'0' && s.text[start + i] <= b'9') || s.text[start + i] == b'_') {
-        if s.text[start + i] != b'_' {
-            value = value * 10i64 + i64::from(s.text[start + i] - b'0');
-        }
-        i += 1usize;
-    }
+    let value: i64 = amount(s, t);
+    let after: u32 = suffix(s, t);
     let mut kind: usize = 0usize;
-    if i + 5usize == long && s.text[start + i] == b'u' && s.text[start + i + 1usize] == b's' {
+    if after == AS_USIZE {
         kind = USIZE;
-    } else if i + 3usize == long && s.text[start + i] == b'i' && s.text[start + i + 1usize] == b'6' {
+    } else if after == AS_I64 {
         kind = I64;
-    } else if i + 3usize == long && s.text[start + i] == b'u' && s.text[start + i + 1usize] == b'3' {
+    } else if after == AS_U32 {
         kind = U32;
-    } else if i + 2usize == long && s.text[start + i] == b'u' && s.text[start + i + 1usize] == b'8' {
+    } else if after == AS_U8 {
         kind = U8;
     } else {
         refuse(s, t);
@@ -1303,31 +1308,6 @@ fn converted(s: &mut Source, p: &mut Program, m: &mut Memory, g: &mut Net, kind:
     return fitting(p, g, seen, kind);
 }
 
-// Is the token t this long name? usize_from_u32 and u32_from_usize.
-fn between_counts(s: &Source, t: usize, to: usize) -> bool {
-    let a: usize = s.start[t];
-    if to == USIZE {
-        let name: [u8; 14] = [b'u', b's', b'i', b'z', b'e', b'_', b'f', b'r', b'o', b'm', b'_', b'u', b'3', b'2'];
-        let mut i: usize = 0usize;
-        while i < 14usize {
-            if s.long[t] != 14usize || s.text[a + i] != name[i] {
-                return false;
-            }
-            i += 1usize;
-        }
-        return true;
-    }
-    let name: [u8; 14] = [b'u', b'3', b'2', b'_', b'f', b'r', b'o', b'm', b'_', b'u', b's', b'i', b'z', b'e'];
-    let mut i: usize = 0usize;
-    while i < 14usize {
-        if s.long[t] != 14usize || s.text[a + i] != name[i] {
-            return false;
-        }
-        i += 1usize;
-    }
-    return true;
-}
-
 fn primary(s: &mut Source, p: &mut Program, m: &mut Memory, g: &mut Net) -> usize {
     let t: usize = s.at;
     s.at += 1usize;
@@ -1365,11 +1345,10 @@ fn primary(s: &mut Source, p: &mut Program, m: &mut Memory, g: &mut Net) -> usiz
         return truth(g, v);
     } else if is(s, t, b"[~~~~~~~") {
         return list(s, p, m, g, t);
-    } else if t >= s.count || (!letter(s.text[s.start[t]]) && !is(s, t, b"*~~~~~~~")) {
+    } else if t >= s.count || (!worded(s, t) && !is(s, t, b"*~~~~~~~")) {
         refuse(s, t);
     }
-    let first: u8 = s.text[s.start[t]];
-    if first >= b'0' && first <= b'9' {
+    if numeric(s, t) {
         return literal(s, p, g, t);
     }
     let next: usize = s.at;
@@ -1380,10 +1359,10 @@ fn primary(s: &mut Source, p: &mut Program, m: &mut Memory, g: &mut Net) -> usiz
         return converted(s, p, m, g, kind);
     }
     if is(s, next, b"(~~~~~~~") {
-        if between_counts(s, t, USIZE) {
+        if is_count_from_u32(s, t) {
             return converted(s, p, m, g, USIZE);
         }
-        if between_counts(s, t, U32) {
+        if is_u32_from_count(s, t) {
             return converted(s, p, m, g, U32);
         }
         return call(s, p, m, g, t);
@@ -2264,9 +2243,9 @@ fn named(o: &mut Out, letter: u8, n: usize, stage: i64) {
 
 fn word(o: &mut Out, s: &Source, t: usize) {
     let mut i: usize = 0usize;
-    while i < s.long[t] {
+    while i < spelled(s, t) {
         let k: usize = o.count;
-        o.text[k] = s.text[s.start[t] + i];
+        o.text[k] = spelling(s, t, i);
         o.count += 1usize;
         i += 1usize;
     }
@@ -2874,7 +2853,7 @@ fn port_kind(s: &Source, p: &Program, kind: usize) -> usize {
 }
 
 fn main() {
-    let mut s = Source { text: [0u8; 65536], start: [0usize; 8192], long: [0usize; 8192], count: 0usize, at: 0usize };
+    let mut s: Source = new_source();
     let mut chunk = [0u8; 4096];
     let mut n: usize = 0usize;
     let mut got: usize = read_some(&mut chunk);
@@ -3470,15 +3449,8 @@ fn behind_kind(s: &Source, t: usize) -> usize {
 
 // The length of an array: a number, or the constant with this name.
 fn length(s: &Source, t: usize) -> usize {
-    let first: u8 = s.text[s.start[t]];
-    if first >= b'0' && first <= b'9' {
-        let mut v: usize = 0usize;
-        let mut i: usize = 0usize;
-        while i < s.long[t] && s.text[s.start[t] + i] >= b'0' && s.text[s.start[t] + i] <= b'9' {
-            v = v * 10usize + usize_from_u32(u32::from(s.text[s.start[t] + i] - b'0'));
-            i += 1usize;
-        }
-        return v;
+    if numeric(s, t) {
+        return counted(amount(s, t));
     }
     let mut k: usize = 0usize;
     while k + 1usize < s.count {

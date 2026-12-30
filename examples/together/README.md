@@ -8,6 +8,7 @@ The processor, the graphics card and an FPGA run the same Anu function and give 
 | `verilog.anu` | turns that function into a SystemVerilog module; written in Anu |
 | `pipe.anu` | turns a function into a pipeline: a question every clock; loops, arrays, `i64`, memory |
 | `source.anu` | what both read a program with |
+| [`bits/`](bits/README.md) | an experiment: a program as bits; `pipe.anu` makes the same circuit from them, and they can be shown in English or Ukrainian |
 | `tb.sv` | runs the module in a simulator |
 | `farm.sv`, `tb-farm.sv` | many modules behind one queue: ask with a number, take the answer later |
 | `stops.anu` | a function that stops for some inputs: the circuit must say `bad` for exactly those |

@@ -168,3 +168,112 @@ pub fn strength(op: u32) -> u32 {
     }
     return 0u32;
 }
+
+// ---- what pipe.anu asks of a token: the same questions are answered by bitsource.anu ----
+
+pub const AS_I64: u32 = 1u32;
+pub const AS_USIZE: u32 = 2u32;
+pub const AS_U32: u32 = 3u32;
+pub const AS_U8: u32 = 4u32;
+
+// The same number as a count of things.
+pub fn counted(value: i64) -> usize {
+    let mut n: usize = 0usize;
+    let mut one: usize = 1usize;
+    let mut left: i64 = value;
+    while left > 0i64 {
+        if left % 2i64 == 1i64 {
+            n += one;
+        }
+        left = left / 2i64;
+        if left > 0i64 {
+            one = one * 2usize;
+        }
+    }
+    return n;
+}
+
+pub fn new_source() -> Source {
+    return Source { text: [0u8; 65536], start: [0usize; 8192], long: [0usize; 8192], count: 0usize, at: 0usize };
+}
+
+// A name or a number, and not a mark.
+pub fn worded(s: &Source, t: usize) -> bool {
+    return letter(s.text[s.start[t]]);
+}
+
+pub fn numeric(s: &Source, t: usize) -> bool {
+    let first: u8 = s.text[s.start[t]];
+    return first >= b'0' && first <= b'9';
+}
+
+// How many of the letters of the number t are its digits.
+fn figures_of(s: &Source, t: usize) -> usize {
+    let mut i: usize = 0usize;
+    while i < s.long[t] && ((s.text[s.start[t] + i] >= b'0' && s.text[s.start[t] + i] <= b'9') || s.text[s.start[t] + i] == b'_') {
+        i += 1usize;
+    }
+    return i;
+}
+
+pub fn amount(s: &Source, t: usize) -> i64 {
+    let many: usize = figures_of(s, t);
+    let mut value: i64 = 0i64;
+    let mut i: usize = 0usize;
+    while i < many {
+        if s.text[s.start[t] + i] != b'_' {
+            value = value * 10i64 + i64::from(s.text[s.start[t] + i] - b'0');
+        }
+        i += 1usize;
+    }
+    return value;
+}
+
+// The kind written behind the number t, or 0.
+pub fn suffix(s: &Source, t: usize) -> u32 {
+    let many: usize = figures_of(s, t);
+    let after: usize = s.start[t] + many;
+    let left: usize = s.long[t] - many;
+    if left == 5usize && s.text[after] == b'u' && s.text[after + 1usize] == b's' {
+        return AS_USIZE;
+    } else if left == 3usize && s.text[after] == b'i' && s.text[after + 1usize] == b'6' {
+        return AS_I64;
+    } else if left == 3usize && s.text[after] == b'u' && s.text[after + 1usize] == b'3' {
+        return AS_U32;
+    } else if left == 2usize && s.text[after] == b'u' && s.text[after + 1usize] == b'8' {
+        return AS_U8;
+    }
+    return 0u32;
+}
+
+pub fn spelled(s: &Source, t: usize) -> usize {
+    return s.long[t];
+}
+
+pub fn spelling(s: &Source, t: usize, i: usize) -> u8 {
+    return s.text[s.start[t] + i];
+}
+
+pub fn is_count_from_u32(s: &Source, t: usize) -> bool {
+    let name: [u8; 14] = [b'u', b's', b'i', b'z', b'e', b'_', b'f', b'r', b'o', b'm', b'_', b'u', b'3', b'2'];
+    return is_long(s, t, &name);
+}
+
+pub fn is_u32_from_count(s: &Source, t: usize) -> bool {
+    let name: [u8; 14] = [b'u', b'3', b'2', b'_', b'f', b'r', b'o', b'm', b'_', b'u', b's', b'i', b'z', b'e'];
+    return is_long(s, t, &name);
+}
+
+fn is_long(s: &Source, t: usize, name: &[u8; 14]) -> bool {
+    if s.long[t] != 14usize {
+        return false;
+    }
+    let mut i: usize = 0usize;
+    while i < 14usize {
+        if s.text[s.start[t] + i] != name[i] {
+            return false;
+        }
+        i += 1usize;
+    }
+    return true;
+}

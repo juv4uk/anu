@@ -39,3 +39,5 @@ for name in stops dark; do
 done
 # Loops, arrays, memory between the questions: programs by chance.
 sh "$here/chance.sh" "$work/chance" 1 24
+# A program as bits: the same circuit from them as from its text.
+sh "$here/bits/run.sh" "$work/bits"
