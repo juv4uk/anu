@@ -6,11 +6,14 @@ The processor, the graphics card and an FPGA run the same Anu function and give 
 |---|---|
 | `work.anu` | the function; computed by `system::parallel_map` and `system::gpu_map` |
 | `verilog.anu` | turns that function into a SystemVerilog module; written in Anu |
+| `pipe.anu` | turns a function into a pipeline: a question every clock; loops, arrays, `i64`, memory |
+| `source.anu` | what both read a program with |
 | `tb.sv` | runs the module in a simulator |
 | `farm.sv`, `tb-farm.sv` | many modules behind one queue: ask with a number, take the answer later |
 | `stops.anu` | a function that stops for some inputs: the circuit must say `bad` for exactly those |
 | `calls.anu` | calls of other functions, divisions in loops and conditions, returns from the middle |
-| `dark.anu` | a function without loops, for the pipeline |
+| `dark.anu` | a small function for the pipeline |
+| `chance.anu`, `tb-chance.sv`, `chance.sh` | programs written by chance: the pipeline must say what Anu says |
 | `run.sh` | builds, simulates and compares |
 
 ```
@@ -21,8 +24,8 @@ ANU=path/to/anu sh examples/together/run.sh /tmp/together
 
 One source, a small part of the language, **the same bits or a stop**. The part is what the card already
 takes: `u32` and `bool`, `+ - * / %`, comparisons, `&& || !`, `let`, `=`, `+=`, `-=`, `if`, `while`,
-`return`, `u32` constants. The circuit also takes calls of other functions of the program. No arrays or
-other types.
+`return`, `u32` constants. The circuit also takes calls of other functions of the program. Arrays, other
+types and memory are for the [pipeline](#a-pipeline).
 
 ## Many things in one clock
 
@@ -39,15 +42,32 @@ watch for it.
 
 The processor owns the whole meaning and does the work when the card or the board cannot. The card
 takes many equal pieces at once. The board takes a stream that never ends and needs the same time for
-every piece; Zdohad's eye in [fpga-lisp](https://github.com/juv4uk/fpga-lisp/tree/main/zdohad) is such
-a circuit, written by hand.
+every piece.
 
 ## A pipeline
 
-`verilog.exe pipe < program.anu` makes a pipeline instead, a module of the form of `farm.sv`: it takes a
-new input **every clock**, and the answers come in order, each after the same time. The function must have
-no loops. Every stage holds a different question; a register goes on only as far as somebody still reads
-it, and only as wide as its values can be. A division finds two binary digits a stage.
+`pipe.exe < program.anu` makes a pipeline: it takes a new question **every clock**, and the answers come in
+order, each after the same time. Every stage holds a different question.
+
+```
+fn work(x: u32) -> u32
+fn work(q: &Question, m: &mut Memory) -> Answer
+```
+
+- **Values:** `bool`, `u8`, `u32`, `i64`, `usize`, arrays and structures of them.
+- **Loops** are written out turn by turn, so whether a loop goes on may not depend on the question.
+- **`if`:** both ways are computed and one is taken. **Calls** are written out in their place.
+- **Memory:** what is given as `&mut` stays from question to question, all zeros at first. A number is a
+  register, an array of numbers is one memory with one place read and written for a question, an array of
+  structures is as many separate things side by side.
+- A question that needs what an earlier one has not yet written waits for it by itself.
+- **Digits:** the least and the most of every value are followed, so a number is only as wide as it must be
+  and a check that cannot fail costs nothing. Where a number in the memory could grow without end, an
+  `assert!` has to say how far; Anu stops there too.
+- **Divisions** find two binary digits a stage; by a power of two they are shifts.
+
+An example is Zdohad's eye, [eye.anu](../zdohad/eye.anu): 14 rows of 63 weights, 98 multiplications and one
+division for a point. Its circuit was written by hand before; now `pipe.anu` makes it.
 
 ## Measured on 30.12.2026
 
@@ -88,19 +108,33 @@ the same as on the processor:
 A core of the processor does about 370 million of these small ones a second. The board's advantage is an
 answer after a fixed time while the computer stays free.
 
+Zdohad's eye with the memory of the sky around it, 100 pictures five times over, the same numbers as Anu
+(fpga-lisp, `zdohad/oko-anu`):
+
+| Circuit | Logic | Block memory | Multipliers | Clock it can bear | A pass |
+|---|---:|---:|---:|---:|---:|
+| written by hand | 33 % | 53 of 56 | 28 | 71 MHz | 0.53 s |
+| made of `eye.anu` | 43 % | 37 of 56 | 28 | 58 MHz | 0.53 s |
+
 ## Multiplication by a constant
 
 It is made of shifts with additions and subtractions, `135 x = 128 x + 8 x - x`, and its overflow is one
 comparison; a product of two variables takes a multiplier. The subtraction matters: the Gowin synthesizer
 V1.9.12.04 made wrong circuits of plain sums of shifts (`x + 2 x + 4 x + 128 x` gave 139 for `x = 1`), for
 64 constants of 96 tried, and of none of the differences. A small example is in fpga-lisp,
-`zdohad/z-anu/khyba-gowin`. A sum of shifts that the program itself writes can still meet this, so check
-the circuit that the synthesizer made, not only the one given to it; `skhema.sh` there does so.
+`zdohad/z-anu/khyba-gowin`.
+
+The same synthesizer draws a sum of products into the multipliers and loses a clock on the way: four products
+with registers around them gave only wrong answers. `pipe.anu` marks each product with `syn_keep`, and then
+they are right. So check the circuit that the synthesizer made, not only the one given to it; `skhema.sh` there
+does so.
+
 ## Not yet
 
-- Loops with a known number of turns in a pipeline.
-- One division at a time in a module that is not a pipeline; other work waits for it.
-- A call to the right of `&&` or `||`.
+- A pipeline whose loops turn as long as the question says: that is `verilog.anu`, one question at a time.
+- More than one place of one array of the memory for a question; choosing among an array of structures by the
+  question.
+- One division at a time in a module of `verilog.anu`; other work waits for it.
+- In `verilog.anu`, a call to the right of `&&` or `||`.
 - `anu` choosing the executor itself, and starting work on the card to collect the result later.
-- Arrays in block memory; smaller modules.
-- The translation inside the compiler: today `verilog.anu` reads only `fn work(x: u32) -> u32`.
+- The translation inside the compiler.

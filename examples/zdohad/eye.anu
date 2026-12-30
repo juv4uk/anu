@@ -1,0 +1,133 @@
+// The eye of Zdohad for a circuit: point() of next.anu, one row of the neighbourhood at a time.
+//
+// A question is a row of seven points of the last picture and of the one before it; seven rows in turn are one
+// point of the sky, and with the seventh comes the foretold brightness. Nine pieces of the sky take turns, each with
+// its own 98 weights. A point is learnt when its piece is asked again: the rows that were seen then, and the error
+// that is known since. So the answers are to the last bit those of point().
+//
+// pipe.anu makes a circuit of it that takes a row every clock.
+struct Row { last: [u8; 7], older: [u8; 7], base: u8, now: u8, piece: u8, row: u8 }
+
+struct Told { told: i64, kind: usize, seen: u8, whole: bool }
+
+// The weights of seven rows for nine pieces, and what the rows showed.
+#[derive(Clone, Copy)]
+struct Lane { weight: [i64; 63], shown: [i64; 63] }
+
+struct Memory { lane: [Lane; 14], gain: [i64; 9], sum: i64, size: i64 }
+
+const WEIGHT: i64 = 4194304i64;
+const FAR: i64 = 262144i64;
+
+// Twice the place of the highest binary digit, and one more when the next digit is 1 too.
+fn kind(size: i64) -> usize {
+    let mut found: usize = 0usize;
+    let mut p: i64 = 2i64;
+    let mut k: usize = 0usize;
+    while p < 8388608i64 {
+        if size >= p + p / 2i64 {
+            found = k + 1usize;
+        } else if size >= p {
+            found = k;
+        }
+        p += p;
+        k += 2usize;
+    }
+    return found;
+}
+
+fn work(q: &Row, m: &mut Memory) -> Told {
+    assert!(q.piece < 9u8 && q.row < 7u8);
+    let piece: usize = usize_from_u32(u32::from(q.piece));
+    let slot: usize = piece * 7usize + usize_from_u32(u32::from(q.row));
+    let base: i64 = i64::from(q.base);
+    let gain: i64 = m.gain[piece];
+    let mut sum: i64 = 0i64;
+    let mut size: i64 = 0i64;
+    let mut c: usize = 0usize;
+    while c < 14usize {
+        let mut shown: i64 = 0i64;
+        if c < 7usize {
+            shown = i64::from(q.last[c]) - base;
+        } else {
+            shown = i64::from(q.older[c - 7usize]) - base;
+        }
+        // First what the last point of this piece taught, then the new row.
+        let weight: i64 = m.lane[c].weight[slot] + m.lane[c].shown[slot] * gain / 65536i64;
+        assert!(weight >= -WEIGHT && weight < WEIGHT);
+        m.lane[c].weight[slot] = weight;
+        m.lane[c].shown[slot] = shown;
+        sum += shown * weight;
+        size += shown * shown;
+        c += 1usize;
+    }
+    if q.row == 0u8 {
+        m.sum = sum;
+        m.size = size;
+    } else {
+        m.sum += sum;
+        m.size += size;
+    }
+    assert!(m.sum > -4398046511104i64 && m.sum < 4398046511104i64 && m.size < 8372224i64);
+    let mut told: i64 = 0i64;
+    let mut found: usize = 0usize;
+    if q.row == 6u8 {
+        told = base * 256i64 + m.sum / 4096i64;
+        assert!(told > -FAR && told < FAR);
+        let whole: i64 = 16384i64 + m.size;
+        found = kind(whole);
+        let error: i64 = i64::from(q.now) * 256i64 - told;
+        assert!(error > -FAR && error < FAR);
+        m.gain[piece] = error * 4194304i64 / whole;
+    }
+    return Told { told: told, kind: found, seen: q.now, whole: q.row == 6u8 };
+}
+
+// Asks the eye for every point of the pictures 192x192 from the input, as next.anu goes over them, nine pieces in turn.
+fn main() {
+    let mut m = Memory { lane: [Lane { weight: [0i64; 63], shown: [0i64; 63] }; 14], gain: [0i64; 9], sum: 0i64, size: 0i64 };
+    let mut sky = [0u8; 1048576];
+    let mut bytes = [0u8; 65536];
+    let mut n: usize = 0usize;
+    let mut len: usize = read_some(&mut bytes);
+    while len > 0usize {
+        let mut i: usize = 0usize;
+        while i < len { sky[n] = bytes[i]; n += 1usize; i += 1usize; }
+        len = read_some(&mut bytes);
+    }
+    let mut f: usize = 2usize;
+    while (f + 1usize) * 36864usize <= n {
+        let mut at: usize = 0usize;
+        while at < 4096usize {
+            let mut p: usize = 0usize;
+            while p < 9usize {
+                let x: usize = p % 3usize * 64usize + at % 64usize;
+                let y: usize = p / 3usize * 64usize + at / 64usize;
+                if x >= 3usize && x < 189usize && y >= 3usize && y < 189usize {
+                    let i: usize = y * 192usize + x;
+                    let mut row: usize = 0usize;
+                    while row < 7usize {
+                        let mut q = Row { last: [0u8; 7], older: [0u8; 7], base: sky[(f - 1usize) * 36864usize + i], now: sky[f * 36864usize + i], piece: small(p), row: small(row) };
+                        let mut c: usize = 0usize;
+                        while c < 7usize {
+                            q.last[c] = sky[(f - 1usize) * 36864usize + i + row * 192usize + c - 579usize];
+                            q.older[c] = sky[(f - 2usize) * 36864usize + i + row * 192usize + c - 579usize];
+                            c += 1usize;
+                        }
+                        let t: Told = work(&q, &mut m);
+                        if t.whole { println!("{} {}", t.told, t.kind); }
+                        row += 1usize;
+                    }
+                }
+                p += 1usize;
+            }
+            at += 1usize;
+        }
+        f += 1usize;
+    }
+}
+
+fn small(n: usize) -> u8 {
+    let digits: [u8; 9] = [0u8, 1u8, 2u8, 3u8, 4u8, 5u8, 6u8, 7u8, 8u8];
+    return digits[n];
+}

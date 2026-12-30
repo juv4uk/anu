@@ -1,0 +1,3568 @@
+// Turns the function `work` of an Anu program into a pipeline in SystemVerilog: a circuit that takes a
+// new question every clock, while the earlier ones are still on their way. It reads the program from
+// standard input and writes the module to standard output. verilog.anu is for the other functions, those
+// whose loops turn an unknown number of times.
+//
+//     fn work(x: u32) -> u32                          ports in_x and out_y
+//     fn work(q: &Question, m: &mut Memory) -> Answer     ports in_FIELD and out_FIELD
+//
+// What is given as `&` or by value is the question: bool, u8, u32, i64, and arrays of them, by themselves
+// or as fields. What is given as `&mut` stays in the circuit from question to question and is all zeros
+// after rst: a field that is a number becomes a register, an array of numbers a memory with one place read
+// and written for a question, an array of structures as many separate things side by side.
+//
+// The program is carried out in thought. A loop is written out turn by turn, so whether it goes on must not
+// depend on the question; of the ways of an `if` both are computed and one is taken; a call is written out in
+// its place. What remains is a net of operations. The least and the most that each can give are known, so a
+// number has only as many digits as it needs and a check that cannot fail costs nothing. `assert!` says more
+// about them, and has to where a number in the memory would otherwise grow without end.
+//
+// out_bad says that Anu would have stopped at this question; what comes after it in the memory means nothing.
+// A question that needs what an earlier one has not yet written waits for it, so the answers are always those of
+// the questions asked one after another.
+//
+// The first argument is the longest way within one clock, in tenths of a nanosecond by a rough reckoning for
+// the Gowin GW5A; 100 without it.
+use system::argument_byte;
+use system::read_some;
+use system::write_stdout;
+use system::u32_from_usize;
+use system::usize_from_u32;
+mod source;
+use crate::source::Source;
+use crate::source::cut;
+use crate::source::is;
+use crate::source::letter;
+use crate::source::same_name;
+use crate::source::line_of;
+use crate::source::refuse;
+use crate::source::take;
+use crate::source::binary;
+use crate::source::strength;
+use crate::source::OR;
+use crate::source::AND;
+use crate::source::EQ;
+use crate::source::NE;
+use crate::source::LT;
+use crate::source::GT;
+use crate::source::LE;
+use crate::source::GE;
+use crate::source::ADD;
+use crate::source::SUB;
+use crate::source::MUL;
+use crate::source::DIV;
+use crate::source::REM;
+
+// Kinds of values; from ARRAY on they are kept in Program.
+const BOOL: usize = 1usize;
+const U8: usize = 2usize;
+const U32: usize = 3usize;
+const I64: usize = 4usize;
+const USIZE: usize = 5usize;
+const ARRAY: u32 = 6u32;
+const STRUCT: u32 = 7u32;
+
+// Operations of the net besides the binary ones of source.anu. MUX takes b or c as a says; NARROW is a,
+// known to lie within its bounds; SHIFT is a / 2^b rounded down, LOW a % 2^b; DIV and REM have no negative side.
+const NOTHING: u32 = 0u32;
+const NUMBER: u32 = 1u32;
+const INPUT: u32 = 2u32;
+const READ: u32 = 3u32;
+const NARROW: u32 = 4u32;
+const NOT: u32 = 5u32;
+const MUX: u32 = 6u32;
+const SHIFT: u32 = 7u32;
+const LOW: u32 = 8u32;
+
+// Bounds beyond this are not followed.
+const BIG: i64 = 2305843009213693952i64;
+const NODES: usize = 8192usize;
+const TURNS: u32 = 65536u32;
+// A memory of at most so many bits is made of registers.
+const SMALL: i64 = 1024i64;
+
+struct Net {
+    op: [u32; 8192],
+    a: [usize; 8192],
+    b: [usize; 8192],
+    c: [usize; 8192],
+    low: [i64; 8192],
+    high: [i64; 8192],
+    kind: [usize; 8192],
+    // Nodes of the same hash.
+    chain: [usize; 8192],
+    head: [usize; 4096],
+    count: usize,
+    // Whether the program would have stopped, and whether some bound was beyond BIG.
+    bad: usize,
+    lost: bool,
+}
+
+struct Program {
+    // What the variables hold: a node for every number in them.
+    cell: [usize; 65536],
+    top: usize,
+    // Names in sight, their first cells and kinds. A function does not see those of its caller.
+    name: [usize; 512],
+    place: [usize; 512],
+    of: [usize; 512],
+    seen: usize,
+    from: usize,
+    // Kinds: ARRAY or STRUCT, the kind of an element or the token of the name, how many, cells in all.
+    form: [u32; 256],
+    part: [usize; 256],
+    many: [usize; 256],
+    size: [usize; 256],
+    kinds: usize,
+    // The kind of what was read last, and whether it stood behind & and behind &mut.
+    kind: usize,
+    refers: bool,
+    changes: bool,
+    // The condition of being here: the ifs around, and that no return came before.
+    path: usize,
+    alive: usize,
+    // Where the function being carried out puts its result; the names of the question's parts.
+    result: usize,
+    result_end: usize,
+    depth: usize,
+    ports: usize,
+    port: [usize; 64],
+    // The memory behind the cells of `&mut` parameters.
+    bank: [usize; 65536],
+    floor: usize,
+    kept: [usize; 1048576],
+    keeps: usize,
+}
+
+struct Memory {
+    low: [i64; 256],
+    high: [i64; 256],
+    kind: [usize; 256],
+    deep: [usize; 256],
+    count: usize,
+    // In this question: the place, the node that reads it, what is there now and whether it was written.
+    asked: [bool; 256],
+    address: [usize; 256],
+    value: [usize; 256],
+    written: [usize; 256],
+}
+
+// When each node is there: the stage and the tenths of a nanosecond in it; the stage where it takes what it
+// needs; the last stage that uses it.
+struct Plan {
+    longest: i64,
+    stage: [i64; 8192],
+    time: [i64; 8192],
+    start: [i64; 8192],
+    last: [i64; 8192],
+    // Whether it depends on a register that this question may write.
+    tied: [bool; 8192],
+    floor: [i64; 256],
+    gap: [i64; 256],
+    reads: [i64; 256],
+    writes: [i64; 256],
+    address: [usize; 256],
+    value: [usize; 256],
+    written: [usize; 256],
+    // Outputs in their order, and out_bad.
+    out: [usize; 1024],
+    bad: usize,
+    end: i64,
+}
+
+struct Out {
+    text: [u8; 262144],
+    count: usize,
+}
+
+struct Spot {
+    cell: usize,
+    kind: usize,
+    // The memory and the place in it, or 0.
+    bank: usize,
+    address: usize,
+    // A place of an array of variables that the question decides, and how many there are.
+    index: usize,
+    many: usize,
+}
+
+// ---- bounds ----
+
+fn within(g: &mut Net, v: i64) -> i64 {
+    if v > BIG {
+        g.lost = true;
+        return BIG;
+    }
+    if v < -BIG {
+        g.lost = true;
+        return -BIG;
+    }
+    return v;
+}
+
+fn times(g: &mut Net, a: i64, b: i64) -> i64 {
+    if a == 0i64 || b == 0i64 {
+        return 0i64;
+    }
+    let mut p: i64 = a;
+    if p < 0i64 {
+        p = -p;
+    }
+    let mut q: i64 = b;
+    if q < 0i64 {
+        q = -q;
+    }
+    let mut product: i64 = BIG;
+    if p > BIG / q {
+        g.lost = true;
+    } else {
+        product = p * q;
+    }
+    if (a < 0i64) != (b < 0i64) {
+        return -product;
+    }
+    return product;
+}
+
+fn least(a: i64, b: i64) -> i64 {
+    if a < b {
+        return a;
+    }
+    return b;
+}
+
+fn most(a: i64, b: i64) -> i64 {
+    if a > b {
+        return a;
+    }
+    return b;
+}
+
+fn kind_low(kind: usize) -> i64 {
+    if kind == I64 {
+        return -9223372036854775807i64 - 1i64;
+    }
+    return 0i64;
+}
+
+fn kind_high(kind: usize) -> i64 {
+    if kind == BOOL {
+        return 1i64;
+    } else if kind == U8 {
+        return 255i64;
+    } else if kind == U32 {
+        return 4294967295i64;
+    }
+    return 9223372036854775807i64;
+}
+
+// Binary digits of a number that is not negative.
+fn digits_of(v: i64) -> i64 {
+    let mut left: i64 = v;
+    let mut n: i64 = 0i64;
+    while left > 0i64 {
+        n += 1i64;
+        left = left / 2i64;
+    }
+    return n;
+}
+
+// Digits of a node with its sign.
+fn width(g: &Net, n: usize) -> i64 {
+    if g.kind[n] == BOOL {
+        return 1i64;
+    }
+    if g.op[n] == MUL && g.kind[n] == U32 && g.high[n] == BIG {
+        return 66i64;
+    }
+    let mut wide: i64 = digits_of(g.high[n]);
+    if g.low[n] < 0i64 {
+        wide = most(wide, digits_of(-(g.low[n] + 1i64)));
+    }
+    return wide + 1i64;
+}
+
+// ---- the net ----
+
+fn node(g: &mut Net, op: u32, a: usize, b: usize, c: usize, low: i64, high: i64, kind: usize) -> usize {
+    let hash: usize = (usize_from_u32(op) * 37usize + a * 101usize + b * 1009usize + c * 5003usize) % 4096usize;
+    let mut k: usize = g.head[hash];
+    while k != 0usize {
+        if g.op[k] == op && g.a[k] == a && g.b[k] == b && g.c[k] == c && g.low[k] == low && g.high[k] == high && g.kind[k] == kind {
+            return k;
+        }
+        k = g.chain[k];
+    }
+    k = g.count;
+    if k == NODES {
+        println!("cannot be put into hardware: more than {} operations", NODES);
+        assert!(false);
+    }
+    g.op[k] = op;
+    g.a[k] = a;
+    g.b[k] = b;
+    g.c[k] = c;
+    g.low[k] = low;
+    g.high[k] = high;
+    g.kind[k] = kind;
+    g.chain[k] = g.head[hash];
+    g.head[hash] = k;
+    g.count += 1usize;
+    return k;
+}
+
+fn number(g: &mut Net, v: i64, kind: usize) -> usize {
+    return node(g, NUMBER, 0usize, 0usize, 0usize, v, v, kind);
+}
+
+fn truth(g: &mut Net, v: bool) -> usize {
+    if v {
+        return number(g, 1i64, BOOL);
+    }
+    return number(g, 0i64, BOOL);
+}
+
+fn sure(g: &Net, n: usize) -> bool {
+    return g.op[n] == NUMBER;
+}
+
+fn is_true(g: &Net, n: usize) -> bool {
+    return g.op[n] == NUMBER && g.low[n] == 1i64;
+}
+
+fn is_false(g: &Net, n: usize) -> bool {
+    return g.op[n] == NUMBER && g.low[n] == 0i64;
+}
+
+fn negated(g: &mut Net, a: usize) -> usize {
+    if sure(g, a) {
+        let v: bool = is_false(g, a);
+        return truth(g, v);
+    }
+    if g.op[a] == NOT {
+        return g.a[a];
+    }
+    return node(g, NOT, a, 0usize, 0usize, 0i64, 1i64, BOOL);
+}
+
+fn both(g: &mut Net, a: usize, b: usize) -> usize {
+    if is_false(g, a) || is_true(g, b) || a == b {
+        return a;
+    }
+    if is_false(g, b) || is_true(g, a) {
+        return b;
+    }
+    if a > b {
+        return node(g, AND, b, a, 0usize, 0i64, 1i64, BOOL);
+    }
+    return node(g, AND, a, b, 0usize, 0i64, 1i64, BOOL);
+}
+
+fn either(g: &mut Net, a: usize, b: usize) -> usize {
+    if is_true(g, a) || is_false(g, b) || a == b {
+        return a;
+    }
+    if is_true(g, b) || is_false(g, a) {
+        return b;
+    }
+    if a > b {
+        return node(g, OR, b, a, 0usize, 0i64, 1i64, BOOL);
+    }
+    return node(g, OR, a, b, 0usize, 0i64, 1i64, BOOL);
+}
+
+fn choose(g: &mut Net, c: usize, a: usize, b: usize) -> usize {
+    if a == b || g.op[b] == NOTHING || is_true(g, c) {
+        return a;
+    }
+    if g.op[a] == NOTHING || is_false(g, c) {
+        return b;
+    }
+    if g.op[c] == NOT {
+        let turned: usize = g.a[c];
+        return choose(g, turned, b, a);
+    }
+    if g.kind[a] == BOOL {
+        if is_true(g, a) {
+            return either(g, c, b);
+        }
+        if is_false(g, b) {
+            return both(g, c, a);
+        }
+        let other: usize = negated(g, c);
+        if is_false(g, a) {
+            return both(g, other, b);
+        }
+        if is_true(g, b) {
+            return either(g, other, a);
+        }
+    }
+    let low: i64 = least(g.low[a], g.low[b]);
+    let high: i64 = most(g.high[a], g.high[b]);
+    let kind: usize = g.kind[a];
+    return node(g, MUX, c, a, b, low, high, kind);
+}
+
+fn narrowed(g: &mut Net, a: usize, low: i64, high: i64) -> usize {
+    let l: i64 = most(low, g.low[a]);
+    let h: i64 = least(high, g.high[a]);
+    if l > h || (l == g.low[a] && h == g.high[a]) {
+        return a;
+    }
+    let kind: usize = g.kind[a];
+    if l == h {
+        return number(g, l, kind);
+    }
+    return node(g, NARROW, a, 0usize, 0usize, l, h, kind);
+}
+
+// What a node was before anything was learnt of its bounds.
+fn bare(g: &Net, a: usize) -> usize {
+    let mut n: usize = a;
+    while g.op[n] == NARROW {
+        n = g.a[n];
+    }
+    return n;
+}
+
+fn compare(g: &mut Net, op: u32, a: usize, b: usize) -> usize {
+    let al: i64 = g.low[a];
+    let ah: i64 = g.high[a];
+    let bl: i64 = g.low[b];
+    let bh: i64 = g.high[b];
+    if op == GT {
+        return compare(g, LT, b, a);
+    } else if op == LE {
+        let other: usize = compare(g, LT, b, a);
+        return negated(g, other);
+    } else if op == GE {
+        let other: usize = compare(g, LT, a, b);
+        return negated(g, other);
+    } else if op == NE {
+        let other: usize = compare(g, EQ, a, b);
+        return negated(g, other);
+    } else if op == LT {
+        if ah < bl {
+            return truth(g, true);
+        }
+        if al >= bh || a == b {
+            return truth(g, false);
+        }
+        return node(g, LT, a, b, 0usize, 0i64, 1i64, BOOL);
+    }
+    if a == b || (al == ah && bl == bh && al == bl) {
+        return truth(g, true);
+    }
+    if ah < bl || bh < al {
+        return truth(g, false);
+    }
+    if g.kind[a] == BOOL {
+        if is_true(g, a) {
+            return b;
+        } else if is_true(g, b) {
+            return a;
+        } else if is_false(g, a) {
+            return negated(g, b);
+        } else if is_false(g, b) {
+            return negated(g, a);
+        }
+    }
+    if a > b {
+        return node(g, EQ, b, a, 0usize, 0i64, 1i64, BOOL);
+    }
+    return node(g, EQ, a, b, 0usize, 0i64, 1i64, BOOL);
+}
+
+// The sum, difference or product without any check.
+fn plus(g: &mut Net, a: usize, b: usize) -> usize {
+    let kind: usize = g.kind[a];
+    if g.low[a] == 0i64 && g.high[a] == 0i64 {
+        return b;
+    }
+    if g.low[b] == 0i64 && g.high[b] == 0i64 {
+        return a;
+    }
+    let p: i64 = within(g, g.low[a]);
+    let q: i64 = within(g, g.low[b]);
+    let r: i64 = within(g, g.high[a]);
+    let t: i64 = within(g, g.high[b]);
+    let low: i64 = within(g, p + q);
+    let high: i64 = within(g, r + t);
+    if low == high {
+        return number(g, low, kind);
+    }
+    if a > b {
+        return node(g, ADD, b, a, 0usize, low, high, kind);
+    }
+    return node(g, ADD, a, b, 0usize, low, high, kind);
+}
+
+fn minus(g: &mut Net, a: usize, b: usize) -> usize {
+    let kind: usize = g.kind[a];
+    if g.low[b] == 0i64 && g.high[b] == 0i64 {
+        return a;
+    }
+    if a == b {
+        return number(g, 0i64, kind);
+    }
+    let p: i64 = within(g, g.low[a]);
+    let q: i64 = within(g, g.low[b]);
+    let r: i64 = within(g, g.high[a]);
+    let t: i64 = within(g, g.high[b]);
+    let low: i64 = within(g, p - t);
+    let high: i64 = within(g, r - q);
+    if low == high {
+        return number(g, low, kind);
+    }
+    return node(g, SUB, a, b, 0usize, low, high, kind);
+}
+
+fn product(g: &mut Net, x: usize, y: usize) -> usize {
+    let mut a: usize = x;
+    let mut b: usize = y;
+    let kind: usize = g.kind[a];
+    if sure(g, a) || (a > b && !sure(g, b)) {
+        a = y;
+        b = x;
+    }
+    if sure(g, b) && g.low[b] == 1i64 {
+        return a;
+    }
+    if sure(g, b) && g.low[b] < 0i64 && !sure(g, a) && g.low[b] > -BIG {
+        let turned: usize = number(g, -g.low[b], kind);
+        let much: usize = product(g, a, turned);
+        let nothing: usize = number(g, 0i64, kind);
+        return minus(g, nothing, much);
+    }
+    let lost: bool = g.lost;
+    let al: i64 = g.low[a];
+    let ah: i64 = g.high[a];
+    let bl: i64 = g.low[b];
+    let bh: i64 = g.high[b];
+    let p: i64 = times(g, al, bl);
+    let q: i64 = times(g, al, bh);
+    let r: i64 = times(g, ah, bl);
+    let mut t: i64 = times(g, ah, bh);
+    if kind == U32 {
+        // Two numbers of 32 digits: BIG says so, see width.
+        g.lost = lost;
+        if t > BIG {
+            t = BIG;
+        }
+    }
+    let mut low: i64 = least(least(p, q), least(r, t));
+    let high: i64 = most(most(p, q), most(r, t));
+    if a == b && low < 0i64 {
+        low = 0i64;
+    }
+    if low == high {
+        return number(g, low, kind);
+    }
+    return node(g, MUL, a, b, 0usize, low, high, kind);
+}
+
+// The exponent if v is a power of two, else -1.
+fn exponent(v: i64) -> i64 {
+    let mut p: i64 = 1i64;
+    let mut n: i64 = 0i64;
+    while p < v && n < 61i64 {
+        p += p;
+        n += 1i64;
+    }
+    if p == v {
+        return n;
+    }
+    return -1i64;
+}
+
+fn power(n: i64) -> i64 {
+    let mut p: i64 = 1i64;
+    let mut i: i64 = 0i64;
+    while i < n {
+        p += p;
+        i += 1i64;
+    }
+    return p;
+}
+
+fn floored(v: i64, by: i64) -> i64 {
+    if v < 0i64 {
+        return -((-(v + 1i64)) / by) - 1i64;
+    }
+    return v / by;
+}
+
+fn size_of(g: &mut Net, a: usize) -> usize {
+    if g.low[a] >= 0i64 {
+        return a;
+    }
+    let kind: usize = g.kind[a];
+    let nothing: usize = number(g, 0i64, kind);
+    let turned: usize = minus(g, nothing, a);
+    if g.high[a] <= 0i64 {
+        return turned;
+    }
+    let below: usize = compare(g, LT, a, nothing);
+    let made: usize = choose(g, below, turned, a);
+    let high: i64 = most(g.high[a], g.high[turned]);
+    return narrowed(g, made, 0i64, high);
+}
+
+// a / b or a % b cut toward zero, as Anu does it; b is not zero.
+fn quotient(g: &mut Net, op: u32, a: usize, b: usize) -> usize {
+    let kind: usize = g.kind[a];
+    if sure(g, a) && sure(g, b) && g.low[b] != 0i64 {
+        if op == DIV {
+            return number(g, g.low[a] / g.low[b], kind);
+        }
+        return number(g, g.low[a] % g.low[b], kind);
+    }
+    let nothing: usize = number(g, 0i64, kind);
+    if g.low[a] < 0i64 || g.low[b] < 0i64 {
+        // The sizes are divided, then the sign is put back.
+        let x: usize = size_of(g, a);
+        let y: usize = size_of(g, b);
+        let below: usize = compare(g, LT, a, nothing);
+        if op == DIV && sure(g, b) && exponent(g.low[b]) > 0i64 {
+            // Rounded down, and one more where a negative number was cut.
+            let by: usize = index(exponent(g.low[b]));
+            let l: i64 = floored(within(g, g.low[a]), g.low[b]);
+            let h: i64 = floored(within(g, g.high[a]), g.low[b]);
+            let down: usize = node(g, SHIFT, a, by, 0usize, l, h, kind);
+            let rest: usize = node(g, LOW, a, by, 0usize, 0i64, g.low[b] - 1i64, kind);
+            let whole: usize = compare(g, EQ, rest, nothing);
+            let cut_off: usize = negated(g, whole);
+            let more: usize = both(g, below, cut_off);
+            let one: usize = number(g, 1i64, kind);
+            let extra: usize = choose(g, more, one, nothing);
+            let sum: usize = plus(g, down, extra);
+            return narrowed(g, sum, g.low[a] / g.low[b], g.high[a] / g.low[b]);
+        }
+        let made: usize = quotient(g, op, x, y);
+        let turned: usize = minus(g, nothing, made);
+        let mut sign: usize = below;
+        if op == DIV {
+            let other: usize = compare(g, LT, b, nothing);
+            let not_below: usize = negated(g, below);
+            sign = choose(g, other, not_below, below);
+        }
+        return choose(g, sign, turned, made);
+    }
+    let high: i64 = within(g, g.high[a]);
+    let first: i64 = most(g.low[b], 1i64);
+    if sure(g, b) && exponent(g.low[b]) >= 0i64 {
+        let by: usize = index(exponent(g.low[b]));
+        if by == 0usize {
+            if op == DIV {
+                return a;
+            }
+            return nothing;
+        }
+        if op == DIV {
+            return node(g, SHIFT, a, by, 0usize, g.low[a] / g.low[b], high / g.low[b], kind);
+        }
+        if g.high[a] < g.low[b] {
+            return a;
+        }
+        return node(g, LOW, a, by, 0usize, 0i64, g.low[b] - 1i64, kind);
+    }
+    if op == DIV {
+        if high < first {
+            return nothing;
+        }
+        return node(g, DIV, a, b, 0usize, g.low[a] / most(g.high[b], 1i64), high / first, kind);
+    }
+    if high < first {
+        return a;
+    }
+    return node(g, REM, a, b, 0usize, 0i64, least(high, most(g.high[b], 1i64) - 1i64), kind);
+}
+
+// A number that is not negative, for counting.
+fn small(v: i64) -> u32 {
+    let mut left: i64 = v;
+    let mut n: u32 = 0u32;
+    let mut p: u32 = 1u32;
+    while left > 0i64 {
+        if left % 2i64 == 1i64 {
+            n += p;
+        }
+        left = left / 2i64;
+        if left > 0i64 {
+            p += p;
+        }
+    }
+    return n;
+}
+
+fn index(v: i64) -> usize {
+    return usize_from_u32(small(v));
+}
+
+// ---- kinds ----
+
+fn make_kind(p: &mut Program, form: u32, part: usize, many: usize, size: usize) -> usize {
+    let mut k: usize = 6usize;
+    while k < p.kinds {
+        if p.form[k] == form && p.part[k] == part && p.many[k] == many {
+            return k;
+        }
+        k += 1usize;
+    }
+    p.form[k] = form;
+    p.part[k] = part;
+    p.many[k] = many;
+    p.size[k] = size;
+    p.kinds = k + 1usize;
+    return k;
+}
+
+fn size_in_cells(p: &Program, kind: usize) -> usize {
+    if kind <= USIZE {
+        return 1usize;
+    }
+    return p.size[kind];
+}
+
+// The token behind `struct` with this name, or the number of tokens.
+fn structure(s: &Source, name: usize) -> usize {
+    let mut t: usize = 0usize;
+    while t + 1usize < s.count {
+        if is(s, t, b"struct~~") && same_name(s, t + 1usize, name) {
+            return t + 1usize;
+        }
+        t += 1usize;
+    }
+    return s.count;
+}
+
+// Reads a kind. refers and changes say whether & and mut stood before it.
+fn read_kind(s: &mut Source, p: &mut Program, g: &mut Net) -> usize {
+    p.refers = false;
+    p.changes = false;
+    let mut t: usize = s.at;
+    if is(s, t, b"&~~~~~~~") {
+        p.refers = true;
+        s.at += 1usize;
+        t = s.at;
+        if is(s, t, b"mut~~~~~") {
+            p.changes = true;
+            s.at += 1usize;
+            t = s.at;
+        }
+    }
+    s.at += 1usize;
+    if is(s, t, b"bool~~~~") {
+        return BOOL;
+    } else if is(s, t, b"u8~~~~~~") {
+        return U8;
+    } else if is(s, t, b"u32~~~~~") {
+        return U32;
+    } else if is(s, t, b"i64~~~~~") {
+        return I64;
+    } else if is(s, t, b"usize~~~") {
+        return USIZE;
+    }
+    let refers: bool = p.refers;
+    let changes: bool = p.changes;
+    let mut made: usize = 0usize;
+    if is(s, t, b"[~~~~~~~") {
+        let part: usize = read_kind(s, p, g);
+        take(s, b";~~~~~~~");
+        let many: usize = length(s, s.at);
+        s.at += 1usize;
+        take(s, b"]~~~~~~~");
+        let size: usize = size_in_cells(p, part) * many;
+        made = make_kind(p, ARRAY, part, many, size);
+    } else {
+        let name: usize = structure(s, t);
+        if name == s.count {
+            refuse(s, t);
+        }
+        let mut k: usize = 6usize;
+        while k < p.kinds {
+            if p.form[k] == STRUCT && p.part[k] == name {
+                made = k;
+            }
+            k += 1usize;
+        }
+        if made == 0usize {
+            let after: usize = s.at;
+            s.at = name + 2usize;
+            let mut size: usize = 0usize;
+            let mut here: usize = s.at;
+            while !is(s, here, b"}~~~~~~~") {
+                s.at = here + 2usize;
+                let kind: usize = read_kind(s, p, g);
+                size += size_in_cells(p, kind);
+                here = s.at;
+                if is(s, here, b",~~~~~~~") {
+                    here += 1usize;
+                }
+            }
+            s.at = after;
+            made = make_kind(p, STRUCT, name, 0usize, size);
+        }
+    }
+    p.refers = refers;
+    p.changes = changes;
+    return made;
+}
+
+// How many cells stand before this field of a structure; its kind is left in p.kind.
+fn field(s: &mut Source, p: &mut Program, g: &mut Net, kind: usize, name: usize) -> usize {
+    if kind <= USIZE || p.form[kind] != STRUCT {
+        refuse(s, name);
+    }
+    let after: usize = s.at;
+    let mut before: usize = 0usize;
+    let mut here: usize = p.part[kind] + 2usize;
+    let mut found: bool = false;
+    while !found {
+        if is(s, here, b"}~~~~~~~") {
+            refuse(s, name);
+        }
+        s.at = here + 2usize;
+        let one: usize = read_kind(s, p, g);
+        if same_name(s, here, name) {
+            p.kind = one;
+            found = true;
+        } else {
+            before += size_in_cells(p, one);
+            here = s.at;
+            if is(s, here, b",~~~~~~~") {
+                here += 1usize;
+            }
+        }
+    }
+    s.at = after;
+    return before;
+}
+
+fn room(p: &mut Program, size: usize) -> usize {
+    let first: usize = p.top;
+    p.top += size;
+    if p.top > 65536usize {
+        println!("cannot be put into hardware: more than 65536 numbers in the variables");
+        assert!(false);
+    }
+    let mut k: usize = first;
+    while k < p.top {
+        p.cell[k] = 0usize;
+        k += 1usize;
+    }
+    return first;
+}
+
+fn declare(p: &mut Program, name: usize, place: usize, kind: usize) {
+    let k: usize = p.seen;
+    p.name[k] = name;
+    p.place[k] = place;
+    p.of[k] = kind;
+    p.seen += 1usize;
+}
+
+fn copy(p: &mut Program, from: usize, to: usize, size: usize) {
+    let mut k: usize = 0usize;
+    while k < size {
+        assert!(p.bank[from + k] == 0usize && p.bank[to + k] == 0usize);
+        p.cell[to + k] = p.cell[from + k];
+        k += 1usize;
+    }
+}
+
+// ---- what stops the program ----
+
+fn here(p: &Program, g: &mut Net) -> usize {
+    return both(g, p.path, p.alive);
+}
+
+fn stop_if(p: &Program, g: &mut Net, when: usize) {
+    if is_false(g, when) {
+        return;
+    }
+    let now: usize = here(p, g);
+    let one: usize = both(g, now, when);
+    g.bad = either(g, g.bad, one);
+}
+
+// Node x is known to lie within these bounds from here on.
+fn learn(p: &mut Program, m: &mut Memory, g: &mut Net, x: usize, low: i64, high: i64) {
+    if sure(g, x) || (low <= g.low[x] && high >= g.high[x]) {
+        return;
+    }
+    // What was learnt before stays: the same number may stand there already with narrower bounds.
+    let what: usize = bare(g, x);
+    let mut k: usize = p.floor;
+    while k < p.top {
+        let v: usize = p.cell[k];
+        if v != 0usize && bare(g, v) == what {
+            p.cell[k] = narrowed(g, v, low, high);
+        }
+        k += 1usize;
+    }
+    k = 1usize;
+    while k < m.count {
+        if m.asked[k] {
+            let v: usize = m.value[k];
+            if bare(g, v) == what {
+                m.value[k] = narrowed(g, v, low, high);
+            }
+        }
+        k += 1usize;
+    }
+}
+
+// What the condition says about the numbers in it.
+fn suppose(p: &mut Program, m: &mut Memory, g: &mut Net, when: usize, holds: bool) {
+    let op: u32 = g.op[when];
+    let a: usize = g.a[when];
+    let b: usize = g.b[when];
+    if op == NOT {
+        suppose(p, m, g, a, !holds);
+        return;
+    }
+    if (op == AND && holds) || (op == OR && !holds) {
+        suppose(p, m, g, a, holds);
+        suppose(p, m, g, b, holds);
+        return;
+    }
+    let al: i64 = g.low[a];
+    let ah: i64 = g.high[a];
+    let bl: i64 = g.low[b];
+    let bh: i64 = g.high[b];
+    if op == LT && holds {
+        if bh > -BIG {
+            learn(p, m, g, a, al, bh - 1i64);
+        }
+        if al < BIG {
+            learn(p, m, g, b, al + 1i64, bh);
+        }
+    } else if op == LT {
+        learn(p, m, g, a, bl, ah);
+        learn(p, m, g, b, bl, ah);
+    } else if op == EQ && holds {
+        learn(p, m, g, a, bl, bh);
+        learn(p, m, g, b, al, ah);
+    } else if op == EQ && sure(g, b) && bl < BIG && bl > -BIG {
+        if bl == al {
+            learn(p, m, g, a, al + 1i64, ah);
+        } else if bl == ah {
+            learn(p, m, g, a, al, ah - 1i64);
+        }
+    } else if op == EQ && sure(g, a) && al < BIG && al > -BIG {
+        if al == bl {
+            learn(p, m, g, b, bl + 1i64, bh);
+        } else if al == bh {
+            learn(p, m, g, b, bl, bh - 1i64);
+        }
+    }
+    // The condition itself, where it stands in a variable.
+    if holds {
+        learn(p, m, g, when, 1i64, 1i64);
+    } else {
+        learn(p, m, g, when, 0i64, 0i64);
+    }
+}
+
+// Keeps a value within its kind: what does not fit stops the program.
+fn fitting(p: &Program, g: &mut Net, n: usize, kind: usize) -> usize {
+    if kind == I64 {
+        return n;
+    }
+    let nothing: usize = number(g, 0i64, kind);
+    let below: usize = compare(g, LT, n, nothing);
+    stop_if(p, g, below);
+    if kind == USIZE {
+        return narrowed(g, n, 0i64, BIG);
+    }
+    let highest: usize = number(g, kind_high(kind), kind);
+    let above: usize = compare(g, LT, highest, n);
+    stop_if(p, g, above);
+    return narrowed(g, n, 0i64, kind_high(kind));
+}
+
+fn compute(s: &Source, p: &Program, g: &mut Net, t: usize, op: u32, a: usize, b: usize) -> usize {
+    let kind: usize = g.kind[a];
+    if g.op[a] == NOTHING || g.op[b] == NOTHING || kind != g.kind[b] {
+        refuse(s, t);
+    }
+    if op == AND {
+        return both(g, a, b);
+    } else if op == OR {
+        return either(g, a, b);
+    } else if op >= EQ && op <= GE {
+        return compare(g, op, a, b);
+    }
+    if kind == BOOL {
+        refuse(s, t);
+    }
+    if op == ADD {
+        let made: usize = plus(g, a, b);
+        return fitting(p, g, made, kind);
+    } else if op == SUB {
+        let made: usize = minus(g, a, b);
+        return fitting(p, g, made, kind);
+    } else if op == MUL {
+        let made: usize = product(g, a, b);
+        return fitting(p, g, made, kind);
+    }
+    let nothing: usize = number(g, 0i64, kind);
+    let zero: usize = compare(g, EQ, b, nothing);
+    stop_if(p, g, zero);
+    if is_true(g, zero) {
+        return nothing;
+    }
+    return quotient(g, op, a, b);
+}
+
+// ---- places ----
+
+// One of the cells from first to end - 1, by the index.
+fn pick(p: &Program, g: &mut Net, base: usize, first: usize, end: usize, at: usize) -> usize {
+    if first + 1usize == end {
+        return p.cell[base + first];
+    }
+    let middle: usize = (first + end) / 2usize;
+    let upper: usize = pick(p, g, base, middle, end, at);
+    let lower: usize = pick(p, g, base, first, middle, at);
+    let border: usize = number(g, i64::from(u32_from_usize(middle)), USIZE);
+    let below: usize = compare(g, LT, at, border);
+    return choose(g, below, lower, upper);
+}
+
+fn ask(s: &Source, m: &mut Memory, g: &mut Net, k: usize, address: usize) {
+    if !m.asked[k] {
+        m.asked[k] = true;
+        m.address[k] = address;
+        if m.low[k] == 0i64 && m.high[k] == 0i64 {
+            m.value[k] = number(g, 0i64, m.kind[k]);
+        } else {
+            m.value[k] = node(g, READ, k, address, 0usize, m.low[k], m.high[k], m.kind[k]);
+        }
+        m.written[k] = truth(g, false);
+        return;
+    }
+    if bare(g, m.address[k]) != bare(g, address) {
+        println!("cannot be put into hardware: a second place of one memory for the same question, line {}", line_of(s, s.at));
+        assert!(false);
+    }
+}
+
+fn load(s: &Source, p: &Program, m: &mut Memory, g: &mut Net, spot: &Spot) -> usize {
+    if spot.bank != 0usize {
+        ask(s, m, g, spot.bank, spot.address);
+        return m.value[spot.bank];
+    }
+    if spot.many != 0usize {
+        return pick(p, g, spot.cell, 0usize, spot.many, spot.index);
+    }
+    return p.cell[spot.cell];
+}
+
+fn store(s: &Source, p: &mut Program, m: &mut Memory, g: &mut Net, spot: &Spot, v: usize) {
+    if g.kind[v] != spot.kind {
+        refuse(s, s.at);
+    }
+    if spot.bank != 0usize {
+        let k: usize = spot.bank;
+        ask(s, m, g, k, spot.address);
+        m.value[k] = choose(g, p.alive, v, m.value[k]);
+        m.written[k] = either(g, m.written[k], p.alive);
+        return;
+    }
+    if spot.many != 0usize {
+        let mut k: usize = 0usize;
+        while k < spot.many {
+            let this: usize = number(g, i64::from(u32_from_usize(k)), USIZE);
+            let chosen: usize = compare(g, EQ, spot.index, this);
+            let old: usize = p.cell[spot.cell + k];
+            p.cell[spot.cell + k] = choose(g, chosen, v, old);
+            k += 1usize;
+        }
+        return;
+    }
+    p.cell[spot.cell] = v;
+}
+
+// The number of the name in sight, or 512.
+fn find(s: &Source, p: &Program, t: usize) -> usize {
+    let mut i: usize = p.seen;
+    while i > p.from {
+        i -= 1usize;
+        if same_name(s, p.name[i], t) {
+            return i;
+        }
+    }
+    return 512usize;
+}
+
+// A variable with its fields and indices.
+fn spot(s: &mut Source, p: &mut Program, m: &mut Memory, g: &mut Net) -> Spot {
+    let mut t: usize = s.at;
+    if is(s, t, b"*~~~~~~~") {
+        s.at += 1usize;
+        t = s.at;
+    }
+    s.at += 1usize;
+    let found: usize = find(s, p, t);
+    if found == 512usize {
+        refuse(s, t);
+    }
+    let mut cell: usize = p.place[found];
+    let mut kind: usize = p.of[found];
+    let mut bank: usize = 0usize;
+    let mut address: usize = 0usize;
+    let mut chosen: usize = 0usize;
+    let mut many: usize = 0usize;
+    let mut more: bool = true;
+    while more {
+        t = s.at;
+        if is(s, t, b"[~~~~~~~") {
+            s.at += 1usize;
+            let raw: usize = expression(s, p, m, g, 1u32);
+            take(s, b"]~~~~~~~");
+            if kind <= USIZE || p.form[kind] != ARRAY || g.kind[raw] != USIZE || many != 0usize {
+                refuse(s, t);
+            }
+            let end: i64 = i64::from(u32_from_usize(p.many[kind]));
+            let border: usize = number(g, end, USIZE);
+            let inside: usize = compare(g, LT, raw, border);
+            let outside: usize = negated(g, inside);
+            stop_if(p, g, outside);
+            let at: usize = narrowed(g, raw, 0i64, end - 1i64);
+            kind = p.part[kind];
+            if kind <= USIZE && p.bank[cell] != 0usize {
+                bank = p.bank[cell];
+                address = at;
+            } else if sure(g, at) {
+                if g.low[at] < end {
+                    cell += index(g.low[at]) * size_in_cells(p, kind);
+                }
+            } else if kind <= USIZE {
+                chosen = at;
+                many = index(end);
+            } else {
+                refuse(s, t);
+            }
+        } else if is(s, t, b".~~~~~~~") {
+            s.at += 2usize;
+            cell += field(s, p, g, kind, t + 1usize);
+            kind = p.kind;
+        } else {
+            more = false;
+        }
+    }
+    if kind <= USIZE && bank == 0usize && p.bank[cell] != 0usize {
+        bank = p.bank[cell];
+        address = number(g, 0i64, USIZE);
+    }
+    p.kind = kind;
+    return Spot { cell: cell, kind: kind, bank: bank, address: address, index: chosen, many: many };
+}
+
+// ---- expressions ----
+// The value is a node, or for an array or a structure its first cell; p.kind says which.
+
+fn literal(s: &Source, p: &mut Program, g: &mut Net, t: usize) -> usize {
+    let start: usize = s.start[t];
+    let long: usize = s.long[t];
+    let mut value: i64 = 0i64;
+    let mut i: usize = 0usize;
+    while i < long && ((s.text[start + i] >= b'0' && s.text[start + i] <= b'9') || s.text[start + i] == b'_') {
+        if s.text[start + i] != b'_' {
+            value = value * 10i64 + i64::from(s.text[start + i] - b'0');
+        }
+        i += 1usize;
+    }
+    let mut kind: usize = 0usize;
+    if i + 5usize == long && s.text[start + i] == b'u' && s.text[start + i + 1usize] == b's' {
+        kind = USIZE;
+    } else if i + 3usize == long && s.text[start + i] == b'i' && s.text[start + i + 1usize] == b'6' {
+        kind = I64;
+    } else if i + 3usize == long && s.text[start + i] == b'u' && s.text[start + i + 1usize] == b'3' {
+        kind = U32;
+    } else if i + 2usize == long && s.text[start + i] == b'u' && s.text[start + i + 1usize] == b'8' {
+        kind = U8;
+    } else {
+        refuse(s, t);
+    }
+    if value > kind_high(kind) {
+        refuse(s, t);
+    }
+    p.kind = kind;
+    return number(g, value, kind);
+}
+
+fn list(s: &mut Source, p: &mut Program, m: &mut Memory, g: &mut Net, t: usize) -> usize {
+    let first: usize = expression(s, p, m, g, 1u32);
+    let part: usize = p.kind;
+    let size: usize = size_in_cells(p, part);
+    let after: usize = s.at;
+    let mut cell: usize = 0usize;
+    if is(s, after, b";~~~~~~~") {
+        s.at += 1usize;
+        let many: usize = length(s, s.at);
+        s.at += 1usize;
+        cell = room(p, size * many);
+        let mut k: usize = 0usize;
+        while k < many {
+            if part <= USIZE {
+                p.cell[cell + k] = first;
+            } else {
+                copy(p, first, cell + k * size, size);
+            }
+            k += 1usize;
+        }
+        take(s, b"]~~~~~~~");
+        p.kind = make_kind(p, ARRAY, part, many, size * many);
+        return cell;
+    }
+    let mut elements = [0usize; 256];
+    elements[0usize] = first;
+    let mut many: usize = 1usize;
+    let mut now: usize = after;
+    while is(s, now, b",~~~~~~~") {
+        s.at += 1usize;
+        now = s.at;
+        if !is(s, now, b"]~~~~~~~") {
+            elements[many] = expression(s, p, m, g, 1u32);
+            many += 1usize;
+            now = s.at;
+        }
+    }
+    take(s, b"]~~~~~~~");
+    cell = room(p, size * many);
+    let mut k: usize = 0usize;
+    while k < many {
+        if part <= USIZE {
+            p.cell[cell + k] = elements[k];
+        } else {
+            copy(p, elements[k], cell + k * size, size);
+        }
+        k += 1usize;
+    }
+    p.kind = make_kind(p, ARRAY, part, many, size * many);
+    return cell;
+}
+
+fn whole(s: &mut Source, p: &mut Program, m: &mut Memory, g: &mut Net, t: usize) -> usize {
+    s.at = t;
+    let kind: usize = read_kind(s, p, g);
+    take(s, b"{~~~~~~~");
+    let size: usize = size_in_cells(p, kind);
+    let cell: usize = room(p, size);
+    let mut now: usize = s.at;
+    while !is(s, now, b"}~~~~~~~") {
+        let before: usize = field(s, p, g, kind, now);
+        let its: usize = p.kind;
+        s.at = now + 1usize;
+        take(s, b":~~~~~~~");
+        let v: usize = expression(s, p, m, g, 1u32);
+        if p.kind != its {
+            refuse(s, now);
+        }
+        put_whole(p, v, cell + before, its);
+        now = s.at;
+        if is(s, now, b",~~~~~~~") {
+            s.at += 1usize;
+            now = s.at;
+        }
+    }
+    s.at += 1usize;
+    p.kind = kind;
+    return cell;
+}
+
+// Puts a value, a node or cells, into cells.
+fn put_whole(p: &mut Program, v: usize, to: usize, kind: usize) {
+    if kind <= USIZE {
+        p.cell[to] = v;
+    } else {
+        copy(p, v, to, p.size[kind]);
+    }
+}
+
+fn converted(s: &mut Source, p: &mut Program, m: &mut Memory, g: &mut Net, kind: usize) -> usize {
+    take(s, b"(~~~~~~~");
+    let v: usize = expression(s, p, m, g, 1u32);
+    take(s, b")~~~~~~~");
+    if p.kind > USIZE || g.kind[v] == BOOL {
+        refuse(s, s.at);
+    }
+    p.kind = kind;
+    let was: usize = g.kind[v];
+    if was == kind {
+        return v;
+    }
+    if sure(g, v) {
+        return number(g, g.low[v], kind);
+    }
+    // The same number under another kind.
+    let seen: usize = node(g, NARROW, v, 0usize, 0usize, g.low[v], g.high[v], kind);
+    return fitting(p, g, seen, kind);
+}
+
+// Is the token t this long name? usize_from_u32 and u32_from_usize.
+fn between_counts(s: &Source, t: usize, to: usize) -> bool {
+    let a: usize = s.start[t];
+    if to == USIZE {
+        let name: [u8; 14] = [b'u', b's', b'i', b'z', b'e', b'_', b'f', b'r', b'o', b'm', b'_', b'u', b'3', b'2'];
+        let mut i: usize = 0usize;
+        while i < 14usize {
+            if s.long[t] != 14usize || s.text[a + i] != name[i] {
+                return false;
+            }
+            i += 1usize;
+        }
+        return true;
+    }
+    let name: [u8; 14] = [b'u', b'3', b'2', b'_', b'f', b'r', b'o', b'm', b'_', b'u', b's', b'i', b'z', b'e'];
+    let mut i: usize = 0usize;
+    while i < 14usize {
+        if s.long[t] != 14usize || s.text[a + i] != name[i] {
+            return false;
+        }
+        i += 1usize;
+    }
+    return true;
+}
+
+fn primary(s: &mut Source, p: &mut Program, m: &mut Memory, g: &mut Net) -> usize {
+    let t: usize = s.at;
+    s.at += 1usize;
+    if is(s, t, b"!~~~~~~~") {
+        let a: usize = primary(s, p, m, g);
+        if p.kind != BOOL {
+            refuse(s, t);
+        }
+        return negated(g, a);
+    } else if is(s, t, b"-~~~~~~~") {
+        let a: usize = primary(s, p, m, g);
+        if p.kind != I64 {
+            refuse(s, t);
+        }
+        let nothing: usize = number(g, 0i64, I64);
+        return minus(g, nothing, a);
+    } else if is(s, t, b"(~~~~~~~") {
+        let inner: usize = expression(s, p, m, g, 1u32);
+        take(s, b")~~~~~~~");
+        return inner;
+    } else if is(s, t, b"&~~~~~~~") {
+        let after: usize = s.at;
+        if is(s, after, b"mut~~~~~") {
+            s.at += 1usize;
+        }
+        let one: Spot = spot(s, p, m, g);
+        if one.many != 0usize || (one.kind <= USIZE && one.bank != 0usize && m.deep[one.bank] != 1usize) {
+            refuse(s, t);
+        }
+        p.refers = true;
+        return one.cell;
+    } else if is(s, t, b"true~~~~") || is(s, t, b"false~~~") {
+        p.kind = BOOL;
+        let v: bool = is(s, t, b"true~~~~");
+        return truth(g, v);
+    } else if is(s, t, b"[~~~~~~~") {
+        return list(s, p, m, g, t);
+    } else if t >= s.count || (!letter(s.text[s.start[t]]) && !is(s, t, b"*~~~~~~~")) {
+        refuse(s, t);
+    }
+    let first: u8 = s.text[s.start[t]];
+    if first >= b'0' && first <= b'9' {
+        return literal(s, p, g, t);
+    }
+    let next: usize = s.at;
+    if is(s, next, b":~~~~~~~") && is(s, next + 1usize, b":~~~~~~~") && is(s, next + 2usize, b"from~~~~") {
+        s.at = t;
+        let kind: usize = read_kind(s, p, g);
+        s.at = next + 3usize;
+        return converted(s, p, m, g, kind);
+    }
+    if is(s, next, b"(~~~~~~~") {
+        if between_counts(s, t, USIZE) {
+            return converted(s, p, m, g, USIZE);
+        }
+        if between_counts(s, t, U32) {
+            return converted(s, p, m, g, U32);
+        }
+        return call(s, p, m, g, t);
+    }
+    if is(s, next, b"{~~~~~~~") && is(s, next + 2usize, b":~~~~~~~") && structure(s, t) < s.count {
+        return whole(s, p, m, g, t);
+    }
+    if !is(s, t, b"*~~~~~~~") && find(s, p, t) == 512usize {
+        // A constant of the program.
+        let mut k: usize = 0usize;
+        while k + 1usize < s.count {
+            if is(s, k, b"const~~~") && same_name(s, k + 1usize, t) {
+                let after: usize = s.at;
+                let from: usize = p.from;
+                p.from = p.seen;
+                s.at = k + 3usize;
+                let kind: usize = read_kind(s, p, g);
+                take(s, b"=~~~~~~~");
+                let v: usize = expression(s, p, m, g, 1u32);
+                if p.kind != kind {
+                    refuse(s, k);
+                }
+                p.from = from;
+                s.at = after;
+                return v;
+            }
+            k += 1usize;
+        }
+        refuse(s, t);
+    }
+    s.at = t;
+    let one: Spot = spot(s, p, m, g);
+    if one.kind > USIZE {
+        return one.cell;
+    }
+    let v: usize = load(s, p, m, g, &one);
+    p.kind = one.kind;
+    return v;
+}
+
+fn expression(s: &mut Source, p: &mut Program, m: &mut Memory, g: &mut Net, level: u32) -> usize {
+    let mut left: usize = primary(s, p, m, g);
+    let mut more: bool = true;
+    while more {
+        let t: usize = s.at;
+        let op: u32 = binary(s, t);
+        if op == 0u32 || strength(op) < level {
+            more = false;
+        } else {
+            if p.kind > USIZE {
+                refuse(s, t);
+            }
+            s.at += 1usize;
+            // The right side of && and || is computed only when the left one does not decide.
+            let path: usize = p.path;
+            if op == AND {
+                p.path = both(g, path, left);
+            } else if op == OR {
+                let not_left: usize = negated(g, left);
+                p.path = both(g, path, not_left);
+            }
+            let right: usize = expression(s, p, m, g, strength(op) + 1u32);
+            p.path = path;
+            if p.kind > USIZE {
+                refuse(s, t);
+            }
+            left = compute(s, p, g, t, op, left, right);
+            p.kind = g.kind[left];
+        }
+    }
+    return left;
+}
+
+// Carries the called function out in its place.
+fn call(s: &mut Source, p: &mut Program, m: &mut Memory, g: &mut Net, name: usize) -> usize {
+    let mut its: usize = 0usize;
+    while its + 1usize < s.count && !(is(s, its, b"fn~~~~~~") && same_name(s, its + 1usize, name)) {
+        its += 1usize;
+    }
+    if its + 1usize >= s.count || p.depth == 64usize {
+        refuse(s, name);
+    }
+    take(s, b"(~~~~~~~");
+    let base: usize = p.top;
+    let mut names = [0usize; 16];
+    let mut places = [0usize; 16];
+    let mut kinds = [0usize; 16];
+    let mut n: usize = 0usize;
+    let mut parameter: usize = its + 3usize;
+    let mut now: usize = s.at;
+    while !is(s, now, b")~~~~~~~") {
+        if n == 16usize || is(s, parameter, b")~~~~~~~") {
+            refuse(s, name);
+        }
+        if is(s, parameter, b"mut~~~~~") {
+            parameter += 1usize;
+        }
+        names[n] = parameter;
+        s.at = parameter + 2usize;
+        let kind: usize = read_kind(s, p, g);
+        let refers: bool = p.refers;
+        parameter = s.at;
+        if is(s, parameter, b",~~~~~~~") {
+            parameter += 1usize;
+        }
+        s.at = now;
+        p.refers = false;
+        let v: usize = expression(s, p, m, g, 1u32);
+        if p.kind != kind || (refers && kind <= USIZE && !p.refers) {
+            refuse(s, now);
+        }
+        if refers {
+            places[n] = v;
+        } else {
+            let cell: usize = room(p, size_in_cells(p, kind));
+            put_whole(p, v, cell, kind);
+            places[n] = cell;
+        }
+        kinds[n] = kind;
+        n += 1usize;
+        now = s.at;
+        if is(s, now, b",~~~~~~~") {
+            s.at += 1usize;
+            now = s.at;
+        }
+    }
+    if !is(s, parameter, b")~~~~~~~") {
+        refuse(s, name);
+    }
+    let after: usize = now + 1usize;
+    let from: usize = p.from;
+    let seen: usize = p.seen;
+    let result: usize = p.result;
+    let alive: usize = p.alive;
+    let result_end: usize = p.result_end;
+    s.at = parameter + 1usize;
+    let mut kind: usize = 0usize;
+    let mut size: usize = 0usize;
+    now = s.at;
+    if is(s, now, b"->~~~~~~") {
+        s.at += 1usize;
+        kind = read_kind(s, p, g);
+        size = size_in_cells(p, kind);
+    }
+    p.result = room(p, size);
+    p.result_end = p.top;
+    p.from = p.seen;
+    p.depth += 1usize;
+    let mut i: usize = 0usize;
+    while i < n {
+        declare(p, names[i], places[i], kinds[i]);
+        i += 1usize;
+    }
+    block(s, p, m, g);
+    let answer: usize = p.result;
+    s.at = after;
+    p.from = from;
+    p.seen = seen;
+    p.result = result;
+    p.result_end = result_end;
+    p.refers = false;
+    p.alive = alive;
+    p.depth -= 1usize;
+    p.kind = kind;
+    // The result moves to where the arguments stood.
+    if kind == 0usize {
+        p.top = base;
+        return 0usize;
+    }
+    if kind <= USIZE {
+        let v: usize = p.cell[answer];
+        p.top = base;
+        if g.op[v] == NOTHING {
+            refuse(s, name);
+        }
+        return v;
+    }
+    copy(p, answer, base, size);
+    p.top = base + size;
+    return base;
+}
+
+// ---- statements ----
+
+// Goes behind the block that begins here.
+fn pass_over(s: &mut Source) {
+    take(s, b"{~~~~~~~");
+    let mut deep: u32 = 1u32;
+    while deep > 0u32 {
+        let t: usize = s.at;
+        if t >= s.count {
+            refuse(s, t);
+        }
+        if is(s, t, b"{~~~~~~~") {
+            deep += 1u32;
+        } else if is(s, t, b"}~~~~~~~") {
+            deep -= 1u32;
+        }
+        s.at += 1usize;
+    }
+}
+
+// Goes behind all that may follow the first block of an if.
+fn pass_others(s: &mut Source) {
+    let mut t: usize = s.at;
+    while is(s, t, b"else~~~~") {
+        while !is(s, t, b"{~~~~~~~") {
+            t += 1usize;
+        }
+        s.at = t;
+        pass_over(s);
+        t = s.at;
+    }
+}
+
+// Keeps all that an if may change, or gives it back: the variables, the memory's side, alive.
+fn keep(p: &mut Program, m: &Memory) -> usize {
+    let first: usize = p.keeps;
+    let mut to: usize = first;
+    assert!(first + p.top + 2usize * m.count + 1usize < 1048576usize);
+    let mut k: usize = p.floor;
+    while k < p.top {
+        p.kept[to] = p.cell[k];
+        to += 1usize;
+        k += 1usize;
+    }
+    k = 1usize;
+    while k < m.count {
+        p.kept[to] = 0usize;
+        p.kept[to + 1usize] = 0usize;
+        if m.asked[k] {
+            p.kept[to] = m.value[k];
+            p.kept[to + 1usize] = m.written[k];
+        }
+        to += 2usize;
+        k += 1usize;
+    }
+    p.kept[to] = p.alive;
+    p.keeps = to + 1usize;
+    return first;
+}
+
+// What a memory was before this if, also when it was first asked in one of its ways.
+fn memory_before(m: &Memory, g: &mut Net, k: usize, kept: usize) -> usize {
+    if kept != 0usize {
+        return kept;
+    }
+    if m.low[k] == 0i64 && m.high[k] == 0i64 {
+        return number(g, 0i64, m.kind[k]);
+    }
+    return node(g, READ, k, m.address[k], 0usize, m.low[k], m.high[k], m.kind[k]);
+}
+
+fn give_back(p: &mut Program, m: &mut Memory, g: &mut Net, first: usize) {
+    let mut from: usize = first;
+    let mut k: usize = p.floor;
+    while k < p.top {
+        p.cell[k] = p.kept[from];
+        from += 1usize;
+        k += 1usize;
+    }
+    k = 1usize;
+    while k < m.count {
+        if m.asked[k] {
+            m.value[k] = memory_before(m, g, k, p.kept[from]);
+            m.written[k] = p.kept[from + 1usize];
+            if m.written[k] == 0usize {
+                m.written[k] = truth(g, false);
+            }
+        }
+        from += 2usize;
+        k += 1usize;
+    }
+    p.alive = p.kept[from];
+}
+
+fn merged(g: &mut Net, when: usize, yes: usize, no: usize, before: usize) -> usize {
+    let mut a: usize = yes;
+    let mut b: usize = no;
+    if bare(g, a) == bare(g, before) {
+        a = before;
+    }
+    if bare(g, b) == bare(g, before) {
+        b = before;
+    }
+    return choose(g, when, a, b);
+}
+
+fn decision(s: &mut Source, p: &mut Program, m: &mut Memory, g: &mut Net) {
+    let t: usize = s.at;
+    let when: usize = expression(s, p, m, g, 1u32);
+    if p.kind != BOOL {
+        refuse(s, t);
+    }
+    if is_true(g, when) {
+        block(s, p, m, g);
+        pass_others(s);
+        return;
+    }
+    if is_false(g, when) {
+        pass_over(s);
+        others(s, p, m, g);
+        return;
+    }
+    let path: usize = p.path;
+    let top: usize = p.top;
+    let keeps: usize = p.keeps;
+    let before: usize = keep(p, m);
+    let alive: usize = p.alive;
+    p.path = both(g, path, when);
+    suppose(p, m, g, when, true);
+    block(s, p, m, g);
+    let yes: usize = keep(p, m);
+    give_back(p, m, g, before);
+    let not_when: usize = negated(g, when);
+    p.path = both(g, path, not_when);
+    suppose(p, m, g, when, false);
+    others(s, p, m, g);
+    p.path = path;
+    p.top = top;
+    // Where one way has returned, the variables are those of the other; not the result and the memory.
+    let mut at: usize = yes;
+    let mut was: usize = before;
+    let end: usize = p.top - p.floor;
+    let yes_over: bool = is_false(g, p.kept[yes + end + 2usize * (m.count - 1usize)]) && !is_false(g, alive);
+    let no_over: bool = is_false(g, p.alive) && !is_false(g, alive);
+    let mut k: usize = p.floor;
+    while k < p.top {
+        let one: usize = p.kept[at];
+        let other: usize = p.cell[k];
+        if one != other {
+            let variable: bool = k < p.result || k >= p.result_end;
+            if yes_over && variable {
+                p.cell[k] = other;
+            } else if no_over && variable {
+                p.cell[k] = one;
+            } else {
+                p.cell[k] = merged(g, when, one, other, p.kept[was]);
+            }
+        }
+        at += 1usize;
+        was += 1usize;
+        k += 1usize;
+    }
+    k = 1usize;
+    while k < m.count {
+        if m.asked[k] {
+            let first: usize = memory_before(m, g, k, p.kept[was]);
+            let one: usize = memory_before(m, g, k, p.kept[at]);
+            m.value[k] = merged(g, when, one, m.value[k], first);
+            let mut written: usize = p.kept[at + 1usize];
+            if written == 0usize {
+                written = truth(g, false);
+            }
+            m.written[k] = choose(g, when, written, m.written[k]);
+        }
+        at += 2usize;
+        was += 2usize;
+        k += 1usize;
+    }
+    p.alive = choose(g, when, p.kept[at], p.alive);
+    p.keeps = keeps;
+}
+
+fn others(s: &mut Source, p: &mut Program, m: &mut Memory, g: &mut Net) {
+    let t: usize = s.at;
+    if is(s, t, b"else~~~~") {
+        s.at += 1usize;
+        if is(s, t + 1usize, b"if~~~~~~") {
+            s.at += 1usize;
+            decision(s, p, m, g);
+        } else {
+            block(s, p, m, g);
+        }
+    }
+}
+
+fn statement(s: &mut Source, p: &mut Program, m: &mut Memory, g: &mut Net) {
+    let t: usize = s.at;
+    if is(s, t, b"let~~~~~") {
+        s.at += 1usize;
+        let mut name: usize = s.at;
+        if is(s, name, b"mut~~~~~") {
+            s.at += 1usize;
+            name = s.at;
+        }
+        s.at += 1usize;
+        let after: usize = s.at;
+        let mut kind: usize = 0usize;
+        if is(s, after, b":~~~~~~~") {
+            s.at += 1usize;
+            kind = read_kind(s, p, g);
+        }
+        take(s, b"=~~~~~~~");
+        let base: usize = p.top;
+        let v: usize = expression(s, p, m, g, 1u32);
+        take(s, b";~~~~~~~");
+        if p.kind == 0usize || (kind != 0usize && p.kind != kind) {
+            refuse(s, t);
+        }
+        kind = p.kind;
+        // The new variable stands where the parts of the expression began.
+        let size: usize = size_in_cells(p, kind);
+        p.top = base;
+        if kind <= USIZE {
+            let cell: usize = room(p, 1usize);
+            p.cell[cell] = v;
+        } else {
+            p.top = base + size;
+            if v != base {
+                copy(p, v, base, size);
+            }
+        }
+        declare(p, name, base, kind);
+    } else if is(s, t, b"return~~") {
+        s.at += 1usize;
+        let after: usize = s.at;
+        if !is(s, after, b";~~~~~~~") {
+            let v: usize = expression(s, p, m, g, 1u32);
+            let size: usize = size_in_cells(p, p.kind);
+            let mut k: usize = 0usize;
+            while k < size {
+                let mut one: usize = v;
+                if p.kind > USIZE {
+                    one = p.cell[v + k];
+                }
+                let to: usize = p.result + k;
+                p.cell[to] = choose(g, p.alive, one, p.cell[to]);
+                k += 1usize;
+            }
+        }
+        take(s, b";~~~~~~~");
+        p.alive = truth(g, false);
+    } else if is(s, t, b"if~~~~~~") {
+        s.at += 1usize;
+        decision(s, p, m, g);
+    } else if is(s, t, b"while~~~") {
+        s.at += 1usize;
+        let first: usize = s.at;
+        let mut turns: u32 = 0u32;
+        let mut more: bool = true;
+        while more {
+            s.at = first;
+            let when: usize = expression(s, p, m, g, 1u32);
+            if !sure(g, when) || turns == TURNS {
+                println!("cannot be put into hardware, line {}: whether this loop goes on depends on the question", line_of(s, t));
+                assert!(false);
+            }
+            if is_true(g, when) && !is_false(g, p.alive) {
+                block(s, p, m, g);
+                turns += 1u32;
+            } else {
+                pass_over(s);
+                more = false;
+            }
+        }
+    } else if is(s, t, b"assert~~") && is(s, t + 1usize, b"!~~~~~~~") {
+        s.at += 2usize;
+        take(s, b"(~~~~~~~");
+        let when: usize = expression(s, p, m, g, 1u32);
+        take(s, b")~~~~~~~");
+        take(s, b";~~~~~~~");
+        let not_when: usize = negated(g, when);
+        stop_if(p, g, not_when);
+        suppose(p, m, g, when, true);
+    } else if is(s, t + 1usize, b"(~~~~~~~") {
+        let v: usize = expression(s, p, m, g, 1u32);
+        take(s, b";~~~~~~~");
+    } else {
+        let to: Spot = spot(s, p, m, g);
+        let how: usize = s.at;
+        s.at += 1usize;
+        let mut v: usize = 0usize;
+        if is(s, how, b"+=~~~~~~") || is(s, how, b"-=~~~~~~") {
+            let mut op: u32 = ADD;
+            if is(s, how, b"-=~~~~~~") {
+                op = SUB;
+            }
+            let old: usize = load(s, p, m, g, &to);
+            let right: usize = expression(s, p, m, g, 1u32);
+            if p.kind > USIZE {
+                refuse(s, how);
+            }
+            v = compute(s, p, g, how, op, old, right);
+        } else if is(s, how, b"=~~~~~~~") {
+            v = expression(s, p, m, g, 1u32);
+            if p.kind != to.kind {
+                refuse(s, how);
+            }
+        } else {
+            refuse(s, how);
+        }
+        take(s, b";~~~~~~~");
+        if to.kind <= USIZE {
+            store(s, p, m, g, &to, v);
+        } else {
+            copy(p, v, to.cell, size_in_cells(p, to.kind));
+        }
+    }
+}
+
+fn block(s: &mut Source, p: &mut Program, m: &mut Memory, g: &mut Net) {
+    let first: usize = s.at;
+    take(s, b"{~~~~~~~");
+    let seen: usize = p.seen;
+    let top: usize = p.top;
+    let mut more: bool = true;
+    while more {
+        let t: usize = s.at;
+        if t >= s.count {
+            refuse(s, first);
+        }
+        if is(s, t, b"}~~~~~~~") {
+            s.at += 1usize;
+            more = false;
+        } else if is_false(g, p.alive) {
+            // Nothing behind a return is carried out.
+            s.at = first;
+            pass_over(s);
+            more = false;
+        } else {
+            statement(s, p, m, g);
+        }
+    }
+    p.seen = seen;
+    p.top = top;
+}
+// ---- the order in time ----
+
+fn operands(op: u32) -> u32 {
+    if op == MUX {
+        return 3u32;
+    } else if op >= OR {
+        return 2u32;
+    } else if op >= NARROW {
+        return 1u32;
+    }
+    return 0u32;
+}
+
+// The least signed-digit form of a constant: 135 = 128 + 8 - 1 has three.
+fn powers(v: i64) -> i64 {
+    let mut left: i64 = v;
+    let mut n: i64 = 0i64;
+    while left > 0i64 {
+        if left % 2i64 == 1i64 {
+            n += 1i64;
+            if left % 4i64 == 3i64 {
+                left += 1i64;
+            } else {
+                left -= 1i64;
+            }
+        }
+        left = left / 2i64;
+    }
+    return n;
+}
+
+fn by_shifts(g: &Net, n: usize) -> bool {
+    let b: usize = g.b[n];
+    return g.op[n] == MUL && sure(g, b) && g.low[b] > 0i64 && powers(g.low[b]) <= 4i64;
+}
+
+// Tenths of a nanosecond through one operation: a cell and its wires about 1.2 ns, a chain of carries
+// 0.05 ns a digit, a multiplier 4.5 ns.
+fn delay(g: &Net, n: usize) -> i64 {
+    let op: u32 = g.op[n];
+    if op == NARROW || op == NOT || op == SHIFT || op == LOW || op < NARROW {
+        return 0i64;
+    } else if op == AND || op == OR {
+        return 8i64;
+    } else if op == MUX {
+        return 12i64;
+    }
+    let a: i64 = width(g, g.a[n]);
+    let b: i64 = width(g, g.b[n]);
+    if op == MUL {
+        if by_shifts(g, n) {
+            return powers(g.low[g.b[n]]) * (12i64 + width(g, n) / 2i64) - 12i64 - width(g, n) / 2i64;
+        }
+        if most(a, b) > 27i64 || least(a, b) > 18i64 {
+            return 80i64;
+        }
+        return 45i64;
+    }
+    return 12i64 + most(a, b) / 2i64;
+}
+
+// Of a division: the digits of the left side that go into the rest at once, because the right side is always
+// greater; so many digits remain for the answer.
+fn remaining(g: &Net, n: usize) -> i64 {
+    let a: usize = g.a[n];
+    let b: usize = g.b[n];
+    let first: i64 = most(g.low[b], 1i64);
+    let mut j: i64 = 0i64;
+    let mut top: i64 = g.high[a];
+    while top >= first {
+        top = top / 2i64;
+        j += 1i64;
+    }
+    return j;
+}
+
+fn digits_a_stage(g: &Net, t: &Plan, n: usize) -> i64 {
+    let one: i64 = 24i64 + digits_of(g.high[g.b[n]]) / 2i64;
+    return most(1i64, t.longest / one);
+}
+
+fn division_stages(g: &Net, t: &Plan, n: usize) -> i64 {
+    let each: i64 = digits_a_stage(g, t, n);
+    return (remaining(g, n) + each - 1i64) / each;
+}
+
+// Sets when node n is there. What it needs stands before it.
+fn set_time(g: &Net, m: &Memory, t: &mut Plan, n: usize) {
+    let op: u32 = g.op[n];
+    t.stage[n] = 0i64;
+    t.time[n] = 5i64;
+    t.start[n] = 0i64;
+    t.tied[n] = false;
+    if op <= INPUT {
+        return;
+    }
+    if op == READ {
+        let b: usize = g.a[n];
+        let address: usize = g.b[n];
+        let mut at: i64 = t.floor[b];
+        if !sure(g, address) {
+            at = most(at, t.stage[address]);
+        }
+        t.start[n] = at;
+        t.reads[b] = at;
+        if m.deep[b] == 1usize {
+            t.stage[n] = at;
+            t.tied[n] = true;
+        } else {
+            t.stage[n] = at + 1i64;
+            t.time[n] = 25i64;
+        }
+        return;
+    }
+    let many: u32 = operands(op);
+    let mut stage: i64 = 0i64;
+    let mut time: i64 = 0i64;
+    let mut k: u32 = 0u32;
+    while k < many {
+        let mut x: usize = g.a[n];
+        if k == 1u32 {
+            x = g.b[n];
+        } else if k == 2u32 {
+            x = g.c[n];
+        }
+        if !sure(g, x) {
+            if t.stage[x] > stage {
+                stage = t.stage[x];
+                time = t.time[x];
+            } else if t.stage[x] == stage && t.time[x] > time {
+                time = t.time[x];
+            }
+            if t.tied[x] {
+                t.tied[n] = true;
+            }
+        }
+        k += 1u32;
+    }
+    if op == DIV || op == REM {
+        t.start[n] = stage;
+        t.stage[n] = stage + 1i64 + division_stages(g, t, n);
+        return;
+    }
+    let much: i64 = delay(g, n);
+    if time + much > t.longest && time > 5i64 {
+        stage += 1i64;
+        time = 5i64;
+    }
+    t.stage[n] = stage;
+    t.start[n] = stage;
+    t.time[n] = most(time + much, 5i64);
+}
+
+// Writes the net again with only what is needed, sums and conditions of many parts as trees where the parts
+// that are there first come together first, and sets the time of every node.
+fn arrange(old: &Net, m: &Memory, uses: &[u32; 8192], g: &mut Net, t: &mut Plan, new: &mut [usize; 8192]) {
+    clear(g);
+    let mut leaves = [0usize; 4096];
+    let mut stack = [0usize; 4096];
+    let mut n: usize = 1usize;
+    while n < old.count {
+        let op: u32 = old.op[n];
+        // A part of a greater sum is written there.
+        if uses[n] > 0u32 && uses[n] < 1000000u32 {
+            let many: u32 = operands(op);
+            let before: usize = g.count;
+            let mut made: usize = 0usize;
+            if (op == ADD || op == AND || op == OR) && old.kind[n] != U32 {
+                let mut count: usize = 0usize;
+                let mut deep: usize = 1usize;
+                stack[0usize] = n;
+                while deep > 0usize {
+                    deep -= 1usize;
+                    let x: usize = stack[deep];
+                    if x == n || uses[x] >= 1000000u32 {
+                        stack[deep] = old.a[x];
+                        stack[deep + 1usize] = old.b[x];
+                        deep += 2usize;
+                    } else {
+                        leaves[count] = new[x];
+                        count += 1usize;
+                    }
+                }
+                while count > 1usize {
+                    // The two that are there first; what depends on a register comes last.
+                    let one: usize = earliest(g, t, &leaves, count);
+                    let a: usize = leaves[one];
+                    count -= 1usize;
+                    leaves[one] = leaves[count];
+                    let other: usize = earliest(g, t, &leaves, count);
+                    let b: usize = leaves[other];
+                    if op == ADD {
+                        leaves[other] = plus(g, a, b);
+                    } else if op == AND {
+                        leaves[other] = both(g, a, b);
+                    } else {
+                        leaves[other] = either(g, a, b);
+                    }
+                    let last: usize = leaves[other];
+                    if last + 1usize == g.count {
+                        set_time(g, m, t, last);
+                    }
+                }
+                made = leaves[0usize];
+            } else {
+                let mut a: usize = old.a[n];
+                let mut b: usize = old.b[n];
+                let mut c: usize = old.c[n];
+                if many >= 1u32 {
+                    a = new[a];
+                }
+                if many >= 2u32 || op == READ {
+                    b = new[b];
+                }
+                if many == 3u32 {
+                    c = new[c];
+                }
+                made = node(g, op, a, b, c, old.low[n], old.high[n], old.kind[n]);
+            }
+            if g.count > before {
+                set_time(g, m, t, made);
+            }
+            new[n] = made;
+        }
+        n += 1usize;
+    }
+}
+
+fn earliest(g: &Net, t: &Plan, leaves: &[usize; 4096], count: usize) -> usize {
+    let mut best: usize = 0usize;
+    let mut best_time: i64 = 0i64;
+    let mut k: usize = 0usize;
+    while k < count {
+        let x: usize = leaves[k];
+        let mut time: i64 = t.stage[x] * 100000i64 + t.time[x];
+        if sure(g, x) {
+            time = 0i64;
+        } else if t.tied[x] {
+            time += 1000000000i64;
+        }
+        if k == 0usize || time < best_time {
+            best = k;
+            best_time = time;
+        }
+        k += 1usize;
+    }
+    return best;
+}
+
+fn clear(g: &mut Net) {
+    let mut k: usize = 0usize;
+    while k < 4096usize {
+        g.head[k] = 0usize;
+        k += 1usize;
+    }
+    g.op[0usize] = NOTHING;
+    g.kind[0usize] = 0usize;
+    g.low[0usize] = 0i64;
+    g.high[0usize] = 0i64;
+    g.count = 1usize;
+    g.lost = false;
+    g.bad = truth(g, false);
+}
+
+// Counts who uses a node, and marks with a million more the parts of a greater sum.
+fn count_use(g: &Net, uses: &mut [u32; 8192], n: usize) {
+    uses[n] += 1u32;
+}
+
+fn count_uses(g: &Net, uses: &mut [u32; 8192]) {
+    let mut n: usize = g.count;
+    while n > 1usize {
+        n -= 1usize;
+        if uses[n] > 0u32 {
+            let op: u32 = g.op[n];
+            let many: u32 = operands(op);
+            if many >= 1u32 {
+                count_use(g, uses, g.a[n]);
+            }
+            if many >= 2u32 || op == READ {
+                count_use(g, uses, g.b[n]);
+            }
+            if many == 3u32 {
+                count_use(g, uses, g.c[n]);
+            }
+        }
+    }
+    n = 1usize;
+    while n < g.count {
+        let op: u32 = g.op[n];
+        if uses[n] > 0u32 && (op == ADD || op == AND || op == OR) && g.kind[n] != U32 {
+            let a: usize = g.a[n];
+            let b: usize = g.b[n];
+            if g.op[a] == op && uses[a] == 1u32 && g.kind[a] == g.kind[n] {
+                uses[a] = 1000000u32;
+            }
+            if g.op[b] == op && uses[b] == 1u32 && g.kind[b] == g.kind[n] {
+                uses[b] = 1000000u32;
+            }
+        }
+        n += 1usize;
+    }
+}
+
+fn until(t: &mut Plan, n: usize, stage: i64) {
+    if t.last[n] < stage {
+        t.last[n] = stage;
+    }
+}
+
+// ---- the text ----
+
+fn put(o: &mut Out, text: &[u8; 32]) {
+    let mut i: usize = 0usize;
+    while i < 32usize && text[i] != b'~' {
+        let k: usize = o.count;
+        o.text[k] = text[i];
+        o.count += 1usize;
+        i += 1usize;
+    }
+}
+
+fn line(o: &mut Out) {
+    let k: usize = o.count;
+    o.text[k] = b'\n';
+    o.count += 1usize;
+    if o.count > 131072usize {
+        write_stdout(&o.text, o.count);
+        o.count = 0usize;
+    }
+}
+
+fn digits(o: &mut Out, n: i64) {
+    if n >= 10i64 {
+        digits(o, n / 10i64);
+    }
+    let k: usize = o.count;
+    let digit: [u8; 10] = [b'0', b'1', b'2', b'3', b'4', b'5', b'6', b'7', b'8', b'9'];
+    o.text[k] = digit[index(n % 10i64)];
+    o.count += 1usize;
+}
+
+fn named(o: &mut Out, letter: u8, n: usize, stage: i64) {
+    let k: usize = o.count;
+    o.text[k] = letter;
+    o.count += 1usize;
+    digits(o, i64::from(u32_from_usize(n)));
+    put(o, b"_~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    digits(o, stage);
+}
+
+fn word(o: &mut Out, s: &Source, t: usize) {
+    let mut i: usize = 0usize;
+    while i < s.long[t] {
+        let k: usize = o.count;
+        o.text[k] = s.text[s.start[t] + i];
+        o.count += 1usize;
+        i += 1usize;
+    }
+}
+
+fn span(o: &mut Out, wide: i64) {
+    put(o, b"[~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    digits(o, wide - 1i64);
+    put(o, b":0] ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+}
+
+// Node n as it is seen in this stage.
+fn seen_at(o: &mut Out, g: &Net, t: &Plan, n: usize, stage: i64) {
+    if sure(g, n) {
+        if g.kind[n] == BOOL {
+            put(o, b"1'b~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            digits(o, g.low[n]);
+            return;
+        }
+        let wide: i64 = width(g, n) + 1i64;
+        if g.low[n] < 0i64 {
+            put(o, b"(-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            digits(o, wide);
+            put(o, b"'sd~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            digits(o, -g.low[n]);
+            put(o, b")~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        } else {
+            digits(o, wide);
+            put(o, b"'sd~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            digits(o, g.low[n]);
+        }
+        return;
+    }
+    assert!(stage >= t.stage[n]);
+    named(o, b'n', n, stage);
+}
+
+fn shifted(o: &mut Out, g: &Net, t: &Plan, a: usize, stage: i64, v: i64, shift: i64) {
+    if v == 0i64 {
+        return;
+    }
+    if v % 2i64 == 0i64 {
+        shifted(o, g, t, a, stage, v / 2i64, shift + 1i64);
+        return;
+    }
+    // Differences and not sums alone: the Gowin synthesizer V1.9.12.04 makes wrong circuits of x + 2x + 4x.
+    if v % 4i64 == 3i64 {
+        shifted(o, g, t, a, stage, (v + 1i64) / 2i64, shift + 1i64);
+        put(o, b" - ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    } else if v > 1i64 {
+        shifted(o, g, t, a, stage, (v - 1i64) / 2i64, shift + 1i64);
+        put(o, b" + ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    }
+    put(o, b"(~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    seen_at(o, g, t, a, stage);
+    put(o, b" <<< ~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    digits(o, shift);
+    put(o, b")~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+}
+
+fn declare_wire(o: &mut Out, g: &Net, n: usize) {
+    if g.kind[n] == BOOL {
+        put(o, b"wire ~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    } else {
+        put(o, b"wire signed ~~~~~~~~~~~~~~~~~~~~");
+        span(o, width(g, n));
+    }
+}
+
+fn declare_reg(o: &mut Out, g: &Net, n: usize) {
+    if g.kind[n] == BOOL {
+        put(o, b"    reg ~~~~~~~~~~~~~~~~~~~~~~~~");
+    } else {
+        put(o, b"    reg signed ~~~~~~~~~~~~~~~~~");
+        span(o, width(g, n));
+    }
+}
+
+fn write_node(o: &mut Out, g: &Net, t: &Plan, n: usize) {
+    let op: u32 = g.op[n];
+    let a: usize = g.a[n];
+    let b: usize = g.b[n];
+    let stage: i64 = t.stage[n];
+    if op == DIV || op == REM {
+        write_division(o, g, t, n);
+        return;
+    }
+    put(o, b"    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    if op == MUL && !by_shifts(g, n) && width(g, a) + width(g, b) <= 20i64 {
+        // Small ones of ordinary cells: a chip has few multipliers.
+        put(o, b"(* syn_multstyle = \"logic\" *) ~~");
+    } else if op == MUL && !by_shifts(g, n) {
+        // Gowin V1.9.12.04 draws the sum into the multiplier and then loses a clock: the product must stay itself.
+        put(o, b"(* syn_keep = 1 *) ~~~~~~~~~~~~~");
+    }
+    declare_wire(o, g, n);
+    named(o, b'n', n, stage);
+    put(o, b" = ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    if op == NOT {
+        put(o, b"!~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        seen_at(o, g, t, a, stage);
+    } else if op == NARROW {
+        seen_at(o, g, t, a, stage);
+    } else if op == SHIFT {
+        seen_at(o, g, t, a, stage);
+        put(o, b" >>> ~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        digits(o, i64::from(u32_from_usize(b)));
+    } else if op == LOW {
+        put(o, b"{1'b0, ~~~~~~~~~~~~~~~~~~~~~~~~~");
+        named(o, b'n', a, stage);
+        put(o, b"[~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        digits(o, least(i64::from(u32_from_usize(b)), width(g, a)) - 1i64);
+        put(o, b":0]}~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    } else if op == MUX {
+        seen_at(o, g, t, a, stage);
+        put(o, b" ? ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        seen_at(o, g, t, b, stage);
+        put(o, b" : ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        seen_at(o, g, t, g.c[n], stage);
+    } else if by_shifts(g, n) {
+        shifted(o, g, t, a, stage, g.low[b], 0i64);
+    } else {
+        seen_at(o, g, t, a, stage);
+        if op == ADD {
+            put(o, b" + ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        } else if op == SUB {
+            put(o, b" - ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        } else if op == MUL {
+            put(o, b" * ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        } else if op == AND {
+            put(o, b" && ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        } else if op == OR {
+            put(o, b" || ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        } else if op == LT {
+            put(o, b" < ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        } else {
+            put(o, b" == ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        }
+        seen_at(o, g, t, b, stage);
+    }
+    put(o, b";~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    line(o);
+}
+
+// A division: e the rest, q the digits that are still to go in and those of the answer, v the right side. In
+// every stage some digits: u the rest with one more, w what is left of it, its top digit says that it was less.
+fn write_division(o: &mut Out, g: &Net, t: &Plan, n: usize) {
+    let a: usize = g.a[n];
+    let b: usize = g.b[n];
+    let left: i64 = remaining(g, n);
+    let by: i64 = digits_of(g.high[b]);
+    let each: i64 = digits_a_stage(g, t, n);
+    let stages: i64 = division_stages(g, t, n);
+    let start: i64 = t.start[n];
+    let mut k: i64 = 0i64;
+    let mut done: i64 = 0i64;
+    while k <= stages {
+        let stage: i64 = start + 1i64 + k;
+        put(o, b"    reg ~~~~~~~~~~~~~~~~~~~~~~~~");
+        span(o, by);
+        named(o, b'e', n, stage);
+        put(o, b"; reg ~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        span(o, left);
+        named(o, b'q', n, stage);
+        put(o, b";~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        if k < stages && !sure(g, b) {
+            put(o, b" reg ~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            span(o, by);
+            named(o, b'v', n, stage);
+            put(o, b";~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        }
+        line(o);
+        put(o, b"    always @(posedge clk) if (go");
+        put(o, b"_~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        digits(o, stage);
+        put(o, b") begin ~~~~~~~~~~~~~~~~~~~~~~~~");
+        named(o, b'e', n, stage);
+        put(o, b" <= ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        if k == 0i64 {
+            seen_at(o, g, t, a, start);
+            put(o, b" >>> ~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            digits(o, left);
+            put(o, b"; ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            named(o, b'q', n, stage);
+            put(o, b" <= ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            seen_at(o, g, t, a, start);
+            put(o, b";~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            if !sure(g, b) {
+                put(o, b" ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                named(o, b'v', n, stage);
+                put(o, b" <= ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                seen_at(o, g, t, b, start);
+                put(o, b";~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            }
+        } else {
+            let mut many: i64 = each;
+            if left - done < each {
+                many = left - done;
+            }
+            done += many;
+            rest_after(o, n, stage - 1i64, many);
+            put(o, b"; ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            named(o, b'q', n, stage);
+            put(o, b" <= {~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            named(o, b'q', n, stage - 1i64);
+            let mut d: i64 = 1i64;
+            while d <= many {
+                put(o, b", !~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                named(o, b'w', n, stage - 1i64);
+                put(o, b"_~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                digits(o, d);
+                put(o, b"[~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                digits(o, by);
+                put(o, b"]~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                d += 1i64;
+            }
+            put(o, b"};~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            if k < stages && !sure(g, b) {
+                put(o, b" ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                named(o, b'v', n, stage);
+                put(o, b" <= ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                named(o, b'v', n, stage - 1i64);
+                put(o, b";~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            }
+        }
+        put(o, b" end~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        line(o);
+        if k < stages {
+            let mut many: i64 = each;
+            if left - done < each {
+                many = left - done;
+            }
+            let mut d: i64 = 1i64;
+            while d <= many {
+                put(o, b"    wire ~~~~~~~~~~~~~~~~~~~~~~~");
+                span(o, by + 1i64);
+                named(o, b'u', n, stage);
+                put(o, b"_~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                digits(o, d);
+                put(o, b" = {~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                rest_after(o, n, stage, d - 1i64);
+                put(o, b", ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                named(o, b'q', n, stage);
+                put(o, b"[~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                digits(o, left - d);
+                put(o, b"]}; wire ~~~~~~~~~~~~~~~~~~~~~~~");
+                span(o, by + 1i64);
+                named(o, b'w', n, stage);
+                put(o, b"_~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                digits(o, d);
+                put(o, b" = ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                named(o, b'u', n, stage);
+                put(o, b"_~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                digits(o, d);
+                put(o, b" - ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                if sure(g, b) {
+                    digits(o, by + 1i64);
+                    put(o, b"'d~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                    digits(o, g.low[b]);
+                } else {
+                    put(o, b"{1'b0, ~~~~~~~~~~~~~~~~~~~~~~~~~");
+                    named(o, b'v', n, stage);
+                    put(o, b"}~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                }
+                put(o, b"; wire ~~~~~~~~~~~~~~~~~~~~~~~~~");
+                span(o, by);
+                named(o, b'x', n, stage);
+                put(o, b"_~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                digits(o, d);
+                put(o, b" = ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                named(o, b'w', n, stage);
+                put(o, b"_~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                digits(o, d);
+                put(o, b"[~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                digits(o, by);
+                put(o, b"] ? ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                named(o, b'u', n, stage);
+                put(o, b"_~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                digits(o, d);
+                put(o, b"[~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                digits(o, by - 1i64);
+                put(o, b":0] : ~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                named(o, b'w', n, stage);
+                put(o, b"_~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                digits(o, d);
+                put(o, b"[~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                digits(o, by - 1i64);
+                put(o, b":0];~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                line(o);
+                d += 1i64;
+            }
+        }
+        k += 1i64;
+    }
+    put(o, b"    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    declare_wire(o, g, n);
+    named(o, b'n', n, t.stage[n]);
+    put(o, b" = {1'b0, ~~~~~~~~~~~~~~~~~~~~~~");
+    if g.op[n] == DIV {
+        named(o, b'q', n, t.stage[n]);
+    } else {
+        named(o, b'e', n, t.stage[n]);
+    }
+    put(o, b"};~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    line(o);
+}
+
+fn rest_after(o: &mut Out, n: usize, stage: i64, many: i64) {
+    if many == 0i64 {
+        named(o, b'e', n, stage);
+        return;
+    }
+    named(o, b'x', n, stage);
+    put(o, b"_~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    digits(o, many);
+}
+
+fn port_width(kind: usize) -> i64 {
+    if kind == BOOL {
+        return 1i64;
+    } else if kind == U8 {
+        return 8i64;
+    } else if kind == U32 {
+        return 32i64;
+    }
+    return 64i64;
+}
+
+fn is_written(g: &Net, t: &Plan, m: &Memory, b: usize) -> bool {
+    return m.asked[b] && t.written[b] != 0usize && !is_false(g, t.written[b]);
+}
+
+// Whether memories a and b can lie in one: the same place read and written at the same time.
+fn together(g: &Net, t: &Plan, m: &Memory, a: usize, b: usize) -> bool {
+    return is_written(g, t, m, a) && is_written(g, t, m, b) && m.deep[a] > 1usize && m.deep[a] == m.deep[b]
+        && t.address[a] == t.address[b] && t.written[a] == t.written[b] && t.reads[a] == t.reads[b] && t.writes[a] == t.writes[b];
+}
+
+// The first memory that lies together with b.
+fn head_of(g: &Net, t: &Plan, m: &Memory, b: usize) -> usize {
+    let mut a: usize = 1usize;
+    while a < b {
+        if together(g, t, m, a, b) {
+            return a;
+        }
+        a += 1usize;
+    }
+    return b;
+}
+
+fn memory_width(m: &Memory, b: usize) -> i64 {
+    if m.kind[b] == BOOL {
+        return 1i64;
+    }
+    let mut wide: i64 = digits_of(m.high[b]);
+    if m.low[b] < 0i64 {
+        wide = most(wide, digits_of(-(m.low[b] + 1i64)));
+    }
+    return wide + 1i64;
+}
+// The condition under which this question's stage reads what an earlier one has not yet written.
+fn write_waits(o: &mut Out, g: &Net, t: &Plan, m: &Memory, stage: i64) -> bool {
+    let mut any: bool = false;
+    let mut b: usize = 1usize;
+    while b < m.count {
+        if is_written(g, t, m, b) && t.reads[b] == stage && t.writes[b] > stage && head_of(g, t, m, b) == b {
+            let mut u: i64 = stage + 1i64;
+            while u <= t.writes[b] {
+                if any {
+                    put(o, b" ||~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                    line(o);
+                    put(o, b"        ~~~~~~~~~~~~~~~~~~~~~~~~");
+                }
+                any = true;
+                put(o, b"(v_~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                digits(o, u);
+                let written: usize = t.written[b];
+                if !sure(g, written) && t.stage[written] <= u {
+                    put(o, b" && ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                    seen_at(o, g, t, written, u);
+                }
+                let address: usize = t.address[b];
+                if !sure(g, address) {
+                    put(o, b" && ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                    seen_at(o, g, t, address, u);
+                    put(o, b" == ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                    seen_at(o, g, t, address, stage);
+                }
+                put(o, b")~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                u += 1i64;
+            }
+        }
+        b += 1usize;
+    }
+    return any;
+}
+
+// The registers and memories with what comes out of them.
+fn declare_memories(o: &mut Out, g: &Net, t: &Plan, m: &Memory) {
+    let mut deepest: usize = 1usize;
+    let mut b: usize = 1usize;
+    while b < m.count {
+        if is_written(g, t, m, b) && m.deep[b] > deepest {
+            deepest = m.deep[b];
+        }
+        b += 1usize;
+    }
+    // After rst every place is made zero, one a clock.
+    let places: i64 = digits_of(i64::from(u32_from_usize(deepest)));
+    put(o, b"    reg cleaning; reg ~~~~~~~~~~");
+    span(o, places);
+    put(o, b"place;~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    line(o);
+    put(o, b"    always @(posedge clk) if (rs");
+    put(o, b"t) begin cleaning <= 1; place <=");
+    put(o, b" 0; end~~~~~~~~~~~~~~~~~~~~~~~~~");
+    line(o);
+    put(o, b"    else if (cleaning) begin pla");
+    put(o, b"ce <= place + 1'b1; if (place ==");
+    put(o, b" ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    digits(o, i64::from(u32_from_usize(deepest)) - 1i64);
+    put(o, b") cleaning <= 0; end~~~~~~~~~~~~");
+    line(o);
+    b = 1usize;
+    while b < m.count {
+        if is_written(g, t, m, b) && head_of(g, t, m, b) == b {
+            let deep: i64 = i64::from(u32_from_usize(m.deep[b]));
+            let wide: i64 = joint_width(g, t, m, b);
+            if deep == 1i64 {
+                put(o, b"    reg ~~~~~~~~~~~~~~~~~~~~~~~~");
+                span(o, wide);
+                named(o, b'm', b, 0i64);
+                put(o, b";~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            } else {
+                if deep * wide <= SMALL {
+                    put(o, b"    (* syn_ramstyle = \"registers");
+                    put(o, b"\" *) reg ~~~~~~~~~~~~~~~~~~~~~~~");
+                } else {
+                    put(o, b"    (* syn_ramstyle = \"block_ram");
+                    put(o, b"\" *) reg ~~~~~~~~~~~~~~~~~~~~~~~");
+                }
+                span(o, wide);
+                named(o, b'm', b, 0i64);
+                put(o, b" [0:~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                digits(o, deep - 1i64);
+                put(o, b"]; reg ~~~~~~~~~~~~~~~~~~~~~~~~~");
+                span(o, wide);
+                named(o, b'q', b, 0i64);
+                put(o, b";~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            }
+            line(o);
+            let mut low: i64 = 0i64;
+            let mut x: usize = b;
+            while x < m.count {
+                if x == b || head_of(g, t, m, x) == b {
+                    let mine: i64 = memory_width(m, x);
+                    put(o, b"    wire ~~~~~~~~~~~~~~~~~~~~~~~");
+                    span(o, mine);
+                    named(o, b'o', x, 0i64);
+                    put(o, b" = ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                    if deep == 1i64 {
+                        named(o, b'm', b, 0i64);
+                    } else {
+                        named(o, b'q', b, 0i64);
+                    }
+                    put(o, b"[~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                    digits(o, low + mine - 1i64);
+                    put(o, b":~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                    digits(o, low);
+                    put(o, b"];~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                    line(o);
+                    low += mine;
+                }
+                x += 1usize;
+            }
+        }
+        b += 1usize;
+    }
+}
+
+fn joint_width(g: &Net, t: &Plan, m: &Memory, b: usize) -> i64 {
+    let mut wide: i64 = 0i64;
+    let mut x: usize = b;
+    while x < m.count {
+        if x == b || head_of(g, t, m, x) == b {
+            wide += memory_width(m, x);
+        }
+        x += 1usize;
+    }
+    return wide;
+}
+
+// What goes into them: w when, d what, a where.
+fn write_memories(o: &mut Out, g: &Net, t: &Plan, m: &Memory) {
+    let mut b: usize = 1usize;
+    while b < m.count {
+        if is_written(g, t, m, b) && head_of(g, t, m, b) == b {
+            let writes: i64 = t.writes[b];
+            let deep: i64 = i64::from(u32_from_usize(m.deep[b]));
+            let wide: i64 = joint_width(g, t, m, b);
+            let mut x: usize = m.count;
+            while x > b {
+                x -= 1usize;
+                if x == b || head_of(g, t, m, x) == b {
+                    put(o, b"    wire ~~~~~~~~~~~~~~~~~~~~~~~");
+                    span(o, memory_width(m, x));
+                    named(o, b's', x, 0i64);
+                    put(o, b" = ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                    seen_at(o, g, t, t.value[x], writes);
+                    put(o, b";~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                    line(o);
+                }
+            }
+            put(o, b"    wire ~~~~~~~~~~~~~~~~~~~~~~~");
+            named(o, b'w', b, 0i64);
+            put(o, b" = v_~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            digits(o, writes);
+            put(o, b" && go_~~~~~~~~~~~~~~~~~~~~~~~~~");
+            digits(o, writes + 1i64);
+            put(o, b" && !wait_~~~~~~~~~~~~~~~~~~~~~~");
+            digits(o, writes);
+            put(o, b" && ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            seen_at(o, g, t, t.written[b], writes);
+            put(o, b";~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            line(o);
+            put(o, b"    wire ~~~~~~~~~~~~~~~~~~~~~~~");
+            span(o, wide);
+            named(o, b'd', b, 0i64);
+            put(o, b" = cleaning ? 0 : {~~~~~~~~~~~~~");
+            // The first memory in the lowest digits.
+            let mut first: bool = true;
+            x = m.count;
+            while x > b {
+                x -= 1usize;
+                if x == b || head_of(g, t, m, x) == b {
+                    if !first {
+                        put(o, b", ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                    }
+                    first = false;
+                    named(o, b's', x, 0i64);
+                }
+            }
+            put(o, b"};~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            line(o);
+            if deep > 1i64 {
+                let lines: i64 = digits_of(deep - 1i64);
+                put(o, b"    wire ~~~~~~~~~~~~~~~~~~~~~~~");
+                span(o, lines);
+                named(o, b'r', b, 0i64);
+                put(o, b" = ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                seen_at(o, g, t, t.address[b], t.reads[b]);
+                put(o, b"; wire ~~~~~~~~~~~~~~~~~~~~~~~~~");
+                span(o, lines);
+                named(o, b'a', b, 0i64);
+                put(o, b" = cleaning ? place : ~~~~~~~~~~");
+                seen_at(o, g, t, t.address[b], writes);
+                put(o, b";~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                line(o);
+            }
+            put(o, b"    always @(posedge clk) if (cl");
+            put(o, b"eaning || ~~~~~~~~~~~~~~~~~~~~~~");
+            named(o, b'w', b, 0i64);
+            put(o, b") ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            named(o, b'm', b, 0i64);
+            if deep > 1i64 {
+                put(o, b"[~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                named(o, b'a', b, 0i64);
+                put(o, b"]~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            }
+            put(o, b" <= ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            named(o, b'd', b, 0i64);
+            put(o, b";~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            line(o);
+            if deep > 1i64 {
+                put(o, b"    always @(posedge clk) if (go");
+                put(o, b"_~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                digits(o, t.reads[b] + 1i64);
+                put(o, b") ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                named(o, b'q', b, 0i64);
+                put(o, b" <= ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                named(o, b'm', b, 0i64);
+                put(o, b"[~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                named(o, b'r', b, 0i64);
+                put(o, b"];~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                line(o);
+            }
+        }
+        b += 1usize;
+    }
+}
+
+// The kinds of ports: bool, numbers and arrays of numbers.
+fn port_kind(s: &Source, p: &Program, kind: usize) -> usize {
+    let mut one: usize = kind;
+    if kind > USIZE {
+        if p.form[kind] != ARRAY {
+            refuse(s, 0usize);
+        }
+        one = p.part[kind];
+    }
+    if one > USIZE {
+        refuse(s, 0usize);
+    }
+    return one;
+}
+
+fn main() {
+    let mut s = Source { text: [0u8; 65536], start: [0usize; 8192], long: [0usize; 8192], count: 0usize, at: 0usize };
+    let mut chunk = [0u8; 4096];
+    let mut n: usize = 0usize;
+    let mut got: usize = read_some(&mut chunk);
+    while got > 0usize {
+        let mut i: usize = 0usize;
+        while i < got {
+            s.text[n] = chunk[i];
+            n += 1usize;
+            i += 1usize;
+        }
+        got = read_some(&mut chunk);
+    }
+    cut(&mut s, n);
+    let mut work: usize = 0usize;
+    while work < s.count && !(is(&s, work, b"fn~~~~~~") && is(&s, work + 1usize, b"work~~~~")) {
+        work += 1usize;
+    }
+    if work == s.count {
+        refuse(&s, 0usize);
+    }
+    let mut longest: i64 = 0i64;
+    let mut i: usize = 0usize;
+    let mut c: u8 = argument_byte(0usize, 0usize);
+    while c >= b'0' && c <= b'9' {
+        longest = longest * 10i64 + i64::from(c - b'0');
+        i += 1usize;
+        c = argument_byte(0usize, i);
+    }
+    if longest == 0i64 {
+        longest = 100i64;
+    }
+
+    let mut g = Net { op: [0u32; 8192], a: [0usize; 8192], b: [0usize; 8192], c: [0usize; 8192], low: [0i64; 8192], high: [0i64; 8192], kind: [0usize; 8192], chain: [0usize; 8192], head: [0usize; 4096], count: 0usize, bad: 0usize, lost: false };
+    let mut p = Program { cell: [0usize; 65536], top: 0usize, name: [0usize; 512], place: [0usize; 512], of: [0usize; 512], seen: 0usize, from: 0usize, form: [0u32; 256], part: [0usize; 256], many: [0usize; 256], size: [0usize; 256], kinds: 6usize, kind: 0usize, refers: false, changes: false, path: 0usize, alive: 0usize, result: 0usize, result_end: 0usize, depth: 0usize, ports: 0usize, port: [0usize; 64], bank: [0usize; 65536], floor: 0usize, kept: [0usize; 1048576], keeps: 0usize };
+    let mut m = Memory { low: [0i64; 256], high: [0i64; 256], kind: [0usize; 256], deep: [0usize; 256], count: 1usize, asked: [false; 256], address: [0usize; 256], value: [0usize; 256], written: [0usize; 256] };
+    // The kinds and first cells of the ports of the question, then of the answer.
+    let mut port_of = [0usize; 64];
+    let mut out_kind: usize = 0usize;
+
+    // The bounds of what the memory holds are not known at first. They begin as zeros and grow until the
+    // program, carried out with them, writes nothing beyond them.
+    let mut round: u32 = 0u32;
+    let mut settled: u32 = 0u32;
+    while settled < 2u32 {
+        clear(&mut g);
+        p.top = 0usize;
+        p.seen = 0usize;
+        p.from = 0usize;
+        p.keeps = 0usize;
+        p.ports = 0usize;
+        p.depth = 0usize;
+        p.path = truth(&mut g, true);
+        p.alive = p.path;
+        let mut k: usize = 1usize;
+        while k < m.count {
+            m.asked[k] = false;
+            k += 1usize;
+        }
+        // First the memory, so that an if need not keep its cells; then the question.
+        let mut pass: u32 = 0u32;
+        while pass < 2u32 {
+            s.at = work + 3usize;
+            let mut t: usize = s.at;
+            while !is(&s, t, b")~~~~~~~") {
+                let mut name: usize = t;
+                if is(&s, t, b"mut~~~~~") {
+                    name = t + 1usize;
+                }
+                s.at = name + 2usize;
+                let kind: usize = read_kind(&mut s, &mut p, &mut g);
+                let changes: bool = p.changes;
+                let size: usize = size_in_cells(&p, kind);
+                if changes && pass == 0u32 {
+                    let cell: usize = room(&mut p, size);
+                    declare(&mut p, name, cell, kind);
+                    if round == 0u32 {
+                        make_banks(&s, &mut p, &mut m, cell, kind);
+                    }
+                }
+                if !changes && pass == 1u32 {
+                    let cell: usize = room(&mut p, size);
+                    declare(&mut p, name, cell, kind);
+                    if kind > USIZE && p.form[kind] == STRUCT {
+                        let after: usize = s.at;
+                        let mut here: usize = p.part[kind] + 2usize;
+                        let mut to: usize = cell;
+                        while !is(&s, here, b"}~~~~~~~") {
+                            s.at = here + 2usize;
+                            let one: usize = read_kind(&mut s, &mut p, &mut g);
+                            port_of[p.ports] = one;
+                            give_port(&s, &mut p, &mut g, here, one, to);
+                            to += size_in_cells(&p, one);
+                            here = s.at;
+                            if is(&s, here, b",~~~~~~~") {
+                                here += 1usize;
+                            }
+                        }
+                        s.at = after;
+                    } else {
+                        port_of[p.ports] = kind;
+                        give_port(&s, &mut p, &mut g, name, kind, cell);
+                    }
+                }
+                t = s.at;
+                if is(&s, t, b",~~~~~~~") {
+                    s.at += 1usize;
+                    t = s.at;
+                }
+            }
+            if pass == 0u32 {
+                p.floor = p.top;
+            }
+            pass += 1u32;
+        }
+        s.at += 1usize;
+        let after: usize = s.at;
+        out_kind = 0usize;
+        let mut size: usize = 0usize;
+        if is(&s, after, b"->~~~~~~") {
+            s.at += 1usize;
+            out_kind = read_kind(&mut s, &mut p, &mut g);
+            size = size_in_cells(&p, out_kind);
+        }
+        p.result = room(&mut p, size);
+        p.result_end = p.top;
+        let result: usize = p.result;
+        block(&mut s, &mut p, &mut m, &mut g);
+        p.result = result;
+
+        // Has anything been written beyond the bounds?
+        let mut beyond: bool = false;
+        k = 1usize;
+        while k < m.count {
+            if m.asked[k] {
+                let mut v: usize = m.value[k];
+                // What is only sometimes written needs no way for the other times.
+                while g.op[v] == MUX && g.a[v] == m.written[k] {
+                    v = g.b[v];
+                }
+                m.value[k] = v;
+                let low: i64 = least(0i64, g.low[v]);
+                let high: i64 = most(0i64, g.high[v]);
+                if low < m.low[k] || high > m.high[k] {
+                    beyond = true;
+                    if round < 3u32 {
+                        m.low[k] = least(low, m.low[k]);
+                        m.high[k] = most(high, m.high[k]);
+                    } else {
+                        if low < m.low[k] {
+                            m.low[k] = -power(digits_of(-low) + 1i64);
+                        }
+                        if high > m.high[k] {
+                            m.high[k] = power(digits_of(high) + 1i64) - 1i64;
+                        }
+                    }
+                    if m.low[k] <= -BIG || m.high[k] >= BIG {
+                        println!("cannot be put into hardware: a number in the memory grows without end, say its bounds with assert!");
+                        assert!(false);
+                    }
+                } else if settled == 0u32 {
+                    m.low[k] = low;
+                    m.high[k] = high;
+                }
+            }
+            k += 1usize;
+        }
+        // Once more with the bounds as narrow as what was written.
+        if beyond {
+            settled = 0u32;
+        } else {
+            settled += 1u32;
+        }
+        round += 1u32;
+        assert!(round < 100u32);
+    }
+    if g.lost {
+        println!("cannot be put into hardware: a number may be beyond 2^61, say its bounds with assert!");
+        assert!(false);
+    }
+
+    // The outputs in their order.
+    let mut t = Plan { longest: longest, stage: [0i64; 8192], time: [0i64; 8192], start: [0i64; 8192], last: [0i64; 8192], tied: [false; 8192], floor: [0i64; 256], gap: [0i64; 256], reads: [0i64; 256], writes: [0i64; 256], address: [0usize; 256], value: [0usize; 256], written: [0usize; 256], out: [0usize; 1024], bad: 0usize, end: 0i64 };
+    let mut outs: usize = 0usize;
+    if out_kind != 0usize {
+        outs = size_in_cells(&p, out_kind);
+    }
+    let mut uses = [0u32; 8192];
+    let mut k: usize = 0usize;
+    while k < outs {
+        let v: usize = p.cell[p.result + k];
+        if g.op[v] == NOTHING {
+            println!("cannot be put into hardware: a way without an answer");
+            assert!(false);
+        }
+        count_use(&g, &mut uses, v);
+        k += 1usize;
+    }
+    count_use(&g, &mut uses, g.bad);
+    k = 1usize;
+    while k < m.count {
+        if m.asked[k] && !is_false(&g, m.written[k]) {
+            count_use(&g, &mut uses, m.value[k]);
+            count_use(&g, &mut uses, m.written[k]);
+            count_use(&g, &mut uses, m.address[k]);
+        }
+        k += 1usize;
+    }
+    count_uses(&g, &mut uses);
+    let mut h = Net { op: [0u32; 8192], a: [0usize; 8192], b: [0usize; 8192], c: [0usize; 8192], low: [0i64; 8192], high: [0i64; 8192], kind: [0usize; 8192], chain: [0usize; 8192], head: [0usize; 4096], count: 0usize, bad: 0usize, lost: false };
+    let mut new = [0usize; 8192];
+    // A place is read as late as possible, so that a question seldom waits for the one before it: a register
+    // in the stage that writes it, a memory one stage before. One after another, the registers last: what is
+    // moved moves all that depends on it.
+    let mut gap = [1000000i64; 256];
+    let mut good = [0i64; 256];
+    let mut fixed = [false; 256];
+    let mut again: bool = true;
+    while again {
+        again = false;
+        k = 1usize;
+        while k < m.count {
+            t.reads[k] = -1i64;
+            k += 1usize;
+        }
+        arrange(&g, &m, &uses, &mut h, &mut t, &mut new);
+        let mut one_moves: usize = 0usize;
+        k = 1usize;
+        while k < m.count {
+            if m.asked[k] && !is_false(&g, m.written[k]) {
+                t.address[k] = new[m.address[k]];
+                t.value[k] = new[m.value[k]];
+                t.written[k] = new[m.written[k]];
+                // What nobody reads waits for nobody.
+                let unread: bool = t.reads[k] < 0i64;
+                let at: i64 = most(t.reads[k], 0i64);
+                let mut least_gap: i64 = 0i64;
+                if m.deep[k] > 1usize {
+                    least_gap = 1i64;
+                }
+                let mut writes: i64 = at + least_gap;
+                let v: usize = t.value[k];
+                let w: usize = t.written[k];
+                let x: usize = t.address[k];
+                if !sure(&h, v) {
+                    writes = most(writes, t.stage[v]);
+                }
+                if !sure(&h, w) {
+                    writes = most(writes, t.stage[w]);
+                }
+                if !sure(&h, x) {
+                    writes = most(writes, t.stage[x]);
+                }
+                t.writes[k] = writes;
+                if unread {
+                    t.reads[k] = writes;
+                }
+                t.gap[k] = writes - t.reads[k] - least_gap;
+                if !fixed[k] && t.gap[k] > 0i64 && (one_moves == 0usize || (m.deep[k] > 1usize && m.deep[one_moves] == 1usize)) {
+                    one_moves = k;
+                }
+            }
+            k += 1usize;
+        }
+        if one_moves != 0usize {
+            again = true;
+            k = one_moves;
+            let now: i64 = t.gap[k];
+            if now < gap[k] {
+                gap[k] = now;
+                good[k] = t.floor[k];
+                t.floor[k] = t.reads[k] + now;
+            } else {
+                t.floor[k] = good[k];
+                fixed[k] = true;
+            }
+        }
+    }
+
+    // How long each node must stay.
+    t.bad = new[g.bad];
+    t.end = t.stage[t.bad] + 1i64;
+    k = 0usize;
+    while k < outs {
+        t.out[k] = new[p.cell[p.result + k]];
+        t.end = most(t.end, t.stage[t.out[k]] + 1i64);
+        k += 1usize;
+    }
+    k = 1usize;
+    while k < m.count {
+        if is_written(&h, &t, &m, k) {
+            t.end = most(t.end, t.writes[k] + 1i64);
+            let v: usize = t.value[k];
+            let w: usize = t.written[k];
+            let x: usize = t.address[k];
+            let writes: i64 = t.writes[k];
+            until(&mut t, v, writes);
+            until(&mut t, w, writes);
+            until(&mut t, x, writes);
+        }
+        k += 1usize;
+    }
+    let end: i64 = t.end;
+    let bad: usize = t.bad;
+    until(&mut t, bad, end);
+    k = 0usize;
+    while k < outs {
+        let out: usize = t.out[k];
+        until(&mut t, out, end);
+        k += 1usize;
+    }
+    k = 1usize;
+    while k < h.count {
+        let op: u32 = h.op[k];
+        let many: u32 = operands(op);
+        let at: i64 = t.start[k];
+        if many >= 1u32 {
+            until(&mut t, h.a[k], at);
+        }
+        if many >= 2u32 || op == READ {
+            until(&mut t, h.b[k], at);
+        }
+        if many == 3u32 {
+            until(&mut t, h.c[k], at);
+        }
+        k += 1usize;
+    }
+
+    let mut o = Out { text: [0u8; 262144], count: 0usize };
+    put(&mut o, b"// Made by pipe.anu: ~~~~~~~~~~~");
+    digits(&mut o, end + 1i64);
+    put(&mut o, b" stages.~~~~~~~~~~~~~~~~~~~~~~~~");
+    line(&mut o);
+    put(&mut o, b"module pipe #(parameter TAG = 16");
+    put(&mut o, b") (input clk, input rst, input i");
+    put(&mut o, b"n_valid, output in_ready, input ");
+    put(&mut o, b"[TAG-1:0] in_tag,~~~~~~~~~~~~~~~");
+    line(&mut o);
+    k = 0usize;
+    while k < p.ports {
+        let one: usize = port_kind(&s, &p, port_of[k]);
+        put(&mut o, b"    input ~~~~~~~~~~~~~~~~~~~~~~");
+        span(&mut o, port_width(one) * i64::from(u32_from_usize(size_in_cells(&p, port_of[k]))));
+        put(&mut o, b"in_~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        word(&mut o, &s, p.port[k]);
+        put(&mut o, b",~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        line(&mut o);
+        k += 1usize;
+    }
+    put(&mut o, b"    output out_valid, input out_");
+    put(&mut o, b"ready, output [TAG-1:0] out_tag,");
+    put(&mut o, b" output out_bad~~~~~~~~~~~~~~~~~");
+    write_outputs(&mut o, &mut s, &mut p, &mut g, &h, &t, out_kind, false);
+    put(&mut o, b");~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    line(&mut o);
+
+    // The stages: v a question is there, go it is taken over from the stage before, wait it stays.
+    let mut stage: i64 = 0i64;
+    while stage <= end {
+        put(&mut o, b"    reg v_~~~~~~~~~~~~~~~~~~~~~~");
+        digits(&mut o, stage);
+        put(&mut o, b"; reg [TAG-1:0] tag_~~~~~~~~~~~~");
+        digits(&mut o, stage);
+        put(&mut o, b"; wire go_~~~~~~~~~~~~~~~~~~~~~~");
+        digits(&mut o, stage);
+        put(&mut o, b", wait_~~~~~~~~~~~~~~~~~~~~~~~~~");
+        digits(&mut o, stage);
+        put(&mut o, b";~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        line(&mut o);
+        stage += 1i64;
+    }
+    put(&mut o, b"    wire go_~~~~~~~~~~~~~~~~~~~~");
+    digits(&mut o, end + 1i64);
+    put(&mut o, b" = !out_valid || out_ready;~~~~~");
+    line(&mut o);
+    // Every register of the pipeline before it is used, then the wires in the order of the net.
+    k = 1usize;
+    while k < h.count {
+        if !sure(&h, k) {
+            let mut from: i64 = t.stage[k] + 1i64;
+            if h.op[k] == INPUT {
+                from = 0i64;
+            }
+            while from <= t.last[k] {
+                declare_reg(&mut o, &h, k);
+                named(&mut o, b'n', k, from);
+                put(&mut o, b";~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                line(&mut o);
+                from += 1i64;
+            }
+        }
+        k += 1usize;
+    }
+    declare_memories(&mut o, &h, &t, &m);
+    k = 1usize;
+    while k < h.count {
+        let op: u32 = h.op[k];
+        if op == READ {
+            put(&mut o, b"    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            declare_wire(&mut o, &h, k);
+            named(&mut o, b'n', k, t.stage[k]);
+            put(&mut o, b" = ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            named(&mut o, b'o', h.a[k], 0i64);
+            put(&mut o, b";~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            line(&mut o);
+        } else if op > INPUT {
+            write_node(&mut o, &h, &t, k);
+        }
+        k += 1usize;
+    }
+    write_memories(&mut o, &h, &t, &m);
+    put(&mut o, b"    assign out_valid = v_~~~~~~~");
+    digits(&mut o, end);
+    put(&mut o, b", out_tag = tag_~~~~~~~~~~~~~~~~");
+    digits(&mut o, end);
+    put(&mut o, b", out_bad = ~~~~~~~~~~~~~~~~~~~~");
+    seen_at(&mut o, &h, &t, t.bad, end);
+    put(&mut o, b";~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    line(&mut o);
+    put(&mut o, b"    assign in_ready = go_0 && !c");
+    put(&mut o, b"leaning;~~~~~~~~~~~~~~~~~~~~~~~~");
+    line(&mut o);
+    stage = 0i64;
+    while stage <= end {
+        put(&mut o, b"    assign wait_~~~~~~~~~~~~~~~~");
+        digits(&mut o, stage);
+        put(&mut o, b" = v_~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        digits(&mut o, stage);
+        put(&mut o, b" && (~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        if !write_waits(&mut o, &h, &t, &m, stage) {
+            put(&mut o, b"1'b0~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        }
+        put(&mut o, b"), go_~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        digits(&mut o, stage);
+        put(&mut o, b" = go_~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        digits(&mut o, stage + 1i64);
+        put(&mut o, b" && !wait_~~~~~~~~~~~~~~~~~~~~~~");
+        digits(&mut o, stage);
+        put(&mut o, b";~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        line(&mut o);
+        put(&mut o, b"    always @(posedge clk) if (rs");
+        put(&mut o, b"t) v_~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        digits(&mut o, stage);
+        put(&mut o, b" <= 0; else if (go_~~~~~~~~~~~~~");
+        digits(&mut o, stage);
+        put(&mut o, b") v_~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        digits(&mut o, stage);
+        if stage == 0i64 {
+            put(&mut o, b" <= in_valid && !cleaning;~~~~~~");
+        } else {
+            put(&mut o, b" <= v_~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            digits(&mut o, stage - 1i64);
+            put(&mut o, b" && !wait_~~~~~~~~~~~~~~~~~~~~~~");
+            digits(&mut o, stage - 1i64);
+            put(&mut o, b";~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        }
+        line(&mut o);
+        put(&mut o, b"    always @(posedge clk) if (go");
+        put(&mut o, b"_~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        digits(&mut o, stage);
+        put(&mut o, b") begin tag_~~~~~~~~~~~~~~~~~~~~");
+        digits(&mut o, stage);
+        put(&mut o, b" <= ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        if stage == 0i64 {
+            put(&mut o, b"in_tag;~~~~~~~~~~~~~~~~~~~~~~~~~");
+        } else {
+            put(&mut o, b"tag_~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            digits(&mut o, stage - 1i64);
+            put(&mut o, b";~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        }
+        line(&mut o);
+        k = 1usize;
+        while k < h.count {
+            if !sure(&h, k) && h.op[k] == INPUT && stage == 0i64 {
+                put(&mut o, b"        ~~~~~~~~~~~~~~~~~~~~~~~~");
+                named(&mut o, b'n', k, 0i64);
+                put(&mut o, b" <= ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                let one: usize = h.kind[k];
+                if one != BOOL && one != I64 {
+                    put(&mut o, b"{1'b0, ~~~~~~~~~~~~~~~~~~~~~~~~~");
+                }
+                put(&mut o, b"in_~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                word(&mut o, &s, p.port[h.a[k]]);
+                put(&mut o, b"[~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                digits(&mut o, port_width(one) * i64::from(u32_from_usize(h.b[k])));
+                put(&mut o, b" +: ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                digits(&mut o, port_width(one));
+                put(&mut o, b"]~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                if one != BOOL && one != I64 {
+                    put(&mut o, b"}~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                }
+                put(&mut o, b";~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                line(&mut o);
+            } else if !sure(&h, k) && t.stage[k] < stage && t.last[k] >= stage {
+                put(&mut o, b"        ~~~~~~~~~~~~~~~~~~~~~~~~");
+                named(&mut o, b'n', k, stage);
+                put(&mut o, b" <= ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                named(&mut o, b'n', k, stage - 1i64);
+                put(&mut o, b";~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                line(&mut o);
+            }
+            k += 1usize;
+        }
+        put(&mut o, b"    end~~~~~~~~~~~~~~~~~~~~~~~~~");
+        line(&mut o);
+        stage += 1i64;
+    }
+    write_outputs(&mut o, &mut s, &mut p, &mut g, &h, &t, out_kind, true);
+    put(&mut o, b"endmodule~~~~~~~~~~~~~~~~~~~~~~~");
+    line(&mut o);
+    write_stdout(&o.text, o.count);
+}
+
+// Gives every number of the memory its own bank: a register, or for an array of numbers one memory.
+fn make_banks(s: &Source, p: &mut Program, m: &mut Memory, cell: usize, kind: usize) {
+    if kind <= USIZE || (p.form[kind] == ARRAY && p.part[kind] <= USIZE) {
+        let k: usize = m.count;
+        if k == 256usize {
+            println!("cannot be put into hardware: more than 255 separate things in the memory");
+            assert!(false);
+        }
+        p.bank[cell] = k;
+        m.kind[k] = kind;
+        m.deep[k] = 1usize;
+        if kind > USIZE {
+            m.kind[k] = p.part[kind];
+            m.deep[k] = p.many[kind];
+        }
+        m.count += 1usize;
+        return;
+    }
+    let mut to: usize = cell;
+    if p.form[kind] == ARRAY {
+        let mut k: usize = 0usize;
+        while k < p.many[kind] {
+            make_banks(s, p, m, to, p.part[kind]);
+            to += size_in_cells(p, p.part[kind]);
+            k += 1usize;
+        }
+        return;
+    }
+    // The kinds of the fields are known already: they were read with the structure.
+    let mut here: usize = p.part[kind] + 2usize;
+    while !is(s, here, b"}~~~~~~~") {
+        let one: usize = known_kind(s, p, here + 2usize);
+        make_banks(s, p, m, to, one);
+        to += size_in_cells(p, one);
+        here = behind_kind(s, here + 2usize);
+        if is(s, here, b",~~~~~~~") {
+            here += 1usize;
+        }
+    }
+}
+
+// The kind at this token, read before.
+fn known_kind(s: &Source, p: &Program, t: usize) -> usize {
+    if is(s, t, b"bool~~~~") {
+        return BOOL;
+    } else if is(s, t, b"u8~~~~~~") {
+        return U8;
+    } else if is(s, t, b"u32~~~~~") {
+        return U32;
+    } else if is(s, t, b"i64~~~~~") {
+        return I64;
+    } else if is(s, t, b"usize~~~") {
+        return USIZE;
+    }
+    let mut part: usize = 0usize;
+    let mut name: usize = 0usize;
+    let mut many: usize = 0usize;
+    if is(s, t, b"[~~~~~~~") {
+        part = known_kind(s, p, t + 1usize);
+        many = length(s, behind_kind(s, t + 1usize) + 1usize);
+    } else {
+        name = structure(s, t);
+    }
+    let mut k: usize = 6usize;
+    while k < p.kinds {
+        if (part != 0usize && p.form[k] == ARRAY && p.part[k] == part && p.many[k] == many) || (part == 0usize && p.form[k] == STRUCT && p.part[k] == name) {
+            return k;
+        }
+        k += 1usize;
+    }
+    refuse(s, t);
+    return 0usize;
+}
+
+fn behind_kind(s: &Source, t: usize) -> usize {
+    if is(s, t, b"[~~~~~~~") {
+        return behind_kind(s, t + 1usize) + 3usize;
+    }
+    return t + 1usize;
+}
+
+// The length of an array: a number, or the constant with this name.
+fn length(s: &Source, t: usize) -> usize {
+    let first: u8 = s.text[s.start[t]];
+    if first >= b'0' && first <= b'9' {
+        let mut v: usize = 0usize;
+        let mut i: usize = 0usize;
+        while i < s.long[t] && s.text[s.start[t] + i] >= b'0' && s.text[s.start[t] + i] <= b'9' {
+            v = v * 10usize + usize_from_u32(u32::from(s.text[s.start[t] + i] - b'0'));
+            i += 1usize;
+        }
+        return v;
+    }
+    let mut k: usize = 0usize;
+    while k + 1usize < s.count {
+        if is(s, k, b"const~~~") && same_name(s, k + 1usize, t) {
+            return length(s, k + 5usize);
+        }
+        k += 1usize;
+    }
+    refuse(s, t);
+    return 0usize;
+}
+
+// The numbers of one port of the question.
+fn give_port(s: &Source, p: &mut Program, g: &mut Net, name: usize, kind: usize, cell: usize) {
+    let one: usize = port_kind(s, p, kind);
+    if one == USIZE || p.ports == 64usize {
+        // Anu's usize is 64 digits without a sign, more than is followed here: u32 or u8 say more.
+        refuse(s, name);
+    }
+    let which: usize = p.ports;
+    p.port[which] = name;
+    let mut k: usize = 0usize;
+    while k < size_in_cells(p, kind) {
+        p.cell[cell + k] = node(g, INPUT, which, k, 0usize, kind_low(one), kind_high(one), one);
+        k += 1usize;
+    }
+    p.ports += 1usize;
+}
+
+// The ports of the answer, or what they are joined to.
+fn write_outputs(o: &mut Out, s: &mut Source, p: &mut Program, g: &mut Net, h: &Net, t: &Plan, kind: usize, joined: bool) {
+    if kind == 0usize {
+        return;
+    }
+    if kind <= USIZE || p.form[kind] == ARRAY {
+        write_output(o, s, p, h, t, s.count, kind, 0usize, joined);
+        return;
+    }
+    let mut here: usize = p.part[kind] + 2usize;
+    let mut cell: usize = 0usize;
+    while !is(s, here, b"}~~~~~~~") {
+        s.at = here + 2usize;
+        let one: usize = read_kind(s, p, g);
+        write_output(o, s, p, h, t, here, one, cell, joined);
+        cell += size_in_cells(p, one);
+        here = s.at;
+        if is(s, here, b",~~~~~~~") {
+            here += 1usize;
+        }
+    }
+}
+
+fn write_output(o: &mut Out, s: &Source, p: &Program, h: &Net, t: &Plan, name: usize, kind: usize, cell: usize, joined: bool) {
+    let one: usize = port_kind(s, p, kind);
+    let many: usize = size_in_cells(p, kind);
+    let wide: i64 = port_width(one);
+    let mut k: usize = 0usize;
+    while k < many {
+        if joined {
+            put(o, b"    assign out_~~~~~~~~~~~~~~~~~");
+        } else if k == 0usize {
+            put(o, b",~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            line(o);
+            put(o, b"    output ~~~~~~~~~~~~~~~~~~~~~");
+            span(o, wide * i64::from(u32_from_usize(many)));
+            put(o, b"out_~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        }
+        if joined || k == 0usize {
+            if name == s.count {
+                put(o, b"y~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            } else {
+                word(o, s, name);
+            }
+        }
+        if joined {
+            put(o, b"[~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            digits(o, wide * i64::from(u32_from_usize(k)));
+            put(o, b" +: ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            digits(o, wide);
+            put(o, b"] = ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            seen_at(o, h, t, t.out[cell + k], t.end);
+            put(o, b";~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            line(o);
+        }
+        k += 1usize;
+    }
+}

@@ -8,9 +8,7 @@
 // take one clock. A division takes one clock for every binary digit that its left side can have, and
 // two more; by a power of two it is a shift and takes none.
 //
-// With the argument "pipe" the module is a pipeline of the form of farm.sv: it takes a new input
-// every clock, and the answers come in the order of the questions, each after the same time. Such a
-// function has no loops.
+// Loops with a known number of turns, arrays, numbers with a sign and memory: see pipe.anu.
 //
 // The form is that of system::gpu_map: u32 and bool, + - * / %, comparisons, && || !, let, =, +=,
 // -=, if, while, return, u32 constants and numbers written with u32; and calls of other functions of
@@ -18,7 +16,30 @@
 // call itself, and no call may stand to the right of && or ||. Anything else is refused.
 //
 // The most a value can be is followed through the program: a check that cannot fail is left out.
-use system::argument_byte;
+mod source;
+
+use crate::source::Source;
+use crate::source::cut;
+use crate::source::is;
+use crate::source::same_name;
+use crate::source::letter;
+use crate::source::refuse;
+use crate::source::take;
+use crate::source::binary;
+use crate::source::strength;
+use crate::source::OR;
+use crate::source::AND;
+use crate::source::EQ;
+use crate::source::NE;
+use crate::source::LT;
+use crate::source::GT;
+use crate::source::LE;
+use crate::source::GE;
+use crate::source::ADD;
+use crate::source::SUB;
+use crate::source::MUL;
+use crate::source::DIV;
+use crate::source::REM;
 use system::read_some;
 use system::write_stdout;
 use system::u32_from_usize;
@@ -37,34 +58,10 @@ const DEEPEST: u32 = 16u32;
 const LONGEST: usize = 32usize;
 const BRANCHES: u32 = 3u32;
 
-// Binary digits of a division that one stage of a pipeline finds.
-const DIGITS: u32 = 2u32;
-
 // Node operations: a number, a register, !, then the binary ones by strength.
 const NUMBER: u32 = 0u32;
 const REGISTER: u32 = 1u32;
 const NOT: u32 = 2u32;
-const OR: u32 = 10u32;
-const AND: u32 = 11u32;
-const EQ: u32 = 12u32;
-const NE: u32 = 13u32;
-const LT: u32 = 14u32;
-const GT: u32 = 15u32;
-const LE: u32 = 16u32;
-const GE: u32 = 17u32;
-const ADD: u32 = 18u32;
-const SUB: u32 = 19u32;
-const MUL: u32 = 20u32;
-const DIV: u32 = 21u32;
-const REM: u32 = 22u32;
-
-struct Source {
-    text: [u8; 65536],
-    start: [usize; 8192],
-    long: [usize; 8192],
-    count: usize,
-    at: usize,
-}
 
 struct Tree {
     op: [u32; 4096],
@@ -98,7 +95,6 @@ struct Program {
     // written out, and the register of its value.
     depth: u32,
     lazy: u32,
-    piped: bool,
     returned: usize,
     result: u32,
     kind: [u32; 1024],
@@ -114,22 +110,6 @@ struct Out {
     count: usize,
     // States that some clock leaves for the next one.
     needed: [bool; 1024],
-    // For a pipeline: the stage being written, the stage of each state, the first stage that has a
-    // register and the one behind the last that reads it; the same for the results of divisions,
-    // known by their states; the state of the division of each node, and the stages in all.
-    piped: bool,
-    stage: u32,
-    level: [u32; 1024],
-    first: [u32; 2048],
-    last: [u32; 2048],
-    most: [u32; 2048],
-    found: [u32; 1024],
-    kept: [u32; 1024],
-    division: [usize; 4096],
-    answer: u32,
-    stages: u32,
-    // Whether the text is only for finding the stages.
-    planning: bool,
 }
 
 // The assignments already made in this clock, and the number of conditions.
@@ -137,99 +117,6 @@ struct Way {
     at: [usize; 32],
     count: usize,
     branches: u32,
-}
-
-fn letter(c: u8) -> bool {
-    return (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') || (c >= b'0' && c <= b'9') || c == b'_';
-}
-
-fn pair(a: u8, b: u8) -> bool {
-    return (b == b'=' && (a == b'=' || a == b'!' || a == b'<' || a == b'>' || a == b'+' || a == b'-'))
-        || (a == b'&' && b == b'&') || (a == b'|' && b == b'|') || (a == b'-' && b == b'>');
-}
-
-fn cut(s: &mut Source, n: usize) {
-    let mut i: usize = 0usize;
-    while i < n {
-        let c: u8 = s.text[i];
-        let mut d: u8 = 0u8;
-        if i + 1usize < n {
-            d = s.text[i + 1usize];
-        }
-        let mut long: usize = 1usize;
-        let mut kept: bool = true;
-        if c == b' ' || c == b'\n' || c == b'\t' || c == b'\r' {
-            kept = false;
-        } else if c == b'/' && d == b'/' {
-            kept = false;
-            while i + long < n && s.text[i + long] != b'\n' {
-                long += 1usize;
-            }
-        } else if letter(c) {
-            while i + long < n && letter(s.text[i + long]) {
-                long += 1usize;
-            }
-        } else if pair(c, d) {
-            long = 2usize;
-        }
-        if kept {
-            let k: usize = s.count;
-            s.start[k] = i;
-            s.long[k] = long;
-            s.count += 1usize;
-        }
-        i += long;
-    }
-}
-
-// Is token t this word? The word is padded with '~'.
-fn is(s: &Source, t: usize, word: &[u8; 8]) -> bool {
-    if t >= s.count {
-        return false;
-    }
-    let mut i: usize = 0usize;
-    while i < 8usize && word[i] != b'~' {
-        if i >= s.long[t] || s.text[s.start[t] + i] != word[i] {
-            return false;
-        }
-        i += 1usize;
-    }
-    return i == s.long[t];
-}
-
-fn same_name(s: &Source, t: usize, u: usize) -> bool {
-    if s.long[t] != s.long[u] {
-        return false;
-    }
-    let mut i: usize = 0usize;
-    while i < s.long[t] {
-        if s.text[s.start[t] + i] != s.text[s.start[u] + i] {
-            return false;
-        }
-        i += 1usize;
-    }
-    return true;
-}
-
-fn refuse(s: &Source, t: usize) {
-    let mut line: u32 = 1u32;
-    let mut i: usize = 0usize;
-    while t < s.count && i < s.start[t] {
-        if s.text[i] == b'\n' {
-            line += 1u32;
-        }
-        i += 1usize;
-    }
-    println!("cannot be put into hardware, line {}", line);
-    assert!(false);
-}
-
-fn take(s: &mut Source, word: &[u8; 8]) {
-    let t: usize = s.at;
-    if !is(s, t, word) {
-        refuse(s, t);
-    }
-    s.at += 1usize;
 }
 
 // The value of a number token: digits and the suffix u32.
@@ -324,52 +211,6 @@ fn find(s: &Source, p: &Program, t: usize) -> usize {
     }
     refuse(s, t);
     return 0usize;
-}
-
-fn binary(s: &Source, t: usize) -> u32 {
-    if is(s, t, b"||~~~~~~") {
-        return OR;
-    } else if is(s, t, b"&&~~~~~~") {
-        return AND;
-    } else if is(s, t, b"==~~~~~~") {
-        return EQ;
-    } else if is(s, t, b"!=~~~~~~") {
-        return NE;
-    } else if is(s, t, b"<~~~~~~~") {
-        return LT;
-    } else if is(s, t, b">~~~~~~~") {
-        return GT;
-    } else if is(s, t, b"<=~~~~~~") {
-        return LE;
-    } else if is(s, t, b">=~~~~~~") {
-        return GE;
-    } else if is(s, t, b"+~~~~~~~") {
-        return ADD;
-    } else if is(s, t, b"-~~~~~~~") {
-        return SUB;
-    } else if is(s, t, b"*~~~~~~~") {
-        return MUL;
-    } else if is(s, t, b"/~~~~~~~") {
-        return DIV;
-    } else if is(s, t, b"%~~~~~~~") {
-        return REM;
-    }
-    return NUMBER;
-}
-
-fn strength(op: u32) -> u32 {
-    if op == OR {
-        return 1u32;
-    } else if op == AND {
-        return 2u32;
-    } else if op >= EQ && op <= GE {
-        return 3u32;
-    } else if op == ADD || op == SUB {
-        return 4u32;
-    } else if op >= MUL {
-        return 5u32;
-    }
-    return 0u32;
 }
 
 fn primary(s: &mut Source, p: &mut Program, tree: &mut Tree) -> usize {
@@ -640,9 +481,6 @@ fn statement(s: &mut Source, p: &mut Program, tree: &mut Tree) {
         }
     } else if is(s, t, b"while~~~") {
         s.at += 1usize;
-        if p.piped {
-            refuse(s, t);
-        }
         let first: usize = p.states + 1usize;
         let condition: usize = expression(s, p, tree, 1u32);
         let branch: usize = state(p, BRANCH, 0u32, condition);
@@ -708,7 +546,7 @@ fn line(o: &mut Out) {
     let k: usize = o.count;
     o.text[k] = b'\n';
     o.count += 1usize;
-    if o.count > 131072usize && !o.planning {
+    if o.count > 131072usize {
         write_stdout(&o.text, o.count);
         o.count = 0usize;
     }
@@ -791,46 +629,6 @@ fn width(most: u32) -> u32 {
     return count;
 }
 
-// Letter, number and stage: r3_12.
-fn name(o: &mut Out, letter: u8, n: u32, stage: u32) {
-    let k: usize = o.count;
-    o.text[k] = letter;
-    o.count += 1usize;
-    digits(o, n);
-    put(o, b"_~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-    digits(o, stage);
-}
-
-// A narrow register as a value of 32 digits.
-fn widened(o: &mut Out, letter: u8, n: u32, wide: u32) {
-    let stage: u32 = o.stage;
-    if wide == 32u32 {
-        name(o, letter, n, stage);
-        return;
-    }
-    put(o, b"{~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-    digits(o, 32u32 - wide);
-    put(o, b"'d0, ~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-    name(o, letter, n, stage);
-    put(o, b"}~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-}
-
-// Digits of the left side of a division, of its right side and of its result.
-fn left_width(tree: &Tree, e: usize) -> u32 {
-    return width(tree.most[tree.a[e]]);
-}
-
-fn right_width(tree: &Tree, e: usize) -> u32 {
-    return width(tree.most[tree.b[e]]);
-}
-
-fn result_width(tree: &Tree, e: usize) -> u32 {
-    if tree.op[e] == DIV {
-        return left_width(tree, e);
-    }
-    return right_width(tree, e);
-}
-
 fn constant(o: &mut Out, n: u32) {
     put(o, b"32'd~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
     digits(o, n);
@@ -846,19 +644,8 @@ fn value(o: &mut Out, tree: &Tree, n: usize) {
     }
     if op == REGISTER {
         let register: u32 = tree.value[n];
-        if o.piped {
-            let wide: u32 = width(o.most[usize_from_u32(register)]);
-            widened(o, b'r', register, wide);
-            return;
-        }
         put(o, b"r~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
         digits(o, register);
-        return;
-    }
-    if tree.held[n] > 0u32 && o.piped {
-        let state: u32 = u32_from_usize(o.division[n]);
-        let wide: u32 = result_width(tree, n);
-        widened(o, b'q', state, wide);
         return;
     }
     if tree.held[n] > 0u32 {
@@ -1081,66 +868,13 @@ fn go(o: &mut Out, p: &Program, tree: &Tree, way: &mut Way, aim: usize) {
     }
     o.needed[to] = true;
     let n: u32 = u32_from_usize(to);
-    if o.piped {
-        let next: u32 = o.stage + 1u32;
-        if o.level[to] < next {
-            o.level[to] = next;
-        }
-        put(o, b"at_~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-        digits(o, next);
-        put(o, b" <= ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-        digits(o, n);
-    } else {
-        put(o, b"at <= 16'd~~~~~~~~~~~~~~~~~~~~~~");
-        digits(o, n);
-    }
+    put(o, b"at <= 16'd~~~~~~~~~~~~~~~~~~~~~~");
+    digits(o, n);
     put(o, b";~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-}
-
-// Notes that the registers of node n are read in this stage.
-fn note(o: &mut Out, tree: &Tree, n: usize) {
-    let op: u32 = tree.op[n];
-    if op == NUMBER {
-        return;
-    }
-    let behind: u32 = o.stage + 1u32;
-    if op == REGISTER {
-        let register: usize = usize_from_u32(tree.value[n]);
-        if o.last[register] < behind {
-            o.last[register] = behind;
-        }
-        return;
-    }
-    if tree.held[n] > 0u32 {
-        let state: usize = o.division[n];
-        if o.kept[state] < behind {
-            o.kept[state] = behind;
-        }
-        // Of its sides only the right one is asked about: whether it is zero.
-        if !tree.fails[n] {
-            return;
-        }
-    }
-    note(o, tree, tree.a[n]);
-    if op != NOT {
-        note(o, tree, tree.b[n]);
-    }
 }
 
 // The answer is there, or the program would have stopped.
 fn over(o: &mut Out, stopped: bool) {
-    let next: u32 = o.stage + 1u32;
-    if o.piped {
-        put(o, b"at_~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-        digits(o, next);
-        put(o, b" <= 0;~~~~~~~~~~~~~~~~~~~~~~~~~~");
-        if stopped {
-            put(o, b" bad_~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-            digits(o, next);
-            put(o, b" <= 1;~~~~~~~~~~~~~~~~~~~~~~~~~~");
-        }
-        return;
-    }
     put(o, b"done <= 1;~~~~~~~~~~~~~~~~~~~~~~");
     if stopped {
         put(o, b" bad <= 1;~~~~~~~~~~~~~~~~~~~~~~");
@@ -1149,10 +883,6 @@ fn over(o: &mut Out, stopped: bool) {
 
 fn act(o: &mut Out, p: &Program, tree: &Tree, way: &mut Way, k: usize) {
     let does: usize = p.expression[k];
-    let next: u32 = o.stage + 1u32;
-    if o.piped {
-        note(o, tree, does);
-    }
     if tree.fails[does] {
         put(o, b"if (~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
         stops(o, tree, does);
@@ -1162,36 +892,18 @@ fn act(o: &mut Out, p: &Program, tree: &Tree, way: &mut Way, k: usize) {
     }
     if p.kind[k] == ASSIGN {
         let register: usize = usize_from_u32(p.register[k]);
-        if o.piped && o.first[register] > next {
-            o.first[register] = next;
-        }
-        // A register that no later stage reads does not go on.
-        if !o.piped || o.last[register] > next {
-            if o.piped {
-                name(o, b'r', p.register[k], next);
-            } else {
-                put(o, b"r~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-                digits(o, p.register[k]);
-            }
-            put(o, b" <= ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-            value(o, tree, does);
-            put(o, b"; ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-        }
+        put(o, b"r~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        digits(o, p.register[k]);
+        put(o, b" <= ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        value(o, tree, does);
+        put(o, b"; ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
         let end: usize = way.count;
         way.at[end] = k;
         way.count += 1usize;
         go(o, p, tree, way, p.yes[k]);
         way.count = end;
     } else if p.kind[k] == RETURN {
-        if o.piped {
-            if o.answer > next {
-                o.answer = next;
-            }
-            put(o, b"y_~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-            digits(o, next);
-        } else {
-            put(o, b"y~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-        }
+        put(o, b"y~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
         put(o, b" <= ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
         value(o, tree, does);
         put(o, b"; ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
@@ -1348,419 +1060,6 @@ fn write(o: &mut Out, p: &Program, tree: &Tree) {
     line(o);
 }
 
-// The stages of the division that begins in state k.
-fn steps(tree: &Tree, e: usize) -> u32 {
-    return (left_width(tree, e) + DIGITS - 1u32) / DIGITS;
-}
-
-// The right side of a division in this stage: a register, or the number itself.
-fn right(o: &mut Out, tree: &Tree, e: usize, k: u32, stage: u32) {
-    let b: usize = tree.b[e];
-    if tree.op[b] == NUMBER {
-        constant(o, tree.value[b]);
-    } else {
-        name(o, b'b', k, stage);
-    }
-}
-
-// Everything of state k in a pipeline.
-fn stretch(o: &mut Out, p: &Program, tree: &Tree, way: &mut Way, k: usize) {
-    let e: usize = p.expression[k];
-    let n: u32 = u32_from_usize(k);
-    let begins: u32 = o.level[k];
-    o.stage = begins;
-    if p.kind[k] == DIVIDE {
-        note(o, tree, tree.a[e]);
-        note(o, tree, tree.b[e]);
-        put(o, b"        ~~~~~~~~~~~~~~~~~~~~~~~~");
-        name(o, b'n', n, begins + 1u32);
-        put(o, b" <= ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-        value(o, tree, tree.a[e]);
-        put(o, b"; ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-        name(o, b'm', n, begins + 1u32);
-        put(o, b" <= 0; ~~~~~~~~~~~~~~~~~~~~~~~~~");
-        if tree.op[tree.b[e]] != NUMBER {
-            name(o, b'b', n, begins + 1u32);
-            put(o, b" <= ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-            value(o, tree, tree.b[e]);
-            put(o, b";~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-        }
-        line(o);
-        o.stage = begins + steps(tree, e);
-        o.found[k] = o.stage + 1u32;
-        way.count = LONGEST;
-    }
-    put(o, b"        if (at_~~~~~~~~~~~~~~~~~");
-    let here: u32 = o.stage;
-    digits(o, here);
-    put(o, b" == ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-    digits(o, n);
-    put(o, b") begin ~~~~~~~~~~~~~~~~~~~~~~~~");
-    if p.kind[k] == JUMP || p.kind[k] == DIVIDE {
-        go(o, p, tree, way, p.yes[k]);
-        way.count = 0usize;
-    } else {
-        act(o, p, tree, way, k);
-    }
-    put(o, b" end~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-    line(o);
-    if o.stages < here + 1u32 {
-        o.stages = here + 1u32;
-    }
-}
-
-// The registers and wires of one division, and what goes from stage to stage.
-fn declare_division(o: &mut Out, tree: &Tree, e: usize, k: usize) {
-    let n: u32 = u32_from_usize(k);
-    let left: u32 = left_width(tree, e);
-    let by: u32 = right_width(tree, e);
-    let mut found: u32 = 0u32;
-    let mut stage: u32 = o.level[k] + 1u32;
-    while found < left {
-        put(o, b"    reg [~~~~~~~~~~~~~~~~~~~~~~~");
-        digits(o, left - 1u32);
-        put(o, b":0] ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-        name(o, b'n', n, stage);
-        put(o, b"; reg [~~~~~~~~~~~~~~~~~~~~~~~~~");
-        digits(o, by - 1u32);
-        put(o, b":0] ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-        name(o, b'm', n, stage);
-        if tree.op[tree.b[e]] != NUMBER {
-            put(o, b", ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-            name(o, b'b', n, stage);
-        }
-        put(o, b";~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-        line(o);
-        let mut digit: u32 = 0u32;
-        while digit < DIGITS && found < left {
-            // u: the rest with one digit more; z: whether the right side goes in; w: the new rest.
-            put(o, b"    wire [~~~~~~~~~~~~~~~~~~~~~~");
-            digits(o, by);
-            put(o, b":0] ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-            name(o, b'u', n, stage);
-            put(o, b"_~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-            digits(o, digit);
-            put(o, b" = {~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-            if digit == 0u32 {
-                name(o, b'm', n, stage);
-            } else {
-                name(o, b'w', n, stage);
-                put(o, b"_~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-                digits(o, digit - 1u32);
-            }
-            put(o, b", ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-            name(o, b'n', n, stage);
-            put(o, b"[~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-            digits(o, left - 1u32 - digit);
-            put(o, b"]}; wire ~~~~~~~~~~~~~~~~~~~~~~~");
-            name(o, b'z', n, stage);
-            put(o, b"_~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-            digits(o, digit);
-            put(o, b" = ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-            name(o, b'u', n, stage);
-            put(o, b"_~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-            digits(o, digit);
-            put(o, b" >= ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-            right(o, tree, e, n, stage);
-            put(o, b"; wire [~~~~~~~~~~~~~~~~~~~~~~~~");
-            digits(o, by - 1u32);
-            put(o, b":0] ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-            name(o, b'w', n, stage);
-            put(o, b"_~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-            digits(o, digit);
-            put(o, b" = ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-            name(o, b'z', n, stage);
-            put(o, b"_~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-            digits(o, digit);
-            put(o, b" ? ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-            name(o, b'u', n, stage);
-            put(o, b"_~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-            digits(o, digit);
-            put(o, b" - ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-            right(o, tree, e, n, stage);
-            put(o, b" : ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-            name(o, b'u', n, stage);
-            put(o, b"_~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-            digits(o, digit);
-            put(o, b";~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-            line(o);
-            digit += 1u32;
-            found += 1u32;
-        }
-        stage += 1u32;
-    }
-}
-
-fn move_division(o: &mut Out, tree: &Tree, e: usize, k: usize) {
-    let n: u32 = u32_from_usize(k);
-    let left: u32 = left_width(tree, e);
-    let mut found: u32 = 0u32;
-    let mut stage: u32 = o.level[k] + 1u32;
-    while found < left {
-        let mut many: u32 = DIGITS;
-        if left - found < DIGITS {
-            many = left - found;
-        }
-        found += many;
-        put(o, b"        ~~~~~~~~~~~~~~~~~~~~~~~~");
-        if found < left {
-            name(o, b'm', n, stage + 1u32);
-            put(o, b" <= ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-            name(o, b'w', n, stage);
-            put(o, b"_~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-            digits(o, many - 1u32);
-            put(o, b"; ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-            if tree.op[tree.b[e]] != NUMBER {
-                name(o, b'b', n, stage + 1u32);
-                put(o, b" <= ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-                name(o, b'b', n, stage);
-                put(o, b"; ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-            }
-            name(o, b'n', n, stage + 1u32);
-        } else if o.kept[k] > stage + 1u32 {
-            name(o, b'q', n, stage + 1u32);
-        } else {
-            line(o);
-            return;
-        }
-        put(o, b" <= ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-        if found == left && tree.op[e] == REM {
-            name(o, b'w', n, stage);
-            put(o, b"_~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-            digits(o, many - 1u32);
-        } else {
-            put(o, b"{~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-            name(o, b'n', n, stage);
-            let mut digit: u32 = 0u32;
-            while digit < many {
-                put(o, b", ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-                name(o, b'z', n, stage);
-                put(o, b"_~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-                digits(o, digit);
-                digit += 1u32;
-            }
-            put(o, b"}~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-        }
-        put(o, b";~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-        line(o);
-        stage += 1u32;
-    }
-}
-
-// A register that lives from stage first up to the one before last, and its way through them.
-fn declare_register(o: &mut Out, letter: u8, n: u32, wide: u32, first: u32, last: u32) {
-    let mut stage: u32 = first;
-    while stage < last {
-        put(o, b"    reg [~~~~~~~~~~~~~~~~~~~~~~~");
-        digits(o, wide - 1u32);
-        put(o, b":0] ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-        name(o, letter, n, stage);
-        put(o, b";~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-        line(o);
-        stage += 1u32;
-    }
-}
-
-fn move_register(o: &mut Out, letter: u8, n: u32, first: u32, last: u32) {
-    let mut stage: u32 = first;
-    while stage + 1u32 < last {
-        put(o, b"        ~~~~~~~~~~~~~~~~~~~~~~~~");
-        name(o, letter, n, stage + 1u32);
-        put(o, b" <= ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-        name(o, letter, n, stage);
-        put(o, b";~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-        line(o);
-        stage += 1u32;
-    }
-}
-
-fn write_pipe(o: &mut Out, p: &Program, tree: &Tree) {
-    o.most[0usize] = MOST;
-    o.first[0usize] = 0u32;
-    let mut k: usize = 1usize;
-    while k <= p.states {
-        if p.kind[k] == ASSIGN {
-            let register: usize = usize_from_u32(p.register[k]);
-            if o.most[register] < tree.most[p.expression[k]] {
-                o.most[register] = tree.most[p.expression[k]];
-            }
-        }
-        if p.kind[k] == DIVIDE {
-            o.division[p.expression[k]] = k;
-        }
-        k += 1usize;
-    }
-    // Without loops every way leads to a later state, so one walk in order finds the stages of
-    // all, and where each register is written and read. What it writes is thrown away.
-    let mut way = Way { at: [0usize; 32], count: 0usize, branches: 0u32 };
-    let start: usize = 1usize;
-    o.needed[start] = true;
-    o.planning = true;
-    k = 1usize;
-    while k <= p.states {
-        if o.needed[k] {
-            stretch(o, p, tree, &mut way, k);
-            o.count = 0usize;
-        }
-        k += 1usize;
-    }
-    o.planning = false;
-    let states: u32 = width(u32_from_usize(p.states));
-
-    put(o, b"// Made by verilog.anu.~~~~~~~~~");
-    line(o);
-    put(o, b"module pipe #(parameter TAG = 16");
-    put(o, b") (input clk, input rst,~~~~~~~~");
-    line(o);
-    put(o, b"    input in_valid, ~~~~~~~~~~~~");
-    put(o, b"output in_ready, ~~~~~~~~~~~~~~~");
-    put(o, b"input [TAG-1:0] in_tag, ~~~~~~~~");
-    put(o, b"input [31:0] in_x,~~~~~~~~~~~~~~");
-    line(o);
-    put(o, b"    output out_valid, ~~~~~~~~~~");
-    put(o, b"input out_ready, ~~~~~~~~~~~~~~~");
-    put(o, b"output [TAG-1:0] out_tag, ~~~~~~");
-    put(o, b"output out_bad, ~~~~~~~~~~~~~~~~");
-    put(o, b"output [31:0] out_y);~~~~~~~~~~~");
-    line(o);
-    let mut stage: u32 = 0u32;
-    while stage <= o.stages {
-        put(o, b"    reg valid_~~~~~~~~~~~~~~~~~~");
-        digits(o, stage);
-        put(o, b", bad_~~~~~~~~~~~~~~~~~~~~~~~~~~");
-        digits(o, stage);
-        put(o, b"; reg [TAG-1:0] tag_~~~~~~~~~~~~");
-        digits(o, stage);
-        put(o, b"; reg [~~~~~~~~~~~~~~~~~~~~~~~~~");
-        digits(o, states - 1u32);
-        put(o, b":0] at_~~~~~~~~~~~~~~~~~~~~~~~~~");
-        digits(o, stage);
-        put(o, b";~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-        if stage >= o.answer {
-            put(o, b" reg [31:0] y_~~~~~~~~~~~~~~~~~~");
-            digits(o, stage);
-            put(o, b";~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-        }
-        line(o);
-        stage += 1u32;
-    }
-    let mut r: u32 = 0u32;
-    while r < p.registers {
-        let which: usize = usize_from_u32(r);
-        let wide: u32 = width(o.most[which]);
-        let first: u32 = o.first[which];
-        let last: u32 = o.last[which];
-        declare_register(o, b'r', r, wide, first, last);
-        r += 1u32;
-    }
-    k = 1usize;
-    while k <= p.states {
-        if o.needed[k] && p.kind[k] == DIVIDE {
-            let e: usize = p.expression[k];
-            let n: u32 = u32_from_usize(k);
-            let wide: u32 = result_width(tree, e);
-            let first: u32 = o.found[k];
-            let last: u32 = o.kept[k];
-            declare_division(o, tree, e, k);
-            declare_register(o, b'q', n, wide, first, last);
-        }
-        k += 1usize;
-    }
-    let end: u32 = o.stages;
-    put(o, b"    assign out_valid = valid_~~~");
-    digits(o, end);
-    put(o, b", out_tag = tag_~~~~~~~~~~~~~~~~");
-    digits(o, end);
-    put(o, b", out_bad = bad_~~~~~~~~~~~~~~~~");
-    digits(o, end);
-    put(o, b", out_y = y_~~~~~~~~~~~~~~~~~~~~");
-    digits(o, end);
-    put(o, b";~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-    line(o);
-    // It stands still only when the answer at its end is not taken.
-    put(o, b"    assign in_ready = ~~~~~~~~~~");
-    put(o, b"!out_valid || out_ready;~~~~~~~~");
-    line(o);
-    put(o, b"    always @(posedge clk)~~~~~~~");
-    line(o);
-    put(o, b"    if (rst) begin~~~~~~~~~~~~~~");
-    stage = 0u32;
-    while stage <= end {
-        put(o, b" valid_~~~~~~~~~~~~~~~~~~~~~~~~~");
-        digits(o, stage);
-        put(o, b" <= 0;~~~~~~~~~~~~~~~~~~~~~~~~~~");
-        stage += 1u32;
-    }
-    put(o, b" end~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-    line(o);
-    put(o, b"    else if (in_ready) begin~~~~");
-    line(o);
-    put(o, b"        valid_0 <= in_valid; ~~~");
-    put(o, b"tag_0 <= in_tag; bad_0 <= 0; ~~~");
-    put(o, b"at_0 <= 1; ~~~~~~~~~~~~~~~~~~~~~");
-    if o.last[0usize] > 0u32 {
-        put(o, b"r0_0 <= in_x;~~~~~~~~~~~~~~~~~~~");
-    }
-    line(o);
-    stage = 0u32;
-    while stage < end {
-        put(o, b"        valid_~~~~~~~~~~~~~~~~~~");
-        digits(o, stage + 1u32);
-        put(o, b" <= valid_~~~~~~~~~~~~~~~~~~~~~~");
-        digits(o, stage);
-        put(o, b"; tag_~~~~~~~~~~~~~~~~~~~~~~~~~~");
-        digits(o, stage + 1u32);
-        put(o, b" <= tag_~~~~~~~~~~~~~~~~~~~~~~~~");
-        digits(o, stage);
-        put(o, b"; bad_~~~~~~~~~~~~~~~~~~~~~~~~~~");
-        digits(o, stage + 1u32);
-        put(o, b" <= bad_~~~~~~~~~~~~~~~~~~~~~~~~");
-        digits(o, stage);
-        put(o, b"; at_~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-        digits(o, stage + 1u32);
-        put(o, b" <= at_~~~~~~~~~~~~~~~~~~~~~~~~~");
-        digits(o, stage);
-        put(o, b";~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-        if stage >= o.answer {
-            put(o, b" y_~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-            digits(o, stage + 1u32);
-            put(o, b" <= y_~~~~~~~~~~~~~~~~~~~~~~~~~~");
-            digits(o, stage);
-            put(o, b";~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
-        }
-        line(o);
-        stage += 1u32;
-    }
-    r = 0u32;
-    while r < p.registers {
-        let which: usize = usize_from_u32(r);
-        let first: u32 = o.first[which];
-        let last: u32 = o.last[which];
-        move_register(o, b'r', r, first, last);
-        r += 1u32;
-    }
-    // What a stage does stands behind the moves, so it wins over them.
-    k = 1usize;
-    while k <= p.states {
-        if o.needed[k] {
-            if p.kind[k] == DIVIDE {
-                let e: usize = p.expression[k];
-                let n: u32 = u32_from_usize(k);
-                let first: u32 = o.found[k];
-                let last: u32 = o.kept[k];
-                move_division(o, tree, e, k);
-                move_register(o, b'q', n, first, last);
-            }
-            stretch(o, p, tree, &mut way, k);
-        }
-        k += 1usize;
-    }
-    put(o, b"    end~~~~~~~~~~~~~~~~~~~~~~~~~");
-    line(o);
-    put(o, b"endmodule~~~~~~~~~~~~~~~~~~~~~~~");
-    line(o);
-}
-
 fn main() {
     let mut s = Source { text: [0u8; 65536], start: [0usize; 8192], long: [0usize; 8192], count: 0usize, at: 0usize };
     let mut chunk = [0u8; 4096];
@@ -1777,7 +1076,7 @@ fn main() {
     }
     cut(&mut s, n);
     let mut tree = Tree { op: [0u32; 4096], a: [0usize; 4096], b: [0usize; 4096], value: [0u32; 4096], fails: [false; 4096], own: [false; 4096], most: [0u32; 4096], held: [0u32; 4096], count: 0usize };
-    let mut p = Program { name: [0usize; 256], meaning: [0u32; 256], constant: [false; 256], limit: [0u32; 256], seen: 0usize, from: 0usize, constants: 0usize, registers: 0u32, held: 0u32, holds: 0u32, depth: 0u32, lazy: 0u32, piped: false, returned: 0usize, result: 0u32, kind: [0u32; 1024], register: [0u32; 1024], expression: [0usize; 1024], yes: [0usize; 1024], no: [0usize; 1024], states: 0usize };
+    let mut p = Program { name: [0usize; 256], meaning: [0u32; 256], constant: [false; 256], limit: [0u32; 256], seen: 0usize, from: 0usize, constants: 0usize, registers: 0u32, held: 0u32, holds: 0u32, depth: 0u32, lazy: 0u32, returned: 0usize, result: 0u32, kind: [0u32; 1024], register: [0u32; 1024], expression: [0usize; 1024], yes: [0usize; 1024], no: [0usize; 1024], states: 0usize };
 
     // The u32 constants of the program, then fn work.
     let mut t: usize = 0usize;
@@ -1807,15 +1106,9 @@ fn main() {
     p.constants = p.seen;
     p.from = p.seen;
     declare(&mut p, parameter, 0u32, false, MOST);
-    p.piped = argument_byte(0usize, 0usize) == b'p';
     block(&mut s, &mut p, &mut tree);
 
-    let mut o = Out { needed: [false; 1024], piped: false, stage: 0u32, level: [0u32; 1024], first: [MOST; 2048], last: [0u32; 2048], most: [0u32; 2048], found: [0u32; 1024], kept: [0u32; 1024], division: [0usize; 4096], answer: MOST, stages: 0u32, planning: false, text: [0u8; 262144], count: 0usize };
-    o.piped = p.piped;
-    if o.piped {
-        write_pipe(&mut o, &p, &tree);
-    } else {
-        write(&mut o, &p, &tree);
-    }
+    let mut o = Out { needed: [false; 1024], text: [0u8; 262144], count: 0usize };
+    write(&mut o, &p, &tree);
     write_stdout(&o.text, o.count);
 }

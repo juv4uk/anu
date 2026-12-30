@@ -25,10 +25,11 @@ for name in work stops calls; do
     vvp "$work/$name-lazy.vvp" | grep -E '^[01] [0-9]+$' > "$work/$name.lazy"
     cmp "$work/$name.expected" "$work/$name.lazy"
 done
-# A function without loops as a pipeline: an input every clock.
+# A pipeline: an input every clock.
+"$anu" build "$here/pipe.anu" "$work/pipe.exe"
 for name in stops dark; do
     "$anu" run "$here/$name.anu" | tr -d '\r' > "$work/$name.expected"
-    "$work/verilog.exe" pipe < "$here/$name.anu" > "$work/$name-pipe.sv"
+    "$work/pipe.exe" < "$here/$name.anu" > "$work/$name-pipe.sv"
     for lazy in 0 1; do
         iverilog -g2012 -DPIPE -P tb.LAZY=$lazy -o "$work/$name-pipe.vvp" -s tb "$work/$name-pipe.sv" "$here/tb-farm.sv"
         vvp "$work/$name-pipe.vvp" | grep -E '^[01] [0-9]+$' > "$work/$name.pipe"
@@ -36,3 +37,5 @@ for name in stops dark; do
     done
     echo "$name, a pipeline: the same"
 done
+# Loops, arrays, memory between the questions: programs by chance.
+sh "$here/chance.sh" "$work/chance" 1 24
