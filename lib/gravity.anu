@@ -44,6 +44,11 @@ pub struct Sky {
     flat: usize,
     near: usize,
     shape: i64,
+    // A pair near a heavy body pulls a little less: see relativity().
+    heavy: usize,
+    first: usize,
+    second: usize,
+    bend: i64,
     // Momentum is kept this many times finer than GM times speed: see grain().
     grain: i64,
 }
@@ -61,12 +66,16 @@ pub fn empty() -> Sky {
         flat: 0usize,
         near: 0usize,
         shape: 0i64,
+        heavy: 0usize,
+        first: 0usize,
+        second: 0usize,
+        bend: 0i64,
         grain: 1i64,
     };
 }
 
 // Keeps momentum parts times finer, before the first body is added. An impulse is a whole number,
-// so what is cut off weighs more the shorter the step: the Moon needs 256 at a step of 1/16 day.
+// so what is cut off adds up over many steps: for the Moon over a century 256 is a good value.
 // GM times parts, and GM times speed times parts, must fit i64.
 pub fn grain(s: &mut Sky, parts: i64) {
     assert!(s.count == 0usize && parts > 0i64);
@@ -186,6 +195,14 @@ fn moved(momentum: i64, part: i64, gm: i64) -> i64 {
     return times_over(momentum, part * (PART / WHOLE), gm);
 }
 
+// The distance between two bodies in whole units.
+fn apart(s: &Sky, i: usize, j: usize) -> i64 {
+    let x: i64 = (s.x[j] - s.x[i]) / PART;
+    let y: i64 = (s.y[j] - s.y[i]) / PART;
+    let z: i64 = (s.z[j] - s.z[i]) / PART;
+    return root(x * x + y * y + z * z + SOFT, size(x) + size(y) + size(z) + SOFT);
+}
+
 // Every pair exchanges momentum: what one gets, the other loses. It depends on places only.
 // part is the share of the step in millionths, negative to go back.
 fn pull(s: &mut Sky, part: i64, way: i64) {
@@ -205,19 +222,33 @@ fn pull(s: &mut Sky, part: i64, way: i64) {
             let dx: i64 = times_over(ax, 1i64, fine);
             let dy: i64 = times_over(ay, 1i64, fine);
             let dz: i64 = times_over(az, 1i64, fine);
-            let sides: i64 = dx * dx + dy * dy + dz * dz + SOFT;
+            // What the counting cut off goes back in: the square of a side is then right to one
+            // of its own units, not to the eighth figure.
+            let cut: i64 = dx * (ax - dx * fine) + dy * (ay - dy * fine) + dz * (az - dz * fine);
+            let sides: i64 = dx * dx + dy * dy + dz * dz + times_over(cut, 2i64, fine) + SOFT;
             let distance: i64 = root(sides, size(dx) + size(dy) + size(dz) + SOFT);
-            // The square of the distance in whole units.
+            // The distance in kept parts, with what the whole root leaves over.
+            let long: i64 = distance * fine + times_over(sides - distance * distance, fine, 2i64 * distance);
+            // The square of the distance in whole units, and what that leaves over.
             let mut square: i64 = sides;
+            let mut over: i64 = 0i64;
             if fine <= PART {
-                square = times_over(sides, 1i64, (PART / fine) * (PART / fine)) + SOFT;
+                let each: i64 = (PART / fine) * (PART / fine);
+                square = times_over(sides, 1i64, each);
+                over = sides - square * each;
+                square += SOFT;
             } else {
                 square = sides * (fine / PART) * (fine / PART);
             }
-            let strength: i64 = times_over(s.gm[i] * s.grain, s.gm[j], square);
-            let mut kx: i64 = times_over(dx, strength, distance);
-            let mut ky: i64 = times_over(dy, strength, distance);
-            let mut kz: i64 = times_over(dz, strength, distance);
+            let mut strength: i64 = times_over(s.gm[i] * s.grain, s.gm[j], square);
+            strength -= times_over(strength, over, sides);
+            if s.bend != 0i64 && ((i == s.first && j == s.second) || (i == s.second && j == s.first)) {
+                let far: i64 = apart(s, s.heavy, i);
+                strength -= times_over(strength, s.bend, far * WHOLE);
+            }
+            let mut kx: i64 = times_over(ax, strength, long);
+            let mut ky: i64 = times_over(ay, strength, long);
+            let mut kz: i64 = times_over(az, strength, long);
             if s.shape != 0i64 && ((i == s.flat && j == s.near) || (i == s.near && j == s.flat)) {
                 let q: i64 = times_over(s.shape, WHOLE * WHOLE, square);
                 let lean: i64 = times_over(dz * dz, 5i64 * WHOLE, sides);
@@ -272,6 +303,23 @@ pub fn oblate(s: &mut Sky, flat: usize, near: usize, shape: i64) {
     s.flat = flat;
     s.near = near;
     s.shape = shape;
+}
+
+// What Einstein adds that a short orbit around a heavy body can feel: the two bodies `first` and
+// `second`, such as the Earth and the Moon, pull one another weaker by 6 * GM / (light^2 * r),
+// GM and r those of the body `heavy`. It is 5 from the depth in its field and 1 from the speed
+// around it, taken as a circle; so it depends on places only, and back() stays exact. light is
+// the speed of light in whole units per step, its square must fit i64. Without it the Moon is
+// 3.5 minutes of arc ahead after a hundred years. It is not the whole theory: Mercury's turning
+// orbit needs the speeds themselves.
+pub fn relativity(s: &mut Sky, heavy: usize, first: usize, second: usize, light: i64) {
+    assert!(heavy < s.count && first < s.count && second < s.count && first != second);
+    assert!(heavy != first && heavy != second && light > 0i64);
+    s.heavy = heavy;
+    s.first = first;
+    s.second = second;
+    // 6 * GM / light^2, a length in millionths of a unit.
+    s.bend = times_over(s.gm[heavy], 6i64 * WHOLE, light * light);
 }
 
 // What the flattening adds to an impulse: impulse * q * (turn - 5 * uz^2), where q is shape /

@@ -1076,3 +1076,18 @@ fn modules_may_have_functions_of_the_same_name() {
         assert!(!output.status.success(), "{name}: {output:?}");
     }
 }
+
+#[test]
+fn gravity_with_relativity_goes_back_to_the_bit_and_keeps_momentum() {
+    // A heavy body, a planet around it and a moon around the planet, with a made-up slow light so
+    // that the term is large: the pair pulls weaker, back() still undoes step() exactly.
+    let engine =
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("lib/gravity.anu"))
+            .expect("gravity library");
+    let source = format!(
+        "mod gravity {{\n{engine}}}\nuse crate::gravity::Sky;\nuse crate::gravity::empty;\nuse crate::gravity::add;\nuse crate::gravity::step;\nuse crate::gravity::back;\nuse crate::gravity::same;\nuse crate::gravity::relativity;\nuse crate::gravity::x_of;\nuse crate::gravity::momentum_x;\nfn start(light: i64) -> Sky {{\n    let mut s = empty();\n    let sun = add(&mut s, 40000000000000i64, 0, 0, 0, 0, 0, 0);\n    let earth = add(&mut s, 100000000i64, 100000000000000, 0, 0, 0, 20000000000, 0);\n    let moon = add(&mut s, 1000000i64, 100010000000000, 0, 0, 0, 20100000000, 0);\n    if light > 0i64 {{ relativity(&mut s, sun, earth, moon, light); }}\n    return s;\n}}\nfn main() {{\n    let mut s = start(100000i64);\n    let mut plain = start(0i64);\n    let first = start(100000i64);\n    let momentum = momentum_x(&s);\n    let mut i = 0u32;\n    while i < 1000u32 {{ step(&mut s); step(&mut plain); i += 1u32; }}\n    println!(\"{{}} {{}}\", x_of(&s, 2usize) != x_of(&plain, 2usize), momentum_x(&s) == momentum);\n    while i > 0u32 {{ back(&mut s); i -= 1u32; }}\n    println!(\"{{}}\", same(&s, &first));\n}}\n"
+    );
+    let output = run("relativity", &source);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "true true\ntrue\n");
+}
