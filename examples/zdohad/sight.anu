@@ -12,6 +12,7 @@
 //   ra dec         the place on the sphere: right ascension and declination of 2000, in millionths of a degree
 //   day            when: in 1/100000 of a day from Julian date 2415020.5, the first midnight of 1900
 //   strength spread   as the part that saw it measures them
+//   soft           how much of its light lies all around it, 0 to 100, see next.anu;   night   of a new star, see year.anu
 //   angle distance heart   of a streak, see streak.anu;   places   of a glow, see next.anu
 //   colour colours the colour that saw it best, and in how many it was seen
 //   by NAME        the part that saw it

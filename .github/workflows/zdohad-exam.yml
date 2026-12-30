@@ -5,7 +5,7 @@ name: Zdohad exam
 
 on:
   push:
-    paths: ['examples/zdohad/film.anu', 'examples/zdohad/sight.anu', 'examples/zdohad/next.anu', 'examples/zdohad/flow.anu', 'examples/zdohad/streak.anu', 'examples/zdohad/exam.sh', 'examples/zdohad/wander.anu', 'examples/zdohad/wander-check.sh', '.github/workflows/zdohad-exam.yml']
+    paths: ['examples/zdohad/film.anu', 'examples/zdohad/sight.anu', 'examples/zdohad/next.anu', 'examples/zdohad/flow.anu', 'examples/zdohad/streak.anu', 'examples/zdohad/exam.sh', 'examples/zdohad/year.anu', 'examples/zdohad/year.sh', 'examples/zdohad/year.awk', 'examples/zdohad/why.anu', 'examples/zdohad/wander.anu', 'examples/zdohad/wander-check.sh', '.github/workflows/zdohad-exam.yml']
   schedule:
     - cron: '7 3 * * 3'
   workflow_dispatch:
@@ -34,14 +34,16 @@ jobs:
       - shell: bash
         run: |
           mkdir programs
-          for p in film next flow streak; do
+          for p in film next flow streak year why wander; do
             target/release/anu.exe build examples/zdohad/$p.anu programs/$p.exe
           done
+          # The same net, but it never learns.
+          sed "s/RATE: i64 = 64i64/RATE: i64 = 1000000000000000i64/" examples/zdohad/next.anu > examples/zdohad/blind.anu
+          target/release/anu.exe build examples/zdohad/blind.anu programs/blind.exe
       - name: A hundred years of the planets by Newton's law, against NASA
         shell: bash
         run: |
-          target/release/anu.exe build examples/zdohad/wander.anu wander.exe
-          sh examples/zdohad/wander-check.sh ./wander.exe
+          sh examples/zdohad/wander-check.sh ./programs/wander.exe
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: zdohad-programs
@@ -80,6 +82,34 @@ jobs:
           path: lines
           if-no-files-found: error
           retention-days: 30
+
+  whole:
+    name: The whole and the whole without each part
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env:
+      SEED: ${{ inputs.seed || '1' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: zdohad-programs
+          path: programs
+      - name: A year of planted events, the camera follows the sky, see year.sh
+        shell: bash
+        run: |
+          case $SEED in ''|*[!0-9]*) echo "seed must be a whole number" >&2; exit 2;; esac
+          programs/film.exe 0 3 770 "$SEED" 0 > film
+          YEAR_STEP=0 sh examples/zdohad/year.sh programs film 0 "$SEED" > table
+          { echo '## Zdohad, the whole and without each part'; echo
+            awk -F '\t' '{ print "| " $0 " |" } NR == 1 { print "|---|---|---|---|---|---|---|---|---|---|" }' OFS=' | ' table | sed 's/\t/ | /g'; } | tee -a "$GITHUB_STEP_SUMMARY"
+          awk -F '\t' '
+            $1 == "whole" { whole = $7 + 0; found = 1; if ($8 > 2) { print "::error::the whole gave " $8 " false names"; bad = 1 } next }
+            found && $7 + 0 > whole { print "::error::the whole is worse than " $1; bad = 1 }
+            END { if (whole < 70 || NR != 8) { print "::error::the whole named only " whole " of 85, lines " NR; bad = 1 } exit bad }' table
 
   verdict:
     name: Verdict

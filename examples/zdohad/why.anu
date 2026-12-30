@@ -1,0 +1,121 @@
+// The last word of Zdohad about a flash: what the other parts saw in the same picture and what it saw itself before.
+//
+// Input: lines of sight.anu in order of the pictures, in every picture the streaks first, then the glow, then the flashes
+// (sort -s -k4,4n -k2,2r does it). Every line is given back. A flash without a cause gets the words "asked why" and, when
+// one of these holds, the first of them:
+//   cause streak     it lies within NEAR points of a streak of its picture, 3 without it
+//   cause newstar    a flash without a cause stood on the same place of the sphere, to 0.9 of a degree, in one of the 40 pictures before
+//   cause particle   its light has a spread of 1 to 3: it did not come through the lens
+//   cause cloud      its word "soft" is 30 or more and it stands within WIDE points of the middle of a glow of its picture, 24 without it
+// A line "stays" gets cause newstar when the flash it goes back to had no cause.
+// What is left nobody could explain. No catalogue is asked here.
+// Arguments: NEAR WIDE ROUND. 0 for NEAR or WIDE turns the rule off. ROUND 1 asks only the first and the third rule, what the
+// eye sees by itself; that belongs before the law of wander.anu, the Moon must not take a particle. ROUND 2 asks the other two.
+use system::argument_byte;
+mod sight;
+
+const HELD: usize = 256usize;
+
+struct Before { ra: [i64; 256], dec: [i64; 256], picture: [i64; 256], n: usize }
+
+fn number(which: usize, otherwise: i64) -> i64 {
+    let mut value: i64 = 0i64;
+    let mut i: usize = 0usize;
+    let mut c: u8 = argument_byte(which, i);
+    if c == 0u8 { return otherwise; }
+    while c != 0u8 {
+        assert!(c >= b'0' && c <= b'9');
+        value = value * 10i64 + i64::from(c - b'0');
+        i += 1usize;
+        c = argument_byte(which, i);
+    }
+    return value;
+}
+
+// The cosine of dec in 1024ths: a square law, near enough to compare two places.
+fn narrow(dec: i64) -> i64 {
+    let d: i64 = dec / 100000i64;
+    return 1024i64 - 1024i64 * d * d / 900i64 / 900i64;
+}
+
+fn seen_before(b: &Before, ra: i64, dec: i64, picture: i64) -> bool {
+    let mut i: usize = 0usize;
+    let small: i64 = narrow(dec);
+    while i < b.n && i < HELD {
+        let ago: i64 = picture - b.picture[i];
+        if ago > 0i64 && ago <= 40i64 {
+            let mut e: i64 = ra - b.ra[i];
+            if e > 180000000i64 { e -= 360000000i64; }
+            if e < -180000000i64 { e += 360000000i64; }
+            e = e * small / 1024i64;
+            let n: i64 = dec - b.dec[i];
+            if e < 1000000i64 && e > -1000000i64 && n < 1000000i64 && n > -1000000i64 {
+                if e * e + n * n < 810000000000i64 { return true; }
+            }
+        }
+        i += 1usize;
+    }
+    return false;
+}
+
+fn main() {
+    let near: i64 = number(0usize, 3i64);
+    let wide: i64 = number(1usize, 24i64);
+    let round: i64 = number(2usize, 0i64);
+    let mut before = Before { ra: [0i64; 256], dec: [0i64; 256], picture: [0i64; 256], n: 0usize };
+    let mut w: [i64; 2] = [0i64; 2];
+    let mut streak: [i64; 3] = [-1i64; 3];
+    let mut glow: [i64; 3] = [-1i64; 3];
+    let mut bytes: [u8; 65536] = [0u8; 65536];
+    let mut at: [usize; 2] = [0usize; 2];
+    let mut l: [u8; 1024] = [0u8; 1024];
+    while sight::read_line(&mut bytes, &mut at, &mut l) {
+        if sight::is_kind(&l, b"streak__") {
+            streak[0] = sight::value_of(&l, b"picture_");
+            streak[1] = sight::value_of(&l, b"angle___");
+            streak[2] = sight::value_of(&l, b"distance");
+        }
+        if sight::is_kind(&l, b"glow____") {
+            glow[0] = sight::value_of(&l, b"picture_");
+            glow[1] = sight::value_of(&l, b"x_______");
+            glow[2] = sight::value_of(&l, b"y_______");
+        }
+        // The second look of next.anu: what nobody could explain last time is still there.
+        if round != 1i64 && sight::is_kind(&l, b"stays___") {
+            sight::add_name(&mut l, b"asked___", b"why_____");
+            if seen_before(&before, sight::value_of(&l, b"ra______"), sight::value_of(&l, b"dec_____"), sight::value_of(&l, b"picture_")) {
+                sight::add_name(&mut l, b"cause___", b"newstar_");
+            }
+        }
+        if sight::is_kind(&l, b"flash___") && !sight::has(&l, b"cause___") {
+            let picture: i64 = sight::value_of(&l, b"picture_");
+            let x: i64 = sight::value_of(&l, b"x_______");
+            let y: i64 = sight::value_of(&l, b"y_______");
+            let mut told: bool = false;
+            let soft: i64 = sight::value_of(&l, b"soft____");
+            sight::add_name(&mut l, b"asked___", b"why_____");
+            if round != 2i64 && near > 0i64 && streak[0] == picture {
+                sight::circle(streak[1] * 4294967296i64 / 360i64, &mut w);
+                let off: i64 = (x * w[0] + y * w[1]) / 1073741i64 - streak[2] * 1000i64;
+                if off <= near * 1000i64 && off >= 0i64 - near * 1000i64 { sight::add_name(&mut l, b"cause___", b"streak__"); told = true; }
+            }
+            if round != 1i64 && !told && sight::has(&l, b"ra______") {
+                let ra: i64 = sight::value_of(&l, b"ra______");
+                let dec: i64 = sight::value_of(&l, b"dec_____");
+                if seen_before(&before, ra, dec, picture) { sight::add_name(&mut l, b"cause___", b"newstar_"); told = true; }
+                let k: usize = before.n % HELD;
+                before.ra[k] = ra;
+                before.dec[k] = dec;
+                before.picture[k] = picture;
+                before.n += 1usize;
+            }
+            if round != 2i64 && !told && sight::value_of(&l, b"spread__") <= 3i64 { sight::add_name(&mut l, b"cause___", b"particle"); told = true; }
+            if round != 1i64 && !told && soft >= 30i64 && wide > 0i64 && glow[0] == picture {
+                let dx: i64 = x - glow[1];
+                let dy: i64 = y - glow[2];
+                if dx * dx + dy * dy <= wide * wide { sight::add_name(&mut l, b"cause___", b"cloud___"); }
+            }
+        }
+        sight::write_line(&l);
+    }
+}

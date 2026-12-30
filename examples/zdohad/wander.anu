@@ -8,6 +8,7 @@
 // "cause" and its name: moon, mercury, venus, mars, jupiter, saturn, uranus, neptune. Every other line is given back as it was. The
 // line "view" says how the camera looked; without one before the first flash the program stops.
 //   MOON, WANDERER         how near a flash must be, in points: 60 to the Moon with its glow, 4 to a planet
+//                          a flash whose word "soft" is below 30 is given to the Moon only within 8 points: it is sharp, the glow is not
 //
 // How: positions are in 2^-56 of the distance from the Earth to the Sun, speeds in 2^-56 of it a day, whole numbers
 // only. A step is a 32nd part of a day by the fourth-order rule of Forest, Ruth and Yoshida (1990): the bodies move
@@ -188,6 +189,8 @@ fn name(b: &Bodies, eye: &[i64; 8], near: &Limits, l: &mut [u8; 1024], when: i64
     let picture: i64 = sight::value_of(l, b"picture_");
     let x: i64 = sight::value_of(l, b"x_______");
     let y: i64 = sight::value_of(l, b"y_______");
+    let mut soft: i64 = 100i64;
+    if sight::has(l, b"soft____") { soft = sight::value_of(l, b"soft____"); }
     let mut found: usize = 0usize;
     let mut i: usize = 1usize;
     while i < 10usize {
@@ -197,6 +200,8 @@ fn name(b: &Bodies, eye: &[i64; 8], near: &Limits, l: &mut [u8; 1024], when: i64
             let dy: i64 = y * 10i64 + 5i64 - at.y;
             let mut far: i64 = near.wanderer * 10i64;
             if i == 4usize { far = near.moon * 10i64; }
+            // A sharp light is no glow of the Moon: only its own face may be sharp.
+            if i == 4usize && soft < 30i64 { far = 80i64; }
             if dx * dx + dy * dy <= far * far { found = i; }
         }
         i += 1usize;
