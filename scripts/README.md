@@ -17,3 +17,4 @@ These scripts support the standalone self-hosting check, optional Rattle experim
 - `dialect-checked.patch` is the small, explicitly marked patch used by the checked-dialect bootstrap.
 
 The optional Rattle scripts use `rattle-toolchain.sh` to download the pinned compiler release from `juv4uk/anu-rattle`, verify its SHA-256, and extract the library from the pinned `rattle-source` checkout. They require `curl`, `git`, `sha256sum`, and `tar`.
+- `opencode.ps1` hands OpenCode a fresh kit and a task and runs every program it claims something about, with the rules of `opencode-rules.md`. Windows.
