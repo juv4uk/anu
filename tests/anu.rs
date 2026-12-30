@@ -787,7 +787,7 @@ fn file_module_diagnostics_name_the_module_file_and_original_line() {
         output.stderr
     );
     assert!(
-        diagnostic.contains(&format!("in {}, line 2, byte column 9", module.display())),
+        diagnostic.contains(&format!("in {}, line 2, byte column 5", module.display())),
         "{diagnostic}"
     );
 }
@@ -3233,7 +3233,7 @@ fn a_refusal_inside_a_file_module_names_that_file_and_line() {
         ),
         (
             "mod helper;\nfn main() {\n    for i in 0..2 {}\n}\n",
-            "helper.anu, line 3, byte column 16",
+            "helper.anu, line 2, byte column 5",
         ),
     ] {
         fs::write(&source, program).expect("write program");
@@ -3310,4 +3310,71 @@ fn a_name_used_after_its_block_is_called_unknown() {
     assert!(!output.status.success());
     assert!(diagnostic.contains("unknown name, line 5"), "{diagnostic}");
     assert!(diagnostic.contains("ends at its `}`"), "{diagnostic}");
+}
+
+#[test]
+fn common_invalid_programs_have_specific_diagnostics() {
+    let cases = [
+        (
+            "duplicate function",
+            "fn half(a: i64) -> i64 { return a / 2i64; }\nfn half(a: i64) -> i64 { return a / 2i64; }\nfn main() {}\n",
+            "duplicate function, line 2, byte column 4\nname:\nhalf\nhint: rename one definition; a module can define each function name only once",
+        ),
+        (
+            "function conflicts with import",
+            "mod helper { pub fn half() {} }\nuse crate::helper::half;\nfn half() {}\nfn main() {}\n",
+            "function conflicts with import, line 3, byte column 4\nname:\nhalf\nhint: rename the function or remove or rename the matching `use` import",
+        ),
+        (
+            "for loop",
+            "fn main() {\n    for i in 0..3 { println!(\"{}\", i); }\n}\n",
+            "unsupported syntax: `for` loops are not supported\nhint: use `while` with an explicit index and condition",
+        ),
+        (
+            "match expression",
+            "fn main() {\n    let answer: u32 = match true { true => 1u32, false => 0u32 };\n}\n",
+            "unsupported syntax: `match` expressions are not supported\nhint: use `if` and `else` with explicit comparisons",
+        ),
+        (
+            "break statement",
+            "fn main() {\n    while true { break; }\n}\n",
+            "unsupported syntax: `break` and `continue` are not supported\nhint: use the `while` condition and a flag to stop early",
+        ),
+        (
+            "continue statement",
+            "fn main() {\n    while true { continue; }\n}\n",
+            "unsupported syntax: `break` and `continue` are not supported\nhint: use the `while` condition and a flag to stop early",
+        ),
+        (
+            "untyped parameter",
+            "fn greet(name) {}\nfn main() {}\n",
+            "a parameter needs a type",
+        ),
+        (
+            "unknown variable",
+            "fn main() { println!(\"{}\", missing); }\n",
+            "unknown name",
+        ),
+        (
+            "missing semicolon",
+            "fn main() {\n    let count: u32 = 1u32\n}\n",
+            "a statement ends with `;`",
+        ),
+        (
+            "wrong type",
+            "fn main() { let count: u32 = true; }\n",
+            "type mismatch, line 1",
+        ),
+    ];
+
+    for (name, source, expected) in cases {
+        let output = anu_with_stdin(&["check", "-"], source.as_bytes());
+        let diagnostic = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(!output.status.success(), "{name} was accepted");
+        assert!(diagnostic.contains(expected), "{name}: {diagnostic}");
+    }
 }

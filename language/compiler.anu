@@ -487,6 +487,15 @@ fn refuse(c: &mut C) {
         } else if is_text(c, k, b"ensures ", 7) {
             println!("unsupported syntax: `ensures` is not Anu syntax");
             println!("hint: use `assert!(condition);` in the function body; Rattle proof cases live in `tests/verification/`");
+        } else if is_text(c, k, b"for     ", 3) {
+            println!("unsupported syntax: `for` loops are not supported");
+            println!("hint: use `while` with an explicit index and condition");
+        } else if is_text(c, k, b"match   ", 5) {
+            println!("unsupported syntax: `match` expressions are not supported");
+            println!("hint: use `if` and `else` with explicit comparisons");
+        } else if is_text(c, k, b"break   ", 5) || is_text(c, k, b"continue", 8) {
+            println!("unsupported syntax: `break` and `continue` are not supported");
+            println!("hint: use the `while` condition and a flag to stop early");
         } else {
             refusal_hint(c, k);
         }
@@ -509,6 +518,36 @@ fn refuse_struct_capacity(c: &mut C, token: usize) {
         let column = source_byte_column(c, token);
         println!("too many struct declarations, line {line}, byte column {column}");
         println!("hint: the compiler supports at most 22 struct declarations after module expansion");
+    }
+    c.at = c.count;
+}
+
+fn write_name(c: &C, token: usize) {
+    let mut i = 0usize;
+    while i < c.span[token] {
+        system::write_stdout_byte(c.t[c.start[token] + i]);
+        i += 1;
+    }
+}
+
+fn refuse_function_conflict(c: &mut C, token: usize, imported: bool) {
+    if !c.failed {
+        c.failed = true;
+        let line = c.line[token];
+        let column = source_byte_column(c, token);
+        if imported {
+            println!("function conflicts with import, line {line}, byte column {column}");
+        } else {
+            println!("duplicate function, line {line}, byte column {column}");
+        }
+        println!("name:");
+        write_name(c, token);
+        system::write_stdout_byte(b'\n');
+        if imported {
+            println!("hint: rename the function or remove or rename the matching `use` import");
+        } else {
+            println!("hint: rename one definition; a module can define each function name only once");
+        }
     }
     c.at = c.count;
 }
@@ -6395,6 +6434,9 @@ fn primary(c: &mut C) -> u32 {
         advance(c);
         push_value(c, 0);
         return BOOL;
+    } else if is(c, b"match   ", 5) {
+        refuse(c);
+        return U32;
     }
     if c.kind[c.at] == NAME && find_struct(c, c.at) < c.struct_count && mark(c, c.at + 1, b'{') {
         // Struct literal in an expression: use a temporary variable and put its address on the stack.
@@ -8034,6 +8076,8 @@ fn statement(c: &mut C) {
         pop(c);
         test_rax(c);
         jump_if(c, b'\x84', c.assert_stop);
+    } else if is(c, b"for     ", 3) || is(c, b"break   ", 5) || is(c, b"continue", 8) {
+        refuse(c);
     } else if sign(c, b'*') {
         advance(c);
         let k = name(c);
@@ -8503,9 +8547,12 @@ fn declarations(c: &mut C) {
                 assert!(c.function_count < 384);
                 let i = c.function_count;
                 // One name means one thing in a module: not two functions, not one beside an import.
-                let other = find_function(c, c.at + 1);
-                if (other < i && c.module[c.functions[other]] == c.module[c.at + 1]) || brought_in(c, c.at + 1) {
-                    refuse(c);
+                let function_name = c.at + 1;
+                let other = find_function(c, function_name);
+                if other < i && c.module[c.functions[other]] == c.module[function_name] {
+                    refuse_function_conflict(c, function_name, false);
+                } else if brought_in(c, function_name) {
+                    refuse_function_conflict(c, function_name, true);
                 }
                 c.functions[i] = c.at + 1;
                 c.arity[i] = 0;
