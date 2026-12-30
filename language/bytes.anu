@@ -1,4 +1,5 @@
 // Writing bytes of the program: numbers, holes for jumps and their filling.
+use crate::system::len;
 use crate::state::C;
 use crate::system::u32_from_usize;
 
@@ -105,9 +106,9 @@ pub fn replace_number(c: &mut C, at: usize, value: u32) {
 }
 
 // Write the bytes of a word up to its '~'.
-pub fn put_text(c: &mut C, t: &[u8; 32]) {
+pub fn put_text(c: &mut C, t: &[u8]) {
     let mut i = 0usize;
-    while t[i] != b'~' {
+    while i < len(t) {
         put(c, t[i]);
         i += 1;
     }

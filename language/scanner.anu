@@ -1,4 +1,5 @@
 // The scanner: the text of a program split into tokens, and the questions asked of them.
+use crate::system::len;
 use crate::state::C;
 use crate::characters::is_letter;
 use crate::characters::is_digit;
@@ -119,19 +120,8 @@ pub fn same_token(c: &C, a: usize, b: usize) -> bool {
     return true;
 }
 
-pub fn is_text(c: &C, k: usize, word: &[u8; 8], length: usize) -> bool {
-    if c.span[k] != length {
-        return false;
-    }
-    let mut i = 0usize;
-    while i < length && c.t[c.start[k] + i] == word[i] {
-        i += 1;
-    }
-    return i == length;
-}
-
-pub fn is(c: &C, word: &[u8; 8], length: usize) -> bool {
-    return is_text(c, c.at, word, length);
+pub fn is(c: &C, word: &[u8]) -> bool {
+    return name_is(c, c.at, word);
 }
 
 pub fn sign(c: &C, a: u8) -> bool {
@@ -154,13 +144,13 @@ pub fn advance(c: &mut C) {
 }
 
 // Is the token at k exactly this name, written up to '~'?
-pub fn name_is(c: &C, k: usize, t: &[u8; 32]) -> bool {
+pub fn name_is(c: &C, k: usize, word: &[u8]) -> bool {
+    if c.span[k] != len(word) {
+        return false;
+    }
     let mut i = 0usize;
-    while t[i] != b'~' {
-        if i >= c.span[k] || c.t[c.start[k] + i] != t[i] {
-            return false;
-        }
+    while i < len(word) && c.t[c.start[k] + i] == word[i] {
         i += 1;
     }
-    return i == c.span[k];
+    return i == len(word);
 }

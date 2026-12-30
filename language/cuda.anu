@@ -37,39 +37,39 @@ pub const CUDA_PTX7: [u8; 79] = *b"    add.u64 %rd4, %rd2, %rd3;\n    st.global.
 
 pub fn emit_cuda_data_item(c: &mut C, data: usize) {
     if data == CUDA_DATA_FORCE_CPU {
-        put_text(c, b"ANU_FORCE_CPU~                  ");
+        put_text(c, b"ANU_FORCE_CPU");
     } else if data == CUDA_DATA_FORCE_CPU_ONE {
         put(c, b'1');
     } else if data == CUDA_DATA_DLL {
-        put_text(c, b"nvcuda.dll~                     ");
+        put_text(c, b"nvcuda.dll");
     } else if data == CUDA_DATA_CU_INIT {
-        put_text(c, b"cuInit~                         ");
+        put_text(c, b"cuInit");
     } else if data == CUDA_DATA_CU_DEVICE_GET {
-        put_text(c, b"cuDeviceGet~                    ");
+        put_text(c, b"cuDeviceGet");
     } else if data == CUDA_DATA_CU_CONTEXT_CREATE {
-        put_text(c, b"cuCtxCreate_v2~                 ");
+        put_text(c, b"cuCtxCreate_v2");
     } else if data == CUDA_DATA_CU_MODULE_LOAD {
-        put_text(c, b"cuModuleLoadData~               ");
+        put_text(c, b"cuModuleLoadData");
     } else if data == CUDA_DATA_CU_MODULE_FUNCTION {
-        put_text(c, b"cuModuleGetFunction~            ");
+        put_text(c, b"cuModuleGetFunction");
     } else if data == CUDA_DATA_CU_MEMORY_ALLOCATE {
-        put_text(c, b"cuMemAlloc_v2~                  ");
+        put_text(c, b"cuMemAlloc_v2");
     } else if data == CUDA_DATA_CU_COPY_H_TO_D {
-        put_text(c, b"cuMemcpyHtoD_v2~                ");
+        put_text(c, b"cuMemcpyHtoD_v2");
     } else if data == CUDA_DATA_CU_LAUNCH {
-        put_text(c, b"cuLaunchKernel~                 ");
+        put_text(c, b"cuLaunchKernel");
     } else if data == CUDA_DATA_CU_SYNCHRONIZE {
-        put_text(c, b"cuCtxSynchronize~               ");
+        put_text(c, b"cuCtxSynchronize");
     } else if data == CUDA_DATA_CU_COPY_D_TO_H {
-        put_text(c, b"cuMemcpyDtoH_v2~                ");
+        put_text(c, b"cuMemcpyDtoH_v2");
     } else if data == CUDA_DATA_CU_MEMORY_FREE {
-        put_text(c, b"cuMemFree_v2~                   ");
+        put_text(c, b"cuMemFree_v2");
     } else if data == CUDA_DATA_CU_MODULE_UNLOAD {
-        put_text(c, b"cuModuleUnload~                 ");
+        put_text(c, b"cuModuleUnload");
     } else if data == CUDA_DATA_CU_CONTEXT_DESTROY {
-        put_text(c, b"cuCtxDestroy_v2~                ");
+        put_text(c, b"cuCtxDestroy_v2");
     } else if data == CUDA_DATA_KERNEL_NAME {
-        put_text(c, b"anu_xor_u32~                    ");
+        put_text(c, b"anu_xor_u32");
     } else if data == CUDA_DATA_PTX {
         let mut i = 0usize;
         while i < 74 {

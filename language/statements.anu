@@ -314,7 +314,7 @@ pub fn define_list(c: &mut C, k: usize, first: u32, want: u32) {
 
 pub fn define(c: &mut C) {
     advance(c);
-    let mutable = is(c, b"mut     ", 3);
+    let mutable = is(c, b"mut");
     if mutable {
         advance(c);
     }
@@ -674,9 +674,9 @@ pub fn define_from_call(c: &mut C, k: usize, kind: u32, length: u32) {
 }
 
 pub fn statement(c: &mut C) {
-    if is(c, b"let     ", 3) {
+    if is(c, b"let") {
         define(c);
-    } else if is(c, b"while   ", 5) {
+    } else if is(c, b"while") {
         advance(c);
         let top = c.length;
         condition_of(c);
@@ -685,9 +685,9 @@ pub fn statement(c: &mut C) {
         put(c, b'\xE9');
         jump_to(c, top);
         here(c, out);
-    } else if is(c, b"if      ", 2) {
+    } else if is(c, b"if") {
         branch(c);
-    } else if is(c, b"return  ", 6) {
+    } else if is(c, b"return") {
         advance(c);
         if (c.result >= STRUCT && c.result < ADDRESS) || c.result_length != 0 {
             return_struct(c);
@@ -703,11 +703,11 @@ pub fn statement(c: &mut C) {
             expect(c, b';');
         }
         leave(c);
-    } else if is(c, b"print   ", 5) && c.at + 1 < c.count && mark(c, c.at + 1, b'!') {
+    } else if is(c, b"print") && c.at + 1 < c.count && mark(c, c.at + 1, b'!') {
         refuse(c);
-    } else if is(c, b"println ", 7) {
+    } else if is(c, b"println") {
         print_statement(c);
-    } else if is(c, b"assert  ", 6) {
+    } else if is(c, b"assert") {
         advance(c);
         expect(c, b'!');
         expect(c, b'(');
@@ -717,7 +717,7 @@ pub fn statement(c: &mut C) {
         pop(c);
         test_rax(c);
         jump_if(c, b'\x84', c.assert_stop);
-    } else if is(c, b"for     ", 3) || is(c, b"break   ", 5) || is(c, b"continue", 8) {
+    } else if is(c, b"for") || is(c, b"break") || is(c, b"continue") {
         refuse(c);
     } else if sign(c, b'*') {
         advance(c);
@@ -766,12 +766,12 @@ pub fn branch(c: &mut C) {
     condition_of(c);
     let other = unless(c);
     block(c);
-    if is(c, b"else    ", 4) {
+    if is(c, b"else") {
         advance(c);
         put(c, b'\xE9');
         let end = hole(c);
         here(c, other);
-        if is(c, b"if      ", 2) {
+        if is(c, b"if") {
             branch(c);
         } else {
             block(c);
@@ -825,7 +825,7 @@ pub fn function(c: &mut C) {
         c.mutable_next = false;
         if reference {
             advance(c);
-            if is(c, b"mut     ", 3) {
+            if is(c, b"mut") {
                 advance(c);
                 c.mutable_next = true;
             }

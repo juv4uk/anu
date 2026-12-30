@@ -1,6 +1,6 @@
 // Refusals: what the compiler says about a program it does not accept, and how to write it instead.
+use crate::scanner::name_is;
 use crate::scanner::SIGN;
-use crate::scanner::is_text;
 use crate::scanner::mark;
 use crate::scanner::source_byte_column;
 use crate::state::C;
@@ -106,25 +106,25 @@ pub fn refuse(c: &mut C) {
         let n = c.line[c.at];
         let column = source_byte_column(c, k);
         println!("not yet supported, line {n}, byte column {column}");
-        if is_text(c, k, b"requires", 8) {
+        if name_is(c, k, b"requires") {
             println!("unsupported syntax: `requires` is not Anu syntax");
             println!("hint: use `assert!(condition);` in the function body; Rattle proof cases live in `tests/verification/`");
-        } else if is_text(c, k, b"ensures ", 7) {
+        } else if name_is(c, k, b"ensures") {
             println!("unsupported syntax: `ensures` is not Anu syntax");
             println!("hint: use `assert!(condition);` in the function body; Rattle proof cases live in `tests/verification/`");
-        } else if is_text(c, k, b"print   ", 5) && k + 1 < c.count && mark(c, k + 1, b'!') {
+        } else if name_is(c, k, b"print") && k + 1 < c.count && mark(c, k + 1, b'!') {
             println!("unsupported syntax: `print!` is not supported");
             println!("hint: use `println!` for a newline, or `system::write_stdout` to write bytes without one");
-        } else if is_text(c, k, b"for     ", 3) {
+        } else if name_is(c, k, b"for") {
             println!("unsupported syntax: `for` loops are not supported");
             println!("hint: use `while` with an explicit index and condition");
-        } else if is_text(c, k, b"match   ", 5) {
+        } else if name_is(c, k, b"match") {
             println!("unsupported syntax: `match` expressions are not supported");
             println!("hint: use `if` and `else` with explicit comparisons");
-        } else if is_text(c, k, b"break   ", 5) || is_text(c, k, b"continue", 8) {
+        } else if name_is(c, k, b"break") || name_is(c, k, b"continue") {
             println!("unsupported syntax: `break` and `continue` are not supported");
             println!("hint: use the `while` condition and a flag to stop early");
-        } else if is_text(c, k, b"use     ", 3) && grouped_use(c, k) {
+        } else if name_is(c, k, b"use") && grouped_use(c, k) {
             println!("unsupported syntax: grouped `use` imports are not supported");
             println!("hint: write a separate `use` statement for each imported name, e.g. `use crate::time::Time;` and `use crate::time::Utc;`");
         } else {

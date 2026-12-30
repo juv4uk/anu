@@ -193,55 +193,55 @@ pub fn call_import_with_windows_stack_eight_args(c: &mut C, api: usize) {
 
 pub fn put_api_name(c: &mut C, api: usize) {
     if api == API_GET_SYSTEM_TIME {
-        put_text(c, b"GetSystemTimePreciseAsFileTime~ ");
+        put_text(c, b"GetSystemTimePreciseAsFileTime");
     } else if api == API_CREATE_THREAD {
-        put_text(c, b"CreateThread~                   ");
+        put_text(c, b"CreateThread");
     } else if api == API_WAIT_FOR_SINGLE_OBJECT {
-        put_text(c, b"WaitForSingleObject~            ");
+        put_text(c, b"WaitForSingleObject");
     } else if api == API_CLOSE_HANDLE {
-        put_text(c, b"CloseHandle~                    ");
+        put_text(c, b"CloseHandle");
     } else if api == API_GET_STD_HANDLE {
-        put_text(c, b"GetStdHandle~                   ");
+        put_text(c, b"GetStdHandle");
     } else if api == API_WRITE_FILE {
-        put_text(c, b"WriteFile~                      ");
+        put_text(c, b"WriteFile");
     } else if api == API_READ_FILE {
-        put_text(c, b"ReadFile~                       ");
+        put_text(c, b"ReadFile");
     } else if api == API_EXIT_PROCESS {
-        put_text(c, b"ExitProcess~                    ");
+        put_text(c, b"ExitProcess");
     } else if api == API_GET_PROCESS_HEAP {
-        put_text(c, b"GetProcessHeap~                 ");
+        put_text(c, b"GetProcessHeap");
     } else if api == API_HEAP_ALLOC {
-        put_text(c, b"HeapAlloc~                      ");
+        put_text(c, b"HeapAlloc");
     } else if api == API_LOCAL_FREE {
-        put_text(c, b"LocalFree~                      ");
+        put_text(c, b"LocalFree");
     } else if api == API_LOCAL_ALLOC {
-        put_text(c, b"LocalAlloc~                     ");
+        put_text(c, b"LocalAlloc");
     } else if api == API_WIDE_CHAR_TO_MULTI_BYTE {
-        put_text(c, b"WideCharToMultiByte~            ");
+        put_text(c, b"WideCharToMultiByte");
     } else if api == API_GET_COMMAND_LINE_W {
-        put_text(c, b"GetCommandLineW~                ");
+        put_text(c, b"GetCommandLineW");
     } else if api == API_GET_LAST_ERROR {
-        put_text(c, b"GetLastError~                   ");
+        put_text(c, b"GetLastError");
     } else if api == API_QUERY_PERFORMANCE_COUNTER {
-        put_text(c, b"QueryPerformanceCounter~        ");
+        put_text(c, b"QueryPerformanceCounter");
     } else if api == API_QUERY_PERFORMANCE_FREQUENCY {
-        put_text(c, b"QueryPerformanceFrequency~      ");
+        put_text(c, b"QueryPerformanceFrequency");
     } else if api == API_GET_PROCESS_AFFINITY_MASK {
-        put_text(c, b"GetProcessAffinityMask~         ");
+        put_text(c, b"GetProcessAffinityMask");
     } else if api == API_SET_PROCESS_AFFINITY_MASK {
-        put_text(c, b"SetProcessAffinityMask~         ");
+        put_text(c, b"SetProcessAffinityMask");
     } else if api == API_LOAD_LIBRARY_A {
-        put_text(c, b"LoadLibraryA~                   ");
+        put_text(c, b"LoadLibraryA");
     } else if api == API_GET_PROC_ADDRESS {
-        put_text(c, b"GetProcAddress~                 ");
+        put_text(c, b"GetProcAddress");
     } else if api == API_GET_ENVIRONMENT_VARIABLE_A {
-        put_text(c, b"GetEnvironmentVariableA~        ");
+        put_text(c, b"GetEnvironmentVariableA");
     } else if api == API_FREE_LIBRARY {
-        put_text(c, b"FreeLibrary~                    ");
+        put_text(c, b"FreeLibrary");
     } else if api == API_SET_THREAD_STACK_GUARANTEE {
-        put_text(c, b"SetThreadStackGuarantee~        ");
+        put_text(c, b"SetThreadStackGuarantee");
     } else if api == API_COMMAND_LINE_TO_ARGV_W {
-        put_text(c, b"CommandLineToArgvW~             ");
+        put_text(c, b"CommandLineToArgvW");
     }
     put(c, 0);
 }
@@ -304,12 +304,12 @@ pub fn emit_pe_imports(c: &mut C) {
         put_api_name(c, API_COMMAND_LINE_TO_ARGV_W);
     }
     let dll_name = c.length;
-    put_text(c, b"KERNEL32.dll~                   ");
+    put_text(c, b"KERNEL32.dll");
     put(c, 0);
     let mut shell_dll_name = 0usize;
     if shell_api_used {
         shell_dll_name = c.length;
-        put_text(c, b"SHELL32.dll~                    ");
+        put_text(c, b"SHELL32.dll");
         put(c, 0);
     }
 

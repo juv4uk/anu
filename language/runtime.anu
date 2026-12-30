@@ -201,7 +201,7 @@ pub fn print_signed_routine(c: &mut C) {
 pub fn bool_routine(c: &mut C) {
     let words = c.length + 2;
     put2(c, b'\xEB', b'\x09'); // jump past the words
-    put_text(c, b"truefalse~                      ");
+    put_text(c, b"truefalse");
     c.print_bool = c.length;
     put(c, b'\xBE'); // mov esi, "true"
     put_number(c, address(c, words), 4);

@@ -47,8 +47,8 @@ use crate::bytes::put4;
 use crate::bytes::put_number;
 use crate::bytes::patch;
 use crate::bytes::hole;
+use crate::scanner::name_is;
 use crate::scanner::tokenize;
-use crate::scanner::is_text;
 use crate::scanner::is;
 use crate::types::ANY;
 use crate::diagnostics::refuse;
@@ -168,8 +168,8 @@ fn program(c: &mut C) {
     signatures(c);
     let mut main_at = 0usize;
     while c.at < c.count {
-        if is(c, b"fn      ", 2) {
-            if c.module[c.at] == 0 && is_text(c, c.at + 1, b"main    ", 4) {
+        if is(c, b"fn") {
+            if c.module[c.at] == 0 && name_is(c, c.at + 1, b"main") {
                 main_at = c.length;
             }
             function(c);

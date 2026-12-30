@@ -60,7 +60,6 @@ use crate::scanner::NUMBER;
 use crate::scanner::advance;
 use crate::scanner::double;
 use crate::scanner::is;
-use crate::scanner::is_text;
 use crate::scanner::mark;
 use crate::scanner::name_is;
 use crate::scanner::same_token;
@@ -248,7 +247,7 @@ pub fn place(c: &mut C, k: usize) {
 
 pub fn borrow(c: &mut C) -> u32 {
     expect(c, b'&');
-    let mutable = is(c, b"mut     ", 3);
+    let mutable = is(c, b"mut");
     if mutable {
         advance(c);
     }
@@ -509,24 +508,24 @@ pub fn compile_len(c: &mut C) {
 // Procedures in the system module; the name has already been read.
 pub fn builtin(c: &mut C, k: usize) -> u32 {
     expect(c, b'(');
-    if !name_is(c, k, b"u32_from_usize~                 ")
-        && !name_is(c, k, b"usize_from_u32~                 ")
-        && !name_is(c, k, b"i32_from_i64~                   ")
-        && !name_is(c, k, b"avx2~                           ")
-        && !name_is(c, k, b"gcd~                            ")
-        && !name_is(c, k, b"times_over~                     ")
-        && !name_is(c, k, b"len~                            ")
+    if !name_is(c, k, b"u32_from_usize")
+        && !name_is(c, k, b"usize_from_u32")
+        && !name_is(c, k, b"i32_from_i64")
+        && !name_is(c, k, b"avx2")
+        && !name_is(c, k, b"gcd")
+        && !name_is(c, k, b"times_over")
+        && !name_is(c, k, b"len")
     {
         mark_shared_state(c);
     }
     let mut result = ANY;
-    if name_is(c, k, b"parallel_map~                   ") {
+    if name_is(c, k, b"parallel_map") {
         parallel_map(c, false);
         result = U32;
-    } else if name_is(c, k, b"parallel_each~                  ") {
+    } else if name_is(c, k, b"parallel_each") {
         parallel_each(c);
         result = U32;
-    } else if name_is(c, k, b"argument_count~                 ") {
+    } else if name_is(c, k, b"argument_count") {
         if c.target_pe {
             emit_pe_argument_count(c);
         } else {
@@ -535,20 +534,20 @@ pub fn builtin(c: &mut C, k: usize) -> u32 {
             push(c);
         }
         result = USIZE;
-    } else if name_is(c, k, b"argument_byte~                  ") {
+    } else if name_is(c, k, b"argument_byte") {
         compile_argument_byte(c);
         result = U8;
-    } else if name_is(c, k, b"read_some~                      ") {
+    } else if name_is(c, k, b"read_some") {
         compile_read_some(c);
         result = USIZE;
-    } else if name_is(c, k, b"read_stdin~                     ") {
+    } else if name_is(c, k, b"read_stdin") {
         buffer(c, 2);
         put(c, b'\x5E'); // pop rsi
         put(c, b'\xE8');
         jump_to(c, c.read);
         push(c);
         result = USIZE;
-    } else if name_is(c, k, b"write_stdout~                   ") {
+    } else if name_is(c, k, b"write_stdout") {
         buffer(c, 1);
         expect(c, b',');
         let size = expression(c);
@@ -558,7 +557,7 @@ pub fn builtin(c: &mut C, k: usize) -> u32 {
         put_number(c, 524288, 4);
         jump_if(c, b'\x87', c.bounds_stop); // ja
         write_all(c);
-    } else if name_is(c, k, b"write_stdout_byte~              ") {
+    } else if name_is(c, k, b"write_stdout_byte") {
         let byte = expression(c);
         need(c, U8, byte);
         put(c, b'\x58'); // pop rax
@@ -569,18 +568,18 @@ pub fn builtin(c: &mut C, k: usize) -> u32 {
         set_edi(c, 1);
         write_all(c);
         put(c, b'\x58'); // discard the temporary byte
-    } else if name_is(c, k, b"heap_alloc~                     ") {
+    } else if name_is(c, k, b"heap_alloc") {
         compile_heap_alloc(c);
         result = USIZE;
-    } else if name_is(c, k, b"heap_read~                      ") {
+    } else if name_is(c, k, b"heap_read") {
         compile_heap_read(c);
         result = U16;
-    } else if name_is(c, k, b"heap_write~                     ") {
+    } else if name_is(c, k, b"heap_write") {
         compile_heap_write(c);
-    } else if name_is(c, k, b"len~                            ") {
+    } else if name_is(c, k, b"len") {
         compile_len(c);
         result = USIZE;
-    } else if name_is(c, k, b"u16_from_u32~                   ") {
+    } else if name_is(c, k, b"u16_from_u32") {
         let value = expression(c);
         need(c, U32, value);
         put4(c, b'\x48', b'\x8B', b'\x04', b'\x24'); // mov rax, [rsp]
@@ -588,48 +587,48 @@ pub fn builtin(c: &mut C, k: usize) -> u32 {
         put_number(c, 65535, 4);
         jump_if(c, b'\x87', c.assert_stop); // ja
         result = U16;
-    } else if name_is(c, k, b"u32_from_usize~                 ") {
+    } else if name_is(c, k, b"u32_from_usize") {
         compile_u32_from_usize(c);
         result = U32;
-    } else if name_is(c, k, b"i32_from_i64~                   ") {
+    } else if name_is(c, k, b"i32_from_i64") {
         compile_i32_from_i64(c);
         result = I32;
-    } else if name_is(c, k, b"usize_from_u32~                 ") {
+    } else if name_is(c, k, b"usize_from_u32") {
         value_of(c, U32);
         result = USIZE;
-    } else if is_text(c, k, b"ticks   ", 5) {
+    } else if name_is(c, k, b"ticks") {
         emit_ticks(c);
         result = USIZE;
-    } else if is_text(c, k, b"tick_hz ", 7) {
+    } else if name_is(c, k, b"tick_hz") {
         emit_tick_hz(c);
         result = USIZE;
-    } else if is_text(c, k, b"pin_cpu ", 7) {
+    } else if name_is(c, k, b"pin_cpu") {
         emit_pin_cpu(c);
         result = U32;
-    } else if is_text(c, k, b"avx2    ", 4) {
+    } else if name_is(c, k, b"avx2") {
         c.avx2_used = true;
         put3(c, b'\x44', b'\x89', b'\xF0'); // mov eax, cached r14d feature flag
         push(c);
         result = BOOL;
-    } else if name_is(c, k, b"gpu_map_read~                   ") {
+    } else if name_is(c, k, b"gpu_map_read") {
         gpu_map_read(c);
         result = BOOL;
-    } else if is_text(c, k, b"gpu_map ", 7) {
+    } else if name_is(c, k, b"gpu_map") {
         parallel_map(c, true);
         result = BOOL;
-    } else if is_text(c, k, b"xor_u32 ", 7) {
+    } else if name_is(c, k, b"xor_u32") {
         compile_xor_u32(c);
         result = BOOL;
-    } else if name_is(c, k, b"clock~                          ") {
+    } else if name_is(c, k, b"clock") {
         emit_clock(c);
         result = I64;
-    } else if name_is(c, k, b"gcd~                            ") {
+    } else if name_is(c, k, b"gcd") {
         value_of(c, I64);
         expect(c, b',');
         value_of(c, I64);
         emit_gcd(c);
         result = I64;
-    } else if name_is(c, k, b"times_over~                     ") {
+    } else if name_is(c, k, b"times_over") {
         value_of(c, I64);
         expect(c, b',');
         value_of(c, I64);
@@ -1151,15 +1150,15 @@ pub fn primary(c: &mut C) -> u32 {
         return array_value(c);
     } else if c.kind[c.at] == BYTES {
         return text_value(c);
-    } else if is(c, b"true    ", 4) {
+    } else if is(c, b"true") {
         advance(c);
         push_value(c, 1);
         return BOOL;
-    } else if is(c, b"false   ", 5) {
+    } else if is(c, b"false") {
         advance(c);
         push_value(c, 0);
         return BOOL;
-    } else if is(c, b"match   ", 5) {
+    } else if is(c, b"match") {
         refuse(c);
         return U32;
     }

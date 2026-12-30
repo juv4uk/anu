@@ -39,7 +39,6 @@ use crate::scanner::NUMBER;
 use crate::scanner::advance;
 use crate::scanner::double;
 use crate::scanner::is;
-use crate::scanner::is_text;
 use crate::scanner::mark;
 use crate::scanner::name_is;
 use crate::scanner::same_token;
@@ -125,23 +124,23 @@ pub fn declare(c: &mut C, k: usize, kind: u32, length: u32, reference: bool) -> 
 
 // Simple type named by token k, or ANY.
 pub fn type_at(c: &C, k: usize) -> u32 {
-    if is_text(c, k, b"u32     ", 3) {
+    if name_is(c, k, b"u32") {
         return U32;
-    } else if is_text(c, k, b"u8      ", 2) {
+    } else if name_is(c, k, b"u8") {
         return U8;
-    } else if is_text(c, k, b"usize   ", 5) || is_text(c, k, b"u64     ", 3) {
+    } else if name_is(c, k, b"usize") || name_is(c, k, b"u64") {
         return USIZE;
-    } else if is_text(c, k, b"i64     ", 3) {
+    } else if name_is(c, k, b"i64") {
         return I64;
-    } else if is_text(c, k, b"u16     ", 3) {
+    } else if name_is(c, k, b"u16") {
         return U16;
-    } else if is_text(c, k, b"i8      ", 2) {
+    } else if name_is(c, k, b"i8") {
         return I8;
-    } else if is_text(c, k, b"i16     ", 3) {
+    } else if name_is(c, k, b"i16") {
         return I16;
-    } else if is_text(c, k, b"i32     ", 3) {
+    } else if name_is(c, k, b"i32") {
         return I32;
-    } else if is_text(c, k, b"bool    ", 4) {
+    } else if name_is(c, k, b"bool") {
         return BOOL;
     }
     return ANY;
@@ -301,7 +300,7 @@ pub fn read_type(c: &mut C) {
 
 // Parameter type; currently fn types accept only scalar arguments and results.
 pub fn read_parameter_type(c: &mut C) {
-    if !is(c, b"fn      ", 2) {
+    if !is(c, b"fn") {
         if sign(c, b'[') && mark(c, c.at + 2, b']') {
             advance(c);
             read_type(c);
@@ -320,7 +319,7 @@ pub fn read_parameter_type(c: &mut C) {
         if sign(c, b'&') {
             refuse(c);
             advance(c);
-            if is(c, b"mut     ", 3) {
+            if is(c, b"mut") {
                 advance(c);
             }
         }
@@ -850,7 +849,7 @@ pub fn widens(c: &C, k: usize, target: u32, source: u32) -> bool {
         return true;
     }
     // usize::from accepts only u8, u16, and usize itself.
-    if is_text(c, k, b"usize   ", 5) {
+    if name_is(c, k, b"usize") {
         return source == U8 || source == U16;
     }
     if is_signed(source) && !is_signed(target) {
@@ -867,7 +866,7 @@ pub fn path(c: &C) -> bool {
 pub fn fraction_kind(c: &C) -> u32 {
     let mut i = 0usize;
     while i < c.struct_count {
-        if is_text(c, c.structs[i], b"Fraction", 8) {
+        if name_is(c, c.structs[i], b"Fraction") {
             return STRUCT + u32_from_usize(i);
         }
         i += 1;
@@ -877,29 +876,29 @@ pub fn fraction_kind(c: &C) -> u32 {
 
 pub fn is_fraction_function(c: &C, k: usize, operation: u8) -> bool {
     if operation == 1 {
-        return name_is(c, k, b"fraction_add~                   ");
+        return name_is(c, k, b"fraction_add");
     } else if operation == 2 {
-        return name_is(c, k, b"fraction_sub~                   ");
+        return name_is(c, k, b"fraction_sub");
     } else if operation == 3 {
-        return name_is(c, k, b"fraction_mul~                   ");
+        return name_is(c, k, b"fraction_mul");
     } else if operation == 4 {
-        return name_is(c, k, b"fraction_div~                   ");
+        return name_is(c, k, b"fraction_div");
     } else if operation == 5 {
-        return name_is(c, k, b"fraction_from_decimal~          ");
+        return name_is(c, k, b"fraction_from_decimal");
     } else if operation == 6 {
-        return name_is(c, k, b"fraction_print_inline~          ");
+        return name_is(c, k, b"fraction_print_inline");
     } else if operation == 7 {
-        return name_is(c, k, b"fraction_neg~                   ");
+        return name_is(c, k, b"fraction_neg");
     } else if operation == 8 {
-        return name_is(c, k, b"fraction_eq~                    ");
+        return name_is(c, k, b"fraction_eq");
     } else if operation == 9 {
-        return name_is(c, k, b"fraction_lt~                    ");
+        return name_is(c, k, b"fraction_lt");
     } else if operation == 10 {
-        return name_is(c, k, b"fraction_le~                    ");
+        return name_is(c, k, b"fraction_le");
     } else if operation == 11 {
-        return name_is(c, k, b"fraction_gt~                    ");
+        return name_is(c, k, b"fraction_gt");
     } else if operation == 12 {
-        return name_is(c, k, b"fraction_ge~                    ");
+        return name_is(c, k, b"fraction_ge");
     }
     return false;
 }
@@ -908,7 +907,7 @@ pub fn fraction_function(c: &C, operation: u8) -> usize {
     let mut home = 0u8;
     let mut s = 0usize;
     while s < c.struct_count {
-        if is_text(c, c.structs[s], b"Fraction", 8) {
+        if name_is(c, c.structs[s], b"Fraction") {
             home = c.module[c.structs[s]];
         }
         s += 1;
@@ -1284,10 +1283,10 @@ pub fn inferred(c: &mut C, k: usize) -> u32 {
                 depth -= 1;
             }
         } else if c.kind[j] == NAME && same(c, j, k) && !mark(c, j - 1, b'.') {
-            if is_text(c, j - 1, b"let     ", 3) || is_text(c, j - 1, b"mut     ", 3) {
+            if name_is(c, j - 1, b"let") || name_is(c, j - 1, b"mut") {
                 // Another variable with the same name is now in scope.
                 done = true;
-            } else if is_text(c, j - 1, b"return  ", 6) && mark(c, j + 1, b';') {
+            } else if name_is(c, j - 1, b"return") && mark(c, j + 1, b';') {
                 found = c.result;
             } else {
                 c.at = j + 1;
@@ -1336,12 +1335,12 @@ pub fn operator(c: &mut C) {
 // const NAME: type = number, *b"...", or an integer array literal.
 // Is the name after `T::` one of the two bounds of an integer type?
 pub fn is_bound(c: &C, k: usize, target: u32) -> bool {
-    return is_integer(target) && (is_text(c, k, b"MAX     ", 3) || is_text(c, k, b"MIN     ", 3));
+    return is_integer(target) && (name_is(c, k, b"MAX") || name_is(c, k, b"MIN"));
 }
 
 // `T::MAX` or `T::MIN` as a 64-bit word; a negative one is in two's complement.
 pub fn bound(c: &C, k: usize, target: u32) -> usize {
-    if is_text(c, k, b"MAX     ", 3) {
+    if name_is(c, k, b"MAX") {
         return largest(target);
     } else if is_signed(target) {
         return 18446744073709551615 - largest(target);
@@ -1352,7 +1351,7 @@ pub fn bound(c: &C, k: usize, target: u32) -> usize {
 // The name a borrow argument starts from: `s` in `&mut s.parts`.
 pub fn borrowed_name(c: &C, from: usize) -> usize {
     let mut k = from;
-    while k < c.count && (c.t[c.start[k]] == b'&' || name_is(c, k, b"mut~                            ")) {
+    while k < c.count && (c.t[c.start[k]] == b'&' || name_is(c, k, b"mut")) {
         k += 1;
     }
     return k;
@@ -1380,7 +1379,7 @@ pub fn overlap(c: &C, a: usize, b: usize) -> bool {
 // parameter and is passed on whole borrows as the procedure called takes it: `wanted` is that mode.
 pub fn borrows(c: &C, k: usize, wanted: u8) -> u32 {
     if mark(c, k, b'&') {
-        if c.kind[k + 1] == NAME && name_is(c, k + 1, b"mut~                            ") {
+        if c.kind[k + 1] == NAME && name_is(c, k + 1, b"mut") {
             return 2;
         }
         if c.kind[k + 1] == NAME {
@@ -1462,7 +1461,7 @@ pub fn check_borrows(c: &mut C, open: usize, f: usize) {
                     let used = c.kind[k] == NAME && !mark(c, k - 1, b'.') && !mark(c, k + 1, b'(')
                         && !mark(c, k + 1, b':');
                     if used && overlap(c, place, k) {
-                        let changed = (c.kind[k - 1] == NAME && name_is(c, k - 1, b"mut~                            "))
+                        let changed = (c.kind[k - 1] == NAME && name_is(c, k - 1, b"mut"))
                             || (k == start && borrows(c, k, mode_of(c, f, other)) == 2);
                         // A reference passed on whole lets later arguments read through it, as Rust does; it
                         // still may not be borrowed again beside it.

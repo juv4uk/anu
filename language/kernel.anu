@@ -1,4 +1,5 @@
 // A kernel for the graphics card: a function of the program translated into the card's own language.
+use crate::bytes::put_text;
 use crate::bytes::low;
 use crate::bytes::patch;
 use crate::bytes::put;
@@ -27,20 +28,12 @@ use crate::system::usize_from_u32;
 
 
 // Write the bytes of a fragment up to '~'.
-pub fn say(c: &mut C, t: &[u8; 32]) {
-    let mut i = 0usize;
-    while t[i] != b'~' {
-        put(c, t[i]);
-        i += 1;
-    }
-}
-
 // input[usize_from_u32(e)] in a gpu_map_read function: an element of the array that the card
 // was given. An index outside the array sets the flag, and the processor stops as it always does.
 pub fn gpu_read(c: &mut C) -> usize {
     advance(c);
     expect(c, b'[');
-    if !name_is(c, c.at, b"usize_from_u32~                 ") {
+    if !name_is(c, c.at, b"usize_from_u32") {
         refuse(c);
         return 0;
     }
@@ -51,15 +44,15 @@ pub fn gpu_read(c: &mut C) -> usize {
     expect(c, b']');
     let d = gpu_new(c);
     c.gpu_signed[d] = c.gpu_input_signed;
-    say(c, b"setp.ge.u32 %p1,~               ");
+    put_text(c, b"setp.ge.u32 %p1,");
     say_register(c, at);
-    say(c, b", %r0; @%p1 bra F; ~            ");
-    say(c, b"mul.wide.u32 %d2,~              ");
+    put_text(c, b", %r0; @%p1 bra F; ");
+    put_text(c, b"mul.wide.u32 %d2,");
     say_register(c, at);
-    say(c, b", 4; add.u64 %d3, %d0, %d2; ~   ");
-    say(c, b"ld.global.u32~                  ");
+    put_text(c, b", 4; add.u64 %d3, %d0, %d2; ");
+    put_text(c, b"ld.global.u32");
     say_register(c, d);
-    say(c, b", [%d3]; ~                      ");
+    put_text(c, b", [%d3]; ");
     return d;
 }
 
@@ -71,7 +64,7 @@ pub fn say_number(c: &mut C, value: usize) {
 }
 
 pub fn say_register(c: &mut C, r: usize) {
-    say(c, b" %r~                            ");
+    put_text(c, b" %r");
     say_number(c, r);
 }
 
@@ -88,28 +81,28 @@ pub fn gpu_new(c: &mut C) -> usize {
 // "op d, a, b;" after the operation name has been written.
 pub fn gpu_three(c: &mut C, d: usize, a: usize, b: usize) {
     say_register(c, d);
-    say(c, b",~                              ");
+    put_text(c, b",");
     say_register(c, a);
-    say(c, b",~                              ");
+    put_text(c, b",");
     say_register(c, b);
-    say(c, b"; ~                             ");
+    put_text(c, b"; ");
 }
 
 pub fn gpu_set(c: &mut C, d: usize, value: usize) {
-    say(c, b"mov.u32~                        ");
+    put_text(c, b"mov.u32");
     say_register(c, d);
-    say(c, b", ~                             ");
+    put_text(c, b", ");
     say_number(c, value);
-    say(c, b"; ~                             ");
+    put_text(c, b"; ");
 }
 
 pub fn gpu_copy(c: &mut C, d: usize, a: usize) {
     c.gpu_signed[d] = c.gpu_signed[a];
-    say(c, b"mov.u32~                        ");
+    put_text(c, b"mov.u32");
     say_register(c, d);
-    say(c, b",~                              ");
+    put_text(c, b",");
     say_register(c, a);
-    say(c, b"; ~                             ");
+    put_text(c, b"; ");
 }
 
 pub fn gpu_label(c: &mut C) -> usize {
@@ -118,26 +111,26 @@ pub fn gpu_label(c: &mut C) -> usize {
 }
 
 pub fn gpu_place(c: &mut C, label: usize) {
-    say(c, b" L~                             ");
+    put_text(c, b" L");
     say_number(c, label);
-    say(c, b": ~                             ");
+    put_text(c, b": ");
 }
 
 pub fn gpu_jump(c: &mut C, label: usize) {
-    say(c, b"bra L~                          ");
+    put_text(c, b"bra L");
     say_number(c, label);
-    say(c, b"; ~                             ");
+    put_text(c, b"; ");
 }
 
 // Jump when the register is zero, or when it is not.
 pub fn gpu_branch(c: &mut C, r: usize, when_zero: bool, label: usize) {
     if when_zero {
-        say(c, b"setp.eq.u32 %p1,~               ");
+        put_text(c, b"setp.eq.u32 %p1,");
     } else {
-        say(c, b"setp.ne.u32 %p1,~               ");
+        put_text(c, b"setp.ne.u32 %p1,");
     }
     say_register(c, r);
-    say(c, b", 0; @%p1 ~                     ");
+    put_text(c, b", 0; @%p1 ");
     gpu_jump(c, label);
 }
 
@@ -163,7 +156,7 @@ pub fn gpu_declare(c: &mut C, k: usize, r: usize) {
 }
 
 pub fn gpu_type(c: &mut C) {
-    if is(c, b"u32     ", 3) || is(c, b"i32     ", 3) || is(c, b"bool    ", 4) {
+    if is(c, b"u32") || is(c, b"i32") || is(c, b"bool") {
         advance(c);
     } else {
         refuse(c);
@@ -203,16 +196,16 @@ pub fn gpu_primary(c: &mut C) -> usize {
         advance(c);
         let a = gpu_primary(c);
         let d = gpu_new(c);
-        say(c, b"xor.b32~                        ");
+        put_text(c, b"xor.b32");
         say_register(c, d);
-        say(c, b",~                              ");
+        put_text(c, b",");
         say_register(c, a);
-        say(c, b", 1; ~                          ");
+        put_text(c, b", 1; ");
         return d;
     }
-    if is(c, b"true    ", 4) || is(c, b"false   ", 5) {
+    if is(c, b"true") || is(c, b"false") {
         let mut value = 0usize;
-        if is(c, b"true    ", 4) {
+        if is(c, b"true") {
             value = 1;
         }
         advance(c);
@@ -248,45 +241,45 @@ pub fn gpu_signed_arithmetic(c: &mut C, op: u8, a: usize, b: usize) -> usize {
     c.gpu_signed[d] = true;
     if op == b'+' || op == b'-' || op == b'*' {
         if op == b'*' {
-            say(c, b"mul.wide.s32 %d7,~              ");
+            put_text(c, b"mul.wide.s32 %d7,");
             say_register(c, a);
-            say(c, b",~                              ");
+            put_text(c, b",");
             say_register(c, b);
-            say(c, b"; ~                             ");
+            put_text(c, b"; ");
         } else {
-            say(c, b"cvt.s64.s32 %d5,~               ");
+            put_text(c, b"cvt.s64.s32 %d5,");
             say_register(c, a);
-            say(c, b"; cvt.s64.s32 %d6,~             ");
+            put_text(c, b"; cvt.s64.s32 %d6,");
             say_register(c, b);
             if op == b'+' {
-                say(c, b"; add.s64 %d7, %d5, %d6; ~      ");
+                put_text(c, b"; add.s64 %d7, %d5, %d6; ");
             } else {
-                say(c, b"; sub.s64 %d7, %d5, %d6; ~      ");
+                put_text(c, b"; sub.s64 %d7, %d5, %d6; ");
             }
         }
-        say(c, b"cvt.s32.s64~                    ");
+        put_text(c, b"cvt.s32.s64");
         say_register(c, d);
-        say(c, b", %d7; cvt.s64.s32 %d5,~        ");
+        put_text(c, b", %d7; cvt.s64.s32 %d5,");
         say_register(c, d);
-        say(c, b"; setp.ne.s64 %p1, %d5, %d7; ~  ");
-        say(c, b"@%p1 bra F; ~                   ");
+        put_text(c, b"; setp.ne.s64 %p1, %d5, %d7; ");
+        put_text(c, b"@%p1 bra F; ");
     } else {
-        say(c, b"setp.eq.s32 %p1,~               ");
+        put_text(c, b"setp.eq.s32 %p1,");
         say_register(c, b);
-        say(c, b", 0; @%p1 bra F; ~              ");
-        say(c, b"setp.eq.s32 %p1,~               ");
+        put_text(c, b", 0; @%p1 bra F; ");
+        put_text(c, b"setp.eq.s32 %p1,");
         say_register(c, b);
-        say(c, b", -1; @%p1 bra F; ~             ");
+        put_text(c, b", -1; @%p1 bra F; ");
         if op == b'/' {
-            say(c, b"div.s32~                        ");
+            put_text(c, b"div.s32");
             gpu_three(c, d, a, b);
         } else {
             let quotient = gpu_new(c);
-            say(c, b"div.s32~                        ");
+            put_text(c, b"div.s32");
             gpu_three(c, quotient, a, b);
-            say(c, b"mul.lo.s32~                     ");
+            put_text(c, b"mul.lo.s32");
             gpu_three(c, quotient, quotient, b);
-            say(c, b"sub.s32~                        ");
+            put_text(c, b"sub.s32");
             gpu_three(c, d, a, quotient);
         }
     }
@@ -304,35 +297,35 @@ pub fn gpu_arithmetic(c: &mut C, op: u8, a: usize, b: usize) -> usize {
     }
     let d = gpu_new(c);
     if op == b'+' {
-        say(c, b"add.u32~                        ");
+        put_text(c, b"add.u32");
         gpu_three(c, d, a, b);
-        say(c, b"setp.lt.u32 %p1,~               ");
+        put_text(c, b"setp.lt.u32 %p1,");
         say_register(c, d);
-        say(c, b",~                              ");
+        put_text(c, b",");
         say_register(c, a);
-        say(c, b"; @%p1 bra F; ~                 ");
+        put_text(c, b"; @%p1 bra F; ");
     } else if op == b'-' {
-        say(c, b"setp.lt.u32 %p1,~               ");
+        put_text(c, b"setp.lt.u32 %p1,");
         say_register(c, a);
-        say(c, b",~                              ");
+        put_text(c, b",");
         say_register(c, b);
-        say(c, b"; @%p1 bra F; sub.u32~          ");
+        put_text(c, b"; @%p1 bra F; sub.u32");
         gpu_three(c, d, a, b);
     } else if op == b'*' {
-        say(c, b"mul.hi.u32~                     ");
+        put_text(c, b"mul.hi.u32");
         gpu_three(c, d, a, b);
-        say(c, b"setp.ne.u32 %p1,~               ");
+        put_text(c, b"setp.ne.u32 %p1,");
         say_register(c, d);
-        say(c, b", 0; @%p1 bra F; mul.lo.u32~    ");
+        put_text(c, b", 0; @%p1 bra F; mul.lo.u32");
         gpu_three(c, d, a, b);
     } else {
-        say(c, b"setp.eq.u32 %p1,~               ");
+        put_text(c, b"setp.eq.u32 %p1,");
         say_register(c, b);
-        say(c, b", 0; @%p1 bra F; ~              ");
+        put_text(c, b", 0; @%p1 bra F; ");
         if op == b'/' {
-            say(c, b"div.u32~                        ");
+            put_text(c, b"div.u32");
         } else {
-            say(c, b"rem.u32~                        ");
+            put_text(c, b"rem.u32");
         }
         gpu_three(c, d, a, b);
     }
@@ -374,31 +367,31 @@ pub fn gpu_comparison(c: &mut C) -> usize {
         return 0;
     }
     if code == b'\x92' {
-        say(c, b"setp.lt~                        ");
+        put_text(c, b"setp.lt");
     } else if code == b'\x97' {
-        say(c, b"setp.gt~                        ");
+        put_text(c, b"setp.gt");
     } else if code == b'\x94' {
-        say(c, b"setp.eq~                        ");
+        put_text(c, b"setp.eq");
     } else if code == b'\x95' {
-        say(c, b"setp.ne~                        ");
+        put_text(c, b"setp.ne");
     } else if code == b'\x96' {
-        say(c, b"setp.le~                        ");
+        put_text(c, b"setp.le");
     } else {
-        say(c, b"setp.ge~                        ");
+        put_text(c, b"setp.ge");
     }
     if c.gpu_signed[a] {
-        say(c, b".s32 %p1,~                      ");
+        put_text(c, b".s32 %p1,");
     } else {
-        say(c, b".u32 %p1,~                      ");
+        put_text(c, b".u32 %p1,");
     }
     say_register(c, a);
-    say(c, b",~                              ");
+    put_text(c, b",");
     say_register(c, b);
-    say(c, b"; ~                             ");
+    put_text(c, b"; ");
     let d = gpu_new(c);
-    say(c, b"selp.u32~                       ");
+    put_text(c, b"selp.u32");
     say_register(c, d);
-    say(c, b", 1, 0, %p1; ~                  ");
+    put_text(c, b", 1, 0, %p1; ");
     return d;
 }
 
@@ -439,9 +432,9 @@ pub fn gpu_expression(c: &mut C) -> usize {
 }
 
 pub fn gpu_return(c: &mut C, r: usize) {
-    say(c, b"st.global.u32 [%d4],~           ");
+    put_text(c, b"st.global.u32 [%d4],");
     say_register(c, r);
-    say(c, b"; ret; ~                        ");
+    put_text(c, b"; ret; ");
 }
 
 pub fn gpu_if(c: &mut C) {
@@ -453,9 +446,9 @@ pub fn gpu_if(c: &mut C) {
     gpu_block(c, false);
     gpu_jump(c, end);
     gpu_place(c, other);
-    if is(c, b"else    ", 4) {
+    if is(c, b"else") {
         advance(c);
-        if is(c, b"if      ", 2) {
+        if is(c, b"if") {
             gpu_if(c);
         } else {
             gpu_block(c, false);
@@ -465,9 +458,9 @@ pub fn gpu_if(c: &mut C) {
 }
 
 pub fn gpu_statement(c: &mut C, last_value: bool) {
-    if is(c, b"let     ", 3) {
+    if is(c, b"let") {
         advance(c);
-        if is(c, b"mut     ", 3) {
+        if is(c, b"mut") {
             advance(c);
         }
         let k = name(c);
@@ -481,9 +474,9 @@ pub fn gpu_statement(c: &mut C, last_value: bool) {
         gpu_copy(c, d, value);
         gpu_declare(c, k, d);
         expect(c, b';');
-    } else if is(c, b"if      ", 2) {
+    } else if is(c, b"if") {
         gpu_if(c);
-    } else if is(c, b"while   ", 5) {
+    } else if is(c, b"while") {
         advance(c);
         let top = gpu_label(c);
         let end = gpu_label(c);
@@ -493,7 +486,7 @@ pub fn gpu_statement(c: &mut C, last_value: bool) {
         gpu_block(c, false);
         gpu_jump(c, top);
         gpu_place(c, end);
-    } else if is(c, b"return  ", 6) {
+    } else if is(c, b"return") {
         advance(c);
         let value = gpu_expression(c);
         gpu_return(c, value);
@@ -555,7 +548,7 @@ pub fn gpu_kernel(c: &mut C, named: usize, limit: u32) {
     c.at = c.functions[find_function(c, named)];
     advance(c);
     expect(c, b'(');
-    if is(c, b"mut     ", 3) {
+    if is(c, b"mut") {
         advance(c);
     }
     let parameter = name(c);
@@ -569,7 +562,7 @@ pub fn gpu_kernel(c: &mut C, named: usize, limit: u32) {
         advance(c);
         c.gpu_input = name(c);
         while !sign(c, b')') && c.at < c.count {
-            if is(c, b"i32     ", 3) {
+            if is(c, b"i32") {
                 c.gpu_input_signed = true;
             }
             advance(c);
@@ -582,21 +575,21 @@ pub fn gpu_kernel(c: &mut C, named: usize, limit: u32) {
     } else {
         refuse(c);
     }
-    say(c, b".version 6.1 .target sm_61 .add~"); say(c, b"ress_size 64 ~                  ");
-    say(c, b".visible .entry anu_xor_u32(.pa~"); say(c, b"ram .u64 i, .param .u64 o, .par~"); say(c, b"am .u32 n) { ~                  ");
-    say(c, b".reg .pred %p<2>; .reg .b64 %d<~"); say(c, b"8>; .reg .b32 %r<4096>; ~       ");
-    say(c, b"ld.param.u64 %d0, [i]; ld.param~"); say(c, b".u64 %d1, [o]; ld.param.u32 %r0~"); say(c, b", [n]; ~                        ");
-    say(c, b"mov.u32 %r1, %ctaid.x; mov.u32 ~"); say(c, b"%r2, %ntid.x; mov.u32 %r3, %tid~"); say(c, b".x; ~                           ");
-    say(c, b"mad.lo.u32 %r1, %r1, %r2, %r3; ~"); say(c, b"setp.ge.u32 %p0, %r1,~          "); say_number(c, usize_from_u32(limit)); say(c, b"; @%p0 ret; ~                   ");
-    say(c, b"mul.wide.u32 %d2, %r1, 4; add.u~"); say(c, b"64 %d3, %d0, %d2; add.u64 %d4, ~"); say(c, b"%d1, %d2; ~                     ");
-    say(c, b"ld.global.u32 %r4, [%d3]; ~     ");
+    put_text(c, b".version 6.1 .target sm_61 .add"); put_text(c, b"ress_size 64 ");
+    put_text(c, b".visible .entry anu_xor_u32(.pa"); put_text(c, b"ram .u64 i, .param .u64 o, .par"); put_text(c, b"am .u32 n) { ");
+    put_text(c, b".reg .pred %p<2>; .reg .b64 %d<"); put_text(c, b"8>; .reg .b32 %r<4096>; ");
+    put_text(c, b"ld.param.u64 %d0, [i]; ld.param"); put_text(c, b".u64 %d1, [o]; ld.param.u32 %r0"); put_text(c, b", [n]; ");
+    put_text(c, b"mov.u32 %r1, %ctaid.x; mov.u32 "); put_text(c, b"%r2, %ntid.x; mov.u32 %r3, %tid"); put_text(c, b".x; ");
+    put_text(c, b"mad.lo.u32 %r1, %r1, %r2, %r3; "); put_text(c, b"setp.ge.u32 %p0, %r1,"); say_number(c, usize_from_u32(limit)); put_text(c, b"; @%p0 ret; ");
+    put_text(c, b"mul.wide.u32 %d2, %r1, 4; add.u"); put_text(c, b"64 %d3, %d0, %d2; add.u64 %d4, "); put_text(c, b"%d1, %d2; ");
+    put_text(c, b"ld.global.u32 %r4, [%d3]; ");
     if c.gpu_input != 0 {
         gpu_declare(c, parameter, 1);
     } else {
         gpu_declare(c, parameter, 4);
     }
     gpu_block(c, true);
-    say(c, b"F: mul.wide.u32 %d2, %r0, 4; ad~"); say(c, b"d.u64 %d2, %d1, %d2; mov.u32 %r~"); say(c, b"1, 1; st.global.u32 [%d2], %r1;~"); say(c, b" ret; } ~                       ");
+    put_text(c, b"F: mul.wide.u32 %d2, %r0, 4; ad"); put_text(c, b"d.u64 %d2, %d1, %d2; mov.u32 %r"); put_text(c, b"1, 1; st.global.u32 [%d2], %r1;"); put_text(c, b" ret; } ");
     put(c, 0);
 }
 

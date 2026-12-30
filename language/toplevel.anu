@@ -243,19 +243,19 @@ pub fn structure(c: &mut C) {
 pub fn derive(c: &mut C) {
     expect(c, b'#');
     expect(c, b'[');
-    if !is(c, b"derive  ", 6) {
+    if !is(c, b"derive") {
         refuse(c);
         return;
     }
     advance(c);
     expect(c, b'(');
-    if !is(c, b"Clone   ", 5) {
+    if !is(c, b"Clone") {
         refuse(c);
         return;
     }
     advance(c);
     expect(c, b',');
-    if !is(c, b"Copy    ", 4) {
+    if !is(c, b"Copy") {
         refuse(c);
         return;
     }
@@ -274,15 +274,15 @@ pub fn declarations(c: &mut C) {
     while c.at < c.count {
         if sign(c, b'#') {
             derive(c);
-        } else if is(c, b"const   ", 5) {
+        } else if is(c, b"const") {
             if c.copy_next {
                 refuse(c);
             } else {
                 constant(c);
             }
-        } else if is(c, b"struct  ", 6) {
+        } else if is(c, b"struct") {
             structure(c);
-        } else if is(c, b"fn      ", 2) {
+        } else if is(c, b"fn") {
             if c.copy_next {
                 refuse(c);
             } else {
@@ -301,7 +301,7 @@ pub fn declarations(c: &mut C) {
                 c.function_count += 1;
                 // The result type follows "->" and ends before the first "{".
                 while c.at < c.count && !sign(c, b'{') && !c.failed {
-                    if is(c, b"requires", 8) || is(c, b"ensures ", 7) {
+                    if is(c, b"requires") || is(c, b"ensures") {
                         refuse(c);
                     } else if double(c, b'-', b'>') {
                         c.results[i] = type_at(c, c.at + 1);
@@ -314,7 +314,7 @@ pub fn declarations(c: &mut C) {
                     skip(c);
                 }
             }
-        } else if is(c, b"use     ", 3) {
+        } else if is(c, b"use") {
             if c.copy_next {
                 refuse(c);
             } else {
@@ -349,7 +349,7 @@ pub fn signatures(c: &mut C) {
             if sign(c, b'&') {
                 advance(c);
                 mode = 1;
-                if is(c, b"mut     ", 3) {
+                if is(c, b"mut") {
                     advance(c);
                     mode = 2;
                 }

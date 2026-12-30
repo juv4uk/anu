@@ -133,3 +133,4 @@ allow toplevel values
 allow compiler values
 allow compiler intrinsics
 allow compiler expressions
+allow scanner system
