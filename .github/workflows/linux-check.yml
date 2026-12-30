@@ -54,7 +54,7 @@ jobs:
           ref: c735baaf8030a3118e87fad207e5935c9be24013
           path: rattle-source
       - run: rustc --version
-      - run: sudo apt-get update && sudo apt-get install --no-install-recommends -y qemu-user
+      - run: sudo apt-get update && sudo apt-get install --no-install-recommends -y qemu-user iverilog
       - name: Set up pinned Rattle toolchain
         run: |
           source scripts/rattle-toolchain.sh
@@ -72,6 +72,8 @@ jobs:
         run: cargo test --locked --test anu i32_array_copy_emits_guarded_avx2_and_keeps_scalar_fallback -- --exact --nocapture
       - name: Rattle features claimed, tried by running them
         run: bash scripts/verify-rattle.sh "$GITHUB_WORKSPACE/rattle-source"
+      - name: One function on the processor and as a circuit, simulated
+        run: ANU="$GITHUB_WORKSPACE/target/release/anu" sh examples/together/run.sh "$RUNNER_TEMP/together"
       - name: Compiler comparison benchmark
         run: cargo bench --locked --bench compiler_comparison -- --samples 5 --warmups 1 --output target/compiler-benchmark.csv
       - name: Upload benchmark results
