@@ -1,0 +1,115 @@
+// The tables a program for the graphics card carries: names of the driver and the card's code.
+use crate::bytes::put;
+use crate::bytes::put_text;
+use crate::state::C;
+
+pub const CUDA_DATA_FORCE_CPU: usize = 0;
+pub const CUDA_DATA_FORCE_CPU_ONE: usize = 1;
+pub const CUDA_DATA_DLL: usize = 2;
+pub const CUDA_DATA_CU_INIT: usize = 3;
+pub const CUDA_DATA_CU_DEVICE_GET: usize = 4;
+pub const CUDA_DATA_CU_CONTEXT_CREATE: usize = 5;
+pub const CUDA_DATA_CU_MODULE_LOAD: usize = 6;
+pub const CUDA_DATA_CU_MODULE_FUNCTION: usize = 7;
+pub const CUDA_DATA_CU_MEMORY_ALLOCATE: usize = 8;
+pub const CUDA_DATA_CU_COPY_H_TO_D: usize = 9;
+pub const CUDA_DATA_CU_LAUNCH: usize = 10;
+pub const CUDA_DATA_CU_SYNCHRONIZE: usize = 11;
+pub const CUDA_DATA_CU_COPY_D_TO_H: usize = 12;
+pub const CUDA_DATA_CU_MEMORY_FREE: usize = 13;
+pub const CUDA_DATA_CU_MODULE_UNLOAD: usize = 14;
+pub const CUDA_DATA_CU_CONTEXT_DESTROY: usize = 15;
+pub const CUDA_DATA_KERNEL_NAME: usize = 16;
+pub const CUDA_DATA_PTX: usize = 17;
+pub const CUDA_DATA_COUNT: usize = 18;
+pub const CUDA_FUNCTION_COUNT: usize = 13;
+pub const CUDA_FUNCTION_TABLE: u32 = 256;
+pub const CUDA_FRAME_SIZE: u32 = 520;
+pub const CUDA_PTX0: [u8; 74] = *b".version 6.1\n.target sm_61\n.address_size 64\n\n.visible .entry anu_xor_u32(\n";
+pub const CUDA_PTX1: [u8; 104] = *b"    .param .u64 input_ptr,\n    .param .u64 output_ptr,\n    .param .u32 length,\n    .param .u32 mask\n)\n{\n";
+pub const CUDA_PTX2: [u8; 66] = *b"    .reg .pred %p<2>;\n    .reg .b32 %r<6>;\n    .reg .b64 %rd<5>;\n\n";
+pub const CUDA_PTX3: [u8; 135] = *b"    ld.param.u64 %rd1, [input_ptr];\n    ld.param.u64 %rd2, [output_ptr];\n    ld.param.u32 %r1, [length];\n    ld.param.u32 %r2, [mask];\n";
+pub const CUDA_PTX4: [u8; 78] = *b"    mov.u32 %r3, %ctaid.x;\n    mov.u32 %r4, %ntid.x;\n    mov.u32 %r5, %tid.x;\n";
+pub const CUDA_PTX5: [u8; 86] = *b"    mad.lo.u32 %r3, %r3, %r4, %r5;\n    setp.ge.u32 %p1, %r3, %r1;\n    @%p1 bra DONE;\n\n";
+pub const CUDA_PTX6: [u8; 119] = *b"    mul.wide.u32 %rd3, %r3, 4;\n    add.u64 %rd4, %rd1, %rd3;\n    ld.global.u32 %r4, [%rd4];\n    xor.b32 %r4, %r4, %r2;\n";
+pub const CUDA_PTX7: [u8; 79] = *b"    add.u64 %rd4, %rd2, %rd3;\n    st.global.u32 [%rd4], %r4;\n\nDONE:\n    ret;\n}\n";
+
+pub fn emit_cuda_data_item(c: &mut C, data: usize) {
+    if data == CUDA_DATA_FORCE_CPU {
+        put_text(c, b"ANU_FORCE_CPU~                  ");
+    } else if data == CUDA_DATA_FORCE_CPU_ONE {
+        put(c, b'1');
+    } else if data == CUDA_DATA_DLL {
+        put_text(c, b"nvcuda.dll~                     ");
+    } else if data == CUDA_DATA_CU_INIT {
+        put_text(c, b"cuInit~                         ");
+    } else if data == CUDA_DATA_CU_DEVICE_GET {
+        put_text(c, b"cuDeviceGet~                    ");
+    } else if data == CUDA_DATA_CU_CONTEXT_CREATE {
+        put_text(c, b"cuCtxCreate_v2~                 ");
+    } else if data == CUDA_DATA_CU_MODULE_LOAD {
+        put_text(c, b"cuModuleLoadData~               ");
+    } else if data == CUDA_DATA_CU_MODULE_FUNCTION {
+        put_text(c, b"cuModuleGetFunction~            ");
+    } else if data == CUDA_DATA_CU_MEMORY_ALLOCATE {
+        put_text(c, b"cuMemAlloc_v2~                  ");
+    } else if data == CUDA_DATA_CU_COPY_H_TO_D {
+        put_text(c, b"cuMemcpyHtoD_v2~                ");
+    } else if data == CUDA_DATA_CU_LAUNCH {
+        put_text(c, b"cuLaunchKernel~                 ");
+    } else if data == CUDA_DATA_CU_SYNCHRONIZE {
+        put_text(c, b"cuCtxSynchronize~               ");
+    } else if data == CUDA_DATA_CU_COPY_D_TO_H {
+        put_text(c, b"cuMemcpyDtoH_v2~                ");
+    } else if data == CUDA_DATA_CU_MEMORY_FREE {
+        put_text(c, b"cuMemFree_v2~                   ");
+    } else if data == CUDA_DATA_CU_MODULE_UNLOAD {
+        put_text(c, b"cuModuleUnload~                 ");
+    } else if data == CUDA_DATA_CU_CONTEXT_DESTROY {
+        put_text(c, b"cuCtxDestroy_v2~                ");
+    } else if data == CUDA_DATA_KERNEL_NAME {
+        put_text(c, b"anu_xor_u32~                    ");
+    } else if data == CUDA_DATA_PTX {
+        let mut i = 0usize;
+        while i < 74 {
+            put(c, CUDA_PTX0[i]);
+            i += 1;
+        }
+        i = 0;
+        while i < 104 {
+            put(c, CUDA_PTX1[i]);
+            i += 1;
+        }
+        i = 0;
+        while i < 66 {
+            put(c, CUDA_PTX2[i]);
+            i += 1;
+        }
+        i = 0;
+        while i < 135 {
+            put(c, CUDA_PTX3[i]);
+            i += 1;
+        }
+        i = 0;
+        while i < 78 {
+            put(c, CUDA_PTX4[i]);
+            i += 1;
+        }
+        i = 0;
+        while i < 86 {
+            put(c, CUDA_PTX5[i]);
+            i += 1;
+        }
+        i = 0;
+        while i < 119 {
+            put(c, CUDA_PTX6[i]);
+            i += 1;
+        }
+        i = 0;
+        while i < 79 {
+            put(c, CUDA_PTX7[i]);
+            i += 1;
+        }
+    }
+    put(c, 0);
+}

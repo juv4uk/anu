@@ -607,6 +607,29 @@ fn semantics_fixture_runs_with_its_file_module_from_lib() {
 }
 
 #[test]
+fn fifteen_modules_in_a_chain_run_and_a_cycle_among_them_is_refused() {
+    let mut source = String::from("mod m1 {\n    pub fn f1() -> u32 { return 1u32; }\n}\n");
+    for n in 2..=15u32 {
+        let p = n - 1;
+        source += &format!(
+            "mod m{n} {{\n    use crate::m{p}::f{p};\n    pub fn f{n}() -> u32 {{ return f{p}() + 1u32; }}\n}}\n"
+        );
+    }
+    source += "use crate::m15::f15;\nfn main() {\n    println!(\"{}\", f15());\n}\n";
+    let output = anu_with_stdin(&["run", "-"], source.as_bytes());
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "15\n");
+    let cycle = source.replace("mod m1 {\n", "mod m1 {\n    use crate::m15::f15;\n");
+    let output = anu_with_stdin(&["run", "-"], cycle.as_bytes());
+    assert!(!output.status.success());
+    let said = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(said.contains("import cycle"), "{said}");
+}
+
+#[test]
 fn modules_can_import_public_items_through_the_crate_root() {
     let source = b"mod types {\n    pub struct Pair { pub value: u32 }\n}\nmod updater {\n    use crate::types::Pair;\n    pub fn twice(pair: &mut Pair) { pair.value = pair.value * 2u32; }\n}\nuse crate::types::Pair;\nuse crate::updater::twice;\nfn main() {\n    let mut pair: Pair = Pair { value: 21u32 };\n    twice(&mut pair);\n    println!(\"{}\", pair.value);\n}\n";
     let output = anu_with_stdin(&["run", "-"], source);

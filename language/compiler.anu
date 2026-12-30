@@ -26,6 +26,9 @@ mod bytes;
 mod scanner;
 mod types;
 mod diagnostics;
+mod machine;
+mod cuda;
+mod windows;
 use crate::characters::is_digit;
 use crate::characters::hex;
 use crate::state::C;
@@ -41,9 +44,7 @@ use crate::bytes::patch;
 use crate::bytes::here;
 use crate::bytes::hole;
 use crate::bytes::jump_to;
-use crate::bytes::replace_number;
 use crate::bytes::put_text;
-use crate::bytes::align_up;
 use crate::scanner::END;
 use crate::scanner::NAME;
 use crate::scanner::NUMBER;
@@ -90,71 +91,77 @@ use crate::diagnostics::refuse_top_level;
 use crate::diagnostics::refuse_untyped_parameter;
 use crate::diagnostics::refuse_unknown_name;
 use crate::diagnostics::refuse_borrowed_twice;
+use crate::machine::address;
+use crate::machine::push;
+use crate::machine::pop;
+use crate::machine::pop_operands;
+use crate::machine::set_eax;
+use crate::machine::set_edi;
+use crate::machine::set_edx;
+use crate::machine::simple;
+use crate::machine::push_value;
+use crate::machine::push_wide;
+use crate::machine::test_rax;
+use crate::machine::test_rcx;
+use crate::machine::syscall;
+use crate::machine::jump_if;
+use crate::machine::to_stop;
+use crate::machine::load_slot;
+use crate::machine::store_slot;
+use crate::machine::slot_offset;
+use crate::machine::leave;
+use crate::machine::call_import;
+use crate::machine::elf_header;
+use crate::cuda::CUDA_DATA_FORCE_CPU;
+use crate::cuda::CUDA_DATA_DLL;
+use crate::cuda::CUDA_DATA_CU_INIT;
+use crate::cuda::CUDA_DATA_CU_DEVICE_GET;
+use crate::cuda::CUDA_DATA_CU_CONTEXT_CREATE;
+use crate::cuda::CUDA_DATA_CU_MODULE_LOAD;
+use crate::cuda::CUDA_DATA_CU_MODULE_FUNCTION;
+use crate::cuda::CUDA_DATA_CU_MEMORY_ALLOCATE;
+use crate::cuda::CUDA_DATA_CU_COPY_H_TO_D;
+use crate::cuda::CUDA_DATA_CU_LAUNCH;
+use crate::cuda::CUDA_DATA_CU_SYNCHRONIZE;
+use crate::cuda::CUDA_DATA_CU_COPY_D_TO_H;
+use crate::cuda::CUDA_DATA_CU_MEMORY_FREE;
+use crate::cuda::CUDA_DATA_CU_MODULE_UNLOAD;
+use crate::cuda::CUDA_DATA_CU_CONTEXT_DESTROY;
+use crate::cuda::CUDA_DATA_KERNEL_NAME;
+use crate::cuda::CUDA_DATA_PTX;
+use crate::cuda::CUDA_DATA_COUNT;
+use crate::cuda::CUDA_FUNCTION_COUNT;
+use crate::cuda::CUDA_FUNCTION_TABLE;
+use crate::cuda::CUDA_FRAME_SIZE;
+use crate::windows::PE_STACK_PROLOGUE_SIZE;
+use crate::windows::PE_API_COUNT;
+use crate::windows::API_GET_PROCESS_HEAP;
+use crate::windows::API_HEAP_ALLOC;
+use crate::windows::API_LOCAL_FREE;
+use crate::windows::API_GET_COMMAND_LINE_W;
+use crate::windows::API_LOCAL_ALLOC;
+use crate::windows::API_WIDE_CHAR_TO_MULTI_BYTE;
+use crate::windows::API_QUERY_PERFORMANCE_COUNTER;
+use crate::windows::API_QUERY_PERFORMANCE_FREQUENCY;
+use crate::windows::API_GET_PROCESS_AFFINITY_MASK;
+use crate::windows::API_SET_PROCESS_AFFINITY_MASK;
+use crate::windows::API_LOAD_LIBRARY_A;
+use crate::windows::API_GET_PROC_ADDRESS;
+use crate::windows::API_GET_ENVIRONMENT_VARIABLE_A;
+use crate::windows::API_FREE_LIBRARY;
+use crate::windows::API_CREATE_THREAD;
+use crate::windows::API_WAIT_FOR_SINGLE_OBJECT;
+use crate::windows::API_CLOSE_HANDLE;
+use crate::windows::API_SET_THREAD_STACK_GUARANTEE;
+use crate::windows::API_GET_SYSTEM_TIME;
+use crate::windows::API_COMMAND_LINE_TO_ARGV_W;
+use crate::windows::emit_pe_stack_frame;
+use crate::windows::pe_header;
+use crate::windows::call_import_with_windows_stack;
+use crate::windows::call_import_with_windows_stack_eight_args;
+use crate::windows::emit_pe_imports;
+use crate::windows::windows_syscall;
 
-const LOAD: u32 = 4194304;
-const PE_LOAD: u32 = 4197888;
-const PE_TEXT_OFFSET: usize = 512;
-const PE_TEXT_RVA: u32 = 4096;
-const PE_STACK_PAGE_SIZE: u32 = 4096;
-const PE_STACK_PROLOGUE_SIZE: u32 = 48;
-const PE_KERNEL_API_COUNT: usize = 24;
-const PE_API_COUNT: usize = 25;
-const API_GET_STD_HANDLE: usize = 0;
-const API_WRITE_FILE: usize = 1;
-const API_READ_FILE: usize = 2;
-const API_EXIT_PROCESS: usize = 3;
-const API_GET_PROCESS_HEAP: usize = 4;
-const API_HEAP_ALLOC: usize = 5;
-const API_LOCAL_FREE: usize = 6;
-const API_GET_COMMAND_LINE_W: usize = 7;
-const API_LOCAL_ALLOC: usize = 8;
-const API_WIDE_CHAR_TO_MULTI_BYTE: usize = 9;
-const API_GET_LAST_ERROR: usize = 10;
-const API_QUERY_PERFORMANCE_COUNTER: usize = 11;
-const API_QUERY_PERFORMANCE_FREQUENCY: usize = 12;
-const API_GET_PROCESS_AFFINITY_MASK: usize = 13;
-const API_SET_PROCESS_AFFINITY_MASK: usize = 14;
-const API_LOAD_LIBRARY_A: usize = 15;
-const API_GET_PROC_ADDRESS: usize = 16;
-const API_GET_ENVIRONMENT_VARIABLE_A: usize = 17;
-const API_FREE_LIBRARY: usize = 18;
-const API_CREATE_THREAD: usize = 19;
-const API_WAIT_FOR_SINGLE_OBJECT: usize = 20;
-const API_CLOSE_HANDLE: usize = 21;
-const API_SET_THREAD_STACK_GUARANTEE: usize = 22;
-const API_GET_SYSTEM_TIME: usize = 23;
-const API_COMMAND_LINE_TO_ARGV_W: usize = 24;
-const API_WINDOWS_SYSCALL: usize = 25;
-const CUDA_DATA_FORCE_CPU: usize = 0;
-const CUDA_DATA_FORCE_CPU_ONE: usize = 1;
-const CUDA_DATA_DLL: usize = 2;
-const CUDA_DATA_CU_INIT: usize = 3;
-const CUDA_DATA_CU_DEVICE_GET: usize = 4;
-const CUDA_DATA_CU_CONTEXT_CREATE: usize = 5;
-const CUDA_DATA_CU_MODULE_LOAD: usize = 6;
-const CUDA_DATA_CU_MODULE_FUNCTION: usize = 7;
-const CUDA_DATA_CU_MEMORY_ALLOCATE: usize = 8;
-const CUDA_DATA_CU_COPY_H_TO_D: usize = 9;
-const CUDA_DATA_CU_LAUNCH: usize = 10;
-const CUDA_DATA_CU_SYNCHRONIZE: usize = 11;
-const CUDA_DATA_CU_COPY_D_TO_H: usize = 12;
-const CUDA_DATA_CU_MEMORY_FREE: usize = 13;
-const CUDA_DATA_CU_MODULE_UNLOAD: usize = 14;
-const CUDA_DATA_CU_CONTEXT_DESTROY: usize = 15;
-const CUDA_DATA_KERNEL_NAME: usize = 16;
-const CUDA_DATA_PTX: usize = 17;
-const CUDA_DATA_COUNT: usize = 18;
-const CUDA_FUNCTION_COUNT: usize = 13;
-const CUDA_FUNCTION_TABLE: u32 = 256;
-const CUDA_FRAME_SIZE: u32 = 520;
-const CUDA_PTX0: [u8; 74] = *b".version 6.1\n.target sm_61\n.address_size 64\n\n.visible .entry anu_xor_u32(\n";
-const CUDA_PTX1: [u8; 104] = *b"    .param .u64 input_ptr,\n    .param .u64 output_ptr,\n    .param .u32 length,\n    .param .u32 mask\n)\n{\n";
-const CUDA_PTX2: [u8; 66] = *b"    .reg .pred %p<2>;\n    .reg .b32 %r<6>;\n    .reg .b64 %rd<5>;\n\n";
-const CUDA_PTX3: [u8; 135] = *b"    ld.param.u64 %rd1, [input_ptr];\n    ld.param.u64 %rd2, [output_ptr];\n    ld.param.u32 %r1, [length];\n    ld.param.u32 %r2, [mask];\n";
-const CUDA_PTX4: [u8; 78] = *b"    mov.u32 %r3, %ctaid.x;\n    mov.u32 %r4, %ntid.x;\n    mov.u32 %r5, %tid.x;\n";
-const CUDA_PTX5: [u8; 86] = *b"    mad.lo.u32 %r3, %r3, %r4, %r5;\n    setp.ge.u32 %p1, %r3, %r1;\n    @%p1 bra DONE;\n\n";
-const CUDA_PTX6: [u8; 119] = *b"    mul.wide.u32 %rd3, %r3, 4;\n    add.u64 %rd4, %rd1, %rd3;\n    ld.global.u32 %r4, [%rd4];\n    xor.b32 %r4, %r4, %r2;\n";
-const CUDA_PTX7: [u8; 79] = *b"    add.u64 %rd4, %rd2, %rd3;\n    st.global.u32 [%rd4], %r4;\n\nDONE:\n    ret;\n}\n";
 const TARGET_PE: u32 = 0;
 
 const MESSAGES: [u8; 194] = *b"panicked: add overflow\npanicked: sub overflow\npanicked: mul overflow\npanicked: divide by zero\npanicked: index out of bounds\npanicked: assertion failed\npanicked: no return\npanicked: div overflow\n";
@@ -347,7 +354,7 @@ fn declared(c: &C, d: usize, home: u8, start: usize, span: usize) -> bool {
 
 // rustc would reject use of a missing or private item.
 fn check_import_cycles(c: &mut C) {
-    let mut reaches: [[bool; 8]; 8] = [[false; 8]; 8];
+    let mut reaches: [[bool; 16]; 16] = [[false; 16]; 16];
     let mut i = 0usize;
     while i < c.import_count {
         let owner = c.import_in[i];
@@ -360,11 +367,11 @@ fn check_import_cycles(c: &mut C) {
         i += 1;
     }
     let mut middle = 0usize;
-    while middle < 8 {
+    while middle < 16 {
         i = 0;
-        while i < 8 {
+        while i < 16 {
             let mut j = 0usize;
-            while j < 8 {
+            while j < 16 {
                 if reaches[i][middle] && reaches[middle][j] {
                     reaches[i][j] = true;
                 }
@@ -423,389 +430,7 @@ fn check_imports(c: &mut C) {
 
 // ---- Bytes and instructions ----
 
-// Address of the program byte at offset at.
-fn address(c: &C, at: usize) -> u32 {
-    if c.target_pe {
-        return PE_LOAD + system::u32_from_usize(at);
-    }
-    return LOAD + system::u32_from_usize(at);
-}
-
-fn push(c: &mut C) {
-    put(c, b'\x50'); // push rax
-    c.pushed_at = c.length;
-}
-
-// A push that has just been written and is popped at once cancels out.
-fn pop(c: &mut C) {
-    if c.pushed_at == c.length && c.length != 0 && c.label < c.length {
-        c.length -= 1;
-        c.pushed_at = 0;
-        c.simple_at = 0;
-    } else {
-        put(c, b'\x58'); // pop rax
-    }
-}
-
-// Left operand to rax, right operand to rcx. A right operand that is one load from a constant
-// or a local goes straight to rcx, so neither operand touches the stack.
-fn pop_operands(c: &mut C) {
-    let at = c.simple_at;
-    if at != 0 && c.pushed_at == c.length && c.simple_end == c.length && c.label < at && c.out[at - 1] == b'\x50' {
-        let end = c.length - 1;
-        if c.simple_constant {
-            // mov eax, imm32 (B8) or movabs rax (48 B8) to the same move into ecx or rcx.
-            if c.out[at] == b'\x48' {
-                c.out[at + 1] = b'\xB9';
-            } else {
-                c.out[at] = b'\xB9';
-            }
-        } else {
-            c.out[end - 5] = b'\x8D'; // [rbp + disp32] loaded into rcx instead of rax
-        }
-        let mut i = at;
-        while i < end {
-            c.out[i - 1] = c.out[i];
-            i += 1;
-        }
-        c.length = end - 1;
-        c.pushed_at = 0;
-        c.simple_at = 0;
-    } else if c.pushed_at == c.length && c.length != 0 && c.label < c.length {
-        // The right operand has just been pushed: hand it over in a register, not through memory.
-        c.length -= 1;
-        c.pushed_at = 0;
-        c.simple_at = 0;
-        put4(c, b'\x48', b'\x89', b'\xC1', b'\x58'); // mov rcx, rax; pop rax
-    } else {
-        put2(c, b'\x59', b'\x58'); // pop rcx; pop rax
-        c.simple_at = 0;
-    }
-}
-
-fn set_eax(c: &mut C, value: u32) {
-    put(c, b'\xB8');
-    put_number(c, value, 4);
-}
-
-fn set_edi(c: &mut C, value: u32) {
-    put(c, b'\xBF');
-    put_number(c, value, 4);
-}
-
-fn set_edx(c: &mut C, value: u32) {
-    put(c, b'\xBA');
-    put_number(c, value, 4);
-}
-
-fn simple(c: &mut C, at: usize, constant: bool) {
-    push(c);
-    c.simple_at = at;
-    c.simple_end = c.length;
-    c.simple_constant = constant;
-}
-
-fn push_value(c: &mut C, value: u32) {
-    let at = c.length;
-    set_eax(c, value);
-    simple(c, at, true);
-}
-
-// A number wider than 32 bits needs mov rax, imm64.
-fn push_wide(c: &mut C, value: usize) {
-    if value < 4294967296 {
-        push_value(c, system::u32_from_usize(value));
-    } else {
-        let at = c.length;
-        put2(c, b'\x48', b'\xB8');
-        put_number(c, system::u32_from_usize(value % 4294967296), 4);
-        put_number(c, system::u32_from_usize(value / 4294967296), 4);
-        simple(c, at, true);
-    }
-}
-
-fn test_rax(c: &mut C) {
-    put3(c, b'\x48', b'\x85', b'\xC0');
-}
-
-fn test_rcx(c: &mut C) {
-    put3(c, b'\x48', b'\x85', b'\xC9');
-}
-
-fn syscall(c: &mut C) {
-    if c.target_pe {
-        assert!(c.pe_api_count < 4096);
-        put(c, b'\xE8');
-        let at = hole(c);
-        c.pe_api_calls[c.pe_api_count] = at;
-        c.pe_api_ids[c.pe_api_count] = API_WINDOWS_SYSCALL;
-        c.pe_api_count += 1;
-    } else {
-        put2(c, b'\x0F', b'\x05');
-    }
-}
-
-fn pe_rva(file_offset: usize, idata_offset: usize, idata_rva: u32) -> u32 {
-    if file_offset >= idata_offset {
-        return idata_rva + system::u32_from_usize(file_offset - idata_offset);
-    }
-    return PE_TEXT_RVA + system::u32_from_usize(file_offset - PE_TEXT_OFFSET);
-}
-
-fn pe_patch_relative(c: &mut C, at: usize, next_rva: u32, target_rva: u32) {
-    let end = c.length;
-    c.length = at;
-    if target_rva >= next_rva {
-        put_number(c, target_rva - next_rva, 4);
-    } else {
-        put_number(c, negative(next_rva - target_rva), 4);
-    }
-    c.length = end;
-}
-
-// Conditional jump (second opcode byte) to a known location.
-fn jump_if(c: &mut C, condition: u8, target: usize) {
-    put2(c, b'\x0F', condition);
-    to_stop(c, target);
-}
-
-fn emit_pe_stack_frame(c: &mut C, size: u32) {
-    if size < PE_STACK_PAGE_SIZE {
-        put3(c, b'\x48', b'\x81', b'\xEC'); // sub rsp, size
-        put_number(c, size, 4);
-        return;
-    }
-
-    put(c, b'\xB8'); // mov eax, size
-    put_number(c, size, 4);
-    let loop_start = c.length;
-    put(c, b'\x3D'); // cmp eax, page size
-    put_number(c, PE_STACK_PAGE_SIZE, 4);
-    put2(c, b'\x0F', b'\x82'); // jb: allocate the remaining bytes
-    let remaining = hole(c);
-    put3(c, b'\x48', b'\x81', b'\xEC'); // sub rsp, page size
-    put_number(c, PE_STACK_PAGE_SIZE, 4);
-    put4(c, b'\x44', b'\x8A', b'\x14', b'\x24'); // read the new stack page into volatile r10b
-    put(c, b'\x2D'); // sub eax, page size
-    put_number(c, PE_STACK_PAGE_SIZE, 4);
-    put(c, b'\xE9');
-    let repeat = hole(c);
-    let tail = c.length;
-    patch(c, remaining, tail);
-    patch(c, repeat, loop_start);
-    put3(c, b'\x48', b'\x29', b'\xC4'); // sub rsp, rax
-    put4(c, b'\x44', b'\x8A', b'\x14', b'\x24'); // read the final stack page into volatile r10b
-}
-
-// mov rax, [rbp+offset] and mov [rbp+offset], rax.
-fn load_slot(c: &mut C, offset: u32) {
-    put3(c, b'\x48', b'\x8B', b'\x85');
-    put_number(c, offset, 4);
-}
-
-fn store_slot(c: &mut C, offset: u32) {
-    put3(c, b'\x48', b'\x89', b'\x85');
-    put_number(c, offset, 4);
-}
-
-fn slot_offset(c: &C, slot: usize) -> u32 {
-    return negative(c.offsets[slot]);
-}
-
-fn leave(c: &mut C) {
-    put3(c, b'\x48', b'\x89', b'\xEC'); // mov rsp, rbp
-    put2(c, b'\x5D', b'\xC3'); // pop rbp; ret
-}
-
 // ---- Fixed part of each program ----
-
-fn elf_header(c: &mut C) {
-    put(c, b'\x7F');
-    put3(c, b'E', b'L', b'F');
-    put3(c, b'\x02', b'\x01', b'\x01'); // 64-bit, little-endian, version 1
-    zeros(c, 9);
-    put_number(c, 2, 2); // executable file
-    put_number(c, 62, 2); // x86-64
-    put_number(c, 1, 4);
-    put_number(c, 4194424, 4); // entry point: 0x400000 + 120
-    zeros(c, 4);
-    put_number(c, 64, 4); // the program header table follows the header immediately
-    zeros(c, 4);
-    zeros(c, 8); // no section headers
-    zeros(c, 4);
-    put_number(c, 64, 2);
-    put_number(c, 56, 2);
-    put_number(c, 1, 2); // one segment
-    put_number(c, 64, 2);
-    zeros(c, 4);
-    put_number(c, 1, 4); // load
-    put_number(c, 5, 4); // read and execute
-    zeros(c, 8);
-    put_number(c, LOAD, 4);
-    zeros(c, 4);
-    put_number(c, LOAD, 4);
-    zeros(c, 4);
-    zeros(c, 16); // file and memory lengths; appended at the end
-    put_number(c, 4096, 4);
-    zeros(c, 4);
-}
-
-fn pe_header(c: &mut C) {
-    put2(c, b'M', b'Z');
-    zeros(c, 58);
-    put_number(c, 128, 4); // PE signature offset
-    zeros(c, 64);
-    put4(c, b'P', b'E', 0, 0);
-    put_number(c, 34404, 2); // x86-64
-    put_number(c, 3, 2); // .text, .idata, and .rdata
-    zeros(c, 12);
-    put_number(c, 240, 2); // PE32+ optional header size
-    put_number(c, 35, 2); // executable, large-address-aware, fixed base
-    put_number(c, 523, 2); // PE32+
-    zeros(c, 2);
-    zeros(c, 8); // code and initialized data sizes
-    zeros(c, 4); // uninitialized data
-    put_number(c, 4096, 4); // entry point RVA
-    put_number(c, 4096, 4); // base of code
-    put_number(c, 4194304, 4); // fixed image base 0x400000
-    zeros(c, 4);
-    put_number(c, 4096, 4); // section alignment
-    put_number(c, 512, 4); // file alignment
-    put_number(c, 6, 2); // minimum Windows version
-    zeros(c, 2);
-    zeros(c, 4); // image version
-    put_number(c, 6, 2); // subsystem version
-    zeros(c, 2);
-    zeros(c, 4); // Win32 version
-    zeros(c, 8); // image and header sizes, patched later
-    zeros(c, 4); // checksum
-    put_number(c, 3, 2); // console subsystem
-    put_number(c, 256, 2); // NX compatible
-    put_number(c, 16777216, 4); // 16 MiB stack reserve for large compiler frames
-    zeros(c, 4);
-    put_number(c, 4096, 4);
-    zeros(c, 4);
-    put_number(c, 1048576, 4);
-    zeros(c, 4);
-    put_number(c, 4096, 4);
-    zeros(c, 4);
-    zeros(c, 4); // loader flags
-    put_number(c, 16, 4); // data directories
-    zeros(c, 16); // export and import directories
-    zeros(c, 112);
-    // .text section header: executable and readable, not writable.
-    put4(c, b'.', b't', b'e', b'x');
-    put4(c, b't', 0, 0, 0);
-    zeros(c, 8); // virtual size and RVA
-    zeros(c, 8); // raw size and file offset
-    zeros(c, 12); // relocation and line-number fields
-    put_number(c, 1610612768, 4);
-    // .idata section header: initialized, readable, writable data.
-    put4(c, b'.', b'i', b'd', b'a');
-    put4(c, b't', b'a', 0, 0);
-    zeros(c, 16); // virtual size, RVA, raw size, and file offset
-    zeros(c, 12);
-    put_number(c, 3221225536, 4);
-    // .rdata section header: initialized and readable, never writable or executable.
-    put4(c, b'.', b'r', b'd', b'a');
-    put4(c, b't', 0, 0, 0);
-    zeros(c, 28);
-    put_number(c, 1073741888, 4);
-}
-
-fn call_import(c: &mut C, api: usize) {
-    assert!(c.pe_api_count < 4096);
-    put2(c, b'\xFF', b'\x15'); // call qword ptr [rip + IAT entry]
-    let at = hole(c);
-    c.pe_api_calls[c.pe_api_count] = at;
-    c.pe_api_ids[c.pe_api_count] = api;
-    c.pe_api_count += 1;
-}
-
-fn call_import_with_windows_stack(c: &mut C, api: usize) {
-    put2(c, b'\x41', b'\x55'); // save r13
-    put3(c, b'\x49', b'\x89', b'\xE5'); // mov r13, rsp
-    put4(c, b'\x48', b'\x83', b'\xE4', b'\xF0'); // align rsp
-    put4(c, b'\x48', b'\x83', b'\xEC', b'\x20'); // Win64 shadow space
-    call_import(c, api);
-    put3(c, b'\x4C', b'\x89', b'\xEC'); // restore rsp from r13
-    put2(c, b'\x41', b'\x5D'); // restore r13
-}
-
-fn call_import_with_windows_stack_eight_args(c: &mut C, api: usize) {
-    put2(c, b'\x41', b'\x55'); // save r13
-    put3(c, b'\x49', b'\x89', b'\xE5'); // mov r13, rsp
-    put4(c, b'\x48', b'\x83', b'\xE4', b'\xF0'); // align rsp
-    put4(c, b'\x48', b'\x83', b'\xEC', 64); // shadow space and four stack arguments
-    put4(c, b'\x4C', b'\x89', b'\x54', b'\x24');
-    put(c, 32); // argument 5 = r10
-    put4(c, b'\x4C', b'\x89', b'\x5C', b'\x24');
-    put(c, 40); // argument 6 = r11
-    put4(c, b'\x48', b'\xC7', b'\x44', b'\x24');
-    put(c, 48);
-    put_number(c, 0, 4); // argument 7 = null
-    put4(c, b'\x48', b'\xC7', b'\x44', b'\x24');
-    put(c, 56);
-    put_number(c, 0, 4); // argument 8 = null
-    call_import(c, api);
-    put3(c, b'\x4C', b'\x89', b'\xEC'); // restore rsp from r13
-    put2(c, b'\x41', b'\x5D'); // restore r13
-}
-
-fn put_api_name(c: &mut C, api: usize) {
-    if api == API_GET_SYSTEM_TIME {
-        put_text(c, b"GetSystemTimePreciseAsFileTime~ ");
-    } else if api == API_CREATE_THREAD {
-        put_text(c, b"CreateThread~                   ");
-    } else if api == API_WAIT_FOR_SINGLE_OBJECT {
-        put_text(c, b"WaitForSingleObject~            ");
-    } else if api == API_CLOSE_HANDLE {
-        put_text(c, b"CloseHandle~                    ");
-    } else if api == API_GET_STD_HANDLE {
-        put_text(c, b"GetStdHandle~                   ");
-    } else if api == API_WRITE_FILE {
-        put_text(c, b"WriteFile~                      ");
-    } else if api == API_READ_FILE {
-        put_text(c, b"ReadFile~                       ");
-    } else if api == API_EXIT_PROCESS {
-        put_text(c, b"ExitProcess~                    ");
-    } else if api == API_GET_PROCESS_HEAP {
-        put_text(c, b"GetProcessHeap~                 ");
-    } else if api == API_HEAP_ALLOC {
-        put_text(c, b"HeapAlloc~                      ");
-    } else if api == API_LOCAL_FREE {
-        put_text(c, b"LocalFree~                      ");
-    } else if api == API_LOCAL_ALLOC {
-        put_text(c, b"LocalAlloc~                     ");
-    } else if api == API_WIDE_CHAR_TO_MULTI_BYTE {
-        put_text(c, b"WideCharToMultiByte~            ");
-    } else if api == API_GET_COMMAND_LINE_W {
-        put_text(c, b"GetCommandLineW~                ");
-    } else if api == API_GET_LAST_ERROR {
-        put_text(c, b"GetLastError~                   ");
-    } else if api == API_QUERY_PERFORMANCE_COUNTER {
-        put_text(c, b"QueryPerformanceCounter~        ");
-    } else if api == API_QUERY_PERFORMANCE_FREQUENCY {
-        put_text(c, b"QueryPerformanceFrequency~      ");
-    } else if api == API_GET_PROCESS_AFFINITY_MASK {
-        put_text(c, b"GetProcessAffinityMask~         ");
-    } else if api == API_SET_PROCESS_AFFINITY_MASK {
-        put_text(c, b"SetProcessAffinityMask~         ");
-    } else if api == API_LOAD_LIBRARY_A {
-        put_text(c, b"LoadLibraryA~                   ");
-    } else if api == API_GET_PROC_ADDRESS {
-        put_text(c, b"GetProcAddress~                 ");
-    } else if api == API_GET_ENVIRONMENT_VARIABLE_A {
-        put_text(c, b"GetEnvironmentVariableA~        ");
-    } else if api == API_FREE_LIBRARY {
-        put_text(c, b"FreeLibrary~                    ");
-    } else if api == API_SET_THREAD_STACK_GUARANTEE {
-        put_text(c, b"SetThreadStackGuarantee~        ");
-    } else if api == API_COMMAND_LINE_TO_ARGV_W {
-        put_text(c, b"CommandLineToArgvW~             ");
-    }
-    put(c, 0);
-}
 
 fn cuda_modrm_register(register: u32) -> u8 {
     return low(132 + (register % 8) * 8);
@@ -1454,454 +1079,6 @@ fn emit_cuda_helper(c: &mut C, map: bool) -> usize {
     return start;
 }
 
-fn emit_cuda_data_item(c: &mut C, data: usize) {
-    if data == CUDA_DATA_FORCE_CPU {
-        put_text(c, b"ANU_FORCE_CPU~                  ");
-    } else if data == CUDA_DATA_FORCE_CPU_ONE {
-        put(c, b'1');
-    } else if data == CUDA_DATA_DLL {
-        put_text(c, b"nvcuda.dll~                     ");
-    } else if data == CUDA_DATA_CU_INIT {
-        put_text(c, b"cuInit~                         ");
-    } else if data == CUDA_DATA_CU_DEVICE_GET {
-        put_text(c, b"cuDeviceGet~                    ");
-    } else if data == CUDA_DATA_CU_CONTEXT_CREATE {
-        put_text(c, b"cuCtxCreate_v2~                 ");
-    } else if data == CUDA_DATA_CU_MODULE_LOAD {
-        put_text(c, b"cuModuleLoadData~               ");
-    } else if data == CUDA_DATA_CU_MODULE_FUNCTION {
-        put_text(c, b"cuModuleGetFunction~            ");
-    } else if data == CUDA_DATA_CU_MEMORY_ALLOCATE {
-        put_text(c, b"cuMemAlloc_v2~                  ");
-    } else if data == CUDA_DATA_CU_COPY_H_TO_D {
-        put_text(c, b"cuMemcpyHtoD_v2~                ");
-    } else if data == CUDA_DATA_CU_LAUNCH {
-        put_text(c, b"cuLaunchKernel~                 ");
-    } else if data == CUDA_DATA_CU_SYNCHRONIZE {
-        put_text(c, b"cuCtxSynchronize~               ");
-    } else if data == CUDA_DATA_CU_COPY_D_TO_H {
-        put_text(c, b"cuMemcpyDtoH_v2~                ");
-    } else if data == CUDA_DATA_CU_MEMORY_FREE {
-        put_text(c, b"cuMemFree_v2~                   ");
-    } else if data == CUDA_DATA_CU_MODULE_UNLOAD {
-        put_text(c, b"cuModuleUnload~                 ");
-    } else if data == CUDA_DATA_CU_CONTEXT_DESTROY {
-        put_text(c, b"cuCtxDestroy_v2~                ");
-    } else if data == CUDA_DATA_KERNEL_NAME {
-        put_text(c, b"anu_xor_u32~                    ");
-    } else if data == CUDA_DATA_PTX {
-        let mut i = 0usize;
-        while i < 74 {
-            put(c, CUDA_PTX0[i]);
-            i += 1;
-        }
-        i = 0;
-        while i < 104 {
-            put(c, CUDA_PTX1[i]);
-            i += 1;
-        }
-        i = 0;
-        while i < 66 {
-            put(c, CUDA_PTX2[i]);
-            i += 1;
-        }
-        i = 0;
-        while i < 135 {
-            put(c, CUDA_PTX3[i]);
-            i += 1;
-        }
-        i = 0;
-        while i < 78 {
-            put(c, CUDA_PTX4[i]);
-            i += 1;
-        }
-        i = 0;
-        while i < 86 {
-            put(c, CUDA_PTX5[i]);
-            i += 1;
-        }
-        i = 0;
-        while i < 119 {
-            put(c, CUDA_PTX6[i]);
-            i += 1;
-        }
-        i = 0;
-        while i < 79 {
-            put(c, CUDA_PTX7[i]);
-            i += 1;
-        }
-    }
-    put(c, 0);
-}
-
-fn emit_pe_imports(c: &mut C) {
-    let text_size = c.length - PE_TEXT_OFFSET;
-    let text_raw_size = align_up(text_size, 512);
-    let text_file_end = PE_TEXT_OFFSET + text_raw_size;
-    while c.length < text_file_end {
-        put(c, 0);
-    }
-    let idata_offset = c.length;
-    let idata_rva = system::u32_from_usize(align_up(
-        system::usize_from_u32(PE_TEXT_RVA) + text_size,
-        4096,
-    ));
-
-    let mut shell_api_used = false;
-    let mut i = 0usize;
-    while i < c.pe_api_count {
-        if c.pe_api_ids[i] == API_COMMAND_LINE_TO_ARGV_W {
-            shell_api_used = true;
-        }
-        i += 1;
-    }
-
-    let descriptor = c.length;
-    if shell_api_used {
-        zeros(c, 60); // kernel32, shell32, and terminating descriptors
-    } else {
-        zeros(c, 40); // kernel32 and terminating descriptors
-    }
-    while c.length % 8 != 0 {
-        put(c, 0);
-    }
-    let ilt = c.length;
-    zeros(c, system::u32_from_usize((PE_KERNEL_API_COUNT + 1) * 8));
-    let iat = c.length;
-    zeros(c, system::u32_from_usize((PE_KERNEL_API_COUNT + 1) * 8));
-    let mut shell_ilt = 0usize;
-    let mut shell_iat = 0usize;
-    let mut shell_name = 0usize;
-    if shell_api_used {
-        shell_ilt = c.length;
-        zeros(c, 16);
-        shell_iat = c.length;
-        zeros(c, 16);
-    }
-    let mut kernel_names = [0usize; PE_KERNEL_API_COUNT];
-    i = 0;
-    while i < PE_KERNEL_API_COUNT {
-        kernel_names[i] = c.length;
-        zeros(c, 2); // hint
-        put_api_name(c, i);
-        i += 1;
-    }
-    if shell_api_used {
-        shell_name = c.length;
-        zeros(c, 2); // hint
-        put_api_name(c, API_COMMAND_LINE_TO_ARGV_W);
-    }
-    let dll_name = c.length;
-    put_text(c, b"KERNEL32.dll~                   ");
-    put(c, 0);
-    let mut shell_dll_name = 0usize;
-    if shell_api_used {
-        shell_dll_name = c.length;
-        put_text(c, b"SHELL32.dll~                    ");
-        put(c, 0);
-    }
-
-    replace_number(c, descriptor, pe_rva(ilt, idata_offset, idata_rva));
-    replace_number(c, descriptor + 12, pe_rva(dll_name, idata_offset, idata_rva));
-    replace_number(c, descriptor + 16, pe_rva(iat, idata_offset, idata_rva));
-    i = 0;
-    while i < PE_KERNEL_API_COUNT {
-        let name_rva = pe_rva(kernel_names[i], idata_offset, idata_rva);
-        replace_number(c, ilt + i * 8, name_rva);
-        replace_number(c, iat + i * 8, name_rva);
-        i += 1;
-    }
-    if shell_api_used {
-        replace_number(
-            c,
-            descriptor + 20,
-            pe_rva(shell_ilt, idata_offset, idata_rva),
-        );
-        replace_number(
-            c,
-            descriptor + 32,
-            pe_rva(shell_dll_name, idata_offset, idata_rva),
-        );
-        replace_number(
-            c,
-            descriptor + 36,
-            pe_rva(shell_iat, idata_offset, idata_rva),
-        );
-        let name_rva = pe_rva(shell_name, idata_offset, idata_rva);
-        replace_number(c, shell_ilt, name_rva);
-        replace_number(c, shell_iat, name_rva);
-    }
-
-    i = 0;
-    while i < c.pe_api_count {
-        let api = c.pe_api_ids[i];
-        if api < PE_KERNEL_API_COUNT {
-            let iat_rva = pe_rva(iat + api * 8, idata_offset, idata_rva);
-            let call_at = c.pe_api_calls[i];
-            let next_rva = PE_TEXT_RVA + system::u32_from_usize(call_at + 4 - PE_TEXT_OFFSET);
-            pe_patch_relative(c, call_at, next_rva, iat_rva);
-        } else if api == API_COMMAND_LINE_TO_ARGV_W && shell_api_used {
-            let iat_rva = pe_rva(shell_iat, idata_offset, idata_rva);
-            let call_at = c.pe_api_calls[i];
-            let next_rva = PE_TEXT_RVA + system::u32_from_usize(call_at + 4 - PE_TEXT_OFFSET);
-            pe_patch_relative(c, call_at, next_rva, iat_rva);
-        }
-        i += 1;
-    }
-
-    // Eight writable bytes that keep the graphics context from one call to the next.
-    let context_slot = c.length;
-    if c.cuda_used {
-        zeros(c, 3080); // the context, then 64 slots of 48 bytes for the gpu_map call sites
-    }
-    let idata_size = c.length - idata_offset;
-    let idata_raw_size = align_up(idata_size, 512);
-    while c.length < idata_offset + idata_raw_size {
-        put(c, 0);
-    }
-
-    let mut rdata_offset = 0usize;
-    let mut rdata_rva = 0u32;
-    let mut rdata_size = 0usize;
-    let mut rdata_raw_size = 0usize;
-    if c.cuda_used {
-        rdata_offset = c.length;
-        rdata_rva = system::u32_from_usize(align_up(
-            system::usize_from_u32(idata_rva) + idata_size,
-            4096,
-        ));
-        let mut data_offsets = [0usize; CUDA_DATA_COUNT];
-        i = 0;
-        while i < CUDA_DATA_COUNT {
-            data_offsets[i] = c.length;
-            emit_cuda_data_item(c, i);
-            i += 1;
-        }
-        rdata_size = c.length - rdata_offset;
-        rdata_raw_size = align_up(rdata_size, 512);
-        while c.length < rdata_offset + rdata_raw_size {
-            put(c, 0);
-        }
-
-        i = 0;
-        while i < c.pe_data_ref_count {
-            let data = c.pe_data_ref_ids[i];
-            // One reference is not to a read-only item but to the writable context slot.
-            let mut target_rva = pe_rva(context_slot, idata_offset, idata_rva);
-            if data > CUDA_DATA_COUNT {
-                target_rva = pe_rva(context_slot + 8 + (data - CUDA_DATA_COUNT - 1) * 48, idata_offset, idata_rva);
-            }
-            if data < CUDA_DATA_COUNT {
-                target_rva = rdata_rva + system::u32_from_usize(data_offsets[data] - rdata_offset);
-            }
-            let reference = c.pe_data_refs[i];
-            let next_rva = PE_TEXT_RVA + system::u32_from_usize(reference + 4 - PE_TEXT_OFFSET);
-            pe_patch_relative(c, reference, next_rva, target_rva);
-            i += 1;
-        }
-    }
-
-    if c.cuda_used {
-        replace_number(c, 134, 3);
-    } else {
-        replace_number(c, 134, 2);
-    }
-    replace_number(c, 156, system::u32_from_usize(text_raw_size));
-    replace_number(c, 160, system::u32_from_usize(idata_raw_size + rdata_raw_size));
-    if c.cuda_used {
-        replace_number(c, 208, system::u32_from_usize(align_up(
-            system::usize_from_u32(rdata_rva) + rdata_size,
-            4096,
-        )));
-    } else {
-        replace_number(c, 208, system::u32_from_usize(align_up(
-            system::usize_from_u32(idata_rva) + idata_size,
-            4096,
-        )));
-    }
-    replace_number(c, 212, 512);
-    replace_number(c, 272, pe_rva(descriptor, idata_offset, idata_rva));
-    if shell_api_used {
-        replace_number(c, 276, 60);
-    } else {
-        replace_number(c, 276, 40);
-    }
-
-    // Complete .text fields at file offset 392.
-    replace_number(c, 400, system::u32_from_usize(text_size));
-    replace_number(c, 404, PE_TEXT_RVA);
-    replace_number(c, 408, system::u32_from_usize(text_raw_size));
-    replace_number(c, 412, system::u32_from_usize(PE_TEXT_OFFSET));
-    // Complete .idata fields at file offset 432.
-    replace_number(c, 440, system::u32_from_usize(idata_size));
-    replace_number(c, 444, idata_rva);
-    replace_number(c, 448, system::u32_from_usize(idata_raw_size));
-    replace_number(c, 452, system::u32_from_usize(idata_offset));
-    if c.cuda_used {
-        replace_number(c, 480, system::u32_from_usize(rdata_size));
-        replace_number(c, 484, rdata_rva);
-        replace_number(c, 488, system::u32_from_usize(rdata_raw_size));
-        replace_number(c, 492, system::u32_from_usize(rdata_offset));
-    }
-}
-
-fn windows_syscall(c: &mut C) -> usize {
-    let start = c.length;
-    put2(c, b'\x53', b'\x55'); // save rbx, rbp
-    put2(c, b'\x56', b'\x57'); // save rsi, rdi
-    put2(c, b'\x41', b'\x54'); // save r12
-    put2(c, b'\x41', b'\x55'); // save r13
-    put2(c, b'\x41', b'\x56'); // save r14
-    put2(c, b'\x41', b'\x57'); // save r15
-    put2(c, b'\x51', b'\x52'); // save rcx, rdx
-    put3(c, b'\x41', b'\x50', b'\x41');
-    put(c, b'\x51'); // save r8, r9
-    put3(c, b'\x41', b'\x52', b'\x41');
-    put(c, b'\x53'); // save r10, r11
-    put(c, b'\x50'); // save syscall number in rax
-    put3(c, b'\x49', b'\x89', b'\xE4'); // r12 = saved-register frame
-    put4(c, b'\x48', b'\x83', b'\xE4', b'\xF0'); // align rsp for Win64 calls
-    put4(c, b'\x48', b'\x83', b'\xEC', b'\x40'); // shadow space and locals
-    put4(c, b'\x41', b'\x8B', b'\x04', b'\x24'); // eax = syscall number
-    put3(c, b'\x83', b'\xF8', b'\x01');
-    jump_if(c, b'\x84', c.length);
-    let write = c.length - 4;
-    put3(c, b'\x83', b'\xF8', b'\x00');
-    jump_if(c, b'\x84', c.length);
-    let read = c.length - 4;
-    put3(c, b'\x83', b'\xF8', b'\x3C');
-    jump_if(c, b'\x84', c.length);
-    let exit = c.length - 4;
-    put3(c, b'\x48', b'\xC7', b'\xC0');
-    put_number(c, 4294967295, 4);
-    put(c, b'\xE9');
-    let unknown_done = hole(c);
-
-    let write_at = c.length;
-    patch(c, write, write_at);
-    put4(c, b'\x41', b'\x83', b'\x7C', b'\x24');
-    put2(c, b'\x58', b'\x02'); // stderr fd?
-    jump_if(c, b'\x84', c.length);
-    let stderr = c.length - 4;
-    put(c, b'\xB9');
-    put_number(c, 4294967285, 4); // STD_OUTPUT_HANDLE (-11)
-    put(c, b'\xE9');
-    let get_handle = hole(c);
-    let stderr_at = c.length;
-    patch(c, stderr, stderr_at);
-    put(c, b'\xB9');
-    put_number(c, 4294967284, 4); // STD_ERROR_HANDLE (-12)
-    let get_handle_at = c.length;
-    patch(c, get_handle, get_handle_at);
-    call_import_with_windows_stack(c, API_GET_STD_HANDLE);
-    put4(c, b'\x48', b'\x89', b'\x44', b'\x24');
-    put(c, 56); // save handle outside the API argument slots
-    put4(c, b'\x48', b'\x8B', b'\x4C', b'\x24');
-    put(c, 56); // rcx = handle
-    put4(c, b'\x49', b'\x8B', b'\x54', b'\x24');
-    put(c, 96); // rdx = original buffer
-    put4(c, b'\x45', b'\x8B', b'\x44', b'\x24');
-    put(c, 40); // r8d = original length
-    put4(c, b'\x4C', b'\x8D', b'\x4C', b'\x24');
-    put(c, 40); // r9 = bytes written
-    put4(c, b'\x48', b'\xC7', b'\x44', b'\x24');
-    put(c, 32);
-    zeros(c, 4); // lpOverlapped = null
-    call_import(c, API_WRITE_FILE);
-    test_rax(c);
-    jump_if(c, b'\x84', c.length);
-    let write_failed = c.length - 4;
-    put4(c, b'\x8B', b'\x44', b'\x24', b'\x28'); // eax = bytes written
-    put(c, b'\xE9');
-    let write_done = hole(c);
-    let write_failed_at = c.length;
-    patch(c, write_failed, write_failed_at);
-    put3(c, b'\x48', b'\xC7', b'\xC0');
-    put_number(c, 4294967295, 4);
-    let write_done_at = c.length;
-    patch(c, write_done, write_done_at);
-    put(c, b'\xE9');
-    let write_to_finish = hole(c);
-
-    let read_at = c.length;
-    patch(c, read, read_at);
-    put(c, b'\xB9');
-    put_number(c, 4294967286, 4); // STD_INPUT_HANDLE (-10)
-    call_import_with_windows_stack(c, API_GET_STD_HANDLE);
-    put4(c, b'\x48', b'\x89', b'\x44', b'\x24');
-    put(c, 56);
-    put4(c, b'\x48', b'\x8B', b'\x4C', b'\x24');
-    put(c, 56);
-    put4(c, b'\x49', b'\x8B', b'\x54', b'\x24');
-    put(c, 96);
-    put4(c, b'\x45', b'\x8B', b'\x44', b'\x24');
-    put(c, 40);
-    put4(c, b'\x4C', b'\x8D', b'\x4C', b'\x24');
-    put(c, 40);
-    put4(c, b'\x48', b'\xC7', b'\x44', b'\x24');
-    put(c, 32);
-    zeros(c, 4);
-    call_import(c, API_READ_FILE);
-    test_rax(c);
-    jump_if(c, b'\x84', c.length);
-    let read_failed = c.length - 4;
-    put4(c, b'\x8B', b'\x44', b'\x24', b'\x28');
-    put(c, b'\xE9');
-    let read_done = hole(c);
-    let read_failed_at = c.length;
-    patch(c, read_failed, read_failed_at);
-    call_import_with_windows_stack(c, API_GET_LAST_ERROR);
-    put3(c, b'\x83', b'\xF8', b'\x6D'); // cmp eax, ERROR_BROKEN_PIPE
-    put2(c, b'\x0F', b'\x84');
-    let broken_pipe = hole(c);
-    put3(c, b'\x83', b'\xF8', b'\x26'); // cmp eax, ERROR_HANDLE_EOF
-    put2(c, b'\x0F', b'\x84');
-    let handle_eof = hole(c);
-    put3(c, b'\x48', b'\xC7', b'\xC0');
-    put_number(c, 4294967295, 4);
-    put(c, b'\xE9');
-    let read_error_done = hole(c);
-    let read_eof_at = c.length;
-    patch(c, broken_pipe, read_eof_at);
-    patch(c, handle_eof, read_eof_at);
-    put2(c, b'\x31', b'\xC0'); // EOF is a successful zero-byte read
-    let read_done_at = c.length;
-    patch(c, read_error_done, read_done_at);
-    patch(c, read_done, read_done_at);
-    put(c, b'\xE9');
-    let read_to_finish = hole(c);
-
-    let exit_at = c.length;
-    patch(c, exit, exit_at);
-    put4(c, b'\x41', b'\x8B', b'\x4C', b'\x24');
-    put(c, 88); // ecx = original exit status
-    call_import_with_windows_stack(c, API_EXIT_PROCESS);
-    put2(c, b'\xEB', b'\xFE'); // ExitProcess does not return
-
-    let finish = c.length;
-    patch(c, unknown_done, finish);
-    patch(c, write_to_finish, finish);
-    patch(c, read_to_finish, finish);
-    put4(c, b'\x49', b'\x89', b'\x04', b'\x24'); // save result over saved rax
-    put3(c, b'\x4C', b'\x89', b'\xE4'); // restore original rsp
-    put(c, b'\x58');
-    put2(c, b'\x41', b'\x5B');
-    put2(c, b'\x41', b'\x5A');
-    put2(c, b'\x41', b'\x59');
-    put2(c, b'\x41', b'\x58');
-    put(c, b'\x5A');
-    put(c, b'\x59');
-    put2(c, b'\x41', b'\x5F');
-    put2(c, b'\x41', b'\x5E');
-    put2(c, b'\x41', b'\x5D');
-    put2(c, b'\x41', b'\x5C');
-    put(c, b'\x5F');
-    put(c, b'\x5E');
-    put(c, b'\x5D');
-    put2(c, b'\x5B', b'\xC3');
-    return start;
-}
-
 // Write a message to stderr and exit with code 101.
 fn stop_routine(c: &mut C, from_at: usize, length: usize) -> usize {
     let start = c.length;
@@ -2011,41 +1188,6 @@ fn line_stop_routine(c: &mut C, from_at: usize, length: usize) -> usize {
     set_eax(c, 60);
     syscall(c);
     return start;
-}
-
-// Point the jump written here at a stop. Inside a procedure the line is kept, and `stop_stubs` leads the
-// jump through a piece that says it; the checked path itself is as short as without it.
-fn to_stop(c: &mut C, target: usize) {
-    if c.at != 0 && c.stop_count < 32768 && line_stop_of(c, target) != 0 {
-        let i = c.stop_count;
-        c.stop_lines[i] = c.line[c.at - 1];
-        c.stop_targets[i] = line_stop_of(c, target);
-        c.stop_sites[i] = hole(c);
-        c.stop_count += 1;
-    } else {
-        jump_to(c, target);
-    }
-}
-
-fn line_stop_of(c: &C, target: usize) -> usize {
-    if target == c.add_stop {
-        return c.line_stops[0];
-    } else if target == c.sub_stop {
-        return c.line_stops[1];
-    } else if target == c.mul_stop {
-        return c.line_stops[2];
-    } else if target == c.div_stop {
-        return c.line_stops[3];
-    } else if target == c.bounds_stop {
-        return c.line_stops[4];
-    } else if target == c.assert_stop {
-        return c.line_stops[5];
-    } else if target == c.return_stop {
-        return c.line_stops[6];
-    } else if target == c.over_stop {
-        return c.line_stops[7];
-    }
-    return 0;
 }
 
 // After the procedures: for every check, the piece that names its line and stops.

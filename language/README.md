@@ -7,6 +7,7 @@
 - `state.anu` is the state of the compiler, and `bytes.anu` writes the bytes of the program on it.
 - `scanner.anu` splits the text of a program into tokens and answers questions about them.
 - `types.anu` is the kinds of values; `diagnostics.anu` is what the compiler says when it refuses a program.
+- `machine.anu` is single processor instructions; `windows.anu` is what a Windows program needs; `cuda.anu` is the tables for the graphics card.
 - `system.anu` is the built-in system module appended by the build script.
 - `grammar.ebnf` is the formal grammar for the shared Rattle core, read by the reference checker; it is not a complete grammar for every Anu compiler form.
 

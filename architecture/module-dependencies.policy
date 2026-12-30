@@ -21,3 +21,16 @@ allow diagnostics scanner
 allow diagnostics state
 allow diagnostics system
 allow diagnostics types
+allow compiler cuda
+allow compiler machine
+allow compiler windows
+allow machine bytes
+allow machine state
+allow machine system
+allow cuda bytes
+allow cuda state
+allow windows bytes
+allow windows cuda
+allow windows machine
+allow windows state
+allow windows system
