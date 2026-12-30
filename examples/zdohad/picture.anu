@@ -1,0 +1,935 @@
+// Zdohad puts together a picture of the sky from many telescopes that stand on different ends of the Earth.
+//
+// Input: one or more tables of the Event Horizon Telescope, one after another, lines
+//   time in hours, telescope, telescope, U, V in wavelengths, strength in Jy, phase in degrees, error in Jy
+// picture.exe [SHAPE SEED [LIGHT [TRIES]]] < tables > picture.pgm
+//   SHAPE SEED  an exam: the measurements are replaced by those of an invented sky, with the errors of the real ones, the
+//               air over every telescope and up to 10 of 100 of wrong strength of each. 1 a ring, brighter on one side, 2 a
+//               full disc, 3 two spots, 4 half a ring, 5 three spots
+//               SHAPE 0 is the real sky
+//   LIGHT       all the light of the picture, millionths of a Jy: the pairs stand too far apart to see it, so it must be told.
+//               Without it 1.2 times the strongest wave. For M87 its finders took about 600000
+//   TRIES       how many beginnings, 1 to 7; 7 without it
+// Output: a picture of 128 x 128 points, north up, east left. Its header tells, angles in 1000ths of a millionth of a second of arc:
+//   # sharp A POINT B       what the farthest pair of telescopes tells apart; the width of a point of the picture
+//   # miss M uneven E rounds N   the mean square of miss over error in thousandths; about 1000 or less is as good as the errors allow
+//                           E how far the picture is from an even round spot, 0 is not at all
+//   # light L               all the light, in millionths of a Jy
+//   # ring WIDE HOLE FROM TO TOWARDS   as if it were a ring: its width across; the light in the middle in thousandths
+//                           of that of the ridge; the narrowest and the widest half of it; where it is brightest, degrees from north to east
+//   # like T BLOB B         only in an exam: how like the hidden sky the picture is, 1000 is the same, wherever it stands;
+//                           B is what an empty round spot, the beginning, would get
+//
+// How: every pair of telescopes measures one wave of the picture: how strong it is and how it is shifted. The program
+// begins with one round spot of light and asks which waves it would give. Where it misses, points of the canvas that would mend
+// it get brighter and the others darker, all of them a little, again and again. Light is never less than nothing. It
+// paints with a round brush half as wide as the telescopes can tell apart, so it cannot draw finer than they see.
+// The air over each telescope shifts all its waves alike. So in every round the shift of each telescope is first
+// chosen as it suits the picture best: what is then left are only the sums round triangles, which no air can touch. The
+// strength of each telescope may be wrong too, by about a fifth. It is not told what the picture should look like. Whole numbers only.
+//
+// Measured 2026-12-30, after the program was finished on other invented skies. 32 new ones, with the real pairs and errors of four
+// nights: like the hidden sky 0.88 to 0.98; the width of 10 rings within 1.5 millionths of a second, their brightest side within
+// 10 degrees. Its weakness: it draws a full disc with a dimple, light in the middle 0.44 to 0.67; of true rings 0.02 to 0.11.
+// M87, 5, 6, 10, 11 April 2017: a ring 38.3, 38.4, 39.4, 37.8 across, light in the middle 0.13, 0.15, 0.15, 0.21, brightest at
+// 140, 143, 157, 155 degrees. Its finders, eht-imaging: 39.3, 39.6, 40.7, 41.0 and 148, 151, 171, 168, errors 1.4 to 1.8 and 5 to 9:
+// https://arxiv.org/abs/1906.11241, table 7. Data: https://github.com/eventhorizontelescope/2019-D01-01
+use system::argument_byte;
+use system::read_some;
+use system::write_stdout;
+use system::i32_from_i64;
+mod random;
+
+const MANY: usize = 1024usize;
+const SIDE: usize = 32usize;
+const POINTS: usize = 1024usize;
+const SLOTS: usize = 128usize;
+const TEAM: usize = 16usize;
+const UNIT: i64 = 1048576i64;
+
+struct Seen {
+    u: [i64; 1024], v: [i64; 1024], re: [i64; 1024], im: [i64; 1024], w: [i64; 1024], error: [i64; 1024], slot: [usize; 1024],
+    a: [usize; 1024], b: [usize; 1024], n: usize, times: [i64; 128], slots: usize, names: [i64; 16], team: usize
+}
+// The waves of the points of the canvas, already washed out by the brush.
+struct Waves { c: [i32; 1048576], s: [i32; 1048576] }
+struct Tables { sine: [i64; 4097] }
+// The light of the points, the waves it gives, and the shift and strength of every telescope at every time.
+struct Canvas { x: [i64; 1024], re: [i64; 1024], im: [i64; 1024], gr: [i64; 2048], gi: [i64; 2048] }
+struct Shown { b: [i64; 16384] }
+
+fn number(which: usize, otherwise: i64) -> i64 {
+    let mut value: i64 = 0i64;
+    let mut i: usize = 0usize;
+    let mut c: u8 = argument_byte(which, i);
+    if c == 0u8 { return otherwise; }
+    while c != 0u8 {
+        assert!(c >= b'0' && c <= b'9');
+        value = value * 10i64 + i64::from(c - b'0');
+        i += 1usize;
+        c = argument_byte(which, i);
+    }
+    return value;
+}
+
+// 0 .. 16383
+fn index(value: i64) -> usize {
+    let mut left: i64 = value;
+    let mut out: usize = 0usize;
+    let mut big: i64 = 8192i64;
+    let mut same: usize = 8192usize;
+    while big > 0i64 {
+        if left >= big { left -= big; out += same; }
+        big = big / 2i64;
+        same = same / 2usize;
+    }
+    assert!(left == 0i64);
+    return out;
+}
+
+fn root(of: i64) -> i64 {
+    let mut r: i64 = 0i64;
+    let mut step: i64 = 1073741824i64;
+    while step > 0i64 {
+        if (r + step) * (r + step) <= of { r += step; }
+        step = step / 2i64;
+    }
+    return r;
+}
+
+fn nearest(a: i64, b: i64) -> i64 {
+    if a < 0i64 { return 0i64 - (b / 2i64 - a) / b; }
+    return (a + b / 2i64) / b;
+}
+
+fn size(a: i64) -> i64 {
+    if a < 0i64 { return 0i64 - a; }
+    return a;
+}
+
+// ---- the waves ----
+
+fn wheel(t: &mut Tables) {
+    let mut c: i64 = 1073741824i64;
+    let mut s: i64 = 0i64;
+    let mut i: usize = 0usize;
+    while i < 4097usize {
+        t.sine[i] = nearest(s, 1024i64);
+        let c2: i64 = nearest(c * 1073740561i64 - s * 1647099i64, 1073741824i64);
+        s = nearest(s * 1073740561i64 + c * 1647099i64, 1073741824i64);
+        c = c2;
+        i += 1usize;
+    }
+}
+
+// Of an angle of which 2^32 make a turn.
+fn sine(t: &Tables, turn: i64) -> i64 {
+    let mut r: i64 = turn % 4294967296i64;
+    if r < 0i64 { r += 4294967296i64; }
+    let i: usize = index(r / 1048576i64);
+    return t.sine[i] + (t.sine[i + 1usize] - t.sine[i]) * (r % 1048576i64) / 1048576i64;
+}
+
+fn cosine(t: &Tables, turn: i64) -> i64 {
+    return sine(t, turn + 1073741824i64);
+}
+
+// The turn of the wave U, V, in thousands of wavelengths, at this place of the sky.
+fn turned(u: i64, v: i64, x: i64, y: i64) -> i64 {
+    return (u * x + v * y) / 1000i64 * 208226i64 / 10000i64;
+}
+
+// 2^20 times e to the power of -a / 2^20
+fn fading(a: i64) -> i64 {
+    if a > 20i64 * UNIT { return 0i64; }
+    let mut e: i64 = 1073741824i64 - a;
+    let mut i: usize = 0usize;
+    while i < 10usize { e = e * e / 1073741824i64; i += 1usize; }
+    return e / 1024i64;
+}
+
+// ---- the table ----
+
+// A field of a line: its number with so many digits after the point.
+fn field(line: &[u8; 256], at: usize, digits: usize) -> i64 {
+    let mut i: usize = at;
+    let mut minus: bool = false;
+    let mut value: i64 = 0i64;
+    while line[i] == b' ' { i += 1usize; }
+    if line[i] == b'-' { minus = true; i += 1usize; }
+    assert!(line[i] >= b'0' && line[i] <= b'9');
+    while line[i] >= b'0' && line[i] <= b'9' { value = value * 10i64 + i64::from(line[i] - b'0'); i += 1usize; }
+    let mut k: usize = 0usize;
+    let mut open: bool = line[i] == b'.';
+    if open { i += 1usize; }
+    while k < digits {
+        value = value * 10i64;
+        if open && line[i] >= b'0' && line[i] <= b'9' { value += i64::from(line[i] - b'0'); i += 1usize; } else { open = false; }
+        k += 1usize;
+    }
+    if minus { return 0i64 - value; }
+    return value;
+}
+
+fn telescope(s: &mut Seen, name: i64) -> usize {
+    let mut i: usize = 0usize;
+    while i < s.team && s.names[i] != name { i += 1usize; }
+    if i == s.team {
+        assert!(s.team < TEAM);
+        s.names[i] = name;
+        s.team += 1usize;
+    }
+    return i;
+}
+
+// One line; measurements of one pair within ten minutes are added together, each by its sureness.
+fn take(line: &[u8; 256], file: i64, s: &mut Seen, t: &Tables) {
+    let mut at: [usize; 8] = [0usize; 8];
+    let mut i: usize = 0usize;
+    let mut k: usize = 1usize;
+    while i < 255usize && line[i] != 0u8 {
+        if line[i] == b',' { assert!(k < 8usize); at[k] = i + 1usize; k += 1usize; }
+        i += 1usize;
+    }
+    assert!(k == 8usize);
+    let u: i64 = field(line, at[3], 0usize) / 1000i64;
+    let v: i64 = field(line, at[4], 0usize) / 1000i64;
+    // Neighbours on one mountain see the whole galaxy's light, not the picture.
+    if size(u) + size(v) < 100000i64 { return; }
+    let time: i64 = file * 1000i64 + field(line, 0usize, 4usize) * 6i64 / 10000i64;
+    let a: usize = telescope(s, i64::from(line[at[1]]) * 256i64 + i64::from(line[at[1] + 1usize]));
+    let b: usize = telescope(s, i64::from(line[at[2]]) * 256i64 + i64::from(line[at[2] + 1usize]));
+    let strength: i64 = field(line, at[5], 6usize);
+    let turn: i64 = field(line, at[6], 4usize) * 4294967296i64 / 3600000i64;
+    let error: i64 = field(line, at[7], 6usize);
+    assert!(error > 0i64 && strength < 100000000i64);
+    let w: i64 = 1000000000000i64 / (error * error) + 1i64;
+    let mut slot: usize = 0usize;
+    while slot < s.slots && s.times[slot] != time { slot += 1usize; }
+    if slot == s.slots { assert!(s.slots < SLOTS); s.times[slot] = time; s.slots += 1usize; }
+    let mut n: usize = 0usize;
+    while n < s.n && (s.slot[n] != slot || s.a[n] != a || s.b[n] != b) { n += 1usize; }
+    if n == s.n {
+        assert!(s.n < MANY);
+        s.slot[n] = slot;
+        s.a[n] = a;
+        s.b[n] = b;
+        s.n += 1usize;
+    }
+    s.u[n] += u * w;
+    s.v[n] += v * w;
+    s.re[n] += strength * cosine(t, turn) / UNIT * w;
+    // These tables turn their waves the other way than the program does:
+    // https://github.com/achael/eht-imaging, ehtim/observing/obs_helpers.py, ftmatrix. Else the picture would stand on its head.
+    s.im[n] -= strength * sine(t, turn) / UNIT * w;
+    s.w[n] += w;
+}
+
+// No measurement is surer than 2 of 100 of itself.
+fn unsure(w: i64, re: i64, im: i64) -> i64 {
+    let share: i64 = root(re * re + im * im) / 50i64;
+    return root(1000000000000i64 / w + share * share) + 1i64;
+}
+
+fn read(s: &mut Seen, t: &Tables) {
+    let mut bytes = [0u8; 65536];
+    let mut line: [u8; 256] = [0u8; 256];
+    let mut n: usize = 0usize;
+    let mut file: i64 = 0i64;
+    let mut head: bool = false;
+    let mut len: usize = read_some(&mut bytes);
+    while len > 0usize {
+        let mut i: usize = 0usize;
+        while i < len {
+            let c: u8 = bytes[i];
+            if c == b'\n' {
+                line[n] = 0u8;
+                if n > 0usize && line[0] == b'#' {
+                    if !head { file += 1i64; }
+                    head = true;
+                } else { if n > 0usize { head = false; take(&line, file, s, t); } }
+                n = 0usize;
+            } else { if c != b'\r' { assert!(n < 255usize); line[n] = c; n += 1usize; } }
+            i += 1usize;
+        }
+        len = read_some(&mut bytes);
+    }
+    let mut k: usize = 0usize;
+    while k < s.n {
+        s.u[k] = s.u[k] / s.w[k];
+        s.v[k] = s.v[k] / s.w[k];
+        s.re[k] = s.re[k] / s.w[k];
+        s.im[k] = s.im[k] / s.w[k];
+        s.error[k] = unsure(s.w[k], s.re[k], s.im[k]);
+        k += 1usize;
+    }
+}
+
+// ---- the picture ----
+
+fn place(i: usize, point: i64) -> i64 {
+    // The middle of the canvas is between the points 15 and 16; east is left, north is up.
+    let mut k: usize = 0usize;
+    let mut out: i64 = point * 31i64 / 2i64;
+    while k < i { out -= point; k += 1usize; }
+    return out;
+}
+
+fn prepare(w: &mut Waves, s: &Seen, t: &Tables, point: i64, brush: i64) {
+    let mut k: usize = 0usize;
+    while k < s.n {
+        let long: i64 = root(s.u[k] * s.u[k] + s.v[k] * s.v[k]);
+        // The part of a turn across the brush, in 1024ths; the brush is a bell this wide at half of its height.
+        let z: i64 = size(turned(long, 0i64, brush, 0i64)) / 4194304i64;
+        let left: i64 = fading(z * z * 3732618i64 / UNIT);
+        let mut p: usize = 0usize;
+        let mut row: usize = 0usize;
+        while row < SIDE {
+            let y: i64 = place(row, point);
+            let mut column: usize = 0usize;
+            while column < SIDE {
+                let turn: i64 = turned(s.u[k], s.v[k], place(column, point), y);
+                w.c[k * POINTS + p] = i32_from_i64(cosine(t, turn) / 32i64 * left / UNIT);
+                w.s[k * POINTS + p] = i32_from_i64(sine(t, turn) / 32i64 * left / UNIT);
+                p += 1usize;
+                column += 1usize;
+            }
+            row += 1usize;
+        }
+        k += 1usize;
+    }
+}
+
+// The waves that the picture gives, in 1024ths of the error of the measurement.
+fn give(c: &mut Canvas, w: &Waves, s: &Seen) {
+    let mut k: usize = 0usize;
+    while k < s.n {
+        let mut re: i64 = 0i64;
+        let mut im: i64 = 0i64;
+        let mut p: usize = 0usize;
+        let from: usize = k * POINTS;
+        while p < POINTS {
+            re += c.x[p] * i64::from(w.c[from + p]);
+            im -= c.x[p] * i64::from(w.s[from + p]);
+            p += 1usize;
+        }
+        c.re[k] = re / 32768000i64 * 1024i64 / s.error[k];
+        c.im[k] = im / 32768000i64 * 1024i64 / s.error[k];
+        k += 1usize;
+    }
+}
+
+// Chooses for every telescope and every time the shift and strength that suit the picture best, one telescope after another.
+fn steady(c: &mut Canvas, s: &Seen, sweeps: usize) {
+    let mut sweep: usize = 0usize;
+    while sweep < sweeps {
+        let mut who: usize = 0usize;
+        while who < s.team {
+            let mut are: [i64; 128] = [0i64; 128];
+            let mut aim: [i64; 128] = [0i64; 128];
+            let mut all: [i64; 128] = [0i64; 128];
+            let mut k: usize = 0usize;
+            while k < s.n {
+                if s.a[k] == who || s.b[k] == who {
+                    let mut other: usize = s.b[k];
+                    let mut way: i64 = 1i64;
+                    if other == who { other = s.a[k]; way = 0i64 - 1i64; }
+                    let g: usize = s.slot[k] * TEAM + other;
+                    let dr: i64 = s.re[k] * 1024i64 / s.error[k];
+                    let di: i64 = s.im[k] * 1024i64 / s.error[k] * way;
+                    let mr: i64 = c.re[k];
+                    let mi: i64 = c.im[k] * way;
+                    // The measured wave with the given one turned back, then with the other telescope.
+                    let r: i64 = (dr * mr + di * mi) / 64i64;
+                    let i: i64 = (di * mr - dr * mi) / 64i64;
+                    are[s.slot[k]] += (r * c.gr[g] - i * c.gi[g]) / UNIT;
+                    aim[s.slot[k]] += (r * c.gi[g] + i * c.gr[g]) / UNIT;
+                    all[s.slot[k]] += (mr * mr + mi * mi) / 64i64 * ((c.gr[g] * c.gr[g] + c.gi[g] * c.gi[g]) / UNIT) / UNIT;
+                }
+                k += 1usize;
+            }
+            let mut slot: usize = 0usize;
+            while slot < s.slots {
+                let long: i64 = root(are[slot] * are[slot] + aim[slot] * aim[slot]);
+                if long > 0i64 {
+                    // The strength is held near 1, with an error of a fifth.
+                    let strong: i64 = (long + 409600i64) * 1024i64 / ((all[slot] + 409600i64) / 1024i64);
+                    c.gr[slot * TEAM + who] = are[slot] * 1024i64 / long * strong / 1024i64;
+                    c.gi[slot * TEAM + who] = aim[slot] * 1024i64 / long * strong / 1024i64;
+                }
+                slot += 1usize;
+            }
+            who += 1usize;
+        }
+        sweep += 1usize;
+    }
+}
+
+// How far the picture misses the measurements; `back` gets what is missing, without the telescopes' own shifts.
+fn missing(c: &Canvas, s: &Seen, backr: &mut [i64; 1024], backi: &mut [i64; 1024]) -> i64 {
+    let mut all: i64 = 0i64;
+    let mut k: usize = 0usize;
+    while k < s.n {
+        let a: usize = s.slot[k] * TEAM + s.a[k];
+        let b: usize = s.slot[k] * TEAM + s.b[k];
+        let gr: i64 = (c.gr[a] * c.gr[b] + c.gi[a] * c.gi[b]) / UNIT;
+        let gi: i64 = (c.gi[a] * c.gr[b] - c.gr[a] * c.gi[b]) / UNIT;
+        let r: i64 = s.re[k] * 1024i64 / s.error[k] - (gr * c.re[k] - gi * c.im[k]) / UNIT;
+        let i: i64 = s.im[k] * 1024i64 / s.error[k] - (gr * c.im[k] + gi * c.re[k]) / UNIT;
+        all += (r * r + i * i) / 1024i64;
+        backr[k] = (r * gr + i * gi) / UNIT * 65536i64 / s.error[k];
+        backi[k] = (i * gr - r * gi) / UNIT * 65536i64 / s.error[k];
+        k += 1usize;
+    }
+    let mut g: usize = 0usize;
+    while g < s.slots * TEAM {
+        let off: i64 = (root(c.gr[g] * c.gr[g] + c.gi[g] * c.gi[g]) - UNIT) / 1024i64;
+        all += off * off * 25i64 / 1024i64;
+        g += 1usize;
+    }
+    return all;
+}
+
+fn spot(c: &mut Canvas, point: i64, wide: i64, light: i64) {
+    let mut all: i64 = 0i64;
+    let mut p: usize = 0usize;
+    while p < POINTS {
+        let x: i64 = place(p % SIDE, point);
+        let y: i64 = place(p / SIDE, point);
+        c.x[p] = fading((x * x + y * y) * 1024i64 / (wide * wide / 2839i64)) + 100i64;
+        all += c.x[p];
+        p += 1usize;
+    }
+    p = 0usize;
+    while p < POINTS { c.x[p] = c.x[p] * (light * 1000i64 / 1024i64) / (all / 1024i64); p += 1usize; }
+    let mut g: usize = 0usize;
+    while g < 2048usize { c.gr[g] = UNIT; c.gi[g] = 0i64; g += 1usize; }
+}
+
+// The logarithm to the base e in 1024ths, of 1 and more.
+fn logarithm(of: i64) -> i64 {
+    let mut m: i64 = of * UNIT;
+    let mut out: i64 = 0i64;
+    while m >= 2097152i64 { m = m / 2i64; out += 1024i64; }
+    let mut bit: i64 = 512i64;
+    while bit > 0i64 {
+        m = m * m / UNIT;
+        if m >= 2097152i64 { m = m / 2i64; out += bit; }
+        bit = bit / 2i64;
+    }
+    return out * 7098i64 / 10240i64;
+}
+
+// Many pictures suit the same waves. Of them it wants the evenest, the one least unlike the round spot it began with: every
+// unevenness costs `price`, and the price goes down only until the picture suits the measurements.
+// With `way` 1 to 6 it begins with more light on one side: from one beginning it may lose its way, seldom from all.
+// `told` gets the miss and the unevenness.
+fn paint(c: &mut Canvas, w: &Waves, s: &Seen, t: &Tables, light: i64, most: usize, way: i64, told: &mut [i64; 2]) -> usize {
+    let mut backr: [i64; 1024] = [0i64; 1024];
+    let mut backi: [i64; 1024] = [0i64; 1024];
+    let mut old: [i64; 1024] = [0i64; 1024];
+    let mut wish: [i64; 1024] = [0i64; 1024];
+    let mut even: [i64; 1024] = [0i64; 1024];
+    let mut gr: [i64; 2048] = [0i64; 2048];
+    let mut gi: [i64; 2048] = [0i64; 2048];
+    let mut p: usize = 0usize;
+    while p < POINTS { even[p] = logarithm(c.x[p]); p += 1usize; }
+    if way > 0i64 {
+        let side: i64 = way * 715827882i64;
+        p = 0usize;
+        while p < POINTS {
+            let to: i64 = (place(p % SIDE, 64i64) * sine(t, side) + place(p / SIDE, 64i64) * cosine(t, side)) / UNIT;
+            let mut more: i64 = 1024i64 + to * 2i64;
+            if more < 256i64 { more = 256i64; }
+            if more > 1792i64 { more = 1792i64; }
+            c.x[p] = c.x[p] / 1024i64 * more;
+            p += 1usize;
+        }
+    }
+    give(c, w, s);
+    steady(c, s, 20usize);
+    let mut miss: i64 = missing(c, s, &mut backr, &mut backi);
+    let mut enough: i64 = 0i64;
+    let mut n: usize = 0usize;
+    while n < s.n { enough += 2048i64; n += 1usize; }
+    let mut price: i64 = 2048i64;
+    let mut cost: i64 = 0i64;
+    let mut rate: i64 = 256i64;
+    let mut rounds: usize = 0usize;
+    let mut stay: usize = 0usize;
+    let mut least: i64 = miss;
+    while rounds < most && miss > enough && price > 0i64 {
+        // What each point would gain from more light, and what its unevenness costs, both for one part of all the light.
+        p = 0usize;
+        while p < POINTS { wish[p] = 0i64; p += 1usize; }
+        let mut k: usize = 0usize;
+        while k < s.n {
+            let r: i64 = backr[k];
+            let i: i64 = backi[k];
+            let from: usize = k * POINTS;
+            p = 0usize;
+            while p < POINTS {
+                wish[p] += r * i64::from(w.c[from + p]) - i * i64::from(w.s[from + p]);
+                p += 1usize;
+            }
+            k += 1usize;
+        }
+        let mut mean: i64 = 0i64;
+        p = 0usize;
+        while p < POINTS {
+            old[p] = c.x[p];
+            wish[p] = wish[p] / (1073741824000i64 / light) - price * (logarithm(c.x[p]) - even[p]);
+            mean += wish[p] / 1024i64 * (c.x[p] / 1024i64);
+            p += 1usize;
+        }
+        mean = mean / (light / 1048576i64);
+        p = 0usize;
+        while p < 2048usize { gr[p] = c.gr[p]; gi[p] = c.gi[p]; p += 1usize; }
+        let mut worse: bool = true;
+        while worse && rate > 0i64 {
+            let mut now_light: i64 = 0i64;
+            p = 0usize;
+            while p < POINTS {
+                let mut change: i64 = (wish[p] - mean) * rate / 65536i64;
+                if change > 262144i64 { change = 262144i64; }
+                if change < 0i64 - 262144i64 { change = 0i64 - 262144i64; }
+                c.x[p] = old[p] + old[p] * change / UNIT;
+                if c.x[p] < 64i64 { c.x[p] = 64i64; }
+                now_light += c.x[p];
+                p += 1usize;
+            }
+            // The whole light stays as it was: the pairs stand too far apart to see it.
+            p = 0usize;
+            cost = 0i64;
+            while p < POINTS {
+                c.x[p] = c.x[p] * (light / 1024i64) / (now_light / 1024i64);
+                cost += c.x[p] / 64i64 * (logarithm(c.x[p] + 1i64) - even[p]);
+                p += 1usize;
+            }
+            cost = cost / (light / 64i64) * price;
+            give(c, w, s);
+            steady(c, s, 3usize);
+            let now: i64 = missing(c, s, &mut backr, &mut backi);
+            if now + cost <= least {
+                least = now + cost;
+                miss = now;
+                worse = false;
+                rate += rate / 8i64 + 1i64;
+            } else {
+                rate = rate / 2i64;
+                p = 0usize;
+                while p < POINTS { c.x[p] = old[p]; p += 1usize; }
+                p = 0usize;
+                while p < 2048usize { c.gr[p] = gr[p]; c.gi[p] = gi[p]; p += 1usize; }
+            }
+        }
+        rounds += 1usize;
+        stay += 1usize;
+        if stay > 60usize || rate == 0i64 {
+            stay = 0usize;
+            price = price * 3i64 / 4i64;
+            // The same picture at the new price.
+            p = 0usize;
+            cost = 0i64;
+            while p < POINTS { cost += c.x[p] / 64i64 * (logarithm(c.x[p] + 1i64) - even[p]); p += 1usize; }
+            give(c, w, s);
+            steady(c, s, 6usize);
+            miss = missing(c, s, &mut backr, &mut backi);
+            least = miss + cost / (light / 64i64) * price;
+            if rate == 0i64 { rate = 64i64; }
+        }
+    }
+    give(c, w, s);
+    told[0] = miss / (enough / 1000i64);
+    p = 0usize;
+    cost = 0i64;
+    while p < POINTS { cost += c.x[p] / 64i64 * (logarithm(c.x[p] + 1i64) - even[p]); p += 1usize; }
+    told[1] = cost / (light / 64i64);
+    return rounds;
+}
+
+// The picture as the brush leaves it, 128 x 128, the brightest point 1000000.
+fn show(c: &Canvas, out: &mut Shown, point: i64, brush: i64) {
+    let mut part: [i64; 4096] = [0i64; 4096];
+    let mut half: [i64; 4096] = [0i64; 4096];
+    let mut i: usize = 0usize;
+    while i < 128usize {
+        let mut k: usize = 0usize;
+        let mut at: i64 = point * 127i64 / 8i64;
+        let mut q: usize = 0usize;
+        while q < i { at -= point / 4i64; q += 1usize; }
+        while k < SIDE {
+            let d: i64 = place(k, point) - at;
+            part[i * SIDE + k] = fading(d * d * 1024i64 / (brush * brush / 2839i64));
+            k += 1usize;
+        }
+        i += 1usize;
+    }
+    let mut row: usize = 0usize;
+    while row < SIDE {
+        i = 0usize;
+        while i < 128usize {
+            let mut k: usize = 0usize;
+            let mut light: i64 = 0i64;
+            while k < SIDE { light += c.x[row * SIDE + k] * part[i * SIDE + k] / UNIT; k += 1usize; }
+            half[row * 128usize + i] = light;
+            i += 1usize;
+        }
+        row += 1usize;
+    }
+    let mut most: i64 = 1i64;
+    i = 0usize;
+    while i < 16384usize {
+        let mut k: usize = 0usize;
+        let mut light: i64 = 0i64;
+        while k < SIDE { light += half[k * 128usize + i % 128usize] * part[i / 128usize * SIDE + k] / UNIT; k += 1usize; }
+        out.b[i] = light;
+        if light > most { most = light; }
+        i += 1usize;
+    }
+    i = 0usize;
+    while i < 16384usize { out.b[i] = out.b[i] * 1000000i64 / most; i += 1usize; }
+}
+
+// How like two pictures are when one is moved as it suits best, thousandths.
+fn like(a: &Shown, b: &Shown) -> i64 {
+    let mut best: i64 = 0i64;
+    let mut aa: i64 = 0i64;
+    let mut bb: i64 = 0i64;
+    let mut i: usize = 0usize;
+    while i < 16384usize {
+        aa += a.b[i] / 1000i64 * (a.b[i] / 1000i64);
+        bb += b.b[i] / 1000i64 * (b.b[i] / 1000i64);
+        i += 1usize;
+    }
+    // Moves by 2 points, up to 40 each way.
+    let mut dy: usize = 88usize;
+    while dy <= 168usize {
+        let mut dx: usize = 88usize;
+        while dx <= 168usize {
+            let mut both: i64 = 0i64;
+            let mut y: usize = 0usize;
+            while y < 128usize {
+                if y + dy >= 128usize && y + dy < 256usize {
+                    let from: usize = (y + dy - 128usize) * 128usize;
+                    let mut x: usize = 0usize;
+                    while x < 128usize {
+                        if x + dx >= 128usize && x + dx < 256usize {
+                            both += a.b[y * 128usize + x] / 1000i64 * (b.b[from + x + dx - 128usize] / 1000i64);
+                        }
+                        x += 2usize;
+                    }
+                }
+                y += 2usize;
+            }
+            if both > best { best = both; }
+            dx += 2usize;
+        }
+        dy += 2usize;
+    }
+    return best * 4i64 * 1000i64 / (root(aa) * root(bb));
+}
+
+// The light at a place in 16ths of a point, from the four nearest points.
+fn at(s: &Shown, x: i64, y: i64) -> i64 {
+    if x < 0i64 || y < 0i64 || x >= 2032i64 || y >= 2032i64 { return 0i64; }
+    let i: usize = index(y / 16i64) * 128usize + index(x / 16i64);
+    let fx: i64 = x % 16i64;
+    let fy: i64 = y % 16i64;
+    return ((s.b[i] * (16i64 - fx) + s.b[i + 1usize] * fx) * (16i64 - fy) + (s.b[i + 128usize] * (16i64 - fx) + s.b[i + 129usize] * fx) * fy) / 256i64;
+}
+
+// From a middle in 24 ways the place of the most light is sought; the best middle is the one with these places at the most even distance.
+// Gives the width across, the light in the middle, the narrowest and the widest, and where it is brightest.
+fn ring(s: &Shown, t: &Tables, point: i64, best: &mut [i64; 5]) {
+    best[1] = 1000i64;
+    let mut least: i64 = 9000000000000000000i64;
+    let mut cy: i64 = 512i64;
+    while cy <= 1536i64 {
+        let mut cx: i64 = 512i64;
+        while cx <= 1536i64 {
+            let mut far: [i64; 24] = [0i64; 24];
+            let mut sum: i64 = 0i64;
+            let mut ridge: i64 = 0i64;
+            let mut east: i64 = 0i64;
+            let mut north: i64 = 0i64;
+            let mut k: usize = 0usize;
+            let mut turn: i64 = 0i64;
+            while k < 24usize {
+                let up: i64 = cosine(t, turn);
+                let left: i64 = sine(t, turn);
+                let mut r: i64 = 0i64;
+                let mut most: i64 = 0i64 - 1i64;
+                while r < 720i64 {
+                    let light: i64 = at(s, cx - left * r / UNIT, cy - up * r / UNIT);
+                    if light > most { most = light; far[k] = r; }
+                    r += 12i64;
+                }
+                sum += far[k];
+                ridge += most;
+                east += most * left / UNIT;
+                north += most * up / UNIT;
+                turn += 178956971i64;
+                k += 1usize;
+            }
+            let mean: i64 = sum / 24i64;
+            let mut uneven: i64 = 0i64;
+            k = 0usize;
+            while k < 24usize { uneven += (far[k] - mean) * (far[k] - mean); k += 1usize; }
+            // Even for its size: else the smallest circle on any bright spot would win.
+            if mean > 48i64 && uneven * 1000000i64 / (mean * mean) < least {
+                least = uneven * 1000000i64 / (mean * mean);
+                best[0] = mean * 2i64 * point / 64i64;
+                best[1] = at(s, cx, cy) * 1000i64 / (ridge / 24i64 + 1i64);
+                best[2] = 9000000i64;
+                best[3] = 0i64;
+                k = 0usize;
+                while k < 24usize {
+                    let r: i64 = far[k] * 2i64 * point / 64i64;
+                    if r < best[2] { best[2] = r; }
+                    if r > best[3] { best[3] = r; }
+                    k += 1usize;
+                }
+                // The nearest whole degree by trying them all.
+                let mut d: i64 = 0i64;
+                let mut longest: i64 = 0i64 - 9000000000000i64;
+                while d < 360i64 {
+                    let a: i64 = d * 11930465i64;
+                    let l: i64 = (north * cosine(t, a) + east * sine(t, a)) / UNIT;
+                    if l > longest { longest = l; best[4] = d; }
+                    d += 1i64;
+                }
+            }
+            cx += 16i64;
+        }
+        cy += 16i64;
+    }
+}
+
+// ---- the exam ----
+
+fn chance(r: &mut random::Random, low: i64, high: i64) -> i64 {
+    return low + i64::from(random::below(r, 1000001u32)) * (high - low) / 1000000i64;
+}
+
+fn bell(r: &mut random::Random) -> i64 {
+    let mut out: i64 = 0i64 - 6000000i64;
+    let mut c: usize = 0usize;
+    while c < 12usize { out += chance(r, 0i64, 1000000i64); c += 1usize; }
+    return out;
+}
+
+// Puts an invented sky of 1500 points of light in place of the measured one and draws it, too, as the brush would.
+fn invent(s: &mut Seen, t: &Tables, shape: i64, r: &mut random::Random, sharp: i64, point: i64, truth: &mut Canvas) {
+    let mut x: [i64; 1500] = [0i64; 1500];
+    let mut y: [i64; 1500] = [0i64; 1500];
+    let mut light: [i64; 1500] = [0i64; 1500];
+    let mx: i64 = chance(r, 0i64 - sharp / 2i64, sharp / 2i64);
+    let my: i64 = chance(r, 0i64 - sharp / 2i64, sharp / 2i64);
+    let first: i64 = chance(r, 0i64, 4294967296i64);
+    let one: i64 = chance(r, sharp * 72i64 / 100i64, sharp * 104i64 / 100i64);
+    let two: i64 = chance(r, 600i64, 1000i64);
+    let away: i64 = first + chance(r, 1200000000i64, 3000000000i64);
+    let mut all: i64 = 0i64;
+    let mut i: usize = 0usize;
+    while i < 1500usize {
+        let turn: i64 = chance(r, 0i64, 4294967296i64);
+        let mut far: i64 = one + one * bell(r) / 8000000i64;
+        light[i] = 1000i64;
+        x[i] = mx;
+        y[i] = my;
+        if shape == 1i64 { light[i] = 1000i64 + 600i64 * cosine(t, turn - first) / UNIT; }
+        if shape == 2i64 { far = root(chance(r, 0i64, one * 14i64 / 10i64) * (one * 14i64 / 10i64)); }
+        if shape == 4i64 && cosine(t, turn - first) < 0i64 { light[i] = 0i64; }
+        if shape == 3i64 || shape == 5i64 {
+            far = size(bell(r)) * sharp / 3000000i64;
+            let mut to: i64 = one;
+            let mut way: i64 = first;
+            if i % 2usize == 0usize && shape == 3i64 { way = first + 2147483648i64; light[i] = two; }
+            if i % 3usize == 0usize && shape == 5i64 { way = away; light[i] = two; to = one * 13i64 / 10i64; }
+            if i % 3usize == 1usize && shape == 5i64 { to = 0i64; }
+            x[i] += to * sine(t, way) / UNIT;
+            y[i] += to * cosine(t, way) / UNIT;
+        }
+        x[i] += far * sine(t, turn) / UNIT;
+        y[i] += far * cosine(t, turn) / UNIT;
+        all += light[i];
+        i += 1usize;
+    }
+    i = 0usize;
+    while i < POINTS { truth.x[i] = 0i64; i += 1usize; }
+    i = 0usize;
+    while i < 1500usize {
+        let column: i64 = (point * 16i64 - x[i]) / point;
+        let row: i64 = (point * 16i64 - y[i]) / point;
+        if column >= 0i64 && column < 32i64 && row >= 0i64 && row < 32i64 { truth.x[index(row * 32i64 + column)] += light[i] * 100000i64; }
+        i += 1usize;
+    }
+    let mut air: [i64; 2048] = [0i64; 2048];
+    let mut strong: [i64; 2048] = [0i64; 2048];
+    i = 0usize;
+    while i < 2048usize { air[i] = chance(r, 0i64, 4294967296i64); strong[i] = 1000i64 + bell(r) / 10000i64; i += 1usize; }
+    let mut k: usize = 0usize;
+    while k < s.n {
+        let mut re: i64 = 0i64;
+        let mut im: i64 = 0i64;
+        i = 0usize;
+        while i < 1500usize {
+            let turn: i64 = turned(s.u[k], s.v[k], x[i], y[i]);
+            re += light[i] * cosine(t, turn);
+            im -= light[i] * sine(t, turn);
+            i += 1usize;
+        }
+        // 0.6 Jy in all, as M87 has.
+        re = re / all * 600000i64 / UNIT;
+        im = im / all * 600000i64 / UNIT;
+        s.error[k] = unsure(s.w[k], re, im);
+        let a: usize = s.slot[k] * TEAM + s.a[k];
+        let b: usize = s.slot[k] * TEAM + s.b[k];
+        let c: i64 = cosine(t, air[a] - air[b]) * strong[a] / 1000i64 * strong[b] / 1000i64;
+        let d: i64 = sine(t, air[a] - air[b]) * strong[a] / 1000i64 * strong[b] / 1000i64;
+        s.re[k] = (re * c - im * d) / UNIT + s.error[k] * bell(r) / 1000000i64;
+        s.im[k] = (re * d + im * c) / UNIT + s.error[k] * bell(r) / 1000000i64;
+        k += 1usize;
+    }
+}
+
+struct Text { b: [u8; 262144], n: usize }
+
+fn say(out: &mut Text, words: &[u8; 8]) {
+    let mut i: usize = 0usize;
+    while i < 8usize {
+        if words[i] != b'_' { out.b[out.n] = words[i]; out.n += 1usize; }
+        i += 1usize;
+    }
+}
+
+fn tell(out: &mut Text, value: i64) {
+    let mut big: i64 = 1000000000000000000i64;
+    let mut open: bool = false;
+    let mut left: i64 = size(value);
+    if value < 0i64 { say(out, b"-_______"); }
+    while big > 0i64 {
+        let mut digit: u8 = b'0';
+        while left >= big { left -= big; digit += 1u8; }
+        if digit != b'0' || big == 1i64 { open = true; }
+        if open { out.b[out.n] = digit; out.n += 1usize; }
+        big = big / 10i64;
+    }
+}
+
+fn main() {
+    let shape: i64 = number(0usize, 0i64);
+    let seed: i64 = number(1usize, 1i64);
+    assert!(shape < 6i64);
+    let mut t = Tables { sine: [0i64; 4097] };
+    wheel(&mut t);
+    let mut s = Seen {
+        u: [0i64; 1024], v: [0i64; 1024], re: [0i64; 1024], im: [0i64; 1024], w: [0i64; 1024], error: [0i64; 1024], slot: [0usize; 1024],
+        a: [0usize; 1024], b: [0usize; 1024], n: 0usize, times: [0i64; 128], slots: 0usize, names: [0i64; 16], team: 0usize
+    };
+    read(&mut s, &t);
+    assert!(s.n > 0usize);
+    let mut longest: i64 = 1i64;
+    let mut k: usize = 0usize;
+    while k < s.n {
+        let long: i64 = root(s.u[k] * s.u[k] + s.v[k] * s.v[k]);
+        if long > longest { longest = long; }
+        k += 1usize;
+    }
+    let sharp: i64 = 206264806247i64 / longest;
+    let point: i64 = sharp / 6i64;
+    let brush: i64 = sharp / 2i64;
+    let mut truth = Canvas { x: [0i64; 1024], re: [0i64; 1024], im: [0i64; 1024], gr: [0i64; 2048], gi: [0i64; 2048] };
+    if shape > 0i64 {
+        let mut r: random::Random = random::seeded(1u32);
+        let mut i: i64 = 0i64;
+        while i < seed * 97i64 { let skipped: u32 = random::below(&mut r, 2u32); i += 1i64; }
+        invent(&mut s, &t, shape, &mut r, sharp, point, &mut truth);
+    }
+    let mut strongest: i64 = 0i64;
+    k = 0usize;
+    while k < s.n {
+        let long: i64 = root(s.re[k] * s.re[k] + s.im[k] * s.im[k]);
+        if long > strongest { strongest = long; }
+        k += 1usize;
+    }
+    let whole: i64 = number(2usize, strongest * 12i64 / 10i64);
+    let tries: i64 = number(3usize, 7i64);
+    let mut w = Waves { c: [0i32; 1048576], s: [0i32; 1048576] };
+    prepare(&mut w, &s, &t, point, brush);
+    let mut d = Canvas { x: [0i64; 1024], re: [0i64; 1024], im: [0i64; 1024], gr: [0i64; 2048], gi: [0i64; 2048] };
+    spot(&mut d, point, sharp * 5i64 / 2i64, whole);
+    let mut first = Shown { b: [0i64; 16384] };
+    show(&d, &mut first, point, brush);
+    // The best of 7 beginnings: the one that suits the measurements, and of those the evenest.
+    let mut rounds: usize = 0usize;
+    let mut best: i64 = 9000000000i64;
+    let mut way: i64 = 0i64;
+    let mut c = Canvas { x: [0i64; 1024], re: [0i64; 1024], im: [0i64; 1024], gr: [0i64; 2048], gi: [0i64; 2048] };
+    while way < tries {
+        let mut told: [i64; 2] = [0i64; 2];
+        spot(&mut d, point, sharp * 5i64 / 2i64, whole);
+        let n: usize = paint(&mut d, &w, &s, &t, whole * 1000i64, 1500usize, way, &mut told);
+        let mut worth: i64 = told[1];
+        if told[0] > 1000i64 { worth += (told[0] - 1000i64) * 10i64; }
+        if worth < best {
+            best = worth;
+            rounds = n;
+            k = 0usize;
+            while k < POINTS { c.x[k] = d.x[k]; c.re[k] = d.re[k]; c.im[k] = d.im[k]; k += 1usize; }
+            k = 0usize;
+            while k < 2048usize { c.gr[k] = d.gr[k]; c.gi[k] = d.gi[k]; k += 1usize; }
+        }
+        way += 1i64;
+    }
+
+    let mut backr: [i64; 1024] = [0i64; 1024];
+    let mut backi: [i64; 1024] = [0i64; 1024];
+    let all: i64 = missing(&c, &s, &mut backr, &mut backi);
+    let mut n: i64 = 0i64;
+    k = 0usize;
+    while k < s.n { n += 1i64; k += 1usize; }
+    let mut light: i64 = 0i64;
+    k = 0usize;
+    while k < POINTS { light += c.x[k]; k += 1usize; }
+    let mut p = Shown { b: [0i64; 16384] };
+    show(&c, &mut p, point, brush);
+    let mut g: [i64; 5] = [0i64; 5];
+    ring(&p, &t, point, &mut g);
+    let mut out = Text { b: [0u8; 262144], n: 0usize };
+    say(&mut out, b"P5\n# sha");
+    say(&mut out, b"rp _____"); tell(&mut out, sharp);
+    say(&mut out, b" point _"); tell(&mut out, point / 4i64);
+    say(&mut out, b"\n# miss "); tell(&mut out, all * 1000i64 / (n * 2048i64));
+    say(&mut out, b" uneven "); tell(&mut out, best);
+    say(&mut out, b" rounds "); k = 0usize; n = 0i64; while k < rounds { n += 1i64; k += 1usize; } tell(&mut out, n);
+    say(&mut out, b"\n# light"); say(&mut out, b" _______"); tell(&mut out, light / 1000i64);
+    say(&mut out, b"\n# ring "); tell(&mut out, g[0]);
+    say(&mut out, b" _______"); tell(&mut out, g[1]);
+    say(&mut out, b" _______"); tell(&mut out, g[2]);
+    say(&mut out, b" _______"); tell(&mut out, g[3]);
+    say(&mut out, b" _______"); tell(&mut out, g[4]);
+    if shape > 0i64 {
+        let mut hidden = Shown { b: [0i64; 16384] };
+        show(&truth, &mut hidden, point, brush);
+        let mut h: [i64; 5] = [0i64; 5];
+        ring(&hidden, &t, point, &mut h);
+        say(&mut out, b"\n# like "); tell(&mut out, like(&hidden, &p));
+        say(&mut out, b" blob __"); tell(&mut out, like(&hidden, &first));
+        say(&mut out, b"\n# true "); tell(&mut out, h[0]);
+        say(&mut out, b" _______"); tell(&mut out, h[1]);
+        say(&mut out, b" _______"); tell(&mut out, h[4]);
+    }
+    say(&mut out, b"\n128 128"); say(&mut out, b"\n255\n___");
+    k = 0usize;
+    while k < 16384usize {
+        let mut left: i64 = p.b[k] * 255i64 / 1000000i64;
+        let mut c1: u8 = 0u8;
+        while left > 0i64 { left -= 1i64; c1 += 1u8; }
+        out.b[out.n] = c1;
+        out.n += 1usize;
+        k += 1usize;
+    }
+    write_stdout(&out.b, out.n);
+}
