@@ -88,33 +88,28 @@ fn add(s: &mut Source, sign: usize, value: i64) {
 
 pub fn cut(s: &mut Source, n: usize) {
     let mut b: Bits = new_bits();
-    let mut i: usize = 0usize;
-    while i < n {
-        b.byte[i] = s.text[i];
-        i += 1usize;
-    }
     b.end = n;
     let mut going: bool = true;
     while going {
-        let sign: usize = get_sign(&mut b);
+        let sign: usize = get_sign(&mut b, &s.text);
         if sign == END {
             going = false;
         } else if sign == NAME {
-            let v: usize = get_digits(&mut b, digits_for(s.names + 1usize));
+            let v: usize = get_digits(&mut b, &s.text, digits_for(s.names + 1usize));
             assert!(v <= s.names);
             if v == s.names {
                 s.names += 1usize;
             }
             add(s, sign, i64::from(system::u32_from_usize(v)));
         } else if sign == ODD {
-            let mut long: usize = get_number(&mut b);
+            let mut long: usize = get_number(&mut b, &s.text);
             while long > 0usize {
-                let _c: usize = get_digits(&mut b, 8usize);
+                let _c: usize = get_digits(&mut b, &s.text, 8usize);
                 long -= 1usize;
             }
             add(s, sign, 0i64);
         } else if sign > NAME {
-            let v: i64 = long_number(&mut b);
+            let v: i64 = long_number(&mut b, &s.text);
             add(s, sign, v);
         } else if sign == PATH {
             add(s, COLON, 0i64);
@@ -125,7 +120,7 @@ pub fn cut(s: &mut Source, n: usize) {
     }
     let mut at: usize = (b.at + 7usize) / 8usize;
     s.named = at < n;
-    i = 0usize;
+    let mut i: usize = 0usize;
     while s.named && i < s.names {
         s.name[i] = at;
         while s.text[at] != b'\n' {
@@ -136,15 +131,14 @@ pub fn cut(s: &mut Source, n: usize) {
     }
 }
 
-fn long_number(b: &mut Bits) -> i64 {
+fn long_number(b: &mut Bits, byte: &[u8; 65536]) -> i64 {
     let mut value: i64 = 0i64;
     let mut one: i64 = 1i64;
     let mut more: bool = true;
     while more {
-        let group: usize = get_digits(b, 3usize);
-        value += i64::from(system::u32_from_usize(group)) * one;
-        let bit: usize = get_digits(b, 1usize);
-        more = bit == 1usize;
+        let group: usize = get_digits(b, byte, 4usize);
+        value += i64::from(system::u32_from_usize(group / 2usize)) * one;
+        more = group % 2usize == 1usize;
         if more {
             one = one * 8i64;
         }

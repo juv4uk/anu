@@ -257,32 +257,32 @@ fn cut(p: &mut Program, from: usize, end: usize) {
     p.sign[k] = END;
 }
 
-fn write_bits(p: &Program, b: &mut Bits) {
+fn write_bits(p: &Program, b: &mut Bits, byte: &mut [u8; 65536]) {
     let mut names: usize = 0usize;
     let mut t: usize = 0usize;
     while t <= p.count {
         let sign: usize = p.sign[t];
-        put_sign(b, sign);
+        put_sign(b, byte, sign);
         if sign == NAME {
             // One more than there were is a new one.
-            put_digits(b, p.value[t], digits_for(names + 1usize));
+            put_digits(b, byte, p.value[t], digits_for(names + 1usize));
             if p.value[t] == names {
                 names += 1usize;
             }
         } else if sign == ODD {
-            put_number(b, p.long[t]);
+            put_number(b, byte, p.long[t]);
             let mut i: usize = 0usize;
             while i < p.long[t] {
-                put_digits(b, wide(p.text[p.start[t] + i]), 8usize);
+                put_digits(b, byte, wide(p.text[p.start[t] + i]), 8usize);
                 i += 1usize;
             }
         } else if sign > NAME && sign < ODD {
-            put_number(b, p.value[t]);
+            put_number(b, byte, p.value[t]);
         }
         t += 1usize;
     }
     while b.at % 8usize != 0usize {
-        put_digits(b, 0usize, 1usize);
+        put_digits(b, byte, 0usize, 1usize);
     }
 }
 
@@ -291,39 +291,39 @@ fn wide(c: u8) -> usize {
 }
 
 // The signs again from the bits at p.text[from]; gives where they end. The strings are put into the text at `room`.
-fn read_bits(p: &mut Program, b: &mut Bits, from: usize, end: usize, room: usize) -> usize {
+fn read_bits(p: &mut Program, b: &mut Bits, byte: &mut [u8; 65536], from: usize, end: usize, room: usize) -> usize {
     let mut i: usize = from;
-    while i < end {
-        b.byte[i - from] = p.text[i];
+    while i < end && i - from < 65536usize {
+        byte[i - from] = p.text[i];
         i += 1usize;
     }
-    b.end = end - from;
+    b.end = i - from;
     let mut to: usize = room;
     let mut going: bool = true;
     while going {
-        let sign: usize = get_sign(b);
+        let sign: usize = get_sign(b, byte);
         let t: usize = p.count;
         p.sign[t] = sign;
         if sign == NAME {
-            let value: usize = get_digits(b, digits_for(p.names + 1usize));
+            let value: usize = get_digits(b, byte, digits_for(p.names + 1usize));
             assert!(value <= p.names);
             p.value[t] = value;
             if value == p.names {
                 p.names += 1usize;
             }
         } else if sign == ODD {
-            let long: usize = get_number(b);
+            let long: usize = get_number(b, byte);
             p.start[t] = to;
             p.long[t] = long;
             i = 0usize;
             while i < long {
-                let c: usize = get_digits(b, 8usize);
+                let c: usize = get_digits(b, byte, 8usize);
                 p.text[to] = narrow(c);
                 to += 1usize;
                 i += 1usize;
             }
         } else if sign > NAME && sign < ODD {
-            let value: usize = get_number(b);
+            let value: usize = get_number(b, byte);
             p.value[t] = value;
         }
         going = sign != END;
@@ -570,17 +570,22 @@ fn main() {
         got = read_some(&mut chunk);
     }
     let from: usize = read_words(&mut p);
+    let mut byte = [0u8; 65536];
     let mode: u8 = argument_byte(0usize, 0usize);
     if mode == b's' {
         let mut b: Bits = new_bits();
-        let after: usize = read_bits(&mut p, &mut b, from, n, n);
+        let after: usize = read_bits(&mut p, &mut b, &mut byte, from, n, n);
         write_text(&mut p, after, n, &mut o);
     } else {
         cut(&mut p, from, n);
         if mode == b'b' {
             let mut b: Bits = new_bits();
-            write_bits(&p, &mut b);
-            write_stdout(&b.byte, b.at / 8usize);
+            write_bits(&p, &mut b, &mut byte);
+            let mut k: usize = 0usize;
+            while k < b.at / 8usize {
+                put(&mut o, byte[k]);
+                k += 1usize;
+            }
         } else if mode == b'n' {
             let mut k: usize = 0usize;
             while k < p.names {

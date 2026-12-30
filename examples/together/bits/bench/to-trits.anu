@@ -1,0 +1,37 @@
+// The bits of a program as words of exact width in trits, as in SENS: 2 between words, five trits in a byte.
+use system::read_some;
+use system::write_stdout;
+use system::u32_from_usize;
+mod signs;
+use crate::signs::Bits;
+use crate::signs::new_bits;
+use crate::signs::get_sign;
+use crate::signs::get_digits;
+use crate::signs::get_number;
+use crate::signs::digits_for;
+use crate::signs::NAME;
+use crate::signs::ODD;
+use crate::signs::END;
+struct Out { byte: [u8; 262144], n: usize, have: usize, five: usize, words: usize, bits: usize }
+fn low(v: usize) -> u8 { let mut c: u8 = 0u8; let mut one: usize = 128usize; let mut k: usize = 0usize; while k < 8usize { c = c * 2u8; if v / one % 2usize == 1usize { c += 1u8; } one = one / 2usize; k += 1usize; } return c; }
+fn trit(o: &mut Out, v: usize) { o.five = o.five * 3usize + v; o.have += 1usize; if o.have == 5usize { let k: usize = o.n; o.byte[k] = low(o.five); o.n += 1usize; o.have = 0usize; o.five = 0usize; } }
+fn put(o: &mut Out, v: usize) {
+    let all: usize = v + 2usize; let mut one: usize = 1usize; while one <= all / 2usize { one = one * 2usize; }
+    one = one / 2usize; while one > 0usize { trit(o, all / one % 2usize); one = one / 2usize; } trit(o, 2usize);
+}
+fn main() {
+    let mut t = [0u8; 65536]; let mut chunk = [0u8; 4096]; let mut n: usize = 0usize; let mut got: usize = read_some(&mut chunk);
+    while got > 0usize { let mut i: usize = 0usize; while i < got { t[n] = chunk[i]; n += 1usize; i += 1usize; } got = read_some(&mut chunk); }
+    let mut b: Bits = new_bits(); b.end = n; let mut o = Out { byte: [0u8; 262144], n: 0usize, have: 0usize, five: 0usize, words: 0usize, bits: 0usize }; let mut names: usize = 0usize; let mut sign: usize = 0usize;
+    while sign != END {
+        sign = get_sign(&mut b, &t); if sign != END { put(&mut o, sign); }
+        if sign == ODD { let long: usize = get_number(&mut b, &t); put(&mut o, long); let mut k: usize = 0usize; while k < long { let c: usize = get_digits(&mut b, &t, 8usize); put(&mut o, c); k += 1usize; } }
+        else if sign >= NAME && sign != END {
+            let mut v: usize = 0usize;
+            if sign == NAME { v = get_digits(&mut b, &t, digits_for(names + 1usize)); if v == names { names += 1usize; } } else { v = get_number(&mut b, &t); }
+            put(&mut o, v);
+        }
+    }
+    while o.have > 0usize { trit(&mut o, 2usize); }
+    write_stdout(&o.byte, o.n);
+}

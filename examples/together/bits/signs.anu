@@ -4,6 +4,8 @@
 // is the beginning of another. The signs 0 to 64 are the words and marks of the language, in the order of the
 // dictionary `words`. A name is only a number: how many different names came before it did.
 // The lengths come from the programs of this repository; once bits are kept as programs, they must not change.
+use system::usize_from_u32;
+
 pub const SIGNS: usize = 73usize;
 const LONG: [usize; 73] = [8usize, 6usize, 6usize, 6usize, 8usize, 8usize, 7usize, 8usize, 9usize, 11usize, 8usize, 12usize, 10usize, 10usize, 10usize, 9usize, 13usize, 8usize, 12usize, 7usize, 10usize, 6usize, 10usize, 8usize, 10usize, 10usize, 9usize, 12usize, 13usize, 13usize, 13usize, 13usize, 11usize, 11usize, 4usize, 4usize, 5usize, 5usize, 5usize, 5usize, 4usize, 5usize, 4usize, 5usize, 5usize, 7usize, 7usize, 7usize, 8usize, 9usize, 7usize, 8usize, 8usize, 6usize, 13usize, 7usize, 8usize, 7usize, 9usize, 10usize, 9usize, 7usize, 10usize, 8usize, 9usize, 2usize, 6usize, 6usize, 8usize, 10usize, 6usize, 7usize, 10usize];
 pub const ELSE: usize = 4usize;
@@ -42,7 +44,6 @@ pub const ODD: usize = 71usize;
 pub const END: usize = 72usize;
 
 pub struct Bits {
-    pub byte: [u8; 262144],
     // The next bit, and how many bytes there are.
     pub at: usize,
     pub end: usize,
@@ -51,10 +52,15 @@ pub struct Bits {
     before: [usize; 17],
     order: [usize; 73],
     code: [usize; 73],
+    // For the next eight bits the sign that they begin with, times 16, and its length; 0 if it is longer than eight.
+    quick: [usize; 256],
 }
 
+// 2 to this power: a shift is a product here.
+const TWO: [usize; 17] = [1usize, 2usize, 4usize, 8usize, 16usize, 32usize, 64usize, 128usize, 256usize, 512usize, 1024usize, 2048usize, 4096usize, 8192usize, 16384usize, 32768usize, 65536usize];
+
 pub fn new_bits() -> Bits {
-    let mut b = Bits { byte: [0u8; 262144], at: 0usize, end: 0usize, first: [0usize; 16], before: [0usize; 17], order: [0usize; 73], code: [0usize; 73] };
+    let mut b = Bits { at: 0usize, end: 0usize, first: [0usize; 16], before: [0usize; 17], order: [0usize; 73], code: [0usize; 73], quick: [0usize; 256] };
     let mut next: usize = 0usize;
     let mut k: usize = 0usize;
     let mut long: usize = 1usize;
@@ -67,6 +73,14 @@ pub fn new_bits() -> Bits {
             if LONG[i] == long {
                 b.order[k] = i;
                 b.code[i] = next;
+                if long <= 8usize {
+                    let wide: usize = TWO[8usize - long];
+                    let mut q: usize = 0usize;
+                    while q < wide {
+                        b.quick[next * wide + q] = i * 16usize + long;
+                        q += 1usize;
+                    }
+                }
                 next += 1usize;
                 k += 1usize;
             }
@@ -78,19 +92,19 @@ pub fn new_bits() -> Bits {
     return b;
 }
 
-pub fn put_bit(b: &mut Bits, bit: bool) {
+pub fn put_bit(b: &mut Bits, byte: &mut [u8; 65536], bit: bool) {
     let place: usize = b.at / 8usize;
-    let old: u8 = b.byte[place];
+    let old: u8 = byte[place];
     if bit {
-        b.byte[place] = old * 2u8 + 1u8;
+        byte[place] = old * 2u8 + 1u8;
     } else {
-        b.byte[place] = old * 2u8;
+        byte[place] = old * 2u8;
     }
     b.at += 1usize;
 }
 
 // A number of so many binary digits, the highest first.
-pub fn put_digits(b: &mut Bits, value: usize, long: usize) {
+pub fn put_digits(b: &mut Bits, byte: &mut [u8; 65536], value: usize, long: usize) {
     let mut one: usize = 1usize;
     let mut i: usize = 1usize;
     while i < long {
@@ -99,26 +113,26 @@ pub fn put_digits(b: &mut Bits, value: usize, long: usize) {
     }
     i = 0usize;
     while i < long {
-        put_bit(b, value / one % 2usize == 1usize);
+        put_bit(b, byte, value / one % 2usize == 1usize);
         one = one / 2usize;
         i += 1usize;
     }
 }
 
-pub fn put_sign(b: &mut Bits, sign: usize) {
+pub fn put_sign(b: &mut Bits, byte: &mut [u8; 65536], sign: usize) {
     let code: usize = b.code[sign];
-    put_digits(b, code, LONG[sign]);
+    put_digits(b, byte, code, LONG[sign]);
 }
 
 // A number of any size: groups of three binary digits, the lowest first, and after each whether there are more.
-pub fn put_number(b: &mut Bits, value: usize) {
+pub fn put_number(b: &mut Bits, byte: &mut [u8; 65536], value: usize) {
     let mut left: usize = value;
     let mut more: bool = true;
     while more {
-        put_digits(b, left % 8usize, 3usize);
+        put_digits(b, byte, left % 8usize, 3usize);
         left = left / 8usize;
         more = left > 0usize;
-        put_bit(b, more);
+        put_bit(b, byte, more);
     }
 }
 
@@ -133,41 +147,37 @@ pub fn digits_for(many: usize) -> usize {
     return long;
 }
 
-pub fn get_bit(b: &mut Bits) -> usize {
+// The next 24 bits of which the first 17 are right, the first the highest.
+fn window(b: &Bits, byte: &[u8; 65536]) -> usize {
     let place: usize = b.at / 8usize;
-    assert!(place < b.end);
-    let mut value: u8 = b.byte[place];
-    let mut i: usize = b.at % 8usize;
-    while i < 7usize {
-        value = value / 2u8;
-        i += 1usize;
-    }
-    b.at += 1usize;
-    if value % 2u8 == 1u8 {
-        return 1usize;
-    }
-    return 0usize;
+    assert!(place < b.end && place < 65534usize);
+    let three: usize = usize_from_u32(u32::from(byte[place]) * 65536u32 + u32::from(byte[place + 1usize]) * 256u32 + u32::from(byte[place + 2usize]));
+    return three * TWO[b.at % 8usize] % 16777216usize;
 }
 
-pub fn get_digits(b: &mut Bits, long: usize) -> usize {
-    let mut value: usize = 0usize;
-    let mut i: usize = 0usize;
-    while i < long {
-        let bit: usize = get_bit(b);
-        value = value * 2usize + bit;
-        i += 1usize;
+// So many digits, at most 16.
+pub fn get_digits(b: &mut Bits, byte: &[u8; 65536], long: usize) -> usize {
+    if long == 0usize {
+        return 0usize;
     }
-    return value;
+    let seen: usize = window(b, byte);
+    b.at += long;
+    return seen * TWO[long] / 16777216usize;
 }
 
-pub fn get_sign(b: &mut Bits) -> usize {
-    let mut code: usize = 0usize;
-    let mut long: usize = 1usize;
+pub fn get_sign(b: &mut Bits, byte: &[u8; 65536]) -> usize {
+    let seen: usize = window(b, byte);
+    let quick: usize = b.quick[seen / 65536usize];
+    if quick > 0usize {
+        b.at += quick % 16usize;
+        return quick / 16usize;
+    }
+    let mut long: usize = 9usize;
     while long < 16usize {
-        let bit: usize = get_bit(b);
-        code = code * 2usize + bit;
+        let code: usize = seen * TWO[long] / 16777216usize;
         let many: usize = b.before[long + 1usize] - b.before[long];
         if code < b.first[long] + many {
+            b.at += long;
             return b.order[b.before[long] + code - b.first[long]];
         }
         long += 1usize;
@@ -176,15 +186,14 @@ pub fn get_sign(b: &mut Bits) -> usize {
     return END;
 }
 
-pub fn get_number(b: &mut Bits) -> usize {
+pub fn get_number(b: &mut Bits, byte: &[u8; 65536]) -> usize {
     let mut value: usize = 0usize;
     let mut one: usize = 1usize;
     let mut more: bool = true;
     while more {
-        let group: usize = get_digits(b, 3usize);
-        value += group * one;
-        let bit: usize = get_bit(b);
-        more = bit == 1usize;
+        let group: usize = get_digits(b, byte, 4usize);
+        value += group / 2usize * one;
+        more = group % 2usize == 1usize;
         if more {
             one = one * 8usize;
         }

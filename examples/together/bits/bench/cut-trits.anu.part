@@ -1,0 +1,50 @@
+// Words of exact width in trits: 0 and 1 are the word, 2 stands between words, five trits are a byte.
+// A word of w bits b is the number 2^w + b - 2, so each number has one word and each word one number.
+pub fn cut(s: &mut Source, n: usize) {
+    let mut word: usize = 1usize;
+    let mut sign: usize = END;
+    let mut skip: usize = 0usize;
+    let mut at: usize = 0usize;
+    while at < n {
+        let mut left: u32 = u32::from(s.text[at]);
+        assert!(left < 243u32);
+        at += 1usize;
+        let mut k: usize = 0usize;
+        while k < 5usize {
+            let trit: u32 = left / 81u32;
+            left = left % 81u32 * 3u32;
+            k += 1usize;
+            if trit == 0u32 {
+                word = word * 2usize;
+            } else if trit == 1u32 {
+                word = word * 2usize + 1usize;
+            } else if word > 1usize {
+                if skip > 0usize {
+                    skip -= 1usize;
+                } else if sign == ODD {
+                    skip = word - 2usize;
+                    sign = END;
+                } else if sign != END {
+                    let q: usize = s.count - 1usize;
+                    s.value[q] = wide(word - 2usize);
+                    sign = END;
+                } else {
+                    let it: usize = word - 2usize;
+                    if it < NAME {
+                        add(s, it, 0i64);
+                        if it == PATH { let q: usize = s.count - 1usize; s.sign[q] = COLON; add(s, COLON, 0i64); }
+                    } else {
+                        add(s, it, 0i64);
+                        sign = it;
+                    }
+                }
+                word = 1usize;
+            }
+        }
+    }
+    assert!(word == 1usize || at == n);
+}
+
+fn wide(v: usize) -> i64 {
+    return i64::from(system::u32_from_usize(v % 4294967296usize)) + i64::from(system::u32_from_usize(v / 4294967296usize)) * 4294967296i64;
+}
