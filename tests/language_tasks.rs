@@ -945,3 +945,26 @@ fn gravity_sees_a_body_where_its_light_left_it() {
         "149598023 -14862 0\n1458804 500000\n"
     );
 }
+
+#[test]
+fn siddhanta_periods_and_epoch_against_modern_values() {
+    // The synodic month of the Surya Siddhanta is 0.031 parts per million short of the modern one.
+    let periods = run(
+        "siddhanta-check",
+        include_str!("../examples/siddhanta/check.anu"),
+    );
+    assert!(periods.status.success(), "{periods:?}");
+    assert!(
+        String::from_utf8_lossy(&periods.stdout)
+            .contains("synodic month\n    period off, parts per million: -0.031\n")
+    );
+    let epoch = run(
+        "siddhanta-epoch",
+        include_str!("../examples/siddhanta/epoch.anu"),
+    );
+    assert!(epoch.status.success(), "{epoch:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&epoch.stdout),
+        "mean Sun, longitude from the equinox of 2000: 12\nMercury -32\nVenus 34\nMars -11\nJupiter 17\nSaturn -20\n"
+    );
+}

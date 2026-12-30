@@ -1,0 +1,52 @@
+// The siddhantas begin the Kali yuga, midnight 17/18 February 3102 BC (Julian day 588465.5,
+// en.wikipedia.org/wiki/Kali_Yuga), with the mean planets together. Where were they? The mean
+// longitudes of Table 2a of ssd.jpl.nasa.gov/planets/approx_pos.html are carried back to that day.
+// The table is given from 3000 BC, a century later, and the extra terms of its Table 2b for
+// Jupiter and Saturn, about a degree here, are left out. Prints whole degrees ahead of the mean Sun.
+
+fn whole(value: Fraction) -> i64 {
+    let mut bit: i64 = 1i64;
+    let mut power = 1;
+    while power + power <= value {
+        power = power + power;
+        bit = bit * 2i64;
+    }
+    let mut left = value;
+    let mut all: i64 = 0i64;
+    while bit > 0i64 {
+        if left >= power {
+            left = left - power;
+            all += bit;
+        }
+        power = power / 2;
+        bit = bit / 2i64;
+    }
+    return all;
+}
+
+// The longitude in whole degrees, 0 to 359, at T centuries before the year 2000.
+fn degrees(at_2000: Fraction, rate: Fraction, before: Fraction) -> i64 {
+    // A thousand turns too much keeps the angle above zero.
+    let angle = at_2000 + 360000000 - rate * before;
+    return whole(angle + 0.5) % 360i64;
+}
+
+// Degrees ahead of the Sun, -180 to 179.
+fn ahead(planet: i64, sun: i64) -> i64 {
+    let mut a: i64 = (planet - sun + 360i64) % 360i64;
+    if a >= 180i64 {
+        a += -360i64;
+    }
+    return a;
+}
+
+fn main() {
+    let before = (2451545 - 588465.5) / 36525;
+    let sun: i64 = degrees(100.46691572 + 180, 35999.37306329, before);
+    println!("mean Sun, longitude from the equinox of 2000: {}", sun);
+    println!("Mercury {}", ahead(degrees(252.25166724, 149472.67486623, before), sun));
+    println!("Venus {}", ahead(degrees(181.97970850, 58517.81560260, before), sun));
+    println!("Mars {}", ahead(degrees(360 - 4.56813164, 19140.29934243, before), sun));
+    println!("Jupiter {}", ahead(degrees(34.33479152, 3034.90371757, before), sun));
+    println!("Saturn {}", ahead(degrees(50.07571329, 1222.11494724, before), sun));
+}
