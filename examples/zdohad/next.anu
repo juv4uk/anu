@@ -26,6 +26,18 @@
 // What shines wide, a cloud or an aurora, is no flash and is told apart, one line for a picture:
 // glow PICTURE X Y STRENGTH PLACES, the middle of the strongest place of 16 x 16 points and how many such places
 // passed the limit WIDE, 45 without it.
+// 2 LIMIT WIDE MORE POLE SCALE TURN STEP: the same for a camera that stands still and looks straight up, one picture
+// a night. Every point gets its place on the sphere, and the sphere remembers the strongest light seen there. A
+// flash is named only where the sphere has never shown such a light: it must be stronger by MORE steps of a byte.
+//   POLE   how far the camera stands from the north pole of the Earth, in hundredths of a degree
+//   SCALE  how many tenths of a point from the middle of the picture lies the place 90 degrees from it
+//   TURN   the sidereal time of the camera at the first picture, and STEP how much is added for each next one, in
+//          parts of 2^32 of a full turn. STEP is 11759230 without it: one night later at the same hour of the clock.
+// A place looked at fewer than 20 times is passed over in silence. Pictures: the projection of Stellarium, north up,
+// east on the left.
+// Measured on 1101 drawn nights over Hawaii (Stellarium, 80 degrees, October 1917 to October 1920; the Moon and
+// the planets counted apart), names without a cause from the 500th night on: 1221 without the sphere, 208 with MORE 8, 14 with MORE 24, and
+// 984 when the Earth was made to turn the wrong way (MORE 8). The novae of 1918 and 1920 were named every time.
 // With 1: for each picture from the third on, a picture of the surprise, 192 x 192 bytes: 80 where the
 // truth was as foretold, more where it was brighter, 0 at the border. For streak.anu and the like.
 use system::parallel_each;
@@ -269,9 +281,151 @@ fn glows(p: &Pictures, v: &mut Wonder, picture: i64, limit: i64) {
     }
 }
 
+// The sphere behind the picture, for a camera that stands still and looks straight up. The pixels of the
+// sphere stand on rings, as in sphere.anu. For a point of the picture the ring never changes; the turning of the
+// Earth is one addition for each picture. Turns are parts of 2^32.
+// start, count: the first pixel of the ring and how many it has; turn: where on the ring the point looks at turn 0.
+// most: the strongest light a pixel of the sphere has shown, in 256ths, fading by a 64th at each visit; visits: how many.
+const FULL: i64 = 4294967296i64;
+const CIRCLE: usize = 4294967296usize;
+const UNIT: i64 = 1073741824i64;
+struct Sphere { start: [usize; 36864], count: [usize; 36864], turn: [usize; 36864], cell: [usize; 36864], most: [i64; 196608], visits: [i64; 196608] }
+
+// The direction (c, s) as a part of a full turn: doubling the angle brings out its binary digits one by one.
+fn turn_of(c0: i64, s0: i64) -> i64 {
+    let long: i64 = root62(c0 * c0 + s0 * s0);
+    if long == 0i64 { return 0i64; }
+    let mut c: i64 = c0 * 32768i64 / long * 32768i64;
+    let mut s: i64 = s0 * 32768i64 / long * 32768i64;
+    let mut turn: i64 = 0i64;
+    let mut bit: i64 = FULL / 2i64;
+    while bit > 65536i64 {
+        if s < 0i64 { turn += bit; }
+        let c2: i64 = (c * c - s * s) / UNIT;
+        s = 2i64 * (c * s / UNIT);
+        c = c2;
+        bit = bit / 2i64;
+    }
+    return turn;
+}
+
+fn root62(of: i64) -> i64 {
+    let mut r: i64 = 0i64;
+    let mut step: i64 = UNIT;
+    while step > 0i64 {
+        if (r + step) * (r + step) <= of { r += step; }
+        step = step / 2i64;
+    }
+    return r;
+}
+
+// A whole number from 0 below 2^34 as a place in an array.
+fn index(value: i64) -> usize {
+    let mut left: i64 = value;
+    let mut out: usize = 0usize;
+    let mut power: i64 = 8589934592i64;
+    let mut same: usize = 8589934592usize;
+    while power > 0i64 {
+        if left >= power { left -= power; out += same; }
+        power = power / 2i64;
+        same = same / 2usize;
+    }
+    return out;
+}
+
+// Gives every point of the picture its place. pole: how far the camera stands from the north pole, in hundredths of
+// a degree. scale: a point that many tenths of a point from the middle is seen 90 degrees from it.
+fn settle(b: &mut Sphere, pole: i64, scale: i64) {
+    // The height of the pole over the camera, by small turns of a hundredth of a degree.
+    let mut c: i64 = UNIT;
+    let mut s: i64 = 0i64;
+    let mut k: i64 = 0i64;
+    while k < pole {
+        let c2: i64 = (c * 1073741808i64 - s * 187403i64) / UNIT;
+        s = (s * 1073741808i64 + c * 187403i64) / UNIT;
+        c = c2;
+        k += 1i64;
+    }
+    let mut i: usize = 0usize;
+    let mut y: i64 = 0i64;
+    while y < 192i64 {
+        let mut x: i64 = 0i64;
+        while x < 192i64 {
+            // The formula of stars.anu: a point of the plane stands exactly on the unit sphere, as a fraction.
+            let east: i64 = (191i64 - 2i64 * x) * 5i64;
+            let north: i64 = (191i64 - 2i64 * y) * 5i64;
+            let far: i64 = east * east + north * north;
+            let whole: i64 = scale * scale + far;
+            let e: i64 = 2i64 * east * scale * 32768i64 / whole;
+            let n: i64 = 2i64 * north * scale * 32768i64 / whole;
+            let up: i64 = (scale * scale - far) * 32768i64 / whole;
+            let high: i64 = (c * up + s * n) / UNIT;
+            b.turn[i] = index(turn_of((s * up - c * n) / 32768i64, e * 32768i64));
+            // The ring by the height, as place() of sphere.anu does.
+            let mut ring: i64 = 256i64 - high * 192i64 / 32768i64;
+            let mut size: i64 = 128i64;
+            let mut first: i64 = 0i64;
+            if high * 3i64 > 65536i64 {
+                ring = root(3i64 * 16384i64 * (32768i64 - high) / 32768i64);
+                if ring < 1i64 { ring = 1i64; }
+                if ring > 127i64 { ring = 127i64; }
+                size = ring;
+                first = 2i64 * ring * (ring - 1i64);
+            } else if high * 3i64 < 0i64 - 65536i64 {
+                size = root(3i64 * 16384i64 * (32768i64 + high) / 32768i64);
+                if size < 1i64 { size = 1i64; }
+                if size > 127i64 { size = 127i64; }
+                first = 196608i64 - 2i64 * size * (size + 1i64);
+            } else {
+                first = 32512i64 + (ring - 128i64) * 512i64;
+            }
+            b.start[i] = index(first);
+            b.count[i] = index(4i64 * size);
+            i += 1usize;
+            x += 1i64;
+        }
+        y += 1i64;
+    }
+}
+
+fn face(b: &mut Sphere, turn: usize) {
+    let mut i: usize = 0usize;
+    while i < POINTS {
+        b.cell[i] = b.start[i] + (b.turn[i] + turn) % CIRCLE * b.count[i] / CIRCLE;
+        i += 1usize;
+    }
+}
+
+// Whether the sphere has shown such a light here before. Where it was not looked at 20 times yet, it cannot say.
+fn known(b: &Sphere, p: &Pictures, i: usize, more: i64) -> bool {
+    if b.visits[b.cell[i]] < 20i64 { return true; }
+    let mut light: i64 = 0i64;
+    let mut most: i64 = 0i64;
+    let mut k: usize = 0usize;
+    while k < 9usize {
+        let at: usize = i - 193usize + k / 3usize * SIDE + k % 3usize;
+        if p.now[at] > light { light = p.now[at]; }
+        if b.most[b.cell[at]] > most { most = b.most[b.cell[at]]; }
+        k += 1usize;
+    }
+    return light * 256i64 < most + more * 256i64;
+}
+
+fn remember(b: &mut Sphere, p: &Pictures) {
+    let mut i: usize = 0usize;
+    while i < POINTS {
+        let c: usize = b.cell[i];
+        b.visits[c] += 1i64;
+        let mut m: i64 = b.most[c] - b.most[c] / 64i64;
+        if p.now[i] * 256i64 > m { m = p.now[i] * 256i64; }
+        b.most[c] = m;
+        i += 1usize;
+    }
+}
+
 // Names the points of the picture that shine more than anything usual explains, and then learns from
 // this picture what is usual.
-fn flashes(p: &Pictures, u: &mut Usual, v: &mut Wonder, picture: i64, limit: i64) {
+fn flashes(p: &Pictures, u: &mut Usual, v: &mut Wonder, b: &Sphere, picture: i64, limit: i64, more: i64) {
     let mut k: usize = 0usize;
     while k < 64usize { u.root[k] = root(u.square[k]) + 1i64; k += 1usize; }
     let mut i: usize = 0usize;
@@ -312,19 +466,23 @@ fn flashes(p: &Pictures, u: &mut Usual, v: &mut Wonder, picture: i64, limit: i64
         i += 1usize;
     }
     let mut turn: usize = 0usize;
-    while turn < 5usize && picture >= 100i64 {
+    let mut tries: usize = 0usize;
+    while turn < 5usize && tries < 200usize && picture >= 100i64 {
         let mut best: usize = 0usize;
         i = 0usize;
         while i < POINTS { if v.score[i] > v.score[best] { best = i; } i += 1usize; }
         if v.score[best] < limit { turn = 5usize; } else {
-            println!("flash {} {} {} {} {}", picture, best % SIDE, best / SIDE, v.score[best], spread(v, best));
+            if more == 0i64 || !known(b, p, best, more) {
+                println!("flash {} {} {} {} {}", picture, best % SIDE, best / SIDE, v.score[best], spread(v, best));
+                turn += 1usize;
+            }
             k = 0usize;
             while k < 81usize {
                 let at: usize = best + k / 9usize * SIDE + k % 9usize;
                 if at >= 772usize && at - 772usize < POINTS { v.score[at - 772usize] = 0i64; }
                 k += 1usize;
             }
-            turn += 1usize;
+            tries += 1usize;
         }
     }
     i = 0usize;
@@ -347,6 +505,11 @@ fn main() {
     let flash: bool = argument_byte(0usize, 0usize) == b'2';
     let limit: i64 = number(1usize, 120i64);
     let wide: i64 = number(2usize, 45i64);
+    let more: i64 = number(3usize, 0i64);
+    let mut turned: usize = index(number(6usize, 0i64));
+    let step: usize = index(number(7usize, 11759230i64));
+    let mut sphere = Sphere { start: [0usize; 36864], count: [0usize; 36864], turn: [0usize; 36864], cell: [0usize; 36864], most: [0i64; 196608], visits: [0i64; 196608] };
+    if more > 0i64 { settle(&mut sphere, number(4usize, 9000i64), number(5usize, 2638i64)); }
     let mut usual = Usual { square: [0i64; 64], root: [0i64; 64] };
     let mut wonder = Wonder { kind: [0usize; 36864], z: [0i64; 36864], score: [0i64; 36864], here: [0i64; 36864], glow: [0i64; 144], miss: [0i64; 36864], fine: [0i64; 36864] };
     let mut p = Pictures { now: [0i64; 36864], last: [0i64; 36864], older: [0i64; 36864], told: [0i64; 36864] };
@@ -368,6 +531,7 @@ fn main() {
             if at == POINTS {
                 at = 0usize;
                 let mut i: usize = 0usize;
+                if more > 0i64 { face(&mut sphere, turned); }
                 if seen >= 2i64 {
                     if !surprise && !flash { follow(&p, &mut shifts); }
                     parallel_each(learn, &p, &mut m);
@@ -394,9 +558,10 @@ fn main() {
                         }
                         i += 1usize;
                     }
-                    if flash { flashes(&p, &mut usual, &mut wonder, seen, limit); glows(&p, &mut wonder, seen, wide); }
+                    if flash { flashes(&p, &mut usual, &mut wonder, &sphere, seen, limit, more); glows(&p, &mut wonder, seen, wide); }
                     if surprise { write_stdout(&out, POINTS); }
                 }
+                if more > 0i64 { remember(&mut sphere, &p); turned = (turned + step) % CIRCLE; }
                 seen += 1i64;
                 if !surprise && !flash && seen % 100i64 == 0i64 {
                     say(seen, &part);
