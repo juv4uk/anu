@@ -1849,9 +1849,10 @@ fn rational_heap_allocation_failure_has_a_stable_result() {
         .expect("enforce the memory limit when a timeout is configured");
     assert_eq!(timed_failure.status.code(), Some(101));
     assert!(timed_failure.stdout.is_empty());
-    assert_eq!(
-        String::from_utf8_lossy(&timed_failure.stderr),
-        "panicked: assertion failed\n"
+    let message = String::from_utf8_lossy(&timed_failure.stderr);
+    assert!(
+        message.starts_with("panicked: assertion failed, line "),
+        "{message}"
     );
     fs::remove_dir_all(directory).expect("remove rational heap directory");
 }
