@@ -843,13 +843,28 @@ fn gravity_keeps_momentum_and_runs_back_to_the_start() {
     assert!(output.status.success(), "{output:?}");
     let text = String::from_utf8_lossy(&output.stdout);
     let lines: Vec<&str> = text.lines().collect();
-    assert_eq!(lines.len(), 12, "{text}");
-    for momentum in lines.iter().skip(1).step_by(2) {
+    assert_eq!(lines.len(), 11, "{text}");
+    for momentum in lines.iter().take(10).skip(1).step_by(2) {
         assert_eq!(*momentum, "momentum 0 0", "{text}");
     }
-    assert_eq!(
-        lines[0], lines[10],
-        "back() must return to the start: {text}"
-    );
+    assert_eq!(lines[10], "back at the start: true", "{text}");
     assert_ne!(lines[0], lines[8], "the planets must have moved: {text}");
+}
+
+#[test]
+fn gravity_adds_up_a_pull_below_one_unit_and_takes_a_wide_product() {
+    let program = |g: &str, steps: &str| {
+        format!(
+            "mod gravity;\nuse crate::gravity::Sky;\nuse crate::gravity::empty;\nuse crate::gravity::add;\nuse crate::gravity::step;\nuse crate::gravity::x_of;\nuse crate::gravity::momentum_x;\nfn main() {{\n    let mut s = empty({g}i64);\n    let a = add(&mut s, 1000i64, 0i64, 0i64, 0i64, 0i64);\n    let b = add(&mut s, 1000i64, 10000000i64, 0i64, 0i64, 0i64);\n    let mut i: u32 = 0u32;\n    while i < {steps}u32 {{ step(&mut s); i += 1u32; }}\n    println!(\"{{}} {{}} {{}}\", x_of(&s, 0usize), x_of(&s, 1usize), momentum_x(&s));\n}}\n"
+        )
+    };
+    // A hundredth of a unit of momentum a step: two bodies at rest must still fall together.
+    // By the law each moves 500; the place is cut to thousandths every step, which gives 495.
+    let weak = run("gravity-weak", &program("1000000", "10000"));
+    assert!(weak.status.success(), "{weak:?}");
+    assert_eq!(String::from_utf8_lossy(&weak.stdout), "495 9999504 0\n");
+    // Here the strength times FINE does not fit i64. rustc gives the same numbers.
+    let wide = run("gravity-wide", &program("3000000000000", "100"));
+    assert!(wide.status.success(), "{wide:?}");
+    assert_eq!(String::from_utf8_lossy(&wide.stdout), "153064 9846935 0\n");
 }

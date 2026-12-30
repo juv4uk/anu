@@ -3,12 +3,18 @@
 // because a step of time has a finite length. The integer leapfrog is that of D. J. D. Earn
 // and S. Tremaine (1992).
 //
-// A position is a whole number of length units, momentum is mass times units per step.
-// A pair pulls with g * mass * mass / distance^2, rounded toward zero, so a weak pull on small
-// masses gives nothing: keep g * mass * mass large. g * mass * mass * distance must fit i64,
-// and so must the cube of the distance (up to 2000000); a program that leaves this stops.
+// A caller gives places in whole length units and momenta as mass times units per step.
+// Inside, a place is kept in thousandths of a unit and a momentum in millionths, so that a
+// pull far below one unit still adds up. A pair pulls with g * mass * mass / distance^2.
+// g * mass * mass must fit i64, a distance must stay below 2000000000 units, and mass times
+// speed below 9000000000000; a program that leaves this stops.
 
 pub const CAPACITY: usize = 16;
+// Parts of a unit of momentum.
+pub const FINE: i64 = 1000000i64;
+// Parts of a unit of length, and FINE divided by it.
+const PART: i64 = 1000i64;
+const PER_PART: i64 = 1000i64;
 // Added to the squared distance, so that two bodies in one place do not divide by zero.
 const SOFT: i64 = 100i64;
 
@@ -23,6 +29,7 @@ pub struct Sky {
 }
 
 pub fn empty(g: i64) -> Sky {
+    assert!(g >= 0i64);
     return Sky {
         x: [0i64; CAPACITY],
         y: [0i64; CAPACITY],
@@ -39,24 +46,26 @@ pub fn add(s: &mut Sky, mass: i64, x: i64, y: i64, px: i64, py: i64) -> usize {
     assert!(mass > 0i64 && s.count < CAPACITY);
     let i: usize = s.count;
     s.mass[i] = mass;
-    s.x[i] = x;
-    s.y[i] = y;
-    s.px[i] = px;
-    s.py[i] = py;
+    s.x[i] = x * PART;
+    s.y[i] = y * PART;
+    s.px[i] = px * FINE;
+    s.py[i] = py * FINE;
     s.count += 1;
     return i;
 }
 
+// The place in whole units, rounded toward zero.
 pub fn x_of(s: &Sky, i: usize) -> i64 {
     assert!(i < s.count);
-    return s.x[i];
+    return s.x[i] / PART;
 }
 
 pub fn y_of(s: &Sky, i: usize) -> i64 {
     assert!(i < s.count);
-    return s.y[i];
+    return s.y[i] / PART;
 }
 
+// The total momentum, in FINE parts of a unit.
 pub fn momentum_x(s: &Sky) -> i64 {
     let mut sum: i64 = 0i64;
     let mut i: usize = 0usize;
@@ -77,6 +86,18 @@ pub fn momentum_y(s: &Sky) -> i64 {
     return sum;
 }
 
+// Whether two skies are the same to the last bit.
+pub fn same(a: &Sky, b: &Sky) -> bool {
+    let mut equal: bool = a.count == b.count && a.g == b.g;
+    let mut i: usize = 0usize;
+    while equal && i < a.count {
+        equal = a.x[i] == b.x[i] && a.y[i] == b.y[i] && a.px[i] == b.px[i] && a.py[i] == b.py[i]
+            && a.mass[i] == b.mass[i];
+        i += 1;
+    }
+    return equal;
+}
+
 // The square root, rounded down; n is positive.
 fn root(n: i64) -> i64 {
     let mut a: i64 = n;
@@ -88,19 +109,60 @@ fn root(n: i64) -> i64 {
     return a;
 }
 
+// a * b / c rounded down, for a, b >= 0 and 0 < c < i64::MAX / 2. The product may be wider than
+// i64; the result must fit.
+fn times_over(a: i64, b: i64, c: i64) -> i64 {
+    let whole: i64 = a / c * b;
+    let left: i64 = a % c;
+    if b == 0i64 || left <= i64::MAX / b {
+        return whole + left * b / c;
+    }
+    // Long division, one binary digit of b at a time.
+    let mut quotient: i64 = 0i64;
+    let mut rest: i64 = 0i64;
+    let mut digits: i64 = b;
+    let mut digit: i64 = 4611686018427387904i64;
+    while digit > 0i64 {
+        quotient += quotient;
+        rest += rest;
+        if rest >= c {
+            rest -= c;
+            quotient += 1i64;
+        }
+        if digits >= digit {
+            digits -= digit;
+            rest += left;
+            if rest >= c {
+                rest -= c;
+                quotient += 1i64;
+            }
+        }
+        digit = digit / 2i64;
+    }
+    return whole + quotient;
+}
+
+// The pull along one side of the triangle: strength / distance, rounded toward zero.
+fn along(strength: i64, side: i64, distance: i64) -> i64 {
+    if side < 0i64 {
+        return -times_over(strength, -side, distance);
+    }
+    return times_over(strength, side, distance);
+}
+
 // Every pair exchanges momentum: what one gets, the other loses. It depends on places only.
 fn pull(s: &mut Sky, way: i64) {
     let mut i: usize = 0usize;
     while i < s.count {
         let mut j: usize = i + 1usize;
         while j < s.count {
-            let dx: i64 = s.x[j] - s.x[i];
-            let dy: i64 = s.y[j] - s.y[i];
+            let dx: i64 = (s.x[j] - s.x[i]) / PART;
+            let dy: i64 = (s.y[j] - s.y[i]) / PART;
             let square: i64 = dx * dx + dy * dy + SOFT;
-            let cube: i64 = square * root(square);
-            let strength: i64 = s.g * s.mass[i] * s.mass[j];
-            let jx: i64 = strength * dx / cube * way;
-            let jy: i64 = strength * dy / cube * way;
+            let distance: i64 = root(square);
+            let strength: i64 = times_over(s.g * s.mass[i] * s.mass[j], FINE, square);
+            let jx: i64 = along(strength, dx, distance) * way;
+            let jy: i64 = along(strength, dy, distance) * way;
             s.px[i] += jx;
             s.py[i] += jy;
             s.px[j] -= jx;
@@ -115,8 +177,8 @@ fn pull(s: &mut Sky, way: i64) {
 fn drift(s: &mut Sky, way: i64) {
     let mut i: usize = 0usize;
     while i < s.count {
-        s.x[i] += s.px[i] / s.mass[i] * way;
-        s.y[i] += s.py[i] / s.mass[i] * way;
+        s.x[i] += s.px[i] / (s.mass[i] * PER_PART) * way;
+        s.y[i] += s.py[i] / (s.mass[i] * PER_PART) * way;
         i += 1;
     }
 }

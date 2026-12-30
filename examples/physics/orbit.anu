@@ -5,10 +5,19 @@ use crate::gravity::empty;
 use crate::gravity::add;
 use crate::gravity::step;
 use crate::gravity::back;
+use crate::gravity::same;
 use crate::gravity::x_of;
 use crate::gravity::y_of;
 use crate::gravity::momentum_x;
 use crate::gravity::momentum_y;
+
+fn begin() -> Sky {
+    let mut s = empty(1000i64);
+    let sun = add(&mut s, 1000000i64, 0i64, 0i64, 0i64, -30000i64);
+    let near = add(&mut s, 1000i64, 100000i64, 0i64, 0i64, 100000i64);
+    let far = add(&mut s, 1000i64, -200000i64, 0i64, 0i64, -70000i64);
+    return s;
+}
 
 fn show(s: &Sky, after: u32) {
     println!("steps {} planet {} {} planet {} {}", after, x_of(s, 1usize), y_of(s, 1usize), x_of(s, 2usize), y_of(s, 2usize));
@@ -16,10 +25,8 @@ fn show(s: &Sky, after: u32) {
 }
 
 fn main() {
-    let mut s = empty(1000i64);
-    let sun = add(&mut s, 1000000i64, 0i64, 0i64, 0i64, -30000i64);
-    let near = add(&mut s, 1000i64, 100000i64, 0i64, 0i64, 100000i64);
-    let far = add(&mut s, 1000i64, -200000i64, 0i64, 0i64, -70000i64);
+    let start = begin();
+    let mut s = begin();
     show(&s, 0u32);
     let mut i: u32 = 0u32;
     while i < 100000u32 {
@@ -33,5 +40,5 @@ fn main() {
         back(&mut s);
         i -= 1u32;
     }
-    show(&s, 0u32);
+    println!("back at the start: {}", same(&s, &start));
 }
