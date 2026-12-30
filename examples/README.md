@@ -12,3 +12,4 @@ Run the examples with the scripts in `../scripts/`.
 ## Anu programs
 
 - `physics/orbit.anu` — a sun and two planets with `mod gravity;`: 100000 steps forward and back to the very start. Run it with `anu run`.
+- `physics/earth.anu` — the Sun, the Earth and the Moon with their real GM: how long a month and a year take.

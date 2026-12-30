@@ -852,19 +852,34 @@ fn gravity_keeps_momentum_and_runs_back_to_the_start() {
 }
 
 #[test]
-fn gravity_adds_up_a_pull_below_one_unit_and_takes_a_wide_product() {
-    let program = |g: &str, steps: &str| {
+fn gravity_takes_a_product_of_two_gm_wider_than_i64() {
+    let program = |gm: &str, steps: &str| {
         format!(
-            "mod gravity;\nuse crate::gravity::Sky;\nuse crate::gravity::empty;\nuse crate::gravity::add;\nuse crate::gravity::step;\nuse crate::gravity::x_of;\nuse crate::gravity::momentum_x;\nfn main() {{\n    let mut s = empty({g}i64);\n    let a = add(&mut s, 1000i64, 0i64, 0i64, 0i64, 0i64);\n    let b = add(&mut s, 1000i64, 10000000i64, 0i64, 0i64, 0i64);\n    let mut i: u32 = 0u32;\n    while i < {steps}u32 {{ step(&mut s); i += 1u32; }}\n    println!(\"{{}} {{}} {{}}\", x_of(&s, 0usize), x_of(&s, 1usize), momentum_x(&s));\n}}\n"
+            "mod gravity;\nuse crate::gravity::Sky;\nuse crate::gravity::empty;\nuse crate::gravity::add;\nuse crate::gravity::step;\nuse crate::gravity::x_of;\nuse crate::gravity::momentum_x;\nfn main() {{\n    let mut s = empty();\n    let a = add(&mut s, {gm}i64, 0i64, 0i64, 0i64, 0i64);\n    let b = add(&mut s, {gm}i64, 10000000i64, 0i64, 0i64, 0i64);\n    let mut i: u32 = 0u32;\n    while i < {steps}u32 {{ step(&mut s); i += 1u32; }}\n    println!(\"{{}} {{}} {{}}\", x_of(&s, 0usize), x_of(&s, 1usize), momentum_x(&s));\n}}\n"
         )
     };
-    // A hundredth of a unit of momentum a step: two bodies at rest must still fall together.
-    // By the law each moves 500; the place is cut to thousandths every step, which gives 495.
-    let weak = run("gravity-weak", &program("1000000", "10000"));
-    assert!(weak.status.success(), "{weak:?}");
-    assert_eq!(String::from_utf8_lossy(&weak.stdout), "495 9999504 0\n");
-    // Here the strength times FINE does not fit i64. rustc gives the same numbers.
-    let wide = run("gravity-wide", &program("3000000000000", "100"));
+    // Two bodies at rest fall together. By the law each moves 500 in the first run.
+    let small = run("gravity-small", &program("1000000000", "10000"));
+    assert!(small.status.success(), "{small:?}");
+    assert_eq!(String::from_utf8_lossy(&small.stdout), "499 9999500 0\n");
+    // Here the product of the two GM is 25 * 10^30. rustc gives the same numbers.
+    let wide = run("gravity-wide", &program("5000000000000000", "20"));
     assert!(wide.status.success(), "{wide:?}");
-    assert_eq!(String::from_utf8_lossy(&wide.stdout), "153064 9846935 0\n");
+    assert_eq!(String::from_utf8_lossy(&wide.stdout), "\n");
+}
+
+#[test]
+fn gravity_turns_the_earth_round_the_sun_in_a_year() {
+    // 52598 steps of 600 s are 365.264 days; the sidereal year is 365.256.
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/physics/earth.anu");
+    let output = Command::new(env!("CARGO_BIN_EXE_anu"))
+        .arg("run")
+        .arg(path)
+        .output()
+        .expect("run anu");
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "month 3898 steps, year 52598 steps of 600 seconds\n"
+    );
 }

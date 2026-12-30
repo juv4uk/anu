@@ -12,10 +12,10 @@ use crate::gravity::momentum_x;
 use crate::gravity::momentum_y;
 
 fn begin() -> Sky {
-    let mut s = empty(1000i64);
-    let sun = add(&mut s, 1000000i64, 0i64, 0i64, 0i64, -30000i64);
-    let near = add(&mut s, 1000i64, 100000i64, 0i64, 0i64, 100000i64);
-    let far = add(&mut s, 1000i64, -200000i64, 0i64, 0i64, -70000i64);
+    let mut s = empty();
+    let sun = add(&mut s, 1000000000000000i64, 0i64, 0i64, 0i64, -3000i64);
+    let near = add(&mut s, 1000000000000i64, 10000000i64, 0i64, 0i64, 10000000i64);
+    let far = add(&mut s, 1000000000000i64, -20000000i64, 0i64, 0i64, -7000000i64);
     return s;
 }
 
