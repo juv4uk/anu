@@ -1,7 +1,8 @@
-// Bodies in a plane that pull one another, in integers only. Two things hold to the last bit:
+// Bodies in space that pull one another, in integers only. Two things hold to the last bit:
 // the total momentum never changes, and back() undoes step() exactly. Energy is not exact,
 // because a step of time has a finite length. The integer leapfrog is that of D. J. D. Earn
-// and S. Tremaine (1992).
+// and S. Tremaine (1992); the step is the fourth-order one of E. Forest and R. D. Ruth (1990),
+// also found by H. Yoshida (1990).
 //
 // A body is given by its GM, the gravitational constant times its mass: astronomy knows GM far
 // better than either of the two. The caller chooses the unit of length and the step of time;
@@ -11,9 +12,15 @@
 // 2000000000 units and a momentum must fit i64; a program that leaves this stops.
 
 pub const CAPACITY: usize = 16;
-// Parts of a unit of length in which a place is kept, and the same for half a step.
+// Parts of a unit of length in which a place is kept.
 const PART: i64 = 1000000i64;
-const HALF: i64 = 500000i64;
+// The parts of the fourth-order step, in millionths. The two free moves of each kind, and the
+// three pulls, add up to a whole step exactly: 1.351207 is 1 / (2 - the cube root of 2).
+const WHOLE: i64 = 1000000i64;
+const OUTER_MOVE: i64 = 675604i64;
+const INNER_MOVE: i64 = -175604i64;
+const OUTER_PULL: i64 = 1351207i64;
+const INNER_PULL: i64 = -1702414i64;
 // Parts of a unit per step in which a caller gives a speed.
 const SPEED: i64 = 1000i64;
 // Added to the squared distance, so that two bodies in one place do not divide by zero.
@@ -22,8 +29,10 @@ const SOFT: i64 = 100i64;
 pub struct Sky {
     x: [i64; CAPACITY],
     y: [i64; CAPACITY],
+    z: [i64; CAPACITY],
     px: [i64; CAPACITY],
     py: [i64; CAPACITY],
+    pz: [i64; CAPACITY],
     gm: [i64; CAPACITY],
     count: usize,
 }
@@ -32,8 +41,10 @@ pub fn empty() -> Sky {
     return Sky {
         x: [0i64; CAPACITY],
         y: [0i64; CAPACITY],
+        z: [0i64; CAPACITY],
         px: [0i64; CAPACITY],
         py: [0i64; CAPACITY],
+        pz: [0i64; CAPACITY],
         gm: [0i64; CAPACITY],
         count: 0usize,
     };
@@ -49,14 +60,16 @@ fn scaled(a: i64, b: i64, c: i64) -> i64 {
 }
 
 // The number of the new body.
-pub fn add(s: &mut Sky, gm: i64, x: i64, y: i64, vx: i64, vy: i64) -> usize {
+pub fn add(s: &mut Sky, gm: i64, x: i64, y: i64, z: i64, vx: i64, vy: i64, vz: i64) -> usize {
     assert!(gm > 0i64 && s.count < CAPACITY);
     let i: usize = s.count;
     s.gm[i] = gm;
     s.x[i] = x * PART;
     s.y[i] = y * PART;
+    s.z[i] = z * PART;
     s.px[i] = scaled(vx, gm, SPEED);
     s.py[i] = scaled(vy, gm, SPEED);
+    s.pz[i] = scaled(vz, gm, SPEED);
     s.count += 1;
     return i;
 }
@@ -69,6 +82,11 @@ pub fn x_of(s: &Sky, i: usize) -> i64 {
 pub fn y_of(s: &Sky, i: usize) -> i64 {
     assert!(i < s.count);
     return s.y[i] / PART;
+}
+
+pub fn z_of(s: &Sky, i: usize) -> i64 {
+    assert!(i < s.count);
+    return s.z[i] / PART;
 }
 
 // The total momentum, in units of GM times length per step.
@@ -92,12 +110,23 @@ pub fn momentum_y(s: &Sky) -> i64 {
     return sum;
 }
 
+pub fn momentum_z(s: &Sky) -> i64 {
+    let mut sum: i64 = 0i64;
+    let mut i: usize = 0usize;
+    while i < s.count {
+        sum += s.pz[i];
+        i += 1;
+    }
+    return sum;
+}
+
 // Whether two skies are the same to the last bit.
 pub fn same(a: &Sky, b: &Sky) -> bool {
     let mut equal: bool = a.count == b.count;
     let mut i: usize = 0usize;
     while equal && i < a.count {
-        equal = a.x[i] == b.x[i] && a.y[i] == b.y[i] && a.px[i] == b.px[i] && a.py[i] == b.py[i]
+        equal = a.x[i] == b.x[i] && a.y[i] == b.y[i] && a.z[i] == b.z[i] && a.px[i] == b.px[i]
+            && a.py[i] == b.py[i] && a.pz[i] == b.pz[i]
             && a.gm[i] == b.gm[i];
         i += 1;
     }
@@ -148,48 +177,78 @@ fn times_over(a: i64, b: i64, c: i64) -> i64 {
     return whole + quotient;
 }
 
+// The part of an impulse that falls to a part of the step.
+fn shared(impulse: i64, part: i64) -> i64 {
+    if part < 0i64 {
+        return -scaled(impulse, -part, WHOLE);
+    }
+    return scaled(impulse, part, WHOLE);
+}
+
+// How far a body of this momentum and GM moves in a part of the step, in parts of a unit:
+// PART parts of length in WHOLE parts of time.
+fn moved(momentum: i64, part: i64, gm: i64) -> i64 {
+    if part < 0i64 {
+        return -scaled(momentum, -part, gm);
+    }
+    return scaled(momentum, part, gm);
+}
+
 // Every pair exchanges momentum: what one gets, the other loses. It depends on places only.
-fn pull(s: &mut Sky, way: i64) {
+// part is the share of the step in millionths, negative to go back.
+fn pull(s: &mut Sky, part: i64, way: i64) {
     let mut i: usize = 0usize;
     while i < s.count {
         let mut j: usize = i + 1usize;
         while j < s.count {
             let dx: i64 = (s.x[j] - s.x[i]) / PART;
             let dy: i64 = (s.y[j] - s.y[i]) / PART;
-            let square: i64 = dx * dx + dy * dy + SOFT;
+            let dz: i64 = (s.z[j] - s.z[i]) / PART;
+            let square: i64 = dx * dx + dy * dy + dz * dz + SOFT;
             let distance: i64 = root(square);
             let strength: i64 = times_over(s.gm[i], s.gm[j], square);
-            let jx: i64 = scaled(dx, strength, distance) * way;
-            let jy: i64 = scaled(dy, strength, distance) * way;
+            let jx: i64 = shared(scaled(dx, strength, distance), part) * way;
+            let jy: i64 = shared(scaled(dy, strength, distance), part) * way;
+            let jz: i64 = shared(scaled(dz, strength, distance), part) * way;
             s.px[i] += jx;
             s.py[i] += jy;
+            s.pz[i] += jz;
             s.px[j] -= jx;
             s.py[j] -= jy;
+            s.pz[j] -= jz;
             j += 1;
         }
         i += 1;
     }
 }
 
-// Every body moves half a step by its own momentum. It depends on momenta only.
-fn drift(s: &mut Sky, way: i64) {
+// Every body moves by its own momentum for a part of the step. It depends on momenta only.
+fn drift(s: &mut Sky, part: i64, way: i64) {
     let mut i: usize = 0usize;
     while i < s.count {
-        s.x[i] += scaled(s.px[i], HALF, s.gm[i]) * way;
-        s.y[i] += scaled(s.py[i], HALF, s.gm[i]) * way;
+        s.x[i] += moved(s.px[i], part, s.gm[i]) * way;
+        s.y[i] += moved(s.py[i], part, s.gm[i]) * way;
+        s.z[i] += moved(s.pz[i], part, s.gm[i]) * way;
         i += 1;
     }
 }
 
-// Half a move, the whole pull, half a move: second order, and each part can be undone.
+// Move, pull, move, pull, move, pull, move. The order reads the same from both ends, so going
+// back is the same list with every part turned round.
+fn turn(s: &mut Sky, way: i64) {
+    drift(s, OUTER_MOVE, way);
+    pull(s, OUTER_PULL, way);
+    drift(s, INNER_MOVE, way);
+    pull(s, INNER_PULL, way);
+    drift(s, INNER_MOVE, way);
+    pull(s, OUTER_PULL, way);
+    drift(s, OUTER_MOVE, way);
+}
+
 pub fn step(s: &mut Sky) {
-    drift(s, 1i64);
-    pull(s, 1i64);
-    drift(s, 1i64);
+    turn(s, 1i64);
 }
 
 pub fn back(s: &mut Sky) {
-    drift(s, -1i64);
-    pull(s, -1i64);
-    drift(s, -1i64);
+    turn(s, -1i64);
 }

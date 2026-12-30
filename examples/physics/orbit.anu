@@ -1,4 +1,4 @@
-// A sun and two planets: 100000 steps forward, then 100000 steps back to the very start.
+// A sun and two planets, the far one on a tilted path: 100000 steps forward, then 100000 steps back to the very start.
 mod gravity;
 use crate::gravity::Sky;
 use crate::gravity::empty;
@@ -8,19 +8,20 @@ use crate::gravity::back;
 use crate::gravity::same;
 use crate::gravity::x_of;
 use crate::gravity::y_of;
+use crate::gravity::z_of;
 use crate::gravity::momentum_x;
 use crate::gravity::momentum_y;
 
 fn begin() -> Sky {
     let mut s = empty();
-    let sun = add(&mut s, 1000000000000000i64, 0i64, 0i64, 0i64, -3000i64);
-    let near = add(&mut s, 1000000000000i64, 10000000i64, 0i64, 0i64, 10000000i64);
-    let far = add(&mut s, 1000000000000i64, -20000000i64, 0i64, 0i64, -7000000i64);
+    let sun = add(&mut s, 1000000000000000i64, 0i64, 0i64, 0i64, 0i64, -3000i64, 0i64);
+    let near = add(&mut s, 1000000000000i64, 10000000i64, 0i64, 0i64, 0i64, 10000000i64, 0i64);
+    let far = add(&mut s, 1000000000000i64, -20000000i64, 0i64, 0i64, 0i64, -7000000i64, 1000000i64);
     return s;
 }
 
 fn show(s: &Sky, after: u32) {
-    println!("steps {} planet {} {} planet {} {}", after, x_of(s, 1usize), y_of(s, 1usize), x_of(s, 2usize), y_of(s, 2usize));
+    println!("steps {} planet {} {} planet {} {} {}", after, x_of(s, 1usize), y_of(s, 1usize), x_of(s, 2usize), y_of(s, 2usize), z_of(s, 2usize));
     println!("momentum {} {}", momentum_x(s), momentum_y(s));
 }
 

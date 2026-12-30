@@ -12,9 +12,9 @@ use crate::gravity::y_of;
 
 fn main() {
     let mut s = empty();
-    let sun = add(&mut s, 47776478414860591i64, 0i64, 0i64, 0i64, -54i64);
-    let earth = add(&mut s, 143496156783i64, 149593352i64, 0i64, 0i64, 17863375i64);
-    let moon = add(&mut s, 1765008042i64, 149977752i64, 0i64, 0i64, 18478103i64);
+    let sun = add(&mut s, 47776478414860591i64, 0i64, 0i64, 0i64, 0i64, -54i64, 0i64);
+    let earth = add(&mut s, 143496156783i64, 149593352i64, 0i64, 0i64, 0i64, 17863375i64, 0i64);
+    let moon = add(&mut s, 1765008042i64, 149977752i64, 0i64, 0i64, 0i64, 18478103i64, 0i64);
     let mut steps: u32 = 0u32;
     let mut month: u32 = 0u32;
     let mut year: u32 = 0u32;

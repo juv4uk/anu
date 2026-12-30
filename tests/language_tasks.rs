@@ -855,13 +855,13 @@ fn gravity_keeps_momentum_and_runs_back_to_the_start() {
 fn gravity_takes_a_product_of_two_gm_wider_than_i64() {
     let program = |gm: &str, steps: &str| {
         format!(
-            "mod gravity;\nuse crate::gravity::Sky;\nuse crate::gravity::empty;\nuse crate::gravity::add;\nuse crate::gravity::step;\nuse crate::gravity::x_of;\nuse crate::gravity::momentum_x;\nfn main() {{\n    let mut s = empty();\n    let a = add(&mut s, {gm}i64, 0i64, 0i64, 0i64, 0i64);\n    let b = add(&mut s, {gm}i64, 10000000i64, 0i64, 0i64, 0i64);\n    let mut i: u32 = 0u32;\n    while i < {steps}u32 {{ step(&mut s); i += 1u32; }}\n    println!(\"{{}} {{}} {{}}\", x_of(&s, 0usize), x_of(&s, 1usize), momentum_x(&s));\n}}\n"
+            "mod gravity;\nuse crate::gravity::Sky;\nuse crate::gravity::empty;\nuse crate::gravity::add;\nuse crate::gravity::step;\nuse crate::gravity::x_of;\nuse crate::gravity::momentum_x;\nfn main() {{\n    let mut s = empty();\n    let a = add(&mut s, {gm}i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64);\n    let b = add(&mut s, {gm}i64, 10000000i64, 0i64, 0i64, 0i64, 0i64, 0i64);\n    let mut i: u32 = 0u32;\n    while i < {steps}u32 {{ step(&mut s); i += 1u32; }}\n    println!(\"{{}} {{}} {{}}\", x_of(&s, 0usize), x_of(&s, 1usize), momentum_x(&s));\n}}\n"
         )
     };
     // Two bodies at rest fall together. By the law each moves 500 in the first run.
     let small = run("gravity-small", &program("1000000000", "10000"));
     assert!(small.status.success(), "{small:?}");
-    assert_eq!(String::from_utf8_lossy(&small.stdout), "499 9999500 0\n");
+    assert_eq!(String::from_utf8_lossy(&small.stdout), "500 9999499 0\n");
     // Here the product of the two GM is 25 * 10^30. rustc gives the same numbers.
     let wide = run("gravity-wide", &program("5000000000000000", "20"));
     assert!(wide.status.success(), "{wide:?}");
@@ -896,4 +896,37 @@ fn light_keeps_the_exact_speed_of_the_si() {
         String::from_utf8_lossy(&output.stdout),
         "299792458 599584 555171 499004\n149896229/270000000000000\n"
     );
+}
+
+#[test]
+fn gravity_step_is_of_the_fourth_order_in_any_plane() {
+    // The same stretch of an elongated orbit, cut into steps k times finer. The second body
+    // starts either along y or along z: the numbers must be the same.
+    let place = |k: u64, up: bool| -> (i64, i64) {
+        let speed = 160000000u64 / k;
+        let (vy, vz, other) = if up {
+            (0, speed, "z_of")
+        } else {
+            (speed, 0, "y_of")
+        };
+        let source = format!(
+            "mod gravity;\nuse crate::gravity::Sky;\nuse crate::gravity::empty;\nuse crate::gravity::add;\nuse crate::gravity::step;\nuse crate::gravity::x_of;\nuse crate::gravity::{other};\nfn main() {{\n    let mut s = empty();\n    let sun = add(&mut s, {}i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64);\n    let p = add(&mut s, {}i64, 1000000i64, 0i64, 0i64, 0i64, {vy}i64, {vz}i64);\n    let mut i: u32 = 0u32;\n    while i < {}u32 {{ step(&mut s); i += 1u32; }}\n    println!(\"{{}} {{}}\", x_of(&s, p) - x_of(&s, sun), {other}(&s, p) - {other}(&s, sun));\n}}\n",
+            40960000000000000u64 / k / k,
+            10240000u64 / k / k,
+            100 * k
+        );
+        let output = run(&format!("gravity-order-{k}-{up}"), &source);
+        assert!(output.status.success(), "{output:?}");
+        let text = String::from_utf8_lossy(&output.stdout).into_owned();
+        let mut numbers = text
+            .split_whitespace()
+            .map(|word| word.parse::<i64>().expect("number"));
+        (numbers.next().expect("x"), numbers.next().expect("other"))
+    };
+    let truth = place(32, false);
+    let off = |at: (i64, i64)| (at.0 - truth.0).abs() + (at.1 - truth.1).abs();
+    let (coarse, fine) = (off(place(2, false)), off(place(4, false)));
+    // Halving the step must cut the error far more than the four times of a second-order step.
+    assert!(coarse > 8 * fine, "{coarse} {fine}");
+    assert_eq!(place(4, true), place(4, false));
 }
