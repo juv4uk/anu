@@ -8,6 +8,7 @@
 - `scanner.anu` splits the text of a program into tokens and answers questions about them.
 - `types.anu` is the kinds of values; `diagnostics.anu` is what the compiler says when it refuses a program.
 - `machine.anu` is single processor instructions; `windows.anu` is what a Windows program needs; `cuda.anu` is the tables for the graphics card.
+- `names.anu` finds what a name stands for; `literals.anu` reads constants; `cuda_host.anu` runs the graphics card from the processor; `kernel.anu` translates a function into the language of the card.
 - `system.anu` is the built-in system module appended by the build script.
 - `grammar.ebnf` is the formal grammar for the shared Rattle core, read by the reference checker; it is not a complete grammar for every Anu compiler form.
 
