@@ -496,6 +496,9 @@ fn refuse(c: &mut C) {
         } else if is_text(c, k, b"break   ", 5) || is_text(c, k, b"continue", 8) {
             println!("unsupported syntax: `break` and `continue` are not supported");
             println!("hint: use the `while` condition and a flag to stop early");
+        } else if is_text(c, k, b"use     ", 3) && grouped_use(c, k) {
+            println!("unsupported syntax: grouped `use` imports are not supported");
+            println!("hint: write a separate `use` statement for each imported name, e.g. `use crate::time::Time;` and `use crate::time::Utc;`");
         } else {
             refusal_hint(c, k);
         }
@@ -656,6 +659,20 @@ fn module_named(c: &C, k: usize) -> u8 {
 // Whether token k is symbol a.
 fn mark(c: &C, k: usize, a: u8) -> bool {
     return c.kind[k] == SIGN && c.span[k] == 1 && c.t[c.start[k]] == a;
+}
+
+fn grouped_use(c: &C, k: usize) -> bool {
+    let mut i = k + 1;
+    while i + 2 < c.count {
+        if mark(c, i, b':') && mark(c, i + 1, b':') && mark(c, i + 2, b'{') {
+            return true;
+        }
+        if mark(c, i, b';') {
+            return false;
+        }
+        i += 1;
+    }
+    return false;
 }
 
 // Modules become a flat token stream: "mod name {", "}", "pub", "use module::name;"

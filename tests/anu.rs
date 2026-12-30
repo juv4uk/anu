@@ -620,6 +620,26 @@ fn modules_can_import_public_items_through_the_crate_root() {
 }
 
 #[test]
+fn grouped_module_imports_name_the_unsupported_syntax_and_alternative() {
+    let source = b"mod time { pub struct Time { pub value: u32 } pub struct Utc { pub value: u32 } }\nuse crate::time::{Time, Utc};\nfn main() {}\n";
+    let output = anu_with_stdin(&["check", "-"], source);
+    assert_eq!(output.status.code(), Some(1));
+    let diagnostic = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        diagnostic.contains("unsupported syntax: grouped `use` imports are not supported"),
+        "{diagnostic}"
+    );
+    assert!(
+        diagnostic.contains("hint: write a separate `use` statement for each imported name"),
+        "{diagnostic}"
+    );
+}
+
+#[test]
 fn unqualified_module_imports_are_rejected() {
     let source = b"mod helper { pub fn value() -> u32 { return 73u32; } }\nuse helper::value;\nfn main() { println!(\"{}\", value()); }\n";
     let output = anu_with_stdin(&["check", "-"], source);
