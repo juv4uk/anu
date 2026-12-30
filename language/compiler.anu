@@ -1340,141 +1340,66 @@ fn call_import_with_windows_stack_eight_args(c: &mut C, api: usize) {
     put2(c, b'\x41', b'\x5D'); // restore r13
 }
 
+// Write the bytes of a word up to its '~'.
+fn put_text(c: &mut C, t: &[u8; 32]) {
+    let mut i = 0usize;
+    while t[i] != b'~' {
+        put(c, t[i]);
+        i += 1;
+    }
+}
+
 fn put_api_name(c: &mut C, api: usize) {
     if api == API_GET_SYSTEM_TIME {
-        // GetSystemTimePreciseAsFileTime
-        put4(c, b'G', b'e', b't', b'S');
-        put4(c, b'y', b's', b't', b'e');
-        put4(c, b'm', b'T', b'i', b'm');
-        put4(c, b'e', b'P', b'r', b'e');
-        put4(c, b'c', b'i', b's', b'e');
-        put4(c, b'A', b's', b'F', b'i');
-        put4(c, b'l', b'e', b'T', b'i');
-        put2(c, b'm', b'e');
+        put_text(c, b"GetSystemTimePreciseAsFileTime~ ");
     } else if api == API_CREATE_THREAD {
-        put4(c, b'C', b'r', b'e', b'a');
-        put4(c, b't', b'e', b'T', b'h');
-        put4(c, b'r', b'e', b'a', b'd');
+        put_text(c, b"CreateThread~                   ");
     } else if api == API_WAIT_FOR_SINGLE_OBJECT {
-        put4(c, b'W', b'a', b'i', b't');
-        put4(c, b'F', b'o', b'r', b'S');
-        put4(c, b'i', b'n', b'g', b'l');
-        put4(c, b'e', b'O', b'b', b'j');
-        put3(c, b'e', b'c', b't');
+        put_text(c, b"WaitForSingleObject~            ");
     } else if api == API_CLOSE_HANDLE {
-        put4(c, b'C', b'l', b'o', b's');
-        put4(c, b'e', b'H', b'a', b'n');
-        put3(c, b'd', b'l', b'e');
+        put_text(c, b"CloseHandle~                    ");
     } else if api == API_GET_STD_HANDLE {
-        put4(c, b'G', b'e', b't', b'S');
-        put4(c, b't', b'd', b'H', b'a');
-        put4(c, b'n', b'd', b'l', b'e');
+        put_text(c, b"GetStdHandle~                   ");
     } else if api == API_WRITE_FILE {
-        put4(c, b'W', b'r', b'i', b't');
-        put4(c, b'e', b'F', b'i', b'l');
-        put(c, b'e');
+        put_text(c, b"WriteFile~                      ");
     } else if api == API_READ_FILE {
-        put4(c, b'R', b'e', b'a', b'd');
-        put4(c, b'F', b'i', b'l', b'e');
+        put_text(c, b"ReadFile~                       ");
     } else if api == API_EXIT_PROCESS {
-        put4(c, b'E', b'x', b'i', b't');
-        put4(c, b'P', b'r', b'o', b'c');
-        put3(c, b'e', b's', b's');
+        put_text(c, b"ExitProcess~                    ");
     } else if api == API_GET_PROCESS_HEAP {
-        put4(c, b'G', b'e', b't', b'P');
-        put4(c, b'r', b'o', b'c', b'e');
-        put4(c, b's', b's', b'H', b'e');
-        put2(c, b'a', b'p');
+        put_text(c, b"GetProcessHeap~                 ");
     } else if api == API_HEAP_ALLOC {
-        put4(c, b'H', b'e', b'a', b'p');
-        put4(c, b'A', b'l', b'l', b'o');
-        put(c, b'c');
+        put_text(c, b"HeapAlloc~                      ");
     } else if api == API_LOCAL_FREE {
-        put4(c, b'L', b'o', b'c', b'a');
-        put4(c, b'l', b'F', b'r', b'e');
-        put(c, b'e');
+        put_text(c, b"LocalFree~                      ");
     } else if api == API_LOCAL_ALLOC {
-        put4(c, b'L', b'o', b'c', b'a');
-        put4(c, b'l', b'A', b'l', b'l');
-        put2(c, b'o', b'c');
+        put_text(c, b"LocalAlloc~                     ");
     } else if api == API_WIDE_CHAR_TO_MULTI_BYTE {
-        put4(c, b'W', b'i', b'd', b'e');
-        put4(c, b'C', b'h', b'a', b'r');
-        put4(c, b'T', b'o', b'M', b'u');
-        put4(c, b'l', b't', b'i', b'B');
-        put3(c, b'y', b't', b'e');
+        put_text(c, b"WideCharToMultiByte~            ");
     } else if api == API_GET_COMMAND_LINE_W {
-        put4(c, b'G', b'e', b't', b'C');
-        put4(c, b'o', b'm', b'm', b'a');
-        put4(c, b'n', b'd', b'L', b'i');
-        put3(c, b'n', b'e', b'W');
+        put_text(c, b"GetCommandLineW~                ");
     } else if api == API_GET_LAST_ERROR {
-        put4(c, b'G', b'e', b't', b'L');
-        put4(c, b'a', b's', b't', b'E');
-        put4(c, b'r', b'r', b'o', b'r');
+        put_text(c, b"GetLastError~                   ");
     } else if api == API_QUERY_PERFORMANCE_COUNTER {
-        put4(c, b'Q', b'u', b'e', b'r');
-        put4(c, b'y', b'P', b'e', b'r');
-        put4(c, b'f', b'o', b'r', b'm');
-        put4(c, b'a', b'n', b'c', b'e');
-        put4(c, b'C', b'o', b'u', b'n');
-        put3(c, b't', b'e', b'r');
+        put_text(c, b"QueryPerformanceCounter~        ");
     } else if api == API_QUERY_PERFORMANCE_FREQUENCY {
-        put4(c, b'Q', b'u', b'e', b'r');
-        put4(c, b'y', b'P', b'e', b'r');
-        put4(c, b'f', b'o', b'r', b'm');
-        put4(c, b'a', b'n', b'c', b'e');
-        put4(c, b'F', b'r', b'e', b'q');
-        put4(c, b'u', b'e', b'n', b'c');
-        put(c, b'y');
+        put_text(c, b"QueryPerformanceFrequency~      ");
     } else if api == API_GET_PROCESS_AFFINITY_MASK {
-        put4(c, b'G', b'e', b't', b'P');
-        put4(c, b'r', b'o', b'c', b'e');
-        put4(c, b's', b's', b'A', b'f');
-        put4(c, b'f', b'i', b'n', b'i');
-        put4(c, b't', b'y', b'M', b'a');
-        put2(c, b's', b'k');
+        put_text(c, b"GetProcessAffinityMask~         ");
     } else if api == API_SET_PROCESS_AFFINITY_MASK {
-        put4(c, b'S', b'e', b't', b'P');
-        put4(c, b'r', b'o', b'c', b'e');
-        put4(c, b's', b's', b'A', b'f');
-        put4(c, b'f', b'i', b'n', b'i');
-        put4(c, b't', b'y', b'M', b'a');
-        put2(c, b's', b'k');
+        put_text(c, b"SetProcessAffinityMask~         ");
     } else if api == API_LOAD_LIBRARY_A {
-        put4(c, b'L', b'o', b'a', b'd');
-        put4(c, b'L', b'i', b'b', b'r');
-        put4(c, b'a', b'r', b'y', b'A');
+        put_text(c, b"LoadLibraryA~                   ");
     } else if api == API_GET_PROC_ADDRESS {
-        put4(c, b'G', b'e', b't', b'P');
-        put4(c, b'r', b'o', b'c', b'A');
-        put4(c, b'd', b'd', b'r', b'e');
-        put2(c, b's', b's');
+        put_text(c, b"GetProcAddress~                 ");
     } else if api == API_GET_ENVIRONMENT_VARIABLE_A {
-        put4(c, b'G', b'e', b't', b'E');
-        put4(c, b'n', b'v', b'i', b'r');
-        put4(c, b'o', b'n', b'm', b'e');
-        put4(c, b'n', b't', b'V', b'a');
-        put4(c, b'r', b'i', b'a', b'b');
-        put2(c, b'l', b'e');
-        put(c, b'A');
+        put_text(c, b"GetEnvironmentVariableA~        ");
     } else if api == API_FREE_LIBRARY {
-        put4(c, b'F', b'r', b'e', b'e');
-        put4(c, b'L', b'i', b'b', b'r');
-        put3(c, b'a', b'r', b'y');
+        put_text(c, b"FreeLibrary~                    ");
     } else if api == API_SET_THREAD_STACK_GUARANTEE {
-        put4(c, b'S', b'e', b't', b'T');
-        put4(c, b'h', b'r', b'e', b'a');
-        put4(c, b'd', b'S', b't', b'a');
-        put4(c, b'c', b'k', b'G', b'u');
-        put4(c, b'a', b'r', b'a', b'n');
-        put3(c, b't', b'e', b'e');
+        put_text(c, b"SetThreadStackGuarantee~        ");
     } else if api == API_COMMAND_LINE_TO_ARGV_W {
-        put4(c, b'C', b'o', b'm', b'm');
-        put4(c, b'a', b'n', b'd', b'L');
-        put4(c, b'i', b'n', b'e', b'T');
-        put4(c, b'o', b'A', b'r', b'g');
-        put2(c, b'v', b'W');
+        put_text(c, b"CommandLineToArgvW~             ");
     }
     put(c, 0);
 }
@@ -2136,85 +2061,39 @@ fn emit_cuda_helper(c: &mut C, map: bool) -> usize {
 
 fn emit_cuda_data_item(c: &mut C, data: usize) {
     if data == CUDA_DATA_FORCE_CPU {
-        put4(c, b'A', b'N', b'U', b'_');
-        put4(c, b'F', b'O', b'R', b'C');
-        put4(c, b'E', b'_', b'C', b'P');
-        put(c, b'U');
+        put_text(c, b"ANU_FORCE_CPU~                  ");
     } else if data == CUDA_DATA_FORCE_CPU_ONE {
         put(c, b'1');
     } else if data == CUDA_DATA_DLL {
-        put4(c, b'n', b'v', b'c', b'u');
-        put4(c, b'd', b'a', b'.', b'd');
-        put2(c, b'l', b'l');
+        put_text(c, b"nvcuda.dll~                     ");
     } else if data == CUDA_DATA_CU_INIT {
-        put4(c, b'c', b'u', b'I', b'n');
-        put2(c, b'i', b't');
+        put_text(c, b"cuInit~                         ");
     } else if data == CUDA_DATA_CU_DEVICE_GET {
-        put4(c, b'c', b'u', b'D', b'e');
-        put4(c, b'v', b'i', b'c', b'e');
-        put3(c, b'G', b'e', b't');
+        put_text(c, b"cuDeviceGet~                    ");
     } else if data == CUDA_DATA_CU_CONTEXT_CREATE {
-        put4(c, b'c', b'u', b'C', b't');
-        put4(c, b'x', b'C', b'r', b'e');
-        put4(c, b'a', b't', b'e', b'_');
-        put2(c, b'v', b'2');
+        put_text(c, b"cuCtxCreate_v2~                 ");
     } else if data == CUDA_DATA_CU_MODULE_LOAD {
-        put4(c, b'c', b'u', b'M', b'o');
-        put4(c, b'd', b'u', b'l', b'e');
-        put4(c, b'L', b'o', b'a', b'd');
-        put2(c, b'D', b'a');
-        put2(c, b't', b'a');
+        put_text(c, b"cuModuleLoadData~               ");
     } else if data == CUDA_DATA_CU_MODULE_FUNCTION {
-        put4(c, b'c', b'u', b'M', b'o');
-        put4(c, b'd', b'u', b'l', b'e');
-        put4(c, b'G', b'e', b't', b'F');
-        put4(c, b'u', b'n', b'c', b't');
-        put3(c, b'i', b'o', b'n');
+        put_text(c, b"cuModuleGetFunction~            ");
     } else if data == CUDA_DATA_CU_MEMORY_ALLOCATE {
-        put4(c, b'c', b'u', b'M', b'e');
-        put4(c, b'm', b'A', b'l', b'l');
-        put4(c, b'o', b'c', b'_', b'v');
-        put(c, b'2');
+        put_text(c, b"cuMemAlloc_v2~                  ");
     } else if data == CUDA_DATA_CU_COPY_H_TO_D {
-        put4(c, b'c', b'u', b'M', b'e');
-        put4(c, b'm', b'c', b'p', b'y');
-        put4(c, b'H', b't', b'o', b'D');
-        put3(c, b'_', b'v', b'2');
+        put_text(c, b"cuMemcpyHtoD_v2~                ");
     } else if data == CUDA_DATA_CU_LAUNCH {
-        put4(c, b'c', b'u', b'L', b'a');
-        put4(c, b'u', b'n', b'c', b'h');
-        put4(c, b'K', b'e', b'r', b'n');
-        put(c, b'e');
-        put(c, b'l');
+        put_text(c, b"cuLaunchKernel~                 ");
     } else if data == CUDA_DATA_CU_SYNCHRONIZE {
-        put4(c, b'c', b'u', b'C', b't');
-        put4(c, b'x', b'S', b'y', b'n');
-        put4(c, b'c', b'h', b'r', b'o');
-        put4(c, b'n', b'i', b'z', b'e');
+        put_text(c, b"cuCtxSynchronize~               ");
     } else if data == CUDA_DATA_CU_COPY_D_TO_H {
-        put4(c, b'c', b'u', b'M', b'e');
-        put4(c, b'm', b'c', b'p', b'y');
-        put4(c, b'D', b't', b'o', b'H');
-        put3(c, b'_', b'v', b'2');
+        put_text(c, b"cuMemcpyDtoH_v2~                ");
     } else if data == CUDA_DATA_CU_MEMORY_FREE {
-        put4(c, b'c', b'u', b'M', b'e');
-        put4(c, b'm', b'F', b'r', b'e');
-        put4(c, b'e', b'_', b'v', b'2');
+        put_text(c, b"cuMemFree_v2~                   ");
     } else if data == CUDA_DATA_CU_MODULE_UNLOAD {
-        put4(c, b'c', b'u', b'M', b'o');
-        put4(c, b'd', b'u', b'l', b'e');
-        put4(c, b'U', b'n', b'l', b'o');
-        put2(c, b'a', b'd');
+        put_text(c, b"cuModuleUnload~                 ");
     } else if data == CUDA_DATA_CU_CONTEXT_DESTROY {
-        put4(c, b'c', b'u', b'C', b't');
-        put4(c, b'x', b'D', b'e', b's');
-        put4(c, b't', b'r', b'o', b'y');
-        put2(c, b'_', b'v');
-        put(c, b'2');
+        put_text(c, b"cuCtxDestroy_v2~                ");
     } else if data == CUDA_DATA_KERNEL_NAME {
-        put4(c, b'a', b'n', b'u', b'_');
-        put4(c, b'x', b'o', b'r', b'_');
-        put3(c, b'u', b'3', b'2');
+        put_text(c, b"anu_xor_u32~                    ");
     } else if data == CUDA_DATA_PTX {
         let mut i = 0usize;
         while i < 74 {
@@ -2318,16 +2197,13 @@ fn emit_pe_imports(c: &mut C) {
         put_api_name(c, API_COMMAND_LINE_TO_ARGV_W);
     }
     let dll_name = c.length;
-    put4(c, b'K', b'E', b'R', b'N');
-    put4(c, b'E', b'L', b'3', b'2');
-    put4(c, b'.', b'd', b'l', b'l');
+    put_text(c, b"KERNEL32.dll~                   ");
     put(c, 0);
     let mut shell_dll_name = 0usize;
     if shell_api_used {
         shell_dll_name = c.length;
-        put4(c, b'S', b'H', b'E', b'L');
-        put4(c, b'L', b'3', b'2', b'.');
-        put4(c, b'd', b'l', b'l', 0);
+        put_text(c, b"SHELL32.dll~                    ");
+        put(c, 0);
     }
 
     replace_number(c, descriptor, pe_rva(ilt, idata_offset, idata_rva));
@@ -2844,9 +2720,7 @@ fn print_signed_routine(c: &mut C) {
 fn bool_routine(c: &mut C) {
     let words = c.length + 2;
     put2(c, b'\xEB', b'\x09'); // jump past the words
-    put4(c, b't', b'r', b'u', b'e');
-    put(c, b'f');
-    put4(c, b'a', b'l', b's', b'e');
+    put_text(c, b"truefalse~                      ");
     c.print_bool = c.length;
     put(c, b'\xBE'); // mov esi, "true"
     put_number(c, address(c, words), 4);
@@ -4506,31 +4380,24 @@ fn emit_clock(c: &mut C) {
 
 // Procedures in the system module; the name has already been read.
 fn builtin(c: &mut C, k: usize) -> u32 {
-    let length = c.span[k];
-    let first = c.t[c.start[k]];
     expect(c, b'(');
-    if !(length == 14 && first == b'u') && !(length == 12 && first == b'i') && !is_text(c, k, b"avx2    ", 4)
+    if !name_is(c, k, b"u32_from_usize~                 ")
+        && !name_is(c, k, b"usize_from_u32~                 ")
+        && !name_is(c, k, b"i32_from_i64~                   ")
+        && !name_is(c, k, b"avx2~                           ")
         && !name_is(c, k, b"gcd~                            ")
         && !name_is(c, k, b"times_over~                     ")
     {
         mark_shared_state(c);
     }
     let mut result = ANY;
-    if length == 12 && token_part(c, k, 0, b"parallel", 8) && token_part(c, k, 8, b"_map    ", 4) {
+    if name_is(c, k, b"parallel_map~                   ") {
         parallel_map(c, false);
         result = U32;
     } else if name_is(c, k, b"parallel_each~                  ") {
         parallel_each(c);
         result = U32;
-    } else if length == 14 && first == b'a'
-        && c.t[c.start[k] + 1] == b'r' && c.t[c.start[k] + 2] == b'g'
-        && c.t[c.start[k] + 3] == b'u' && c.t[c.start[k] + 4] == b'm'
-        && c.t[c.start[k] + 5] == b'e' && c.t[c.start[k] + 6] == b'n'
-        && c.t[c.start[k] + 7] == b't' && c.t[c.start[k] + 8] == b'_'
-        && c.t[c.start[k] + 9] == b'c' && c.t[c.start[k] + 10] == b'o'
-        && c.t[c.start[k] + 11] == b'u' && c.t[c.start[k] + 12] == b'n'
-        && c.t[c.start[k] + 13] == b't'
-    {
+    } else if name_is(c, k, b"argument_count~                 ") {
         if c.target_pe {
             emit_pe_argument_count(c);
         } else {
@@ -4539,14 +4406,7 @@ fn builtin(c: &mut C, k: usize) -> u32 {
             push(c);
         }
         result = USIZE;
-    } else if length == 13 && first == b'a'
-        && c.t[c.start[k] + 1] == b'r' && c.t[c.start[k] + 2] == b'g'
-        && c.t[c.start[k] + 3] == b'u' && c.t[c.start[k] + 4] == b'm'
-        && c.t[c.start[k] + 5] == b'e' && c.t[c.start[k] + 6] == b'n'
-        && c.t[c.start[k] + 7] == b't' && c.t[c.start[k] + 8] == b'_'
-        && c.t[c.start[k] + 9] == b'b' && c.t[c.start[k] + 10] == b'y'
-        && c.t[c.start[k] + 11] == b't' && c.t[c.start[k] + 12] == b'e'
-    {
+    } else if name_is(c, k, b"argument_byte~                  ") {
         let index = expression(c);
         need(c, USIZE, index);
         expect(c, b',');
@@ -4590,9 +4450,7 @@ fn builtin(c: &mut C, k: usize) -> u32 {
             patch(c, finished, c.length);
         }
         result = U8;
-    } else if length == 9 && token_part(c, k, 0, b"read_som", 8)
-        && c.t[c.start[k] + 8] == b'e'
-    {
+    } else if name_is(c, k, b"read_some~                      ") {
         if sign(c, b'&') {
             borrow(c);
         } else {
@@ -4617,14 +4475,14 @@ fn builtin(c: &mut C, k: usize) -> u32 {
         jump_to(c, c.read_some);
         push(c);
         result = USIZE;
-    } else if length == 10 && first == b'r' {
+    } else if name_is(c, k, b"read_stdin~                     ") {
         buffer(c, 2);
         put(c, b'\x5E'); // pop rsi
         put(c, b'\xE8');
         jump_to(c, c.read);
         push(c);
         result = USIZE;
-    } else if length == 12 && first == b'w' {
+    } else if name_is(c, k, b"write_stdout~                   ") {
         buffer(c, 1);
         expect(c, b',');
         let size = expression(c);
@@ -4634,7 +4492,7 @@ fn builtin(c: &mut C, k: usize) -> u32 {
         put_number(c, 524288, 4);
         jump_if(c, b'\x87', c.bounds_stop); // ja
         write_all(c);
-    } else if length == 17 && first == b'w' {
+    } else if name_is(c, k, b"write_stdout_byte~              ") {
         let byte = expression(c);
         need(c, U8, byte);
         put(c, b'\x58'); // pop rax
@@ -4645,7 +4503,7 @@ fn builtin(c: &mut C, k: usize) -> u32 {
         set_edi(c, 1);
         write_all(c);
         put(c, b'\x58'); // discard the temporary byte
-    } else if length == 10 && first == b'h' && c.t[c.start[k] + 5] == b'a' {
+    } else if name_is(c, k, b"heap_alloc~                     ") {
         let size = expression(c);
         need(c, USIZE, size);
         put(c, b'\x5E'); // pop rsi: limb count
@@ -4679,7 +4537,7 @@ fn builtin(c: &mut C, k: usize) -> u32 {
         }
         push(c);
         result = USIZE;
-    } else if length == 9 && first == b'h' {
+    } else if name_is(c, k, b"heap_read~                      ") {
         let pointer = expression(c);
         need(c, USIZE, pointer);
         expect(c, b',');
@@ -4691,7 +4549,7 @@ fn builtin(c: &mut C, k: usize) -> u32 {
         put3(c, b'\x0F', b'\xB7', b'\x00'); // movzx eax, word [rax]
         push(c);
         result = U16;
-    } else if length == 10 && first == b'h' && c.t[c.start[k] + 5] == b'w' {
+    } else if name_is(c, k, b"heap_write~                     ") {
         let pointer = expression(c);
         need(c, USIZE, pointer);
         expect(c, b',');
@@ -4705,9 +4563,7 @@ fn builtin(c: &mut C, k: usize) -> u32 {
         put4(c, b'\x48', b'\xC1', b'\xE1', b'\x01'); // shl rcx, 1
         put3(c, b'\x48', b'\x01', b'\xC8'); // add rax, rcx
         put3(c, b'\x66', b'\x89', b'\x10'); // mov word [rax], dx
-    } else if length == 12 && first == b'u'
-        && c.t[c.start[k] + 1] == b'1' && c.t[c.start[k] + 2] == b'6'
-    {
+    } else if name_is(c, k, b"u16_from_u32~                   ") {
         let value = expression(c);
         need(c, U32, value);
         put4(c, b'\x48', b'\x8B', b'\x04', b'\x24'); // mov rax, [rsp]
@@ -4715,14 +4571,14 @@ fn builtin(c: &mut C, k: usize) -> u32 {
         put_number(c, 65535, 4);
         jump_if(c, b'\x87', c.assert_stop); // ja
         result = U16;
-    } else if length == 14 && first == b'u' && c.t[c.start[k] + 1] == b'3' {
+    } else if name_is(c, k, b"u32_from_usize~                 ") {
         let wide = expression(c);
         need(c, USIZE, wide);
         put4(c, b'\x48', b'\x8B', b'\x04', b'\x24'); // mov rax, [rsp]
         put4(c, b'\x48', b'\xC1', b'\xE8', b'\x20'); // shr rax, 32
         jump_if(c, b'\x85', c.assert_stop);
         result = U32;
-    } else if length == 12 && first == b'i' && c.t[c.start[k] + 1] == b'3' {
+    } else if name_is(c, k, b"i32_from_i64~                   ") {
         let wide = expression(c);
         need(c, I64, wide);
         put4(c, b'\x48', b'\x8B', b'\x04', b'\x24'); // mov rax, [rsp]
@@ -4730,7 +4586,7 @@ fn builtin(c: &mut C, k: usize) -> u32 {
         put3(c, b'\x48', b'\x39', b'\xC8'); // cmp rax, rcx
         jump_if(c, b'\x85', c.assert_stop); // jne: the value does not fit
         result = I32;
-    } else if length == 14 && first == b'u' {
+    } else if name_is(c, k, b"usize_from_u32~                 ") {
         let narrow = expression(c);
         need(c, U32, narrow);
         result = USIZE;
@@ -6240,47 +6096,31 @@ fn fraction_kind(c: &C) -> u32 {
     return ANY;
 }
 
-fn token_part(c: &C, k: usize, offset: usize, word: &[u8; 8], length: usize) -> bool {
-    if c.span[k] < offset + length {
-        return false;
-    }
-    let mut i = 0usize;
-    while i < length && c.t[c.start[k] + offset + i] == word[i] {
-        i += 1;
-    }
-    return i == length;
-}
-
 fn is_fraction_function(c: &C, k: usize, operation: u8) -> bool {
-    if c.span[k] < 9 || !token_part(c, k, 0, b"fraction", 8) || c.t[c.start[k] + 8] != b'_' {
-        return false;
-    }
     if operation == 1 {
-        return c.span[k] == 12 && token_part(c, k, 9, b"add     ", 3);
+        return name_is(c, k, b"fraction_add~                   ");
     } else if operation == 2 {
-        return c.span[k] == 12 && token_part(c, k, 9, b"sub     ", 3);
+        return name_is(c, k, b"fraction_sub~                   ");
     } else if operation == 3 {
-        return c.span[k] == 12 && token_part(c, k, 9, b"mul     ", 3);
+        return name_is(c, k, b"fraction_mul~                   ");
     } else if operation == 4 {
-        return c.span[k] == 12 && token_part(c, k, 9, b"div     ", 3);
+        return name_is(c, k, b"fraction_div~                   ");
     } else if operation == 5 {
-        return c.span[k] == 21 && token_part(c, k, 9, b"from_dec", 8)
-            && token_part(c, k, 17, b"imal    ", 4);
+        return name_is(c, k, b"fraction_from_decimal~          ");
     } else if operation == 6 {
-        return c.span[k] == 21 && token_part(c, k, 9, b"print_in", 8)
-            && token_part(c, k, 17, b"line    ", 4);
+        return name_is(c, k, b"fraction_print_inline~          ");
     } else if operation == 7 {
-        return c.span[k] == 12 && token_part(c, k, 9, b"neg     ", 3);
+        return name_is(c, k, b"fraction_neg~                   ");
     } else if operation == 8 {
-        return c.span[k] == 11 && token_part(c, k, 9, b"eq      ", 2);
+        return name_is(c, k, b"fraction_eq~                    ");
     } else if operation == 9 {
-        return c.span[k] == 11 && token_part(c, k, 9, b"lt      ", 2);
+        return name_is(c, k, b"fraction_lt~                    ");
     } else if operation == 10 {
-        return c.span[k] == 11 && token_part(c, k, 9, b"le      ", 2);
+        return name_is(c, k, b"fraction_le~                    ");
     } else if operation == 11 {
-        return c.span[k] == 11 && token_part(c, k, 9, b"gt      ", 2);
+        return name_is(c, k, b"fraction_gt~                    ");
     } else if operation == 12 {
-        return c.span[k] == 11 && token_part(c, k, 9, b"ge      ", 2);
+        return name_is(c, k, b"fraction_ge~                    ");
     }
     return false;
 }

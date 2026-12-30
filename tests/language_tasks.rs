@@ -1218,3 +1218,27 @@ fn the_built_in_clock_tells_the_time_of_the_computer() {
     assert!(ahead == "37" || ahead == "38", "{ahead}");
     assert_eq!(lines.next(), Some("true"));
 }
+
+#[test]
+fn a_system_procedure_is_known_by_its_whole_name() {
+    // Names as long as those of real procedures and with the same first letter.
+    for name in [
+        "randomness",
+        "warp_speeds_",
+        "heapbalanced",
+        "hello_you",
+        "i31_from_i64",
+    ] {
+        let output = run(
+            name,
+            &format!(
+                "use system::read_stdin;\nfn main() {{ let mut buf = [0u8; 524288]; let n = system::{name}(&mut buf); println!(\"{{}}\", n); }}\n"
+            ),
+        );
+        assert!(!output.status.success(), "{name}: {output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("not yet supported"),
+            "{name}: {output:?}"
+        );
+    }
+}
