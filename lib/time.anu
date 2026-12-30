@@ -1,0 +1,179 @@
+// Exact time, in integers only. A Time is counted on TAI, the scale of the atomic clocks, which
+// never jumps: seconds since 1.1.1970 00:00:00 TAI (the epoch of IEEE 1588) and attoseconds,
+// 10^-18 of a second. UTC, the time of the clock on the wall, is TAI less whole leap seconds; TT,
+// the time of the ephemerides, is TAI and 32.184 s; GPS time is TAI less 19 s.
+//
+// The leap seconds are those of https://data.iana.org/time-zones/data/leap-seconds.list, which
+// holds until 28.6.2027; a later one may come, see known(). UTC before 1972 was not a whole
+// number of seconds from TAI, so it stops the program.
+
+pub const ATTO: i64 = 1000000000000000000i64;
+const DAY: i64 = 86400i64;
+// The first moment, as UTC seconds since 1970, of each TAI - UTC: 10 s, then one more each.
+const LEAPS: [i64; 28] = [63072000i64, 78796800i64, 94694400i64, 126230400i64, 157766400i64, 189302400i64, 220924800i64, 252460800i64, 283996800i64, 315532800i64, 362793600i64, 394329600i64, 425865600i64, 489024000i64, 567993600i64, 631152000i64, 662688000i64, 709948800i64, 741484800i64, 773020800i64, 820454400i64, 867715200i64, 915148800i64, 1136073600i64, 1230768000i64, 1341100800i64, 1435708800i64, 1483228800i64];
+const COUNT: usize = 28usize;
+const UNTIL: i64 = 1814140800i64;
+
+#[derive(Clone, Copy)]
+pub struct Time {
+    pub seconds: i64,
+    pub atto: i64,
+}
+
+// A date and a time of day of UTC. second is 60 during a leap second.
+#[derive(Clone, Copy)]
+pub struct Utc {
+    pub year: i64,
+    pub month: i64,
+    pub day: i64,
+    pub hour: i64,
+    pub minute: i64,
+    pub second: i64,
+    pub atto: i64,
+}
+
+pub fn at(seconds: i64, atto: i64) -> Time {
+    assert!(atto >= 0i64 && atto < ATTO);
+    return Time { seconds: seconds, atto: atto };
+}
+
+// t moved by seconds and atto, either of which may be negative.
+pub fn after(t: &Time, seconds: i64, atto: i64) -> Time {
+    let mut whole: i64 = t.seconds + seconds + atto / ATTO;
+    let mut part: i64 = t.atto + atto % ATTO;
+    if part < 0i64 {
+        part += ATTO;
+        whole -= 1i64;
+    } else if part >= ATTO {
+        part -= ATTO;
+        whole += 1i64;
+    }
+    return Time { seconds: whole, atto: part };
+}
+
+// The time from a to b. Its atto is never negative: half a second back is -1 s and half of ATTO.
+pub fn between(a: &Time, b: &Time) -> Time {
+    let start = Time { seconds: 0i64, atto: b.atto };
+    return after(&start, b.seconds - a.seconds, -a.atto);
+}
+
+// TT, counted from the same epoch.
+pub fn terrestrial(t: &Time) -> Time {
+    return after(t, 32i64, 184000000000000000i64);
+}
+
+// GPS time: seconds since 6.1.1980 00:00:00 UTC, without leap seconds.
+pub fn gps(t: &Time) -> Time {
+    return after(t, -315964819i64, 0i64);
+}
+
+// Whether the table of leap seconds covers this moment.
+pub fn known(t: &Time) -> bool {
+    return t.seconds < UNTIL + 37i64;
+}
+
+// Days from 1.1.1970 to a date of the Gregorian calendar, years from 0 on. The counting from
+// March is that of https://howardhinnant.github.io/date_algorithms.html.
+fn days_of(year: i64, month: i64, day: i64) -> i64 {
+    let mut y: i64 = year;
+    let mut m: i64 = month - 3i64;
+    if m < 0i64 {
+        m += 12i64;
+        y -= 1i64;
+    }
+    let era: i64 = y / 400i64;
+    let of_era: i64 = y - era * 400i64;
+    let of_year: i64 = (153i64 * m + 2i64) / 5i64 + day - 1i64;
+    return era * 146097i64 + of_era * 365i64 + of_era / 4i64 - of_era / 100i64 + of_year - 719468i64;
+}
+
+// The date and the midnight of the day with this number since 1.1.1970.
+fn date_of(days: i64) -> Utc {
+    let z: i64 = days + 719468i64;
+    let era: i64 = z / 146097i64;
+    let of_era: i64 = z - era * 146097i64;
+    let years: i64 = (of_era - of_era / 1460i64 + of_era / 36524i64 - of_era / 146096i64) / 365i64;
+    let of_year: i64 = of_era - (365i64 * years + years / 4i64 - years / 100i64);
+    let march: i64 = (5i64 * of_year + 2i64) / 153i64;
+    let mut month: i64 = march + 3i64;
+    let mut year: i64 = years + era * 400i64;
+    if month > 12i64 {
+        month -= 12i64;
+        year += 1i64;
+    }
+    return Utc {
+        year: year,
+        month: month,
+        day: of_year - (153i64 * march + 2i64) / 5i64 + 1i64,
+        hour: 0i64,
+        minute: 0i64,
+        second: 0i64,
+        atto: 0i64,
+    };
+}
+
+// TAI - UTC on the UTC day that begins at this second.
+fn offset_of(midnight: i64) -> i64 {
+    assert!(midnight >= LEAPS[0usize]);
+    let mut offset: i64 = 9i64;
+    let mut i: usize = 0usize;
+    while i < COUNT {
+        if midnight >= LEAPS[i] {
+            offset += 1i64;
+        }
+        i += 1;
+    }
+    return offset;
+}
+
+// The moment a date of UTC means. A date, an hour or a leap second that never was stops.
+pub fn from_utc(u: &Utc) -> Time {
+    assert!(u.year >= 1972i64 && u.year <= 9999i64 && u.month >= 1i64 && u.month <= 12i64 && u.day >= 1i64);
+    assert!(u.hour >= 0i64 && u.hour < 24i64 && u.minute >= 0i64 && u.minute < 60i64);
+    assert!(u.second >= 0i64 && u.second <= 60i64 && u.atto >= 0i64 && u.atto < ATTO);
+    let days: i64 = days_of(u.year, u.month, u.day);
+    let back = date_of(days);
+    assert!(back.day == u.day && back.month == u.month);
+    let midnight: i64 = days * DAY;
+    let offset: i64 = offset_of(midnight);
+    if u.second == 60i64 {
+        assert!(u.hour == 23i64 && u.minute == 59i64 && offset_of(midnight + DAY) == offset + 1i64);
+    }
+    return Time { seconds: midnight + u.hour * 3600i64 + u.minute * 60i64 + u.second + offset, atto: u.atto };
+}
+
+// The date of UTC at a moment from 1972 on.
+pub fn to_utc(t: &Time) -> Utc {
+    assert!(t.seconds >= LEAPS[0usize] + 10i64);
+    let mut offset: i64 = 9i64;
+    let mut leap: bool = false;
+    let mut i: usize = 0usize;
+    while i < COUNT {
+        let mut steps: i64 = 0i64;
+        if i > 0usize {
+            steps = 1i64;
+        }
+        // TAI at which this offset begins; the second before it is the leap second.
+        let begins: i64 = LEAPS[i] + offset + 1i64;
+        if t.seconds >= begins {
+            offset += 1i64;
+        } else if steps == 1i64 && t.seconds == begins - 1i64 {
+            leap = true;
+        }
+        i += 1;
+    }
+    let mut utc: i64 = t.seconds - offset;
+    if leap {
+        utc -= 1i64;
+    }
+    let mut u = date_of(utc / DAY);
+    let rest: i64 = utc % DAY;
+    u.hour = rest / 3600i64;
+    u.minute = rest % 3600i64 / 60i64;
+    u.second = rest % 60i64;
+    if leap {
+        u.second = 60i64;
+    }
+    u.atto = t.atto;
+    return u;
+}

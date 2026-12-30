@@ -1108,3 +1108,82 @@ fn a_century_of_the_moon_stays_where_horizons_has_it() {
         "{output:?}"
     );
 }
+
+#[test]
+fn exact_time_goes_to_utc_and_back_through_every_leap_second() {
+    // Every day of 1972..2199 at its first and last second, three seconds around every leap second
+    // there was, and the known moments: the GPS epoch and J2000.
+    let source = r#"mod time;
+use crate::time::Utc;
+use crate::time::at;
+use crate::time::after;
+use crate::time::between;
+use crate::time::from_utc;
+use crate::time::to_utc;
+use crate::time::gps;
+use crate::time::terrestrial;
+use crate::time::known;
+
+fn main() {
+    let first_day = Utc { year: 1972i64, month: 1i64, day: 1i64, hour: 0i64, minute: 0i64, second: 0i64, atto: 0i64 };
+    let mut t = from_utc(&first_day);
+    let last_day = Utc { year: 2200i64, month: 1i64, day: 1i64, hour: 0i64, minute: 0i64, second: 0i64, atto: 0i64 };
+    let end = from_utc(&last_day);
+    let mut days = 0u32;
+    let mut leaps = 0u32;
+    let mut wrong = 0u32;
+    while t.seconds < end.seconds {
+        // The last second of this day is 23:59:59, or 23:59:60 and then the next day.
+        let mut last = after(&t, 86399i64, 0i64);
+        let mut u = to_utc(&last);
+        let one = after(&last, 1i64, 0i64);
+        let after_it = to_utc(&one);
+        if after_it.second == 60i64 {
+            last = after(&last, 1i64, 0i64);
+            u = to_utc(&last);
+            leaps += 1u32;
+        }
+        let first = to_utc(&t);
+        let beyond = after(&last, 1i64, 0i64);
+        let next = to_utc(&beyond);
+        if first.hour != 0i64 || first.minute != 0i64 || first.second != 0i64 || u.day != first.day
+            || u.hour != 23i64 || u.minute != 59i64 || next.hour != 0i64 || next.day == first.day {
+            wrong += 1u32;
+        }
+        let again = from_utc(&first);
+        let again_last = from_utc(&u);
+        if again.seconds != t.seconds || again_last.seconds != last.seconds {
+            wrong += 1u32;
+        }
+        t = after(&last, 1i64, 0i64);
+        days += 1u32;
+    }
+    println!("{} days, {} leap seconds, {} wrong", days, leaps, wrong);
+    let sixth = Utc { year: 1980i64, month: 1i64, day: 6i64, hour: 0i64, minute: 0i64, second: 0i64, atto: 0i64 };
+    let start = from_utc(&sixth);
+    let of_gps = gps(&start);
+    println!("{} {}", start.seconds, of_gps.seconds);
+    let noon = Utc { year: 2000i64, month: 1i64, day: 1i64, hour: 11i64, minute: 58i64, second: 55i64, atto: 816000000000000000i64 };
+    let moment = from_utc(&noon);
+    let j2000 = terrestrial(&moment);
+    println!("{} {}", j2000.seconds, j2000.atto);
+    let ten = at(10i64, 0i64);
+    let nine = at(9i64, 500000000000000000i64);
+    let back = between(&ten, &nine);
+    println!("{} {}", back.seconds, back.atto);
+    let before = known(&start);
+    let beyond = known(&end);
+    println!("{} {}", before, beyond);
+}
+"#;
+    let output = run("exact-time", source);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "83276 days, 27 leap seconds, 0 wrong\n315964819 0\n946728000 0\n-1 500000000000000000\ntrue false\n"
+    );
+    // A leap second that never was stops the program.
+    let never = "mod time;\nuse crate::time::Utc;\nuse crate::time::from_utc;\nfn main() {\n    let u = Utc { year: 2026i64, month: 12i64, day: 31i64, hour: 23i64, minute: 59i64, second: 60i64, atto: 0i64 };\n    let t = from_utc(&u);\n    println!(\"{}\", t.seconds);\n}\n";
+    let output = run("no-leap", never);
+    assert!(!output.status.success(), "{output:?}");
+}
