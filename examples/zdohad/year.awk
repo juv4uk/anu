@@ -10,7 +10,7 @@ FNR == NR {
     else { x[t, n] = word("x"); y[t, n] = word("y") }
     next
 }
-$1 == "sight" {
+$1 == "sight" && $4 >= 370 {
     t = $4; best = ""; cause = word("cause")
     for (i = 1; i <= at[t]; i++) {
         id = which[t, i]; k = planted[id]
@@ -27,11 +27,11 @@ $1 == "sight" {
             if (best == "" && (word("x") - x[t, i]) ^ 2 + (word("y") - y[t, i]) ^ 2 <= 576) best = id
         } else if (off(word("x") - x[t, i]) <= 2 && off(word("y") - y[t, i]) <= 2) { best = id; break }
     }
-    if ($2 == "stays" && (cause == "" || planted[best] != "newstar")) { if (cause != "") { if (best == "") open++; else wrong[best] = 1 } next }
+    if ($2 == "stays" && (cause == "" || planted[best] != "newstar")) { if (cause != "") { if (best == "") made++; else wrong[best] = 1 } next }
     if ($2 != "flash" && $2 != "stays") next
     # The Moon and the planets may stand behind a planted cloud.
     if (planted[best] == "cloud" && cause ~ /^(moon|mercury|venus|mars|jupiter|saturn|uranus|neptune)$/) best = ""
-    if (best == "") { if (cause == "") open++; else moon++; next }
+    if (best == "") { if (cause == "") open++; else if (cause ~ /^(moon|mercury|venus|mars|jupiter|saturn|uranus|neptune|restless)$/) moon++; else made++; next }
     k = planted[best]; seen[best] = 1
     if (cause == k || (k == "flash" && cause == "")) right[best] = 1
     # The first night of a new star nobody can know that it will stay.
@@ -42,5 +42,5 @@ END {
     printf "%s", name
     split("flash particle streak cloud newstar", order, " ")
     for (i = 1; i <= 5; i++) printf "\t%d of %d", s[order[i]], number[order[i]]
-    printf "\t%d of %d\t%d\t%d\t%d\n", g, all, w, moon, open
+    printf "\t%d of %d\t%d\t%d\t%d\t%d\n", g, all, w, moon, made, open
 }

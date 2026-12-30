@@ -4,18 +4,25 @@
 // (sort -s -k4,4n -k2,2r does it). Every line is given back. A flash without a cause gets the words "asked why" and, when
 // one of these holds, the first of them:
 //   cause streak     it lies within NEAR points of a streak of its picture, 3 without it
+//   cause restless   sharp like a particle, but a sharp light flashed on this place of the sphere, to 0.9 of a degree, on some night
+//                    before: a particle never finds the same place twice, a star that flickers does. This memory lasts all the way
 //   cause newstar    a flash without a cause stood on the same place of the sphere, to 0.9 of a degree, in one of the 40 pictures before
 //   cause particle   its light has a spread of 1 to 3 and nothing shines around, "soft" is below 30: it did not come through the lens
 //   cause cloud      its word "soft" is 30 or more and it stands within WIDE points of the middle of a glow of its picture, 24 without it
 // A line "stays" gets cause newstar when the flash it goes back to had no cause.
 // What is left nobody could explain. No catalogue is asked here.
+// Measured 30.12.2026 on a hundred drawn years over Hawaii, 9777 flashes: 129 stayed without a cause, 906 when only wander.anu was
+// asked; 746 were restless stars and 82 were called particles, though nobody drew any. The novae of 1918, 1920 and 1975 were
+// confirmed by the second look, and so were 27 other lights, bright stars where the film has its seams among them.
 // Arguments: NEAR WIDE ROUND. 0 for NEAR or WIDE turns the rule off. ROUND 1 asks only the first and the third rule, what the
 // eye sees by itself; that belongs before the law of wander.anu, the Moon must not take a particle. ROUND 2 asks the other two.
 use system::argument_byte;
 mod sight;
 
 const HELD: usize = 256usize;
+const PLACES: usize = 4096usize;
 
+struct Restless { ra: [i64; 4096], dec: [i64; 4096], picture: [i64; 4096], n: usize }
 struct Before { ra: [i64; 256], dec: [i64; 256], picture: [i64; 256], n: usize }
 
 fn number(which: usize, otherwise: i64) -> i64 {
@@ -58,11 +65,35 @@ fn seen_before(b: &Before, ra: i64, dec: i64, picture: i64) -> bool {
     return false;
 }
 
+// Whether a sharp light flashed on this place on another night. A place not known yet is learned.
+fn restless(b: &mut Restless, ra: i64, dec: i64, picture: i64) -> bool {
+    let mut i: usize = 0usize;
+    let small: i64 = narrow(dec);
+    while i < b.n && i < PLACES {
+        let mut e: i64 = ra - b.ra[i];
+        if e > 180000000i64 { e -= 360000000i64; }
+        if e < -180000000i64 { e += 360000000i64; }
+        e = e * small / 1024i64;
+        let n: i64 = dec - b.dec[i];
+        if e < 1000000i64 && e > -1000000i64 && n < 1000000i64 && n > -1000000i64 {
+            if e * e + n * n < 810000000000i64 { return b.picture[i] != picture; }
+        }
+        i += 1usize;
+    }
+    let k: usize = b.n % PLACES;
+    b.ra[k] = ra;
+    b.dec[k] = dec;
+    b.picture[k] = picture;
+    b.n += 1usize;
+    return false;
+}
+
 fn main() {
     let near: i64 = number(0usize, 3i64);
     let wide: i64 = number(1usize, 24i64);
     let round: i64 = number(2usize, 0i64);
     let mut before = Before { ra: [0i64; 256], dec: [0i64; 256], picture: [0i64; 256], n: 0usize };
+    let mut places = Restless { ra: [0i64; 4096], dec: [0i64; 4096], picture: [0i64; 4096], n: 0usize };
     let mut w: [i64; 2] = [0i64; 2];
     let mut streak: [i64; 3] = [-1i64; 3];
     let mut glow: [i64; 3] = [-1i64; 3];
@@ -109,7 +140,12 @@ fn main() {
                 before.picture[k] = picture;
                 before.n += 1usize;
             }
-            if round != 2i64 && !told && sight::value_of(&l, b"spread__") <= 3i64 && soft < 30i64 { sight::add_name(&mut l, b"cause___", b"particle"); told = true; }
+            if round != 2i64 && !told && sight::value_of(&l, b"spread__") <= 3i64 && soft < 30i64 {
+                let mut back: bool = false;
+                if sight::has(&l, b"ra______") { back = restless(&mut places, sight::value_of(&l, b"ra______"), sight::value_of(&l, b"dec_____"), picture); }
+                if back { sight::add_name(&mut l, b"cause___", b"restless"); } else { sight::add_name(&mut l, b"cause___", b"particle"); }
+                told = true;
+            }
             if round != 1i64 && !told && soft >= 30i64 && wide > 0i64 && glow[0] == picture {
                 let dx: i64 = x - glow[1];
                 let dy: i64 = y - glow[2];

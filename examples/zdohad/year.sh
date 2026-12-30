@@ -11,7 +11,8 @@
 #   seen      of the planted flashes, particles, streaks, clouds and new stars, how many were noticed at all
 #   right     how many of them got their true name; for a flash that is "nobody knows"
 #   wrong     how many got a false one
-#   moon      lights of the film itself that got a cause;   open   those that got none: false alarms, but honest ones
+#   moon      lights of the film itself given to the Moon, a planet or a restless star;   made   those given another cause, though nothing was
+#             planted there: invented names;   open   those that got none: false alarms, but honest ones
 set -eu
 programs=$1; film=$2; first=$3; seed=${4:-1}; pictures=${5:-770}
 here=$(cd "$(dirname "$0")" && pwd)
@@ -35,7 +36,8 @@ wait $a; wait $b; wait $c; wait $d
 : > "$work/none"
 # join NAME LIGHTS STREAKS LAW WHY
 join() {
-    { grep '^view' "$work/$2"; { cat "$work/$3"; grep '^sight' "$work/$2" || true; } | awk '$4 >= 370' | sort -s -k4,4n -k2,2r; } > "$work/lines"
+    { grep '^view' "$work/$2"; { cat "$work/$3"; grep '^sight' "$work/$2" || true; } | sort -s -k4,4n -k2,2r; } > "$work/lines"
+    # The expert learns in the first year too; only the lines after it are counted.
     # First what the eye sees by itself, then the law, then the memory.
     if [ "$5" = why ]; then "$programs/why.exe" 3 24 1 < "$work/lines" > "$work/eyes"; else cp "$work/lines" "$work/eyes"; fi
     if [ "$4" = law ]; then "$programs/wander.exe" < "$work/eyes" > "$work/lawful"; else cp "$work/eyes" "$work/lawful"; fi
@@ -43,7 +45,7 @@ join() {
     if [ -n "${YEAR_KEEP:-}" ]; then mkdir -p "$YEAR_KEEP"; cp "$work/told" "$YEAR_KEEP/$1"; cp "$work/truth" "$YEAR_KEEP/truth"; fi
     awk -v name="$1" -f "$here/year.awk" "$work/truth" "$work/told"
 }
-printf 'who\tseen: flash\tparticle\tstreak\tcloud\tnewstar\tright\twrong\tmoon\topen\n'
+printf 'who\tseen: flash\tparticle\tstreak\tcloud\tnewstar\tright\twrong\tmoon\tmade\topen\n'
 join "whole" whole streaks law why
 join "without learning" blind streaks.blind law why
 join "without sphere" nosphere streaks law why

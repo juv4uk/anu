@@ -105,7 +105,7 @@ jobs:
           programs/film.exe 0 3 770 "$SEED" 0 > film
           YEAR_STEP=0 sh examples/zdohad/year.sh programs film 0 "$SEED" > table
           { echo '## Zdohad, the whole and without each part'; echo
-            awk -F '\t' '{ print "| " $0 " |" } NR == 1 { print "|---|---|---|---|---|---|---|---|---|---|" }' OFS=' | ' table | sed 's/\t/ | /g'; } | tee -a "$GITHUB_STEP_SUMMARY"
+            awk -F '\t' '{ print "| " $0 " |" } NR == 1 { print "|---|---|---|---|---|---|---|---|---|---|---|" }' OFS=' | ' table | sed 's/\t/ | /g'; } | tee -a "$GITHUB_STEP_SUMMARY"
           awk -F '\t' '
             $1 == "whole" { whole = $7 + 0; found = 1; if ($8 > 2) { print "::error::the whole gave " $8 " false names"; bad = 1 } next }
             found && $7 + 0 > whole { print "::error::the whole is worse than " $1; bad = 1 }
