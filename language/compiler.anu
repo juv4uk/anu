@@ -53,8 +53,8 @@ const PE_TEXT_OFFSET: usize = 512;
 const PE_TEXT_RVA: u32 = 4096;
 const PE_STACK_PAGE_SIZE: u32 = 4096;
 const PE_STACK_PROLOGUE_SIZE: u32 = 48;
-const PE_KERNEL_API_COUNT: usize = 22;
-const PE_API_COUNT: usize = 23;
+const PE_KERNEL_API_COUNT: usize = 23;
+const PE_API_COUNT: usize = 24;
 const API_GET_STD_HANDLE: usize = 0;
 const API_WRITE_FILE: usize = 1;
 const API_READ_FILE: usize = 2;
@@ -77,8 +77,9 @@ const API_FREE_LIBRARY: usize = 18;
 const API_CREATE_THREAD: usize = 19;
 const API_WAIT_FOR_SINGLE_OBJECT: usize = 20;
 const API_CLOSE_HANDLE: usize = 21;
-const API_COMMAND_LINE_TO_ARGV_W: usize = 22;
-const API_WINDOWS_SYSCALL: usize = 23;
+const API_SET_THREAD_STACK_GUARANTEE: usize = 22;
+const API_COMMAND_LINE_TO_ARGV_W: usize = 23;
+const API_WINDOWS_SYSCALL: usize = 24;
 const CUDA_DATA_FORCE_CPU: usize = 0;
 const CUDA_DATA_FORCE_CPU_ONE: usize = 1;
 const CUDA_DATA_DLL: usize = 2;
@@ -1391,6 +1392,13 @@ fn put_api_name(c: &mut C, api: usize) {
         put4(c, b'F', b'r', b'e', b'e');
         put4(c, b'L', b'i', b'b', b'r');
         put3(c, b'a', b'r', b'y');
+    } else if api == API_SET_THREAD_STACK_GUARANTEE {
+        put4(c, b'S', b'e', b't', b'T');
+        put4(c, b'h', b'r', b'e', b'a');
+        put4(c, b'd', b'S', b't', b'a');
+        put4(c, b'c', b'k', b'G', b'u');
+        put4(c, b'a', b'r', b'a', b'n');
+        put3(c, b't', b'e', b'e');
     } else if api == API_COMMAND_LINE_TO_ARGV_W {
         put4(c, b'C', b'o', b'm', b'm');
         put4(c, b'a', b'n', b'd', b'L');
@@ -8470,6 +8478,15 @@ fn program(c: &mut C) {
     c.avx2_init_slot = c.length;
     put4(c, b'\x0F', b'\x1F', b'\x44', b'\x00');
     put(c, b'\x00');
+    if c.target_pe {
+        // Keep 64 KiB of stack in reserve. On a processor with a large saved state Windows
+        // otherwise has no room to report an exhausted stack, and says access violation.
+        put(c, b'\x68'); // push 65536
+        put_number(c, 65536, 4);
+        put3(c, b'\x48', b'\x89', b'\xE1'); // mov rcx, rsp
+        call_import_with_windows_stack(c, API_SET_THREAD_STACK_GUARANTEE);
+        put(c, b'\x58'); // pop rax
+    }
     // Entry point: call main and exit with code 0.
     put(c, b'\xE8');
     let start = hole(c);
