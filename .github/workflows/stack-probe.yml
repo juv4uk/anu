@@ -10,6 +10,10 @@ permissions:
 
 jobs:
   probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        copy: [1, 2, 3, 4, 5, 6, 7, 8]
     runs-on: windows-2025
     timeout-minutes: 20
     steps:
@@ -23,5 +27,7 @@ jobs:
           ./target/release/anu.exe build deep.anu deep.exe
           if ($LASTEXITCODE -ne 0) { throw 'build failed' }
           (Get-CimInstance Win32_Processor).Name
-          1..4000 | ForEach-Object { & ./deep.exe *> $null; '0x{0:X8}' -f $LASTEXITCODE } | Group-Object | Select-Object Count, Name | Format-Table
+          1..2000 | ForEach-Object { & ./deep.exe *> $null; '0x{0:X8}' -f $LASTEXITCODE } | Group-Object | Select-Object Count, Name | Format-Table
+          'through anu run'
+          1..1000 | ForEach-Object { ./target/release/anu.exe run deep.anu *> $null; '0x{0:X8}' -f $LASTEXITCODE } | Group-Object | Select-Object Count, Name | Format-Table
           exit 0
