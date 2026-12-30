@@ -15,3 +15,9 @@ allow bytes system
 allow compiler scanner
 allow scanner state
 allow scanner characters
+allow compiler diagnostics
+allow compiler types
+allow diagnostics scanner
+allow diagnostics state
+allow diagnostics system
+allow diagnostics types

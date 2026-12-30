@@ -24,6 +24,8 @@ mod characters;
 mod state;
 mod bytes;
 mod scanner;
+mod types;
+mod diagnostics;
 use crate::characters::is_digit;
 use crate::characters::hex;
 use crate::state::C;
@@ -46,7 +48,6 @@ use crate::scanner::END;
 use crate::scanner::NAME;
 use crate::scanner::NUMBER;
 use crate::scanner::STRING;
-use crate::scanner::SIGN;
 use crate::scanner::BYTE;
 use crate::scanner::BYTES;
 use crate::scanner::tokenize;
@@ -59,26 +60,36 @@ use crate::scanner::double;
 use crate::scanner::mark;
 use crate::scanner::advance;
 use crate::scanner::name_is;
-
-
-// Types. ANY is an untyped unsuffixed literal; I64 is a signed 64-bit integer.
-const ANY: u32 = 0;
-const U32: u32 = 1;
-const U8: u32 = 2;
-// On x86-64, u64 and usize are the same type.
-const USIZE: u32 = 3;
-const BOOL: u32 = 4;
-const I64: u32 = 5;
-const U16: u32 = 6;
-const I8: u32 = 7;
-const I16: u32 = 8;
-const I32: u32 = 9;
-const STRUCT: u32 = 10;
-const FUNCTION: u32 = 32;
-// Not a value: an array, struct, or reference. It is only passed on.
-const ADDRESS: u32 = 100;
-// An array type whose elements are arrays: ARRAY plus an index in the type table.
-const ARRAY: u32 = 200;
+use crate::types::ANY;
+use crate::types::U32;
+use crate::types::U8;
+use crate::types::USIZE;
+use crate::types::BOOL;
+use crate::types::I64;
+use crate::types::U16;
+use crate::types::I8;
+use crate::types::I16;
+use crate::types::I32;
+use crate::types::STRUCT;
+use crate::types::FUNCTION;
+use crate::types::ADDRESS;
+use crate::types::ARRAY;
+use crate::types::bytes_of;
+use crate::types::is_signed;
+use crate::types::is_integer;
+use crate::types::largest;
+use crate::types::is_function_kind;
+use crate::types::scalar_kind;
+use crate::diagnostics::refuse_type_mismatch;
+use crate::diagnostics::refuse;
+use crate::diagnostics::refuse_import_cycle;
+use crate::diagnostics::refuse_struct_capacity;
+use crate::diagnostics::refuse_function_conflict;
+use crate::diagnostics::refuse_array_length;
+use crate::diagnostics::refuse_top_level;
+use crate::diagnostics::refuse_untyped_parameter;
+use crate::diagnostics::refuse_unknown_name;
+use crate::diagnostics::refuse_borrowed_twice;
 
 const LOAD: u32 = 4194304;
 const PE_LOAD: u32 = 4197888;
@@ -148,198 +159,6 @@ const TARGET_PE: u32 = 0;
 
 const MESSAGES: [u8; 194] = *b"panicked: add overflow\npanicked: sub overflow\npanicked: mul overflow\npanicked: divide by zero\npanicked: index out of bounds\npanicked: assertion failed\npanicked: no return\npanicked: div overflow\n";
 
-fn print_type_name(kind: u32) {
-    if kind == ANY {
-        println!("unsuffixed number");
-    } else if kind == U8 {
-        println!("u8");
-    } else if kind == U16 {
-        println!("u16");
-    } else if kind == U32 {
-        println!("u32");
-    } else if kind == USIZE {
-        println!("usize (u64)");
-    } else if kind == I8 {
-        println!("i8");
-    } else if kind == I16 {
-        println!("i16");
-    } else if kind == I32 {
-        println!("i32");
-    } else if kind == I64 {
-        println!("i64");
-    } else if kind == BOOL {
-        println!("bool");
-    } else if kind >= STRUCT && kind < FUNCTION {
-        println!("struct");
-    } else if kind >= FUNCTION && kind < ADDRESS {
-        println!("function");
-    } else if kind == ADDRESS {
-        println!("reference or aggregate");
-    } else if kind >= ARRAY {
-        println!("array");
-    } else {
-        println!("unknown");
-    }
-}
-
-fn refuse_type_mismatch(c: &mut C, token: usize, expected: u32, actual: u32) {
-    if !c.failed {
-        c.failed = true;
-        let line = c.line[token];
-        let column = source_byte_column(c, token);
-        println!("type mismatch, line {line}, byte column {column}");
-        println!("expected type:");
-        print_type_name(expected);
-        println!("found type:");
-        print_type_name(actual);
-    }
-    c.at = c.count;
-}
-
-// Say how to write what the statement at token k most likely meant.
-fn refusal_hint(c: &C, k: usize) {
-    let mut i = k;
-    let mut scanning = true;
-    while scanning && i < c.count {
-        if c.kind[i] == SIGN && c.span[i] == 1 {
-            let a = c.t[c.start[i]];
-            if (a == b'*' || a == b'/' || a == b'%') && c.t[c.start[i] + 1] == b'=' {
-                println!("hint: write `x = x * y;` (or `/`, `%`); only `+=` and `-=` combine with `=`");
-                return;
-            }
-            if a == b'}' {
-                println!("hint: a statement ends with `;`, and a function gives its value with `return value;`");
-                return;
-            }
-            scanning = a != b';' && a != b'{';
-        }
-        i += 1;
-    }
-    println!("hint: check `anu help` and `docs/reference/language.md` for supported forms");
-}
-
-fn refuse(c: &mut C) {
-    if !c.failed {
-        c.failed = true;
-        let k = c.at;
-        let n = c.line[c.at];
-        let column = source_byte_column(c, k);
-        println!("not yet supported, line {n}, byte column {column}");
-        if is_text(c, k, b"requires", 8) {
-            println!("unsupported syntax: `requires` is not Anu syntax");
-            println!("hint: use `assert!(condition);` in the function body; Rattle proof cases live in `tests/verification/`");
-        } else if is_text(c, k, b"ensures ", 7) {
-            println!("unsupported syntax: `ensures` is not Anu syntax");
-            println!("hint: use `assert!(condition);` in the function body; Rattle proof cases live in `tests/verification/`");
-        } else if is_text(c, k, b"print   ", 5) && k + 1 < c.count && mark(c, k + 1, b'!') {
-            println!("unsupported syntax: `print!` is not supported");
-            println!("hint: use `println!` for a newline, or `system::write_stdout` to write bytes without one");
-        } else if is_text(c, k, b"for     ", 3) {
-            println!("unsupported syntax: `for` loops are not supported");
-            println!("hint: use `while` with an explicit index and condition");
-        } else if is_text(c, k, b"match   ", 5) {
-            println!("unsupported syntax: `match` expressions are not supported");
-            println!("hint: use `if` and `else` with explicit comparisons");
-        } else if is_text(c, k, b"break   ", 5) || is_text(c, k, b"continue", 8) {
-            println!("unsupported syntax: `break` and `continue` are not supported");
-            println!("hint: use the `while` condition and a flag to stop early");
-        } else if is_text(c, k, b"use     ", 3) && grouped_use(c, k) {
-            println!("unsupported syntax: grouped `use` imports are not supported");
-            println!("hint: write a separate `use` statement for each imported name, e.g. `use crate::time::Time;` and `use crate::time::Utc;`");
-        } else {
-            refusal_hint(c, k);
-        }
-    }
-    c.at = c.count;
-}
-
-fn refuse_import_cycle(c: &mut C, line: u32, column: usize) {
-    if !c.failed {
-        c.failed = true;
-        println!("import cycle, line {line}, byte column {column}");
-    }
-    c.at = c.count;
-}
-
-fn refuse_struct_capacity(c: &mut C, token: usize) {
-    if !c.failed {
-        c.failed = true;
-        let line = c.line[token];
-        let column = source_byte_column(c, token);
-        println!("too many struct declarations, line {line}, byte column {column}");
-        println!("hint: the compiler supports at most 22 struct declarations after module expansion");
-    }
-    c.at = c.count;
-}
-
-fn write_name(c: &C, token: usize) {
-    let mut i = 0usize;
-    while i < c.span[token] {
-        system::write_stdout_byte(c.t[c.start[token] + i]);
-        i += 1;
-    }
-}
-
-fn refuse_function_conflict(c: &mut C, token: usize, imported: bool) {
-    if !c.failed {
-        c.failed = true;
-        let line = c.line[token];
-        let column = source_byte_column(c, token);
-        if imported {
-            println!("function conflicts with import, line {line}, byte column {column}");
-        } else {
-            println!("duplicate function, line {line}, byte column {column}");
-        }
-        println!("name:");
-        write_name(c, token);
-        system::write_stdout_byte(b'\n');
-        if imported {
-            println!("hint: rename the function or remove or rename the matching `use` import");
-        } else {
-            println!("hint: rename one definition; a module can define each function name only once");
-        }
-    }
-    c.at = c.count;
-}
-
-fn refuse_array_length(c: &mut C, token: usize) {
-    if !c.failed {
-        c.failed = true;
-        let line = c.line[token];
-        let column = source_byte_column(c, token);
-        println!("array length out of range, line {line}, byte column {column}");
-        println!("hint: an array has 1 to 1048576 elements");
-    }
-    c.at = c.count;
-}
-
-// A refusal whose line and column are not enough to guess what was meant.
-fn refuse_top_level(c: &mut C) {
-    if !c.failed {
-        refuse(c);
-        println!("hint: a program is made of `fn`, `const`, `struct` and `use`");
-    }
-}
-
-fn refuse_untyped_parameter(c: &mut C) {
-    if !c.failed {
-        refuse(c);
-        println!("hint: a parameter needs a type: `name: u32`");
-    }
-}
-
-// A name that no `let`, parameter or `const` in sight gives.
-fn refuse_unknown_name(c: &mut C, token: usize) {
-    if !c.failed {
-        c.failed = true;
-        let line = c.line[token];
-        let column = source_byte_column(c, token);
-        println!("unknown name, line {line}, byte column {column}");
-        println!("hint: a `let` inside `{{ }}` ends at its `}}`; declare it before the block to use it after");
-    }
-    c.at = c.count;
-}
-
 fn expect(c: &mut C, a: u8) {
     if sign(c, a) {
         advance(c);
@@ -374,27 +193,13 @@ fn module_named(c: &C, k: usize) -> u8 {
     return 0;
 }
 
-fn grouped_use(c: &C, k: usize) -> bool {
-    let mut i = k + 1;
-    while i + 2 < c.count {
-        if mark(c, i, b':') && mark(c, i + 1, b':') && mark(c, i + 2, b'{') {
-            return true;
-        }
-        if mark(c, i, b';') {
-            return false;
-        }
-        i += 1;
-    }
-    return false;
-}
-
 // Modules become a flat token stream: "mod name {", "}", "pub", "use module::name;"
 // and "module::" are removed; visibility is stored for each token.
 fn modules(c: &mut C) {
     let mut r = 0usize;
     while r + 1 < c.count {
         if is_text(c, r, b"mod     ", 3) && c.kind[r + 1] == NAME {
-            assert!(c.module_count < 9);
+            assert!(c.module_count < 17);
             let i = c.module_count;
             c.module_start[i] = c.start[r + 1];
             c.module_span[i] = c.span[r + 1];
@@ -452,7 +257,7 @@ fn modules(c: &mut C) {
             && is_text(c, r + 1, b"crate   ", 5)
             && module_named(c, r + 4) != 0
         {
-            assert!(c.import_count < 64);
+            assert!(c.import_count < 256);
             let i = c.import_count;
             c.import_from[i] = module_named(c, r + 4);
             c.import_in[i] = inside;
@@ -2514,46 +2319,6 @@ fn find_function(c: &C, k: usize) -> usize {
     return any;
 }
 
-// Size in bytes of a value of a scalar type.
-fn bytes_of(kind: u32) -> u32 {
-    if kind == U8 || kind == BOOL || kind == I8 {
-        return 1;
-    } else if kind == U16 || kind == I16 {
-        return 2;
-    } else if kind == U32 || kind == I32 {
-        return 4;
-    }
-    return 8;
-}
-
-fn is_signed(kind: u32) -> bool {
-    return kind == I8 || kind == I16 || kind == I32 || kind == I64;
-}
-
-fn is_integer(kind: u32) -> bool {
-    return kind == U8 || kind == U16 || kind == U32 || kind == USIZE || is_signed(kind);
-}
-
-// Maximum value of a type; usize and u64 use the full word.
-fn largest(kind: u32) -> usize {
-    if kind == U8 {
-        return 255;
-    } else if kind == U16 {
-        return 65535;
-    } else if kind == U32 {
-        return 4294967295;
-    } else if kind == I8 {
-        return 127;
-    } else if kind == I16 {
-        return 32767;
-    } else if kind == I32 {
-        return 2147483647;
-    } else if kind == I64 {
-        return 9223372036854775807;
-    }
-    return 18446744073709551615;
-}
-
 fn element_size(c: &C, kind: u32) -> u32 {
     if kind >= ARRAY {
         // The element is an array: its size.
@@ -2782,14 +2547,6 @@ fn read_type(c: &mut C) {
         c.type_kind = kind;
         c.type_length = 0;
     }
-}
-
-fn is_function_kind(kind: u32) -> bool {
-    return kind >= FUNCTION && kind < ADDRESS;
-}
-
-fn scalar_kind(kind: u32) -> bool {
-    return kind == BOOL || is_integer(kind);
 }
 
 // Parameter type; currently fn types accept only scalar arguments and results.
@@ -5261,7 +5018,7 @@ fn parallel_map(c: &mut C, gpu: bool) {
     let array = expression(c);
     let kind = c.address_kind;
     let count = c.address_length;
-    if c.failed || array != ADDRESS || c.address_mode != 2 || !plain_scalar(kind) || count == 0 {
+    if c.failed || array != ADDRESS || c.address_mode != 2 || !scalar_kind(kind) || count == 0 {
         refuse(c);
         return;
     }
@@ -5477,17 +5234,6 @@ fn check_borrows(c: &mut C, open: usize, f: usize) {
         first = end + 1;
         number += 1;
     }
-}
-
-fn refuse_borrowed_twice(c: &mut C, token: usize) {
-    if !c.failed {
-        c.failed = true;
-        let line = c.line[token];
-        let column = source_byte_column(c, token);
-        println!("borrowed twice in one call, line {line}, byte column {column}");
-        println!("hint: what one argument borrows with `&mut` no other argument may use; put the value in a `let` first");
-    }
-    c.at = c.count;
 }
 
 // Call a procedure; arguments remain on the stack until it returns.
@@ -5775,10 +5521,6 @@ fn rational_number_here(c: &C) -> bool {
     return rational != ANY && (c.expected_kind == ANY || c.expected_kind == rational);
 }
 
-fn plain_scalar(kind: u32) -> bool {
-    return kind == BOOL || is_integer(kind);
-}
-
 // The value of a scalar local, sign- or zero-extended as load does it.
 fn load_local(c: &mut C, slot: usize, kind: u32) {
     let at = c.length;
@@ -5985,7 +5727,7 @@ fn primary(c: &mut C) -> u32 {
             return function_value(c, k);
         }
     }
-    if slot < 256 && !c.by_reference[slot] && c.local_lengths[slot] == 0 && plain_scalar(c.local_types[slot])
+    if slot < 256 && !c.by_reference[slot] && c.local_lengths[slot] == 0 && scalar_kind(c.local_types[slot])
         && !mark(c, c.at, b'[') && !mark(c, c.at, b'.') {
         let kind = c.local_types[slot];
         load_local(c, slot, kind);
@@ -8320,15 +8062,15 @@ pub fn compile_stdin() {
         module: [0u8; 131072],
         exported: [false; 131072],
         qualified: [0u8; 131072],
-        module_start: [0usize; 9],
-        module_span: [0usize; 9],
+        module_start: [0usize; 17],
+        module_span: [0usize; 17],
         module_count: 0,
-        import_start: [0usize; 65],
-        import_span: [0usize; 65],
-        import_from: [0u8; 65],
-        import_in: [0u8; 65],
-        import_line: [0u32; 65],
-        import_column: [0usize; 65],
+        import_start: [0usize; 257],
+        import_span: [0usize; 257],
+        import_from: [0u8; 257],
+        import_in: [0u8; 257],
+        import_line: [0u32; 257],
+        import_column: [0usize; 257],
         import_count: 0,
         result: 0,
         result_length: 0,
