@@ -14,6 +14,7 @@ The processor, the graphics card and an FPGA run the same Anu function and give 
 | `stops.anu` | a function that stops for some inputs: the circuit must say `bad` for exactly those |
 | `calls.anu` | calls of other functions, divisions in loops and conditions, returns from the middle |
 | `gears.anu` | one job for all three at once: every pair of pairs of gear wheels |
+| `fraction.anu` | a product of two fractions in lowest terms every clock, without a division |
 | `chance-one.anu`, `chance-one.sh` | programs full of divisions written by chance: `verilog.anu` must say what Anu says |
 | `dark.anu` | a small function for the pipeline |
 | `chance.anu`, `tb-chance.sv`, `chance.sh` | programs written by chance: the pipeline must say what Anu says |
@@ -107,6 +108,24 @@ questions and sums itself.
 Several dividers in `verilog.anu`: eight programs by chance need 1.5 to 2.7 times fewer clocks than with one.
 The fourth of them, synthesized alone: 38016 clocks became 15744, for 1622 of logic instead of 1217 and 1035
 registers instead of 562. `work.anu` has no such divisions and its circuit has not changed.
+
+## Exact fractions
+
+`fraction.anu` multiplies two fractions whose parts are below 65536 and gives the product in lowest terms. What the
+numerator of one shares with the denominator of the other is taken out before multiplying: the greatest common
+divisor by halving and subtracting (Stein), then the exact quotient from its lowest digit up, also by subtracting
+and halving. No division anywhere. Measured on 30.12.2026, Tang Primer 25K:
+
+| | |
+|---|---|
+| answers | one a clock at 50 MHz, 34 stages; 46.6 million a second measured |
+| logic, registers, multipliers | 54 %, 25 %, 7 of 28, with the frame for measuring |
+| clock it can bear | 72 MHz |
+| four cores of an i5-6400, Euclid with `%` | 4.5 to 6.6 million a second, with the filling and adding up of arrays |
+| compared | 67 million products done by both the board and the processor, the same sums |
+
+5000 products were also compared with the exact fractions of Anu itself. The parts grow with every operation:
+a chain of them needs wider numbers or has to stop, as Anu's integers do. Adding fractions is not made yet.
 
 ## Many side by side
 
