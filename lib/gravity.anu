@@ -35,6 +35,10 @@ pub struct Sky {
     pz: [i64; CAPACITY],
     gm: [i64; CAPACITY],
     count: usize,
+    // One flattened body and the body that feels its shape: see oblate().
+    flat: usize,
+    near: usize,
+    shape: i64,
 }
 
 pub fn empty() -> Sky {
@@ -47,6 +51,9 @@ pub fn empty() -> Sky {
         pz: [0i64; CAPACITY],
         gm: [0i64; CAPACITY],
         count: 0usize,
+        flat: 0usize,
+        near: 0usize,
+        shape: 0i64,
     };
 }
 
@@ -237,9 +244,19 @@ fn pull(s: &mut Sky, part: i64, way: i64) {
                 square = sides * (fine / PART) * (fine / PART);
             }
             let strength: i64 = times_over(s.gm[i], s.gm[j], square);
-            let jx: i64 = shared(scaled(dx, strength, distance), part) * way;
-            let jy: i64 = shared(scaled(dy, strength, distance), part) * way;
-            let jz: i64 = shared(scaled(dz, strength, distance), part) * way;
+            let mut kx: i64 = scaled(dx, strength, distance);
+            let mut ky: i64 = scaled(dy, strength, distance);
+            let mut kz: i64 = scaled(dz, strength, distance);
+            if s.shape != 0i64 && ((i == s.flat && j == s.near) || (i == s.near && j == s.flat)) {
+                let q: i64 = times_over(s.shape, PART * PART, square);
+                let lean: i64 = times_over(dz * dz, 5i64 * WHOLE, sides);
+                kx += bulge(kx, q, 1i64, lean);
+                ky += bulge(ky, q, 1i64, lean);
+                kz += bulge(kz, q, 3i64, lean);
+            }
+            let jx: i64 = shared(kx, part) * way;
+            let jy: i64 = shared(ky, part) * way;
+            let jz: i64 = shared(kz, part) * way;
             s.px[i] += jx;
             s.py[i] += jy;
             s.pz[i] += jz;
@@ -273,6 +290,28 @@ fn turn(s: &mut Sky, way: i64) {
     drift(s, INNER_MOVE, way);
     pull(s, OUTER_PULL, way);
     drift(s, OUTER_MOVE, way);
+}
+
+// Says that the body `flat` is flattened at its poles, and that the body `near` is close enough
+// to feel it. The axis of the flattened body is the z axis. shape is 1.5 * J2 * radius^2 in whole
+// units squared: for the Earth J2 = 0.0010826 and the radius is 6378.137 km. Only this pair is
+// changed, and both of them by the same impulse, so momentum stays.
+pub fn oblate(s: &mut Sky, flat: usize, near: usize, shape: i64) {
+    assert!(flat < s.count && near < s.count && flat != near && shape >= 0i64);
+    s.flat = flat;
+    s.near = near;
+    s.shape = shape;
+}
+
+// What the flattening adds to an impulse: impulse * q * (turn - 5 * uz^2), where q is shape /
+// distance^2 in 10^-12, uz^2 the share of the z side in millionths, and turn is 1 for x and y
+// and 3 for z.
+fn bulge(impulse: i64, q: i64, turn: i64, lean: i64) -> i64 {
+    let factor: i64 = turn * WHOLE - lean;
+    if factor < 0i64 {
+        return -scaled(impulse, times_over(q, -factor, WHOLE), PART * PART);
+    }
+    return scaled(impulse, times_over(q, factor, WHOLE), PART * PART);
 }
 
 pub fn step(s: &mut Sky) {

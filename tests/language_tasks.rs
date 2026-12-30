@@ -978,3 +978,19 @@ fn system_gcd_divides_two_whole_numbers() {
     assert!(output.status.success(), "{output:?}");
     assert_eq!(String::from_utf8_lossy(&output.stdout), "4 6 7\n0 1 2\n");
 }
+
+#[test]
+fn gravity_flattened_earth_bends_the_path_of_the_moon_and_runs_back() {
+    // The Moon on a tilted circle, in units of 1/15000000 au and steps of 1/16 day: with the
+    // Earth flattened it ends elsewhere, the momentum stays, and back() returns to the start.
+    let output = run(
+        "gravity-oblate",
+        "mod gravity;\nuse crate::gravity::Sky;\nuse crate::gravity::empty;\nuse crate::gravity::add;\nuse crate::gravity::oblate;\nuse crate::gravity::step;\nuse crate::gravity::back;\nuse crate::gravity::same;\nuse crate::gravity::y_of;\nuse crate::gravity::momentum_z;\nfn start(shape: i64) -> Sky {\n    let mut s = empty();\n    let earth = add(&mut s, 1569000000i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64);\n    let moon = add(&mut s, 19300000i64, 38545000000i64, 0i64, 0i64, 0i64, 180000000i64, 90000000i64);\n    oblate(&mut s, earth, moon, shape);\n    return s;\n}\nfn main() {\n    let mut round = start(0i64);\n    let mut flat = start(664i64);\n    let first = start(664i64);\n    let mut n: u32 = 0u32;\n    while n < 20000u32 {\n        step(&mut round);\n        step(&mut flat);\n        n += 1u32;\n    }\n    println!(\"{} {} {}\", y_of(&round, 1usize), y_of(&flat, 1usize), momentum_z(&flat) == momentum_z(&first));\n    while n > 0u32 {\n        back(&mut flat);\n        n = n - 1u32;\n    }\n    println!(\"{}\", same(&flat, &first));\n}\n",
+    );
+    assert!(output.status.success(), "{output:?}");
+    let text = String::from_utf8_lossy(&output.stdout);
+    let first: Vec<&str> = text.lines().next().unwrap().split(' ').collect();
+    assert_ne!(first[0], first[1], "{text}");
+    assert_eq!(first[2], "true", "{text}");
+    assert_eq!(text.lines().nth(1), Some("true"), "{text}");
+}
