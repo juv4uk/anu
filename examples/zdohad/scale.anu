@@ -1,0 +1,501 @@
+// Zdohad learns what scale is: how many times nearer one picture of the sky is than another, and how it is turned.
+// The pictures may be from different telescopes, in different light. Nobody tells it their scale.
+//
+// Input: 2 to 40 pictures of 192 x 192 bytes, square roots of the light, one after another. 0 is not measured.
+// scale.exe [FIRST [LIMIT]] < pictures       1000 and 40 without them
+//   FIRST   how large a point of picture 1 is, in any unit, e.g. thousandths of a second of arc
+//   LIMIT   how sure it must be, in bits. Lights that crowd, as in the arms of a galaxy, fool it up to 31
+// Output:
+//   pair I J TIMES TURN SEEN OF BITS    a point of J is as wide as TIMES / 1000 points of I; J is turned against I by TURN
+//                                       tenths of a degree, from x to y; SEEN of OF lights were found again
+//   point I SIZE TURN STEPS             how large a point of I is, in the unit of FIRST, and how I is turned against picture 1,
+//                                       through so many pairs; the surest pairs are taken first. "point I unknown" when no pair leads to it
+//
+// How: scale is a likeness. From afar near lights become one and faint ones are lost, so the nearer picture is
+// first looked at from afar: 2 x 2 or 4 x 4 of its points become one, light added to light. Then two of its bright
+// lights are laid on every two lights of the other one that are 0.7 to 1.42 times as far apart. That fixes scale,
+// turn and place, and the other lights must then fall on lights. What chance would do is counted from how much of
+// the picture the lights cover. Whole numbers only.
+use system::argument_byte;
+use system::read_some;
+
+const SIDE: usize = 192usize;
+const POINTS: usize = 36864usize;
+const MOST: usize = 40usize;
+const KEEP: usize = 400usize;
+const FEW: usize = 25usize;
+
+// Lights of picture p looked at from 2^k times as far: from (p * 3 + k) * KEEP on, the brightest first. Places are in
+// sixteenths of a point.
+struct Lights { x: [i64; 48000], y: [i64; 48000], n: [usize; 120] }
+struct Look { light: [i64; 36864], side: usize }
+// Which light covers each point of a picture (its number and one more), and how many points are covered.
+struct Map { of: [usize; 36864], covered: i64 }
+struct Fit { bits: i64, seen: i64, all: i64, re: i64, im: i64, x: i64, y: i64, ax: i64, ay: i64 }
+struct Stamp { on: [i64; 401], now: i64 }
+
+fn number(which: usize, otherwise: i64) -> i64 {
+    let mut value: i64 = 0i64;
+    let mut i: usize = 0usize;
+    let mut c: u8 = argument_byte(which, i);
+    if c == 0u8 { return otherwise; }
+    while c != 0u8 {
+        assert!(c >= b'0' && c <= b'9');
+        value = value * 10i64 + i64::from(c - b'0');
+        i += 1usize;
+        c = argument_byte(which, i);
+    }
+    return value;
+}
+
+fn index(value: i64) -> usize {
+    let mut i: i64 = 0i64;
+    let mut out: usize = 0usize;
+    while i < value { i += 1i64; out += 1usize; }
+    return out;
+}
+
+// The logarithm to the base 2 in 1024ths: whole doublings, then ten binary digits by squaring.
+fn logarithm(of: i64) -> i64 {
+    let mut m: i64 = of * 1048576i64;
+    let mut out: i64 = 0i64;
+    while m >= 2097152i64 { m = m / 2i64; out += 1024i64; }
+    let mut bit: i64 = 512i64;
+    while bit > 0i64 {
+        m = m * m / 1048576i64;
+        if m >= 2097152i64 { m = m / 2i64; out += bit; }
+        bit = bit / 2i64;
+    }
+    return out;
+}
+
+fn root(of: i64) -> i64 {
+    let mut r: i64 = 0i64;
+    let mut step: i64 = 1073741824i64;
+    while step > 0i64 {
+        if (r + step) * (r + step) <= of { r += step; }
+        step = step / 2i64;
+    }
+    return r;
+}
+
+fn lights(look: &Look, l: &mut Lights, list: usize) {
+    let mut bright: [i64; 36864] = [0i64; 36864];
+    let side: usize = look.side;
+    let mut i: usize = 0usize;
+    while i < side * side {
+        let x: usize = i % side;
+        let y: usize = i / side;
+        if x > 2usize && x + 3usize < side && y > 2usize && y + 3usize < side {
+            // The spot of 3 x 3 with a heavy middle, less the mean of the ring 3 points off.
+            let mut sum: i64 = 0i64;
+            let mut ring: i64 = 0i64;
+            let mut all: bool = true;
+            let mut k: usize = 0usize;
+            while k < 49usize {
+                let u: usize = k % 7usize;
+                let v: usize = k / 7usize;
+                let a: i64 = look.light[i + v * side + u - 3usize * side - 3usize];
+                if a == 0i64 { all = false; }
+                if u == 0usize || u == 6usize || v == 0usize || v == 6usize { ring += a; }
+                else if u > 1usize && u < 5usize && v > 1usize && v < 5usize {
+                    if k == 24usize { sum += 4i64 * a; } else if u == 3usize || v == 3usize { sum += 2i64 * a; } else { sum += a; }
+                }
+                k += 1usize;
+            }
+            if all { bright[i] = sum * 3i64 - ring * 2i64; }
+        }
+        i += 1usize;
+    }
+    let mut n: usize = 0usize;
+    let mut going: bool = true;
+    let mut top: [usize; 36864] = [0usize; 36864];
+    let mut tops: usize = 0usize;
+    i = 0usize;
+    while i < side * side {
+        let x: usize = i % side;
+        let y: usize = i / side;
+        if bright[i] > 0i64 && x > 0usize && y > 0usize && x + 1usize < side && y + 1usize < side {
+            let mut k: usize = 0usize;
+            let mut is: bool = true;
+            while k < 9usize {
+                let a: i64 = bright[i + k / 3usize * side + k % 3usize - side - 1usize];
+                if a > bright[i] || a == bright[i] && k < 4usize { is = false; }
+                k += 1usize;
+            }
+            if is { top[tops] = i; tops += 1usize; }
+        }
+        i += 1usize;
+    }
+    while going && n < KEEP {
+        let mut best: usize = 0usize;
+        let mut most: i64 = 0i64;
+        let mut k: usize = 0usize;
+        while k < tops { if bright[top[k]] > most { most = bright[top[k]]; best = k; } k += 1usize; }
+        if most == 0i64 { going = false; } else {
+            let at: usize = top[best];
+            bright[at] = 0i64;
+            // The middle of its light in 5 x 5 points, above the darkest of them.
+            let mut dark: i64 = look.light[at];
+            k = 0usize;
+            while k < 25usize {
+                let a: i64 = look.light[at + k / 5usize * side + k % 5usize - 2usize * side - 2usize];
+                if a < dark { dark = a; }
+                k += 1usize;
+            }
+            let mut sum: i64 = 1i64;
+            let mut sx: i64 = 0i64;
+            let mut sy: i64 = 0i64;
+            let mut v: i64 = -2i64;
+            k = 0usize;
+            while v <= 2i64 {
+                let mut u: i64 = -2i64;
+                while u <= 2i64 {
+                    let a: i64 = look.light[at + k / 5usize * side + k % 5usize - 2usize * side - 2usize] - dark;
+                    sum += a;
+                    sx += a * u;
+                    sy += a * v;
+                    k += 1usize;
+                    u += 1i64;
+                }
+                v += 1i64;
+            }
+            l.x[list * KEEP + n] = whole(at % side) * 16i64 + 8i64 + sx * 16i64 / sum;
+            l.y[list * KEEP + n] = whole(at / side) * 16i64 + 8i64 + sy * 16i64 / sum;
+            n += 1usize;
+        }
+    }
+    l.n[list] = n;
+}
+
+fn whole(a: usize) -> i64 {
+    let mut left: usize = a;
+    let mut out: i64 = 0i64;
+    let mut big: usize = 4096usize;
+    let mut same: i64 = 4096i64;
+    while big > 0usize {
+        while left >= big { left -= big; out += same; }
+        big = big / 2usize;
+        same = same / 2i64;
+    }
+    return out;
+}
+
+// Points with a light within 1.5 points of them.
+fn cover(l: &Lights, list: usize, n: usize, m: &mut Map) {
+    let mut i: usize = 0usize;
+    while i < POINTS { m.of[i] = 0usize; i += 1usize; }
+    m.covered = 0i64;
+    let mut k: usize = 0usize;
+    while k < n {
+        let lx: i64 = l.x[list * KEEP + k];
+        let ly: i64 = l.y[list * KEEP + k];
+        let start: usize = index(ly / 16i64) * SIDE + index(lx / 16i64) - 2usize * SIDE - 2usize;
+        let mut j: usize = 0usize;
+        while j < 25usize {
+            let at: usize = start + j / 5usize * SIDE + j % 5usize;
+            let dx: i64 = whole(at % SIDE) * 16i64 + 8i64 - lx;
+            let dy: i64 = whole(at / SIDE) * 16i64 + 8i64 - ly;
+            if dx * dx + dy * dy <= 576i64 && m.of[at] == 0usize { m.of[at] = k + 1usize; m.covered += 1i64; }
+            j += 1usize;
+        }
+        k += 1usize;
+    }
+}
+
+// How much better "six of ten are found again" tells what was seen than chance does, in 1024ths of a bit.
+fn bits(seen: i64, all: i64, covered: i64) -> i64 {
+    return seen * (logarithm(6i64 * 36864i64) - logarithm(10i64 * covered)) + (all - seen) * (logarithm(4i64 * 36864i64) - logarithm(10i64 * (36864i64 - covered)));
+}
+
+fn place(a: i64) -> usize {
+    let mut left: i64 = a / 16i64;
+    let mut out: usize = 0usize;
+    if left >= 128i64 { left -= 128i64; out += 128usize; }
+    if left >= 64i64 { left -= 64i64; out += 64usize; }
+    if left >= 32i64 { left -= 32i64; out += 32usize; }
+    if left >= 16i64 { left -= 16i64; out += 16usize; }
+    while left > 0i64 { left -= 1i64; out += 1usize; }
+    return out;
+}
+
+// The lights of list a laid on those of list b (both already known to hold them) by one likeness.
+fn meet(l: &Lights, a: usize, n: usize, m: &Map, s: &mut Stamp, f: &mut Fit, hasty: bool) {
+    s.now += 1i64;
+    f.seen = 0i64;
+    f.all = 0i64;
+    let mut k: usize = 0usize;
+    while k < n {
+        let dx: i64 = l.x[a * KEEP + k] - f.ax;
+        let dy: i64 = l.y[a * KEEP + k] - f.ay;
+        let x: i64 = f.x + (f.re * dx - f.im * dy) / 65536i64;
+        let y: i64 = f.y + (f.im * dx + f.re * dy) / 65536i64;
+        if x >= 32i64 && y >= 32i64 && x < 3040i64 && y < 3040i64 {
+            f.all += 1i64;
+            let of: usize = m.of[place(y) * SIDE + place(x)];
+            if of > 0usize && s.on[of] != s.now { s.on[of] = s.now; f.seen += 1i64; }
+        }
+        k += 1usize;
+        // Two of them fit by themselves. When nearly nothing else does, the rest is not looked at.
+        if hasty && k == 10usize && f.seen < 4i64 { k = n; f.seen = 0i64; }
+    }
+    f.bits = 0i64;
+    if f.seen > 3i64 { f.bits = bits(f.seen - 2i64, f.all - 2i64, m.covered); }
+}
+
+// The likeness that suits all lights found again best, by least squares.
+fn mend(l: &Lights, a: usize, n: usize, b: usize, m: &Map, f: &mut Fit) {
+    let mut from: [usize; 25] = [0usize; 25];
+    let mut to: [usize; 25] = [0usize; 25];
+    let mut c: usize = 0usize;
+    let mut many: i64 = 0i64;
+    let mut ax: i64 = 0i64;
+    let mut ay: i64 = 0i64;
+    let mut bx: i64 = 0i64;
+    let mut by: i64 = 0i64;
+    let mut k: usize = 0usize;
+    while k < n {
+        let dx: i64 = l.x[a * KEEP + k] - f.ax;
+        let dy: i64 = l.y[a * KEEP + k] - f.ay;
+        let x: i64 = f.x + (f.re * dx - f.im * dy) / 65536i64;
+        let y: i64 = f.y + (f.im * dx + f.re * dy) / 65536i64;
+        if x >= 32i64 && y >= 32i64 && x < 3040i64 && y < 3040i64 {
+            let of: usize = m.of[place(y) * SIDE + place(x)];
+            if of > 0usize {
+                from[c] = a * KEEP + k;
+                to[c] = b * KEEP + of - 1usize;
+                ax += l.x[from[c]];
+                ay += l.y[from[c]];
+                bx += l.x[to[c]];
+                by += l.y[to[c]];
+                c += 1usize;
+                many += 1i64;
+            }
+        }
+        k += 1usize;
+    }
+    if many < 3i64 { return; }
+    let mut re: i64 = 0i64;
+    let mut im: i64 = 0i64;
+    let mut long: i64 = 0i64;
+    k = 0usize;
+    while k < c {
+        let ux: i64 = l.x[from[k]] - ax / many;
+        let uy: i64 = l.y[from[k]] - ay / many;
+        let vx: i64 = l.x[to[k]] - bx / many;
+        let vy: i64 = l.y[to[k]] - by / many;
+        re += ux * vx + uy * vy;
+        im += ux * vy - uy * vx;
+        long += ux * ux + uy * uy;
+        k += 1usize;
+    }
+    if long == 0i64 { return; }
+    f.re = re * 65536i64 / long;
+    f.im = im * 65536i64 / long;
+    f.ax = ax / many;
+    f.ay = ay / many;
+    f.x = bx / many;
+    f.y = by / many;
+}
+
+// The best likeness of picture `near`, looked at from 2^k times as far, to picture `far`.
+fn search(l: &Lights, near: usize, k: usize, far: usize, s: &mut Stamp) -> Fit {
+    let a: usize = near * 3usize + k;
+    let b: usize = far * 3usize;
+    let mut n: usize = FEW;
+    if l.n[a] < n { n = l.n[a]; }
+    let mut nb: usize = 40usize;
+    let mut apart: i64 = 512i64;
+    if k == 1usize { nb = 160usize; apart = 256i64; }
+    if k == 2usize { nb = 400usize; apart = 128i64; }
+    if l.n[b] < nb { nb = l.n[b]; }
+    let mut m = Map { of: [0usize; 36864], covered: 0i64 };
+    cover(l, b, nb, &mut m);
+    let mut best = Fit { bits: 0i64, seen: 0i64, all: 0i64, re: 0i64, im: 0i64, x: 0i64, y: 0i64, ax: 0i64, ay: 0i64 };
+    let mut i: usize = 1usize;
+    while i < 10usize && i < n {
+        let mut j: usize = 0usize;
+        while j < i {
+            let ax: i64 = l.x[a * KEEP + i] - l.x[a * KEEP + j];
+            let ay: i64 = l.y[a * KEEP + i] - l.y[a * KEEP + j];
+            let long: i64 = ax * ax + ay * ay;
+            if long >= apart * apart {
+                let mut u: usize = 0usize;
+                while u < nb {
+                    let ux: i64 = l.x[b * KEEP + u];
+                    let uy: i64 = l.y[b * KEEP + u];
+                    let mut v: usize = 0usize;
+                    while v < nb {
+                        let bx: i64 = l.x[b * KEEP + v] - ux;
+                        let by: i64 = l.y[b * KEEP + v] - uy;
+                        let other: i64 = bx * bx + by * by;
+                        if other * 2i64 >= long && other <= long * 2i64 {
+                            let mut f = Fit { bits: 0i64, seen: 0i64, all: 0i64, re: (ax * bx + ay * by) * 65536i64 / long, im: (ax * by - ay * bx) * 65536i64 / long, x: ux, y: uy, ax: l.x[a * KEEP + j], ay: l.y[a * KEEP + j] };
+                            meet(l, a, n, &m, s, &mut f, true);
+                            if f.bits > best.bits { best = f; }
+                        }
+                        v += 1usize;
+                    }
+                    u += 1usize;
+                }
+            }
+            j += 1usize;
+        }
+        i += 1usize;
+    }
+    if best.bits > 0i64 {
+        let mut time: usize = 0usize;
+        while time < 4usize {
+            mend(l, a, n, b, &m, &mut best);
+            meet(l, a, n, &m, s, &mut best, false);
+            time += 1usize;
+        }
+    }
+    return best;
+}
+
+// Tenths of a degree from the direction (1, 0) to (re, im), by turning step after step.
+fn turned(re: i64, im: i64) -> i64 {
+    let mut x: i64 = 1073741824i64;
+    let mut y: i64 = 0i64;
+    let mut best: i64 = 0i64;
+    let mut most: i64 = -9223372036854775807i64;
+    let mut t: i64 = 0i64;
+    while t < 3600i64 {
+        let along: i64 = x / 1024i64 * re + y / 1024i64 * im;
+        if along > most { most = along; best = t; }
+        // Cosine and sine of a tenth of a degree in 2^-30.
+        let x2: i64 = (x * 1073740189i64 - y * 1874033i64) / 1073741824i64;
+        y = (y * 1073740189i64 + x * 1874033i64) / 1073741824i64;
+        x = x2;
+        t += 1i64;
+    }
+    return best;
+}
+
+fn main() {
+    let first: i64 = number(0usize, 1000i64);
+    let limit: i64 = number(1usize, 40i64);
+    let mut l = Lights { x: [0i64; 48000], y: [0i64; 48000], n: [0usize; 120] };
+    let mut look = Look { light: [0i64; 36864], side: SIDE };
+    let mut bytes = [0u8; 65536];
+    let mut at: usize = 0usize;
+    let mut pictures: usize = 0usize;
+    let mut len: usize = read_some(&mut bytes);
+    while len > 0usize {
+        let mut b: usize = 0usize;
+        while b < len {
+            look.light[at] = i64::from(bytes[b]) * i64::from(bytes[b]);
+            at += 1usize;
+            b += 1usize;
+            if at == POINTS {
+                assert!(pictures < MOST);
+                let mut k: usize = 0usize;
+                while k < 3usize {
+                    lights(&look, &mut l, pictures * 3usize + k);
+                    afar(&mut look);
+                    k += 1usize;
+                }
+                look.side = SIDE;
+                pictures += 1usize;
+                at = 0usize;
+            }
+        }
+        len = read_some(&mut bytes);
+    }
+    assert!(at == 0usize && pictures > 1usize);
+    let mut s = Stamp { on: [0i64; 401], now: 0i64 };
+    let mut sure: [i64; 1600] = [0i64; 1600];
+    let mut times: [i64; 1600] = [0i64; 1600];
+    let mut angle: [i64; 1600] = [0i64; 1600];
+    let mut i: usize = 0usize;
+    while i < pictures {
+        let mut j: usize = i + 1usize;
+        while j < pictures {
+            let mut most: i64 = 0i64;
+            let mut best = Fit { bits: 0i64, seen: 0i64, all: 0i64, re: 1i64, im: 0i64, x: 0i64, y: 0i64, ax: 0i64, ay: 0i64 };
+            let mut ratio: i64 = 0i64;
+            let mut turn: i64 = 0i64;
+            let mut k: usize = 0usize;
+            let mut wide: i64 = 1000i64;
+            while k < 3usize {
+                let there = search(&l, i, k, j, &mut s);
+                if there.bits > most {
+                    most = there.bits;
+                    ratio = wide * 65536i64 / root(there.re * there.re + there.im * there.im);
+                    turn = turned(there.re, there.im);
+                    best = there;
+                }
+                let back = search(&l, j, k, i, &mut s);
+                if back.bits > most {
+                    most = back.bits;
+                    ratio = 1000i64 * 1000i64 * root(back.re * back.re + back.im * back.im) / 65536i64 / wide;
+                    turn = (3600i64 - turned(back.re, back.im)) % 3600i64;
+                    best = back;
+                }
+                wide = wide * 2i64;
+                k += 1usize;
+            }
+            if most >= limit * 1024i64 {
+                println!("pair {} {} {} {} {} {} {}", i + 1usize, j + 1usize, ratio, turn, best.seen, best.all, most / 1024i64);
+                sure[i * MOST + j] = most;
+                sure[j * MOST + i] = most;
+                times[i * MOST + j] = ratio;
+                times[j * MOST + i] = 1000000i64 / ratio;
+                angle[i * MOST + j] = turn;
+                angle[j * MOST + i] = (3600i64 - turn) % 3600i64;
+            }
+            j += 1usize;
+        }
+        i += 1usize;
+    }
+    // The tree of the surest pairs, from picture 1 on.
+    let mut size: [i64; 40] = [0i64; 40];
+    let mut steps: [i64; 40] = [0i64; 40];
+    let mut way: [i64; 40] = [0i64; 40];
+    size[0] = first * 1000i64;
+    let mut going: bool = true;
+    while going {
+        let mut most: i64 = 0i64;
+        let mut from: usize = 0usize;
+        let mut to: usize = 0usize;
+        i = 0usize;
+        while i < pictures {
+            let mut j: usize = 0usize;
+            while j < pictures {
+                if size[i] > 0i64 && size[j] == 0i64 && sure[i * MOST + j] > most { most = sure[i * MOST + j]; from = i; to = j; }
+                j += 1usize;
+            }
+            i += 1usize;
+        }
+        if most == 0i64 { going = false; } else {
+            size[to] = size[from] * times[from * MOST + to] / 1000i64;
+            steps[to] = steps[from] + 1i64;
+            way[to] = (way[from] + angle[from * MOST + to]) % 3600i64;
+        }
+    }
+    i = 0usize;
+    while i < pictures {
+        if size[i] > 0i64 { println!("point {} {} {} {}", i + 1usize, (size[i] + 500i64) / 1000i64, way[i], steps[i]); } else { println!("point {} unknown", i + 1usize); }
+        i += 1usize;
+    }
+}
+
+// The same picture from twice as far: the mean light of 2 x 2 points; nothing where one was not measured.
+fn afar(look: &mut Look) {
+    let side: usize = look.side;
+    let half: usize = side / 2usize;
+    let mut i: usize = 0usize;
+    while i < half * half {
+        let j: usize = i / half * 2usize * side + i % half * 2usize;
+        let a: i64 = look.light[j];
+        let b: i64 = look.light[j + 1usize];
+        let c: i64 = look.light[j + side];
+        let d: i64 = look.light[j + side + 1usize];
+        // i is never ahead of j, so nothing is lost by writing over the old picture.
+        look.light[i] = 0i64;
+        if a > 0i64 && b > 0i64 && c > 0i64 && d > 0i64 { look.light[i] = (a + b + c + d) / 4i64; }
+        i += 1usize;
+    }
+    look.side = half;
+}
