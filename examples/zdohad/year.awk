@@ -29,6 +29,8 @@ $1 == "sight" {
     }
     if ($2 == "stays" && (cause == "" || planted[best] != "newstar")) { if (cause != "") { if (best == "") open++; else wrong[best] = 1 } next }
     if ($2 != "flash" && $2 != "stays") next
+    # The Moon and the planets may stand behind a planted cloud.
+    if (planted[best] == "cloud" && cause ~ /^(moon|mercury|venus|mars|jupiter|saturn|uranus|neptune)$/) best = ""
     if (best == "") { if (cause == "") open++; else moon++; next }
     k = planted[best]; seen[best] = 1
     if (cause == k || (k == "flash" && cause == "")) right[best] = 1

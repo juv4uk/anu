@@ -5,7 +5,7 @@
 // one of these holds, the first of them:
 //   cause streak     it lies within NEAR points of a streak of its picture, 3 without it
 //   cause newstar    a flash without a cause stood on the same place of the sphere, to 0.9 of a degree, in one of the 40 pictures before
-//   cause particle   its light has a spread of 1 to 3: it did not come through the lens
+//   cause particle   its light has a spread of 1 to 3 and nothing shines around, "soft" is below 30: it did not come through the lens
 //   cause cloud      its word "soft" is 30 or more and it stands within WIDE points of the middle of a glow of its picture, 24 without it
 // A line "stays" gets cause newstar when the flash it goes back to had no cause.
 // What is left nobody could explain. No catalogue is asked here.
@@ -109,7 +109,7 @@ fn main() {
                 before.picture[k] = picture;
                 before.n += 1usize;
             }
-            if round != 2i64 && !told && sight::value_of(&l, b"spread__") <= 3i64 { sight::add_name(&mut l, b"cause___", b"particle"); told = true; }
+            if round != 2i64 && !told && sight::value_of(&l, b"spread__") <= 3i64 && soft < 30i64 { sight::add_name(&mut l, b"cause___", b"particle"); told = true; }
             if round != 1i64 && !told && soft >= 30i64 && wide > 0i64 && glow[0] == picture {
                 let dx: i64 = x - glow[1];
                 let dy: i64 = y - glow[2];
