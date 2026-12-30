@@ -2,6 +2,7 @@
 # Module names are paths relative to each scanned source root, without .anu.
 allow compiler system
 allow fraction system
+allow gravity system
 allow fixed system
 allow random system
 deny fraction compiler
