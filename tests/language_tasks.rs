@@ -994,3 +994,20 @@ fn gravity_flattened_earth_bends_the_path_of_the_moon_and_runs_back() {
     assert_eq!(first[2], "true", "{text}");
     assert_eq!(text.lines().nth(1), Some("true"), "{text}");
 }
+
+#[test]
+fn siddhanta_mean_planets_never_all_meet() {
+    let output = run(
+        "siddhanta-parade",
+        include_str!("../examples/siddhanta/parade.anu"),
+    );
+    assert!(output.status.success(), "{output:?}");
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("year 2000, arc 33999 thousandths"), "{text}");
+    assert!(
+        text.ends_with(
+            "narrowest of all: year 233, arc 22237\nat the start of the Kali yuga: arc 67516\n"
+        ),
+        "{text}"
+    );
+}
