@@ -1,0 +1,27 @@
+name: Stack probe
+
+# Temporary: counts how a program with exhausted stack ends on a Windows runner.
+on:
+  push:
+    paths: ['.github/workflows/stack-probe.yml', 'language/compiler.anu']
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: cargo build --release --locked
+      - name: Run the deep recursion many times
+        shell: pwsh
+        run: |
+          $source = "fn down(n: u64) -> u64 {`n    if n == 0u64 { return 0u64; }`n    return down(n - 1u64) + 1u64;`n}`nfn main() { println!(`"{}`", down(100000000u64)); }`n"
+          Set-Content -Path deep.anu -Value $source -NoNewline
+          ./target/release/anu.exe build deep.anu deep.exe
+          if ($LASTEXITCODE -ne 0) { throw 'build failed' }
+          (Get-CimInstance Win32_Processor).Name
+          1..4000 | ForEach-Object { & ./deep.exe *> $null; '0x{0:X8}' -f $LASTEXITCODE } | Group-Object | Select-Object Count, Name | Format-Table
+          exit 0
