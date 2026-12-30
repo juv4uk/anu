@@ -404,6 +404,15 @@ pub fn arrow_to(ra: i64, dec: i64, d: &mut [i64; 3]) {
     d[2] = h[1];
 }
 
+// Adds ra, dec and roll of a view with a lens to its line.
+pub fn add_view(l: &mut [u8; 1024], v: &[i64; 16]) {
+    add(l, b"ra______", part_of_turn(v[8], v[9]) * 360000000i64 / WHOLE_TURN);
+    let mut high: i64 = part_of_turn(v[10], v[11]);
+    if high > WHOLE_TURN / 2i64 { high -= WHOLE_TURN; }
+    add(l, b"dec_____", high * 360000000i64 / WHOLE_TURN);
+    add(l, b"roll____", part_of_turn(v[12], v[13]) * 360000000i64 / WHOLE_TURN);
+}
+
 fn say_place(l: &mut [u8; 1024], d: &[i64; 3], day: i64) {
     add(l, b"day_____", day);
     add(l, b"ra______", part_of_turn(d[0], d[1]) * 360000000i64 / WHOLE_TURN);
