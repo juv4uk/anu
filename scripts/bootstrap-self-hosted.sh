@@ -48,7 +48,8 @@ mkdir -- "$OUTPUT_DIR"
 
 SOURCE=$OUTPUT_DIR/compiler.anu
 {
-  cat "$ROOT/language/compiler.anu"
+  # Each line "mod name;" becomes the module in language/name.anu.
+  awk -v dir="$ROOT/language" '/^mod [a-z_]+;\r?$/ { name = $2; sub(/;.*/, "", name); print "mod " name " {"; while ((getline line < (dir "/" name ".anu")) > 0) print line; print "}"; next } { print }' "$ROOT/language/compiler.anu"
   printf '\nmod __anu_default_fraction {\n'
   cat "$ROOT/lib/fraction.anu"
   printf '\n}\nuse crate::__anu_default_fraction::Fraction;\n'

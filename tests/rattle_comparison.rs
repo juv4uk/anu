@@ -1,6 +1,8 @@
 use std::fs;
 #[cfg(target_os = "linux")]
 use std::io::Write;
+
+include!("../src/expand.rs");
 #[cfg(target_os = "linux")]
 use std::path::Path;
 use std::path::PathBuf;
@@ -284,9 +286,9 @@ fn self_hosted_compilers(directory: &Path) -> Vec<(String, PathBuf)> {
     );
     write_executable(&seed, seed_bytes);
 
-    let compiler_source =
-        fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("language/compiler.anu"))
-            .expect("read Anu compiler source");
+    let compiler_source = expanded_compiler(Path::new(env!("CARGO_MANIFEST_DIR")))
+        .expect("read Anu compiler source")
+        .0;
     let fraction_source =
         fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("lib/fraction.anu"))
             .expect("read Anu default fraction module");

@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+include!("../src/expand.rs");
+
 const GENERATION_COUNT: usize = 7;
 
 const FIXTURES: &[(&str, &str, &str, bool)] = &[
@@ -425,7 +427,7 @@ fn compile_bytes(
 
 fn compiler_source() -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let mut source = fs::read_to_string(root.join("language/compiler.anu"))?;
+    let mut source = expanded_compiler(&root)?.0;
     if cfg!(target_os = "windows") {
         let target = "const TARGET_PE: u32 = 0;";
         if source.matches(target).count() != 1 {

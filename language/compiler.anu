@@ -19,6 +19,13 @@
 // memory location has an address; values are read from and written to that address.
 // The ELF header layout was checked against the preserved CML reference at cml/src/elf64.rs.
 use system::write_stdout;
+// The compiler is built in layers. A part uses only the parts named before it, never this file.
+mod characters;
+use crate::characters::is_letter;
+use crate::characters::is_digit;
+use crate::characters::is_blank;
+use crate::characters::is_pair;
+use crate::characters::hex;
 
 const END: u8 = 0;
 const NAME: u8 = 1;
@@ -290,24 +297,6 @@ struct C {
 const MESSAGES: [u8; 194] = *b"panicked: add overflow\npanicked: sub overflow\npanicked: mul overflow\npanicked: divide by zero\npanicked: index out of bounds\npanicked: assertion failed\npanicked: no return\npanicked: div overflow\n";
 
 // ---- Tokens ----
-
-fn is_letter(c: u8) -> bool {
-    return (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') || c == b'_';
-}
-
-fn is_digit(c: u8) -> bool {
-    return c >= b'0' && c <= b'9';
-}
-
-fn is_blank(c: u8) -> bool {
-    return c == b' ' || c == b'\n' || c == b'\r' || c == b'\t';
-}
-
-// Two-byte operators: == != <= >= && || += -= ->
-fn is_pair(a: u8, b: u8) -> bool {
-    return (b == b'=' && (a == b'=' || a == b'!' || a == b'<' || a == b'>' || a == b'+' || a == b'-'))
-        || (a == b'&' && b == b'&') || (a == b'|' && b == b'|') || (a == b'-' && b == b'>');
-}
 
 fn tokenize(c: &mut C) {
     let mut i = 0usize;
@@ -3285,15 +3274,6 @@ fn read_parameter_type(c: &mut C) {
     c.function_type_count += 1;
     c.type_kind = FUNCTION + system::u32_from_usize(i);
     c.type_length = 0;
-}
-
-fn hex(c: u8) -> u32 {
-    if is_digit(c) {
-        return u32::from(c - b'0');
-    } else if c >= b'a' && c <= b'f' {
-        return u32::from(c - b'a') + 10;
-    }
-    return u32::from(c - b'A') + 10;
 }
 
 // Text byte at position i; after a backslash comes one or three more characters.

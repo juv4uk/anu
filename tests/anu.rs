@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+include!("../src/expand.rs");
+
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
@@ -2220,8 +2222,9 @@ fn self_hosted_compiler_builds_its_source() {
 #[test]
 fn windows_pe_self_hosted_generations_are_byte_identical() {
     let directory = test_directory("windows-pe-self-host");
-    let mut source =
-        fs::read_to_string(root().join("language/compiler.anu")).expect("read Anu compiler source");
+    let mut source = expanded_compiler(&root())
+        .expect("read Anu compiler source")
+        .0;
     let elf_target = "const TARGET_PE: u32 = 0;";
     assert_eq!(source.matches(elf_target).count(), 1);
     source = source.replacen(elf_target, "const TARGET_PE: u32 = 1;", 1);
@@ -2332,8 +2335,10 @@ fn windows_pe_self_hosted_generations_are_byte_identical() {
 fn self_hosted_compiler_generations_are_byte_identical() {
     use std::os::unix::fs::PermissionsExt;
     let directory = test_directory("self-host-parity");
-    let source_path = root().join("language").join("compiler.anu");
-    let mut source = fs::read(&source_path).expect("read self-hosted compiler source");
+    let mut source = expanded_compiler(&root())
+        .expect("read self-hosted compiler source")
+        .0
+        .into_bytes();
     source.extend_from_slice(b"\nmod __anu_default_fraction {\n");
     source.extend_from_slice(include_str!("../lib/fraction.anu").as_bytes());
     source.extend_from_slice(b"\n}\nuse crate::__anu_default_fraction::Fraction;\n");

@@ -1,6 +1,7 @@
 # Each row classifies a direct module dependency: allow|deny SOURCE TARGET.
 # Module names are paths relative to each scanned source root, without .anu.
 allow compiler system
+allow compiler characters
 allow fraction system
 allow gravity system
 allow fixed system
