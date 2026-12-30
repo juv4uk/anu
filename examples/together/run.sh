@@ -15,4 +15,9 @@ for name in work stops; do
     vvp "$work/$name.vvp" | grep -E '^[01] [0-9]+$' > "$work/$name.circuit"
     cmp "$work/$name.expected" "$work/$name.circuit"
     echo "$name: $(wc -l < "$work/$name.circuit") lines, the same"
+    # Eight of them behind one queue: the answers, put back by their tags, are the same.
+    iverilog -g2012 -o "$work/$name-farm.vvp" -s tb "$work/$name.sv" "$here/farm.sv" "$here/tb-farm.sv"
+    vvp "$work/$name-farm.vvp" | grep -E '^[01] [0-9]+$' > "$work/$name.farm"
+    cmp "$work/$name.expected" "$work/$name.farm"
+    echo "$name, eight side by side: the same"
 done
