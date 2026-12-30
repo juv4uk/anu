@@ -1,4 +1,5 @@
 // Statements, blocks and whole functions.
+use crate::types::SLICE;
 use crate::bytes::here;
 use crate::bytes::hole;
 use crate::bytes::jump_to;
@@ -855,11 +856,26 @@ pub fn function(c: &mut C) {
         c.result_length = c.type_length;
     }
     let count = c.local_count;
+    let mut words = 0u32;
     let mut p = 0usize;
     while p < count {
-        load_slot(c, 16 + 8 * u32_from_usize(count - 1 - p));
+        words += 1;
+        if c.local_types[p] >= SLICE {
+            words += 1;
+        }
+        p += 1;
+    }
+    p = 0;
+    while p < count {
+        words -= 1;
+        load_slot(c, 16 + 8 * words);
         let kind = c.local_types[p];
-        if !c.by_reference[p] && (c.local_lengths[p] != 0 || (kind >= STRUCT && !is_function_kind(kind))) {
+        if kind >= SLICE {
+            store_slot(c, slot_offset(c, p));
+            words -= 1;
+            load_slot(c, 16 + 8 * words);
+            store_slot(c, slot_offset(c, p) + 8);
+        } else if !c.by_reference[p] && (c.local_lengths[p] != 0 || (kind >= STRUCT && !is_function_kind(kind))) {
             // An address was passed: copy the struct into this frame.
             copy_from_rax(c, p, kind, c.local_lengths[p]);
         } else {

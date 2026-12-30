@@ -1,4 +1,5 @@
 // Expressions, and everything that calls back into them. These functions call one another in a circle, so they live together.
+use crate::types::SLICE;
 use crate::bytes::here;
 use crate::bytes::hole;
 use crate::bytes::jump_to;
@@ -141,6 +142,9 @@ pub fn place(c: &mut C, k: usize) {
         push(c);
         c.type_kind = c.local_types[slot];
         c.type_length = c.local_lengths[slot];
+        if c.type_kind >= SLICE {
+            c.slice_slot = slot;
+        }
     } else {
         let i = find_constant(c, k);
         if i < c.constant_count && c.constant_lengths[i] != 0 {
@@ -175,7 +179,9 @@ pub fn place(c: &mut C, k: usize) {
             advance(c);
             let kind = c.type_kind;
             let length = c.type_length;
-            if length == 0 {
+            let slice = kind >= SLICE;
+            let held = c.slice_slot;
+            if length == 0 && !slice {
                 refuse(c);
             }
             let previous_expected = c.expected_kind;
@@ -186,18 +192,30 @@ pub fn place(c: &mut C, k: usize) {
             expect(c, b']');
             // rax: the address of the array, rcx: the index.
             pop_operands(c);
-            put3(c, b'\x48', b'\x81', b'\xF9'); // cmp rcx, length
-            put_number(c, length, 4);
             // Inside the array the jump goes over the call of the routine that reports the rest.
-            put2(c, b'\x72', 16); // jb
-            put(c, b'\xBA'); // mov edx, length
-            put_number(c, length, 4);
+            if slice {
+                put3(c, b'\x48', b'\x3B', b'\x8D'); // cmp rcx, [the length]
+                put_number(c, slot_offset(c, held) + 8, 4);
+                put2(c, b'\x72', 17); // jb
+                put2(c, b'\x8B', b'\x95'); // mov edx, [the length]
+                put_number(c, slot_offset(c, held) + 8, 4);
+            } else {
+                put3(c, b'\x48', b'\x81', b'\xF9'); // cmp rcx, length
+                put_number(c, length, 4);
+                put2(c, b'\x72', 16); // jb
+                put(c, b'\xBA'); // mov edx, length
+                put_number(c, length, 4);
+            }
             put2(c, b'\x41', b'\xB8'); // mov r8d, line
             put_number(c, line, 4);
             put(c, b'\xE9');
             jump_to(c, c.index_stop);
             c.label = c.length;
-            let size = element_size(c, kind);
+            let mut element = kind;
+            if slice {
+                element = kind - SLICE;
+            }
+            let size = element_size(c, element);
             if size == 1 {
                 put4(c, b'\x48', b'\x8D', b'\x04', b'\x08'); // lea rax, [rax + rcx]
             } else if size == 2 {
@@ -212,7 +230,10 @@ pub fn place(c: &mut C, k: usize) {
                 put3(c, b'\x48', b'\x01', b'\xC8'); // add rax, rcx
             }
             push(c);
-            if kind >= ARRAY {
+            if slice {
+                c.type_kind = element;
+                c.type_length = 0;
+            } else if kind >= ARRAY {
                 // The element is an array: its kind and length come from the type table.
                 let e = usize_from_u32(kind - ARRAY);
                 c.type_kind = c.array_elem_kinds[e];
@@ -466,6 +487,25 @@ pub fn compile_xor_u32(c: &mut C) {
     }
 }
 
+// system::len(a): the length of a borrowed array, of any length or of a known one.
+pub fn compile_len(c: &mut C) {
+    c.address_mode = 0;
+    let got = expression(c);
+    let kind = c.address_kind;
+    let length = c.address_length;
+    let slice = got == ADDRESS && kind >= SLICE;
+    if got != ADDRESS || c.address_mode == 0 || (!slice && length == 0) {
+        refuse(c);
+    }
+    pop(c); // the address is not needed, only the length
+    if slice {
+        load_slot(c, slot_offset(c, c.slice_slot) + 8);
+    } else {
+        set_eax(c, length);
+    }
+    push(c);
+}
+
 // Procedures in the system module; the name has already been read.
 pub fn builtin(c: &mut C, k: usize) -> u32 {
     expect(c, b'(');
@@ -475,6 +515,7 @@ pub fn builtin(c: &mut C, k: usize) -> u32 {
         && !name_is(c, k, b"avx2~                           ")
         && !name_is(c, k, b"gcd~                            ")
         && !name_is(c, k, b"times_over~                     ")
+        && !name_is(c, k, b"len~                            ")
     {
         mark_shared_state(c);
     }
@@ -536,6 +577,9 @@ pub fn builtin(c: &mut C, k: usize) -> u32 {
         result = U16;
     } else if name_is(c, k, b"heap_write~                     ") {
         compile_heap_write(c);
+    } else if name_is(c, k, b"len~                            ") {
+        compile_len(c);
+        result = USIZE;
     } else if name_is(c, k, b"u16_from_u32~                   ") {
         let value = expression(c);
         need(c, U32, value);
@@ -928,6 +972,7 @@ pub fn parallel_map(c: &mut C, gpu: bool) {
 // Call a procedure; arguments remain on the stack until it returns.
 pub fn call(c: &mut C, k: usize) {
     let mut count = 0u32;
+    let mut words = 0u32;
     let f = find_function(c, k);
     let mut i = 0usize;
     if f < c.function_count {
@@ -961,6 +1006,10 @@ pub fn call(c: &mut C, k: usize) {
             i += 1;
         }
         count += 1;
+        words += 1;
+        if f < c.function_count && count <= c.arity[f] && c.parameter_kinds[i - 1] >= SLICE {
+            words += 1;
+        }
         if sign(c, b',') {
             advance(c);
         }
@@ -978,7 +1027,7 @@ pub fn call(c: &mut C, k: usize) {
     c.called[i] = k;
     c.call_count += 1;
     put3(c, b'\x48', b'\x81', b'\xC4'); // add rsp, 8 * count
-    put_number(c, 8 * count, 4);
+    put_number(c, 8 * words, 4);
 }
 
 pub fn indirect_call(c: &mut C, slot: usize, kind: u32) -> u32 {

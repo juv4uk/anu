@@ -1,4 +1,5 @@
 // What a program declares at its top: constants, structures, signatures.
+use crate::types::SLICE;
 use crate::bytes::low;
 use crate::bytes::patch;
 use crate::bytes::put;
@@ -6,6 +7,7 @@ use crate::diagnostics::refuse;
 use crate::diagnostics::refuse_function_conflict;
 use crate::diagnostics::refuse_struct_capacity;
 use crate::diagnostics::refuse_top_level;
+use crate::diagnostics::refuse_slice_by_value;
 use crate::diagnostics::refuse_untyped_parameter;
 use crate::literals::data;
 use crate::literals::number;
@@ -353,6 +355,9 @@ pub fn signatures(c: &mut C) {
                 }
             }
             read_parameter_type(c);
+            if mode == 0 && c.type_kind >= SLICE {
+                refuse_slice_by_value(c);
+            }
             assert!(c.parameter_count < 1280);
             let i = c.parameter_count;
             c.parameter_kinds[i] = c.type_kind;

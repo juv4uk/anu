@@ -267,6 +267,7 @@ pub fn compile_stdin() {
         local_types: [0u32; 256],
         local_lengths: [0u32; 256],
         by_reference: [false; 256],
+        slice_slot: 0usize,
         writable: [false; 256],
         mutable_next: false,
         offsets: [0u32; 256],

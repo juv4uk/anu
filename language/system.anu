@@ -101,6 +101,12 @@ mod system {
         i64::try_from(quotient).expect("mul overflow")
     }
 
+    /// The length of a borrowed array: `len(&a)`, or `len(t)` for a parameter `t: &[T]`.
+    #[allow(dead_code)] // for Anu programs; the compiler itself does not call it
+    pub fn len<T>(a: &[T]) -> usize {
+        a.len()
+    }
+
     /// Convert `usize` to `u32`; stop if the value does not fit.
     pub fn u32_from_usize(x: usize) -> u32 {
         assert!(x <= 4294967295); // Value does not fit in u32.

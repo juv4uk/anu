@@ -308,6 +308,7 @@ fn capability_matrix_core_fixtures() {
         ("17-rational-default.anu", false),
         ("18-fraction-type.anu", true),
         ("19-const-arrays.anu", true),
+        ("20-array-of-any-length.anu", true),
     ];
     assert_fixture_matrix("tests/core", EXPECTED);
 }
@@ -627,6 +628,29 @@ fn thirty_one_modules_in_a_chain_run_and_a_cycle_among_them_is_refused() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(said.contains("import cycle"), "{said}");
+}
+
+#[test]
+fn an_array_of_any_length_keeps_its_length_and_its_bounds() {
+    let source =
+        std::fs::read(root().join("tests/core/20-array-of-any-length.anu")).expect("read fixture");
+    let output = anu_with_stdin(&["run", "-"], &source);
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "6 50\n101 55\n6 80\n4 3 55\n"
+    );
+    let outside = b"fn get(t: &[u8], i: usize) -> u8 {\n    return t[i];\n}\nfn main() {\n    println!(\"{}\", get(b\"abc\", 3usize));\n}\n";
+    let output = anu_with_stdin(&["run", "-"], outside);
+    assert!(!output.status.success());
+    let said = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        said.contains("index out of bounds, line 2, index 3, length 3"),
+        "{said}"
+    );
 }
 
 #[test]

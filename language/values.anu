@@ -1,4 +1,7 @@
 // The values of a program: their types, their places in memory, loading, storing and calculating.
+use crate::machine::load_slot;
+use crate::machine::set_eax;
+use crate::types::SLICE;
 use crate::bytes::here;
 use crate::bytes::hole;
 use crate::bytes::low;
@@ -103,6 +106,8 @@ pub fn declare(c: &mut C, k: usize, kind: u32, length: u32, reference: bool) -> 
     let mut bytes = 8u32;
     if !reference {
         bytes = room(c, kind, length);
+    } else if kind >= SLICE {
+        bytes = 16; // the address, then the length
     }
     c.used += bytes;
     if c.used > c.most_used {
@@ -297,6 +302,13 @@ pub fn read_type(c: &mut C) {
 // Parameter type; currently fn types accept only scalar arguments and results.
 pub fn read_parameter_type(c: &mut C) {
     if !is(c, b"fn      ", 2) {
+        if sign(c, b'[') && mark(c, c.at + 2, b']') {
+            advance(c);
+            read_type(c);
+            c.type_kind += SLICE;
+            expect(c, b']');
+            return;
+        }
         read_type(c);
         return;
     }
@@ -615,11 +627,27 @@ pub fn scalar_reference(c: &C, k: usize) -> bool {
 
 // The argument must match parameter i; otherwise the procedure would read
 // a number as an address or access unrelated memory.
+// The address is on the stack; push the length after it: of the array given, or the one passed on.
+pub fn slice_argument(c: &mut C, kind: u32, mode: u8, got: u32) {
+    if got != ADDRESS || c.address_mode < mode {
+        refuse(c);
+    } else if c.address_kind == kind {
+        load_slot(c, slot_offset(c, c.slice_slot) + 8);
+    } else if c.address_kind == kind - SLICE && c.address_length != 0 {
+        set_eax(c, c.address_length);
+    } else {
+        refuse(c);
+    }
+    push(c);
+}
+
 pub fn argument(c: &mut C, i: usize, got: u32) {
     let kind = c.parameter_kinds[i];
     let mode = c.parameter_modes[i];
     let length = c.parameter_lengths[i];
-    if mode == 0 && length != 0 {
+    if kind >= SLICE {
+        slice_argument(c, kind, mode, got);
+    } else if mode == 0 && length != 0 {
         if got != ADDRESS || c.address_mode != 0 || c.address_kind != kind || c.address_length != length {
             refuse(c);
         }

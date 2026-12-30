@@ -18,6 +18,8 @@ pub const FUNCTION: u32 = 32;
 pub const ADDRESS: u32 = 100;
 // An array type whose elements are arrays: ARRAY plus an index in the type table.
 pub const ARRAY: u32 = 200;
+// A parameter `&[T]` or `&mut [T]`, an array of any length: SLICE plus the kind of its elements.
+pub const SLICE: u32 = 65536;
 
 // Size in bytes of a value of a scalar type.
 pub fn bytes_of(kind: u32) -> u32 {

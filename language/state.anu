@@ -21,6 +21,8 @@ pub struct C {
     pub local_types: [u32; 256],
     pub local_lengths: [u32; 256],
     pub by_reference: [bool; 256],
+    // The local an array of any length was last taken from: its length lies beside its address.
+    pub slice_slot: usize,
     // Whether a variable is writable: let mut or an &mut parameter.
     pub writable: [bool; 256],
     pub mutable_next: bool,
