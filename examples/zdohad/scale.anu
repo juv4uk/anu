@@ -197,8 +197,13 @@ fn cover(l: &Lights, list: usize, n: usize, m: &mut Map) {
     while k < n {
         let lx: i64 = l.x[list * KEEP + k];
         let ly: i64 = l.y[list * KEEP + k];
-        let start: usize = index(ly / 16i64) * SIDE + index(lx / 16i64) - 2usize * SIDE - 2usize;
-        let mut j: usize = 0usize;
+        // A light whose middle fell nearer than 2 points to the edge covers nothing.
+        let mut start: usize = 0usize;
+        let mut j: usize = 25usize;
+        if lx >= 32i64 && ly >= 32i64 && lx < 3040i64 && ly < 3040i64 {
+            start = index(ly / 16i64) * SIDE + index(lx / 16i64) - 2usize * SIDE - 2usize;
+            j = 0usize;
+        }
         while j < 25usize {
             let at: usize = start + j / 5usize * SIDE + j % 5usize;
             let dx: i64 = whole(at % SIDE) * 16i64 + 8i64 - lx;
