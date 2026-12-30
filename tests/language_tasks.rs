@@ -865,7 +865,7 @@ fn gravity_takes_a_product_of_two_gm_wider_than_i64() {
     // Here the product of the two GM is 25 * 10^30. rustc gives the same numbers.
     let wide = run("gravity-wide", &program("5000000000000000", "20"));
     assert!(wide.status.success(), "{wide:?}");
-    assert_eq!(String::from_utf8_lossy(&wide.stdout), "\n");
+    assert_eq!(String::from_utf8_lossy(&wide.stdout), "10006 9989993 0\n");
 }
 
 #[test]
