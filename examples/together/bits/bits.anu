@@ -5,8 +5,7 @@
 //     bits v < words+program.anu        how it was written: comments, and the gaps that the rule below does not give
 //     bits s < words+bits+names+view    the text again, byte for byte
 //
-// `words` is a dictionary: 65 lines, the words and marks of the language, then an empty line. Another dictionary
-// and other names show the same program in another language; its bits do not change.
+// `words` is a dictionary: 65 lines, the words and marks of the language, then an empty line.
 use system::argument_byte;
 use system::read_some;
 use system::write_stdout;

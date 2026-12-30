@@ -14,7 +14,6 @@ bits; its words, its names and its look are only ways to show it.
 
 - from bits, names and view comes the same text, byte for byte;
 - the program without comments and in one line has the same bits, a changed one has others;
-- with [words.uk](words.uk) and [eye.uk](eye.uk) the same bits are a program in Ukrainian, and back from it come the same bits;
 - [pipe.anu](../pipe.anu) reads the bits instead of the text ([bitsource.anu](bitsource.anu) in the place of `source.anu`)
   and makes the same circuit, byte for byte.
 

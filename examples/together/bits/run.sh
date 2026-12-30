@@ -1,7 +1,7 @@
 #!/bin/sh
 # One program, ../../zdohad/eye.anu, as bits. Checks that
 #   the text comes back byte for byte from its bits, its names and its view;
-#   the same program without comments and lines, and in Ukrainian, has the same bits, and a changed one has not;
+#   the same program without comments and lines has the same bits, and a changed one has not;
 #   pipe.anu makes the same circuit, byte for byte, from the bits as from the text.
 # Usage: sh run.sh FOLDER     ANU is the compiler (default: anu).
 set -eu
@@ -16,21 +16,18 @@ cp "$here/signs.anu" pipe/signs.anu
 cp "$here/bitsource.anu" pipe/source.anu
 sed 's/^mod source;/mod signs;\nmod source;/' "$here/../pipe.anu" > pipe/pipe.anu
 "$anu" build pipe/pipe.anu bits-pipe.exe
-for language in en uk; do { tr -d '\r' < "$here/words.$language"; echo; } > "$language.words"; done
+{ tr -d '\r' < "$here/words"; echo; } > words
 tr -d '\r' < "$here/../../zdohad/eye.anu" > eye.anu
-tr -d '\r' < "$here/eye.uk" > eye.uk
-cat en.words eye.anu > in
+cat words eye.anu > in
 ./bits.exe b < in > eye.bits
 ./bits.exe n < in > eye.names
 ./bits.exe v < in > eye.view
-cat en.words eye.bits eye.names eye.view | ./bits.exe s > back.anu
+cat words eye.bits eye.names eye.view | ./bits.exe s > back.anu
 cmp back.anu eye.anu
 echo "text $(wc -c < eye.anu) bytes, bits $(wc -c < eye.bits), names $(wc -c < eye.names), view $(wc -c < eye.view); the same text again"
-cat uk.words eye.bits eye.uk eye.view | ./bits.exe s > eye-uk.anu
-cat uk.words eye-uk.anu | ./bits.exe b | cmp - eye.bits
-sed 's://.*::; s/^ *//' eye.anu | tr '\n' ' ' | cat en.words - | ./bits.exe b | cmp - eye.bits
-echo "in Ukrainian, and in one line without comments: the same bits"
-sed 's/shown \* weight/shown * shown/' eye.anu | cat en.words - | ./bits.exe b > other.bits
+sed 's://.*::; s/^ *//' eye.anu | tr '\n' ' ' | cat words - | ./bits.exe b | cmp - eye.bits
+echo "in one line without comments: the same bits"
+sed 's/shown \* weight/shown * shown/' eye.anu | cat words - | ./bits.exe b > other.bits
 if cmp -s other.bits eye.bits; then echo "a changed program has the same bits"; exit 1; fi
 ./text-pipe.exe < eye.anu > text.sv
 cat eye.bits eye.names | ./bits-pipe.exe > bits.sv

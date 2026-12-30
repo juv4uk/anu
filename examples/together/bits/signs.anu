@@ -2,7 +2,7 @@
 //
 // A program is a row of signs, each with its own short row of bits, the more frequent the shorter; none of them
 // is the beginning of another. The signs 0 to 64 are the words and marks of the language, in the order of the
-// dictionaries words.en and words.uk. A name is only a number: how many different names came before it did.
+// dictionary `words`. A name is only a number: how many different names came before it did.
 // The lengths come from the programs of this repository; once bits are kept as programs, they must not change.
 pub const SIGNS: usize = 73usize;
 const LONG: [usize; 73] = [8usize, 6usize, 6usize, 6usize, 8usize, 8usize, 7usize, 8usize, 9usize, 11usize, 8usize, 12usize, 10usize, 10usize, 10usize, 9usize, 13usize, 8usize, 12usize, 7usize, 10usize, 6usize, 10usize, 8usize, 10usize, 10usize, 9usize, 12usize, 13usize, 13usize, 13usize, 13usize, 11usize, 11usize, 4usize, 4usize, 5usize, 5usize, 5usize, 5usize, 4usize, 5usize, 4usize, 5usize, 5usize, 7usize, 7usize, 7usize, 8usize, 9usize, 7usize, 8usize, 8usize, 6usize, 13usize, 7usize, 8usize, 7usize, 9usize, 10usize, 9usize, 7usize, 10usize, 8usize, 9usize, 2usize, 6usize, 6usize, 8usize, 10usize, 6usize, 7usize, 10usize];
