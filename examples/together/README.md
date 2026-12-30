@@ -10,6 +10,7 @@ The processor, the graphics card and an FPGA run the same Anu function and give 
 | `farm.sv`, `tb-farm.sv` | many modules behind one queue: ask with a number, take the answer later |
 | `stops.anu` | a function that stops for some inputs: the circuit must say `bad` for exactly those |
 | `calls.anu` | calls of other functions, divisions in loops and conditions, returns from the middle |
+| `dark.anu` | a function without loops, for the pipeline |
 | `run.sh` | builds, simulates and compares |
 
 ```
@@ -41,6 +42,13 @@ takes many equal pieces at once. The board takes a stream that never ends and ne
 every piece; Zdohad's eye in [fpga-lisp](https://github.com/juv4uk/fpga-lisp/tree/main/zdohad) is such
 a circuit, written by hand.
 
+## A pipeline
+
+`verilog.exe pipe < program.anu` makes a pipeline instead, a module of the form of `farm.sv`: it takes a
+new input **every clock**, and the answers come in order, each after the same time. The function must have
+no loops. Every stage holds a different question; a register goes on only as far as somebody still reads
+it, and only as wide as its values can be. A division finds two binary digits a stage.
+
 ## Measured on 30.12.2026
 
 The function of `work.anu` (eight Collatz walks), 64 inputs:
@@ -67,13 +75,31 @@ them (fpga-lisp, `zdohad/z-anu`):
 | one statement a clock | 267 thousand | 72 % | 51 MHz |
 | all that is ready in one clock | 1 494 thousand | 63 % | 55 MHz |
 
-One core of an i5-6400 does 349 thousand of them a second. A multiplication by a constant with few one
-bits is made of shifts and additions, and its overflow is one comparison; a product of two variables
-takes one of the 28 multipliers.
+One core of an i5-6400 does 349 thousand of them a second.
+
+The darkness of a point of an old plate (`dark.anu` of fpga-lisp), all 65536 inputs and then 16 million,
+the same as on the processor:
+
+| Form | Answers a second | Logic | Multipliers |
+|---|---:|---:|---:|
+| 24 modules side by side | 49.3 million | 48 % | 28 |
+| one pipeline | 50 million, one a clock | 9 % | 3 |
+
+A core of the processor does about 370 million of these small ones a second. The board's advantage is an
+answer after a fixed time while the computer stays free.
+
+## Multiplication by a constant
+
+It is made of shifts with additions and subtractions, `135 x = 128 x + 8 x - x`, and its overflow is one
+comparison; a product of two variables takes a multiplier. The subtraction matters: the Gowin synthesizer
+V1.9.12.04 made wrong circuits of plain sums of shifts (`x + 2 x + 4 x + 128 x` gave 139 for `x = 1`), for
+64 constants of 96 tried, and of none of the differences. A small example is in fpga-lisp,
+`zdohad/z-anu/khyba-gowin`. A sum of shifts that the program itself writes can still meet this, so check
+the circuit that the synthesizer made, not only the one given to it; `skhema.sh` there does so.
 ## Not yet
 
-- A pipeline: a function without loops could take a new input every clock.
-- One division at a time in a module; other work waits for it.
+- Loops with a known number of turns in a pipeline.
+- One division at a time in a module that is not a pipeline; other work waits for it.
 - A call to the right of `&&` or `||`.
 - `anu` choosing the executor itself, and starting work on the card to collect the result later.
 - Arrays in block memory; smaller modules.
