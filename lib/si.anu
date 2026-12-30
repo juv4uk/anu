@@ -1,0 +1,37 @@
+// The seven defining constants of the SI, exact by definition (BIPM, SI Brochure, 9th edition,
+// 2019), and what light does with them. A constant that does not fit i64 is a whole number
+// times a power of ten: the value of PLANCK is PLANCK * 10^PLANCK_TEN joule seconds.
+
+pub const CESIUM: i64 = 9192631770i64; // hertz
+pub const SPEED_OF_LIGHT: i64 = 299792458i64; // metres per second
+pub const PLANCK: i64 = 662607015i64; // joule seconds
+pub const PLANCK_TEN: i32 = -42i32;
+pub const CHARGE: i64 = 1602176634i64; // coulombs
+pub const CHARGE_TEN: i32 = -28i32;
+pub const BOLTZMANN: i64 = 1380649i64; // joules per kelvin
+pub const BOLTZMANN_TEN: i32 = -29i32;
+pub const AVOGADRO: i64 = 602214076i64; // per mole
+pub const AVOGADRO_TEN: i32 = 15i32;
+pub const LUMINOUS: i64 = 683i64; // lumens per watt at 540 THz
+
+// c in metres per second, times 1000: gigahertz times picometres.
+const WAVES: i64 = 299792458000i64;
+
+// The frequency in gigahertz of light of this wavelength in picometres, rounded down.
+// Green light of 500 nm is 500000 pm.
+pub fn gigahertz(picometres: i64) -> i64 {
+    assert!(picometres > 0i64);
+    return WAVES / picometres;
+}
+
+// The wavelength in picometres of light of this frequency in gigahertz, rounded down.
+pub fn picometres(gigahertz: i64) -> i64 {
+    assert!(gigahertz > 0i64);
+    return WAVES / gigahertz;
+}
+
+// How many milliseconds light takes over this many kilometres, rounded down.
+pub fn light_milliseconds(kilometres: i64) -> i64 {
+    assert!(kilometres >= 0i64);
+    return kilometres * 1000000i64 / SPEED_OF_LIGHT;
+}

@@ -303,6 +303,8 @@ A call site remembers the input it sent: later calls send only the 64 KiB pieces
 
 `mod gravity;` moves up to 16 bodies in a plane under gravity, in integers only: `empty()`, `add(&mut s, gm, x, y, vx, vy)`, `step(&mut s)`, `back(&mut s)`, `same(&a, &b)`, `x_of`, `y_of`, `momentum_x`, `momentum_y`. A body is given by its GM in length^3 / step^2, its place in whole units and its speed in thousandths of a unit per step; the caller chooses the units. Total momentum never changes and `back` undoes `step` to the last bit; energy is not exact. The product of two GM may be wider than `i64`. See `examples/physics/orbit.anu` and `earth.anu` (the Sun, the Earth and the Moon with their real GM).
 
+`mod si;` holds the seven defining constants of the SI, exact by definition, `SPEED_OF_LIGHT` among them, and `gigahertz(picometres)`, `picometres(gigahertz)`, `light_milliseconds(kilometres)` in integers, rounded down. For an exact value write it with plain numbers: `299792458 / 540000000000000` is a rational.
+
 `system::i32_from_i64(x)` converts `i64` to `i32` and stops the program if the value does not fit.
 
 Known limits: `println!` takes at most eight values, and the literal `-2147483648i32` is refused.

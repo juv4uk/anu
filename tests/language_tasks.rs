@@ -883,3 +883,17 @@ fn gravity_turns_the_earth_round_the_sun_in_a_year() {
         "month 3898 steps, year 52598 steps of 600 seconds\n"
     );
 }
+
+#[test]
+fn light_keeps_the_exact_speed_of_the_si() {
+    let output = run(
+        "light",
+        "mod si;\nuse crate::si::SPEED_OF_LIGHT;\nuse crate::si::gigahertz;\nuse crate::si::picometres;\nuse crate::si::light_milliseconds;\nfn main() {\n    println!(\"{} {} {} {}\", SPEED_OF_LIGHT, gigahertz(500000i64), picometres(540000i64), light_milliseconds(149597870i64));\n    println!(\"{}\", 299792458 / 540000000000000);\n}\n",
+    );
+    assert!(output.status.success(), "{output:?}");
+    // Green of 500 nm, the light of 540 THz, and the way from the Sun; then an exact fraction.
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "299792458 599584 555171 499004\n149896229/270000000000000\n"
+    );
+}
