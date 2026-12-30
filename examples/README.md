@@ -13,6 +13,7 @@ Run the examples with the scripts in `../scripts/`.
 
 - `physics/orbit.anu` — a sun and two planets with `mod gravity;`: 100000 steps forward and back to the very start. Run it with `anu run`.
 - `physics/earth.anu` — the Sun, the Earth and the Moon with their real GM: how long a month and a year take.
+- `physics/century.anu` — the Sun, the planets and the Moon for a hundred years, within 1.14 minutes of arc of JPL Horizons for the Moon.
 - `siddhanta/check.anu`, `epoch.anu` — the periods of the Surya Siddhanta and of Aryabhata against modern measurements in exact fractions, and where the planets really stood when the Kali yuga began.
 - `siddhanta/parade.anu` — when the mean Sun and five planets stood closest between 3000 BC and AD 3000.
 - `siddhanta/ratios.anu` — the distances of the planets from the Sun that the epicycles of the Surya Siddhanta hold, its sine table, the sizes of the Moon and the Sun, and pi.

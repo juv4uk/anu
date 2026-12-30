@@ -1091,3 +1091,20 @@ fn gravity_with_relativity_goes_back_to_the_bit_and_keeps_momentum() {
     assert!(output.status.success(), "{output:?}");
     assert_eq!(String::from_utf8_lossy(&output.stdout), "true true\ntrue\n");
 }
+
+#[test]
+fn a_century_of_the_moon_stays_where_horizons_has_it() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/physics/century.anu");
+    let output = Command::new(env!("CARGO_BIN_EXE_anu"))
+        .arg("run")
+        .arg(path)
+        .output()
+        .expect("run anu");
+    assert!(output.status.success(), "{output:?}");
+    // 1.14 minutes of arc from JPL Horizons on 1.1.2000, as examples/zdohad/wander-check.sh counts.
+    assert!(
+        String::from_utf8_lossy(&output.stdout)
+            .contains("36524 4 -170689466 887256266 384934466\n"),
+        "{output:?}"
+    );
+}
