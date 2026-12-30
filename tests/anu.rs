@@ -3477,3 +3477,42 @@ fn common_invalid_programs_have_specific_diagnostics() {
         assert!(diagnostic.contains(expected), "{name}: {diagnostic}");
     }
 }
+
+// A 64-bit quotient of two numbers below 2^52 is computed in the floating-point block, any other one
+// in the integer block. Rust, which divides in integers, must agree on both sides of that edge.
+#[test]
+fn a_long_division_is_the_same_on_both_sides_of_two_to_the_fifty_second() {
+    let edges: [i64; 9] = [
+        1,
+        3,
+        1_000_003,
+        (1 << 51) - 1,
+        (1 << 52) - 1,
+        1 << 52,
+        (1 << 52) + 1,
+        (1 << 53) + 1,
+        i64::MAX,
+    ];
+    let mut source = String::from("use system::gcd;\nfn show(a: i64, b: i64) {\n");
+    source.push_str("    println!(\"{}\", a / b);\n    println!(\"{}\", a % b);\n");
+    source.push_str("    println!(\"{}\", gcd(a, b));\n}\nfn main() {\n");
+    let mut expected = String::new();
+    let gcd = |mut a: u64, mut b: u64| {
+        while b != 0 {
+            (a, b) = (b, a % b);
+        }
+        a
+    };
+    for &a in &edges {
+        for &b in &edges {
+            for (x, y) in [(a, b), (a - 1, b), (-a, b), (a, -b)] {
+                source.push_str(&format!("    show({x}i64, {y}i64);\n"));
+                let g = gcd(x.unsigned_abs(), y.unsigned_abs());
+                expected.push_str(&format!("{}\n{}\n{g}\n", x / y, x % y));
+            }
+        }
+    }
+    source.push_str("}\n");
+    let output = anu_with_stdin(&["run", "-"], source.as_bytes());
+    assert_eq!(String::from_utf8_lossy(&output.stdout), expected);
+}

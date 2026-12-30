@@ -1051,6 +1051,48 @@ pub fn narrow_result(c: &mut C, op: u8, kind: u32) {
 }
 
 // The two top stack values -> operation in rax and rcx -> back to the stack.
+// 64-bit division: rax by rcx, which is not zero, into rax. The floating-point block is exact, and
+// about four times as fast, when both numbers are below 2^52: a quotient that is not whole then lies
+// farther from the next whole number than rounding can move it. Other numbers take the integer block.
+pub fn divide_wide(c: &mut C, signed: bool, remainder: bool) {
+    put3(c, b'\x48', b'\x89', b'\xC2'); // mov rdx, rax
+    put3(c, b'\x48', b'\x09', b'\xCA'); // or rdx, rcx
+    put4(c, b'\x48', b'\xC1', b'\xEA', b'\x34'); // shr rdx, 52
+    let mut fast = 27u8;
+    let mut slow = 5u8;
+    if remainder {
+        fast = 34u8;
+        slow = 8u8;
+    }
+    put2(c, b'\x75', fast); // jnz: a number is negative or has more than 52 bits
+    put3(c, b'\x0F', b'\x57', b'\xC0'); // xorps xmm0, xmm0: do not wait for its old value
+    put(c, b'\xF2');
+    put4(c, b'\x48', b'\x0F', b'\x2A', b'\xC0'); // cvtsi2sd xmm0, rax
+    put3(c, b'\x0F', b'\x57', b'\xC9'); // xorps xmm1, xmm1
+    put(c, b'\xF2');
+    put4(c, b'\x48', b'\x0F', b'\x2A', b'\xC9'); // cvtsi2sd xmm1, rcx
+    put4(c, b'\xF2', b'\x0F', b'\x5E', b'\xC1'); // divsd xmm0, xmm1
+    if remainder {
+        put(c, b'\xF2');
+    put4(c, b'\x48', b'\x0F', b'\x2C', b'\xD0'); // cvttsd2si rdx, xmm0: the quotient
+        put4(c, b'\x48', b'\x0F', b'\xAF', b'\xD1'); // imul rdx, rcx
+        put3(c, b'\x48', b'\x29', b'\xD0'); // sub rax, rdx
+    } else {
+        put(c, b'\xF2');
+    put4(c, b'\x48', b'\x0F', b'\x2C', b'\xC0'); // cvttsd2si rax, xmm0
+    }
+    put2(c, b'\xEB', slow); // jmp over the integer division
+    if signed {
+        put2(c, b'\x48', b'\x99'); // cqo
+        put3(c, b'\x48', b'\xF7', b'\xF9'); // idiv rcx
+    } else {
+        put2(c, b'\x31', b'\xD2'); // xor edx, edx
+        put3(c, b'\x48', b'\xF7', b'\xF1'); // div rcx
+    }
+    if remainder {
+        put3(c, b'\x48', b'\x89', b'\xD0'); // mov rax, rdx
+    }
+}
 pub fn arithmetic(c: &mut C, op: u8, kind: u32, power_shift: u32) {
     let wide = bytes_of(kind) == 8;
     let signed = is_signed(kind);
@@ -1212,24 +1254,19 @@ pub fn arithmetic(c: &mut C, op: u8, kind: u32, power_shift: u32) {
             put3(c, b'\x48', b'\x39', b'\xD0'); // cmp rax, rdx
             jump_if(c, b'\x84', c.over_stop);
             if wide {
-                put2(c, b'\x48', b'\x99'); // cqo
-                put3(c, b'\x48', b'\xF7', b'\xF9'); // idiv rcx
+                divide_wide(c, true, op == b'%');
             } else {
                 put(c, b'\x99'); // cdq
                 put2(c, b'\xF7', b'\xF9'); // idiv ecx
             }
+        } else if wide {
+            divide_wide(c, false, op == b'%');
         } else {
             put2(c, b'\x31', b'\xD2'); // xor edx, edx
-            if wide {
-                put(c, b'\x48');
-            }
-            put2(c, b'\xF7', b'\xF1'); // div
+            put2(c, b'\xF7', b'\xF1'); // div ecx
         }
-        if op == b'%' {
-            if wide {
-                put(c, b'\x48');
-            }
-            put2(c, b'\x89', b'\xD0'); // mov rax, rdx
+        if !wide && op == b'%' {
+            put2(c, b'\x89', b'\xD0'); // mov eax, edx
         }
     }
     if !wide {

@@ -34,6 +34,7 @@ use crate::types::BOOL;
 use crate::types::STRUCT;
 use crate::types::bytes_of;
 use crate::types::is_signed;
+use crate::values::divide_wide;
 use crate::values::load;
 use crate::windows::API_CLOSE_HANDLE;
 use crate::windows::API_COMMAND_LINE_TO_ARGV_W;
@@ -423,16 +424,16 @@ pub fn emit_gcd(c: &mut C) {
     put(c, b'\x59'); // pop rcx: b
     pop(c); // a
     put3(c, b'\x48', b'\x85', b'\xC9'); // the loop: test rcx, rcx
-    put2(c, b'\x74', b'\x17'); // jz done
+    put2(c, b'\x74', b'\x4B'); // jz done
     put4(c, b'\x48', b'\x83', b'\xF9', b'\xFF'); // cmp rcx, -1
-    put2(c, b'\x74', b'\x07'); // je minus: i64::MIN / -1 does not fit
-    put2(c, b'\x48', b'\x99'); // cqo
-    put3(c, b'\x48', b'\xF7', b'\xF9'); // idiv rcx
+    put2(c, b'\x74', b'\x3B'); // je minus: i64::MIN / -1 does not fit
+    divide_wide(c, true, true); // rax: the remainder
+    put3(c, b'\x48', b'\x89', b'\xC2'); // mov rdx, rax
     put2(c, b'\xEB', b'\x02'); // jmp next
     put2(c, b'\x31', b'\xD2'); // minus: xor edx, edx: every number divides by -1
     put3(c, b'\x48', b'\x89', b'\xC8'); // next: mov rax, rcx
     put3(c, b'\x48', b'\x89', b'\xD1'); // mov rcx, rdx
-    put2(c, b'\xEB', b'\xE4'); // jmp the loop
+    put2(c, b'\xEB', b'\xB0'); // jmp the loop
     put3(c, b'\x48', b'\x85', b'\xC0'); // done: test rax, rax
     put2(c, b'\x79', b'\x09'); // jns over the next two
     put3(c, b'\x48', b'\xF7', b'\xD8'); // neg rax
