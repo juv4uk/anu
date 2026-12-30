@@ -65,7 +65,7 @@ jobs:
           } >> "$GITHUB_ENV"
       - run: cargo build --release --locked
       - name: All tests, with the comparison against rustc and Rattle
-        run: cargo test --locked -- --nocapture
+        run: cargo test --locked --no-fail-fast -- --nocapture
       - name: Scalar fallback on a processor without AVX2
         env:
           ANU_QEMU_X86_64: /usr/bin/qemu-x86_64

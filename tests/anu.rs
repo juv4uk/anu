@@ -1812,9 +1812,11 @@ fn rational_heap_allocation_failure_has_a_stable_result() {
         .expect("run program with a bounded data segment");
     assert_eq!(output.status.code(), Some(101));
     assert!(output.stdout.is_empty());
-    assert_eq!(
-        String::from_utf8_lossy(&output.stderr),
-        "panicked: assertion failed\n"
+    // The allocator is in lib/fraction.anu, so the line is one of that file.
+    let message = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        message.starts_with("panicked: assertion failed, line "),
+        "{message}"
     );
 
     let timed = Command::new(env!("CARGO_BIN_EXE_anu"))
