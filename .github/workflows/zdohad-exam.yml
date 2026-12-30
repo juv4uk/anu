@@ -5,7 +5,7 @@ name: Zdohad exam
 
 on:
   push:
-    paths: ['examples/zdohad/film.anu', 'examples/zdohad/next.anu', 'examples/zdohad/flow.anu', 'examples/zdohad/streak.anu', 'examples/zdohad/exam.sh', '.github/workflows/zdohad-exam.yml']
+    paths: ['examples/zdohad/film.anu', 'examples/zdohad/next.anu', 'examples/zdohad/flow.anu', 'examples/zdohad/streak.anu', 'examples/zdohad/exam.sh', 'examples/zdohad/wander.anu', 'examples/zdohad/wander-check.sh', '.github/workflows/zdohad-exam.yml']
   schedule:
     - cron: '7 3 * * 3'
   workflow_dispatch:
@@ -37,6 +37,11 @@ jobs:
           for p in film next flow streak; do
             target/release/anu.exe build examples/zdohad/$p.anu programs/$p.exe
           done
+      - name: A hundred years of the planets by Newton's law, against NASA
+        shell: bash
+        run: |
+          target/release/anu.exe build examples/zdohad/wander.anu wander.exe
+          sh examples/zdohad/wander-check.sh ./wander.exe
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: zdohad-programs

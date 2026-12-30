@@ -1,0 +1,265 @@
+// Zdohad knows why the lights wander. The Sun, the Moon and the eight planets start where they stood on
+// 1 January 1900 and then move by Newton's law alone: every body pulls every other. No table of later places is used.
+//
+//   wander.exe check                  where the bodies are after 18262 and 36524 days, to be held against NASA
+//   wander.exe FIRST POLE SCALE TURN [STEP [MOON [WANDERER]]] < lines of next.anu
+//
+// The second way gives each line "flash PICTURE X Y STRENGTH SPREAD" back with one more word: moon, mercury, venus,
+// mars, jupiter, saturn, uranus, neptune, or new when none of them stands there. Other lines are dropped.
+//   FIRST                  time of the first picture, in 1/100000 of a day from Julian date 2415020.5; one picture a day
+//   POLE SCALE TURN STEP   the camera, as next.anu takes them
+//   MOON, WANDERER         how near a flash must be, in points: 60 to the Moon with its glow, 4 to a planet
+//
+// How: positions are in 2^-56 of the distance from the Earth to the Sun, speeds in 2^-56 of it a day, whole numbers
+// only. A step is a sixteenth of a day by the fourth-order rule of Forest, Ruth and Yoshida (1990): the bodies move
+// freely, are pulled, move again. The start and the masses are from NASA JPL Horizons (DE441),
+// https://ssd.jpl.nasa.gov/horizons/, read 30.12.2026. Left out: the shape of the Earth, the tides, relativity, the
+// time light needs. The axis of the Earth circles the pole of its path once in 25770 years, as a top does.
+//
+// Measured: seen from the Earth, the Sun and the planets are within 0.2 minutes of arc of Horizons after a hundred
+// years, the Moon within 9 (6.7 after fifty); with a step twice as long the Moon is 37 off. Of the 9777 flashes that
+// next.anu named in 36525 drawn nights over Hawaii, 8131 were given to the Moon, 740 to planets, 906 stayed new,
+// the novae of 1918, 1920 and 1975 and the comet of 1996 among them.
+use system::argument_byte;
+use system::read_some;
+
+// 0 Sun, 1 Mercury, 2 Venus, 3 Earth, 4 Moon, 5 Mars, 6 Jupiter, 7 Saturn, 8 Uranus, 9 Neptune.
+// The pull of a body is PULL / 2^PULL_BITS, in distances from the Earth to the Sun, cubed, a day squared.
+const PULL: [i64; 10] = [650717828i64, 906196339i64, 835113196i64, 1024681175i64, 806631449i64, 880790416i64, 636211320i64, 761982575i64, 931003257i64, 549207615i64];
+const PULL_BITS: [i64; 10] = [41i64, 64i64, 60i64, 60i64, 66i64, 63i64, 51i64, 53i64, 56i64, 55i64];
+const START: [i64; 30] = [229372021034035i64, 423845579369161i64, 175653249269229i64, -27684198500614747i64, -10971271602847247i64, -3006246451836956i64, 50659183909142997i64, -11146821174563265i64, -8221692913575443i64, -13957869999533400i64, 64106430691496441i64, 27802235612240658i64, -13946085847053953i64, 63942668688353376i64, 27734933418510511i64, 31600889570858002i64, -87872657858841300i64, -41174826085272503i64, -217099243498291806i64, -296905873737590503i64, -121993612377349954i64, -26213337982582527i64, -670040839043372016i64, -275459602806705032i64, -466650276253061284i64, -1180404189326199562i64, -510380792134337461i64, 109387750204969639i64, 1990844037306577448i64, 812148010642615136i64];
+const SPEED: [i64; 30] = [-529753639957i64, 245098649182i64, 119996582889i64, 365529206383630i64, -1561745996932708i64, -872042188488121i64, 380558853842026i64, 1284375042917654i64, 553252611854911i64, -1235961246802122i64, -231669254392300i64, -100569743220892i64, -1191840595112221i64, -228743103319989i64, -94996221598932i64, 998041272978489i64, 369280680963089i64, 142135273529786i64, 443940876683567i64, -252434553704106i64, -119061205012038i64, 379496172561429i64, -8930469434679i64, -19963103808058i64, 264233246164392i64, -99270178669467i64, -47228245363346i64, -227211455948928i64, 9918677573274i64, 9714132591940i64];
+const UNIT: i64 = 1073741824i64;
+
+struct Bodies { x: [i64; 30], v: [i64; 30], a: [i64; 30], power: [i64; 63] }
+// The camera: the height of the pole over it, and the sidereal time, as cosines and sines in parts of UNIT.
+struct Angle { c: i64, s: i64 }
+struct Eye { pole: Angle, scale: i64, turn: i64, step: i64 }
+
+// Three distances brought to numbers below 2^30, and by how many doublings they were made smaller.
+struct Arrow { x: i64, y: i64, z: i64, bits: i64 }
+
+fn size(a: i64) -> i64 { if a < 0i64 { return 0i64 - a; } return a; }
+
+fn arrow(x: i64, y: i64, z: i64) -> Arrow {
+    let mut most: i64 = size(x);
+    if size(y) > most { most = size(y); }
+    if size(z) > most { most = size(z); }
+    let mut bits: i64 = 0i64;
+    let mut by: i64 = 1i64;
+    if most >= 70368744177664i64 { most = most / 65536i64; by = by * 65536i64; bits += 16i64; }
+    if most >= 274877906944i64 { most = most / 256i64; by = by * 256i64; bits += 8i64; }
+    if most >= 17179869184i64 { most = most / 16i64; by = by * 16i64; bits += 4i64; }
+    while most >= UNIT { most = most / 2i64; by = by * 2i64; bits += 1i64; }
+    return Arrow { x: x / by, y: y / by, z: z / by, bits: bits };
+}
+
+// The root of a number of 58 to 62 bits.
+fn root(of: i64) -> i64 {
+    let mut r: i64 = 1200000000i64;
+    let mut k: i64 = 0i64;
+    while k < 5i64 { r = (r + of / r) / 2i64; k += 1i64; }
+    return r;
+}
+
+fn add_pull(b: &mut Bodies, on: usize, by: usize, w: &Arrow, near: i64, sign: i64) {
+    let strength: i64 = PULL[by] * near / 2147483648i64;
+    let less: i64 = PULL_BITS[by] + 2i64 * w.bits - 87i64;
+    if less >= 62i64 { return; }
+    let mut k: usize = 0usize;
+    let mut i: i64 = 0i64;
+    while i < less { k += 1usize; i += 1i64; }
+    let divide: i64 = b.power[k];
+    b.a[3usize * on] += sign * (strength * w.x / divide);
+    b.a[3usize * on + 1usize] += sign * (strength * w.y / divide);
+    b.a[3usize * on + 2usize] += sign * (strength * w.z / divide);
+}
+
+fn pulls(b: &mut Bodies) {
+    let mut i: usize = 0usize;
+    while i < 30usize { b.a[i] = 0i64; i += 1usize; }
+    i = 0usize;
+    while i < 10usize {
+        let mut j: usize = i + 1usize;
+        while j < 10usize {
+            let d = arrow(b.x[3usize * j] - b.x[3usize * i], b.x[3usize * j + 1usize] - b.x[3usize * i + 1usize], b.x[3usize * j + 2usize] - b.x[3usize * i + 2usize]);
+            let r: i64 = root(d.x * d.x + d.y * d.y + d.z * d.z);
+            let one: i64 = UNIT * UNIT / r;
+            let near: i64 = one * one / UNIT;
+            let u = Arrow { x: d.x * UNIT / r, y: d.y * UNIT / r, z: d.z * UNIT / r, bits: d.bits };
+            add_pull(b, i, j, &u, near, 1i64);
+            add_pull(b, j, i, &u, near, -1i64);
+            j += 1usize;
+        }
+        i += 1usize;
+    }
+}
+
+fn drift(b: &mut Bodies, part: i64) {
+    let mut i: usize = 0usize;
+    while i < 30usize { b.x[i] += b.v[i] / 1024i64 * part / 32768i64; i += 1usize; }
+}
+
+fn kick(b: &mut Bodies, part: i64) {
+    pulls(b);
+    let mut i: usize = 0usize;
+    while i < 30usize { b.v[i] += b.a[i] / 65536i64 * part / 65536i64; i += 1usize; }
+}
+
+// A sixteenth of a day. The parts are 1 / (2 - 2^(1/3)) and what is left of 1, in 2^20.
+fn step(b: &mut Bodies) {
+    drift(b, 1416843i64);
+    kick(b, 1416843i64);
+    drift(b, -368267i64);
+    kick(b, -1785110i64);
+    drift(b, -368267i64);
+    kick(b, 1416843i64);
+    drift(b, 1416843i64);
+}
+
+// The cosine and sine of a part of 2^32 of a full turn: of its 1024th by the series, then doubled ten times.
+fn angle(turn: i64) -> Angle {
+    let t: i64 = turn * 1647099i64 / 1073741824i64;
+    // t is in 2^-30 of a radian after the division by 1024 that the factor holds.
+    let square: i64 = t * t / UNIT;
+    let mut c: i64 = UNIT - square / 2i64 + square * square / UNIT / 24i64;
+    let mut s: i64 = t - square * t / UNIT / 6i64;
+    let mut k: i64 = 0i64;
+    while k < 10i64 {
+        let c2: i64 = (c * c - s * s) / UNIT;
+        s = 2i64 * (c * s / UNIT);
+        c = c2;
+        k += 1i64;
+    }
+    return Angle { c: c, s: s };
+}
+
+// Where in the picture body `of` stands, in tenths of a point; far outside when it is under the camera.
+fn seen(b: &Bodies, of: usize, eye: &Eye, picture: i64, hundredths: i64) -> Arrow {
+    let far = arrow(b.x[3usize * of] - b.x[9usize], b.x[3usize * of + 1usize] - b.x[10usize], b.x[3usize * of + 2usize] - b.x[11usize]);
+    // From the equator of 2000 to the path of the Earth, along it by the turning of the axis, and back.
+    let ec: i64 = 985138863i64;
+    let es: i64 = 427109969i64;
+    let y1: i64 = (far.y * ec + far.z * es) / UNIT;
+    let z1: i64 = (far.z * ec - far.y * es) / UNIT;
+    // 50.29 seconds of arc a year, in 2^-30 of a radian for a thousand days: 716747; 36524.5 days before 2000.
+    let p: i64 = (3652450000i64 - hundredths) * 716747i64 / 100000000i64;
+    let pc: i64 = UNIT - p * p / UNIT / 2i64;
+    let ps: i64 = p - p * p / UNIT * p / UNIT / 6i64;
+    let x: i64 = (far.x * pc + y1 * ps) / UNIT;
+    let y2: i64 = (y1 * pc - far.x * ps) / UNIT;
+    let y: i64 = (y2 * ec - z1 * es) / UNIT;
+    let z: i64 = (z1 * ec + y2 * es) / UNIT;
+    let t = angle((eye.turn + picture * eye.step) % 4294967296i64);
+    let south: i64 = (x * t.c + y * t.s) / UNIT;
+    let east: i64 = (y * t.c - x * t.s) / UNIT;
+    // The camera stands on the ground, not in the middle of the Earth: that moves the Moon by up to a degree.
+    let mut ground: i64 = 3072190830750i64;
+    let mut k: i64 = 0i64;
+    while k < far.bits { ground = ground / 2i64; k += 1i64; }
+    let up: i64 = (south * eye.pole.s + z * eye.pole.c) / UNIT - ground;
+    let north: i64 = (z * eye.pole.s - south * eye.pole.c) / UNIT;
+    let mut long: i64 = root(up * up + north * north + east * east);
+    long = long + up;
+    if long < 100000000i64 { return Arrow { x: -99999i64, y: -99999i64, z: 0i64, bits: 0i64 }; }
+    return Arrow { x: 960i64 - eye.scale * east / long, y: 960i64 - eye.scale * north / long, z: 0i64, bits: 0i64 };
+}
+
+fn number(which: usize, otherwise: i64) -> i64 {
+    let mut value: i64 = 0i64;
+    let mut i: usize = 0usize;
+    let mut c: u8 = argument_byte(which, i);
+    if c == 0u8 { return otherwise; }
+    while c != 0u8 {
+        assert!(c >= b'0' && c <= b'9');
+        value = value * 10i64 + i64::from(c - b'0');
+        i += 1usize;
+        c = argument_byte(which, i);
+    }
+    return value;
+}
+
+fn tell(b: &Bodies, day: i64) {
+    let mut i: usize = 0usize;
+    while i < 10usize {
+        println!("{} {} {} {} {}", day, i, (b.x[3usize * i] - b.x[0usize]) / 72057594i64, (b.x[3usize * i + 1usize] - b.x[1usize]) / 72057594i64, (b.x[3usize * i + 2usize] - b.x[2usize]) / 72057594i64);
+        i += 1usize;
+    }
+}
+
+struct Limits { moon: i64, wanderer: i64 }
+
+fn name(b: &Bodies, eye: &Eye, l: &Limits, f: &[i64; 5], when: i64) {
+    let mut found: usize = 0usize;
+    let mut i: usize = 1usize;
+    while i < 10usize {
+        if i != 3usize && found != 4usize {
+            let at = seen(b, i, eye, f[0], when);
+            let dx: i64 = f[1] * 10i64 + 5i64 - at.x;
+            let dy: i64 = f[2] * 10i64 + 5i64 - at.y;
+            let mut near: i64 = l.wanderer * 10i64;
+            if i == 4usize { near = l.moon * 10i64; }
+            if dx * dx + dy * dy <= near * near { found = i; }
+        }
+        i += 1usize;
+    }
+    print!("flash {} {} {} {} {} ", f[0], f[1], f[2], f[3], f[4]);
+    if found == 0usize { println!("new"); }
+    if found == 1usize { println!("mercury"); }
+    if found == 2usize { println!("venus"); }
+    if found == 4usize { println!("moon"); }
+    if found == 5usize { println!("mars"); }
+    if found == 6usize { println!("jupiter"); }
+    if found == 7usize { println!("saturn"); }
+    if found == 8usize { println!("uranus"); }
+    if found == 9usize { println!("neptune"); }
+}
+
+fn main() {
+    let mut b = Bodies { x: START, v: SPEED, a: [0i64; 30], power: [1i64; 63] };
+    let mut k: usize = 1usize;
+    while k < 63usize { b.power[k] = b.power[k - 1usize] * 2i64; k += 1usize; }
+    let mut done: i64 = 0i64;
+    if argument_byte(0usize, 0usize) == b'c' {
+        while done < 584384i64 {
+            step(&mut b);
+            done += 1i64;
+            if done == 292192i64 || done == 584384i64 { tell(&b, done / 16i64); }
+        }
+        return;
+    }
+    let first: i64 = number(0usize, 0i64);
+    let eye = Eye { pole: angle(number(1usize, 9000i64) * 4294967296i64 / 36000i64), scale: number(2usize, 2638i64), turn: number(3usize, 0i64), step: number(4usize, 11759230i64) };
+    let limits = Limits { moon: number(5usize, 60i64), wanderer: number(6usize, 4i64) };
+    let mut bytes = [0u8; 65536];
+    let mut f: [i64; 5] = [0i64; 5];
+    let mut n: usize = 0usize;
+    let mut skip: bool = false;
+    let mut start: bool = true;
+    let mut any: bool = false;
+    let mut len: usize = read_some(&mut bytes);
+    while len > 0usize {
+        let mut i: usize = 0usize;
+        while i < len {
+            let c: u8 = bytes[i];
+            if start { skip = c != b'f'; start = false; n = 0usize; f = [0i64; 5]; any = false; }
+            if c >= b'0' && c <= b'9' && !skip {
+                assert!(n < 5usize);
+                f[n] = f[n] * 10i64 + i64::from(c - b'0');
+                any = true;
+            } else if any { n += 1usize; any = false; }
+            if c == b'\n' {
+                if !skip {
+                    assert!(n == 5usize);
+                    let when: i64 = first + f[0] * 100000i64;
+                    // The nearest sixteenth of a day; the pictures come in order of time.
+                    while done * 6250i64 + 3125i64 < when { step(&mut b); done += 1i64; }
+                    name(&b, &eye, &limits, &f, when);
+                }
+                start = true;
+            }
+            i += 1usize;
+        }
+        len = read_some(&mut bytes);
+    }
+}
