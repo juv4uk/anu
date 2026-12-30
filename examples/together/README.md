@@ -13,6 +13,8 @@ The processor, the graphics card and an FPGA run the same Anu function and give 
 | `farm.sv`, `tb-farm.sv` | many modules behind one queue: ask with a number, take the answer later |
 | `stops.anu` | a function that stops for some inputs: the circuit must say `bad` for exactly those |
 | `calls.anu` | calls of other functions, divisions in loops and conditions, returns from the middle |
+| `gears.anu` | one job for all three at once: every pair of pairs of gear wheels |
+| `chance-one.anu`, `chance-one.sh` | programs full of divisions written by chance: `verilog.anu` must say what Anu says |
 | `dark.anu` | a small function for the pipeline |
 | `chance.anu`, `tb-chance.sv`, `chance.sh` | programs written by chance: the pipeline must say what Anu says |
 | `run.sh` | builds, simulates and compares |
@@ -36,7 +38,9 @@ of its sides, and the jump back. In `work.anu` one step of a Collatz walk was fo
 now one.
 
 A division takes its time instead: one binary digit of the answer a clock, and only as many as the left
-side can have. A module has one divider. A division by a power of two is a shift.
+side can have. Divisions that do not wait for one another are done together, up to four at once, also when
+they stand in statements one after another; the quotient and the rest of the same two sides are one division.
+A division by a power of two is a shift.
 
 The translator follows how large a value can be: `x % 1000 + 1` cannot overflow, so nothing is built to
 watch for it.
@@ -81,6 +85,28 @@ The function of `work.anu` (eight Collatz walks), 64 inputs:
 | `stops.anu`, simulated | stops on the same 40 inputs of 64 |
 | `calls.anu`, simulated | the same lines |
 | Tang Primer 25K (GW5A-25) at 50 MHz, 32 modules | the same sums and the same 718 stops for a million inputs, 1.49 million a second |
+
+## All three at once
+
+`gears.anu` asks which gear wheels turn a year into months: four wheels of 16 to 271 teeth are exactly as many
+questions as there are `u32` numbers. The questions are cut into blocks and whoever is free takes the next one
+(`razom.rs` in fpga-lisp, `zdohad/z-anu`). At the end each does again one block of another; they agreed.
+All 4 294 967 296 questions, 30.12.2026, i5-6400, GTX 1050 Ti, Tang Primer 25K at 50 MHz:
+
+| Who | Blocks of 64 | Alone, million answers a second |
+|---|---:|---:|
+| processor, four cores | 13 | 18.8 |
+| graphics card | 17 | 22.1 |
+| board, one pipeline, 19 % of its logic | 34 | 48.5 |
+| all three | 64 | **91.8**, 46.8 s for everything |
+
+The speeds hold everything around the function too: the processor and the card fill and add up arrays in one
+thread of the computer, and that, not the function, is what holds the card back here. The board makes its
+questions and sums itself.
+
+Several dividers in `verilog.anu`: eight programs by chance need 1.5 to 2.7 times fewer clocks than with one.
+The fourth of them, synthesized alone: 38016 clocks became 15744, for 1622 of logic instead of 1217 and 1035
+registers instead of 562. `work.anu` has no such divisions and its circuit has not changed.
 
 ## Many side by side
 
@@ -135,7 +161,8 @@ does so.
 - A pipeline whose loops turn as long as the question says: that is `verilog.anu`, one question at a time.
 - More than one place of one array of the memory for a question; choosing among an array of structures by the
   question.
-- One division at a time in a module of `verilog.anu`; other work waits for it.
+- In `verilog.anu` other work waits until the divisions are done.
+- `gpu_map` of a function that calls others: a block of questions could then be summed on the card.
 - In `verilog.anu`, a call to the right of `&&` or `||`.
 - `anu` choosing the executor itself, and starting work on the card to collect the result later.
 - The translation inside the compiler.

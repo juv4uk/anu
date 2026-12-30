@@ -1,0 +1,96 @@
+// Which two pairs of gear wheels turn a year into months best? A question holds the teeth of all four
+// wheels, 16 to 271 each, so there are as many questions as there are u32 numbers.
+//   gears
+//   gears WHERE START STEP COUNT      WHERE: 0 the processor, 1 the graphics card
+// The answer is a line: the sum of answers, their sum weighted by place, how many stopped, seconds.
+use system::argument_byte;
+
+const FAR: u32 = 1048575u32;
+// The Moon goes through its phases 12.36826634 times in a year.
+const MONTHS: u32 = 12u32;
+const PART: u32 = 36826634u32;
+
+// How far a * c / (b * d) is from that, in hundred-millionths; FAR where it is farther.
+fn work(x: u32) -> u32 {
+    let top: u32 = (x % 256u32 + 16u32) * (x / 65536u32 % 256u32 + 16u32);
+    let low: u32 = (x / 256u32 % 256u32 + 16u32) * (x / 16777216u32 + 16u32);
+    if top / low != MONTHS {
+        return FAR;
+    }
+    let one: u32 = top % low * 10000u32;
+    let two: u32 = one % low * 10000u32;
+    let part: u32 = one / low * 10000u32 + two / low;
+    let mut off: u32 = 0u32;
+    if part > PART {
+        off = part - PART;
+    } else {
+        off = PART - part;
+    }
+    if off > FAR {
+        off = FAR;
+    }
+    return off;
+}
+
+fn asked(which: usize) -> u32 {
+    let mut n: u32 = 0u32;
+    let mut i: usize = 0usize;
+    let mut c: u8 = argument_byte(which, 0usize);
+    while c != 0u8 {
+        n = n * 10u32 + u32::from(c - b'0');
+        i += 1usize;
+        c = argument_byte(which, i);
+    }
+    return n;
+}
+
+fn main() {
+    if system::argument_count() == 0usize {
+        // What the circuit must say in the simulator, see tb.sv.
+        let mut i: u32 = 0u32;
+        while i < 64u32 {
+            println!("0 {}", work(1u32 + i * 1543u32));
+            i += 1u32;
+        }
+        return;
+    }
+    let place: u32 = asked(0usize);
+    let start: u32 = asked(1usize);
+    let step: u32 = asked(2usize);
+    let count: u64 = u64::from(asked(3usize));
+    let mut a = [0u32; 1048576];
+    let begun = system::clock();
+    let mut sum: u64 = 0u64;
+    let mut mix: u64 = 0u64;
+    let mut done: u64 = 0u64;
+    let mut on_card: bool = true;
+    let mut x: u32 = start;
+    while done < count {
+        let mut i: usize = 0usize;
+        while i < 1048576usize {
+            a[i] = x;
+            // Past the last number it goes on from zero.
+            if x > 4294967295u32 - step {
+                x = x - (4294967295u32 - step) - 1u32;
+            } else {
+                x += step;
+            }
+            i += 1usize;
+        }
+        if place == 1u32 {
+            on_card = system::gpu_map(work, &mut a) && on_card;
+        } else {
+            let threads: u32 = system::parallel_map(work, &mut a);
+        }
+        i = 0usize;
+        while i < 1048576usize && done < count {
+            let y: u64 = u64::from(a[i]);
+            sum += y;
+            mix = (mix + y * ((2u64 * done + 1u64) % 4294967296u64)) % 4294967296u64;
+            done += 1u64;
+            i += 1usize;
+        }
+    }
+    assert!(on_card);
+    println!("{} {} 0 {}", sum, mix, system::clock() - begun);
+}
