@@ -50,7 +50,7 @@ jobs:
       - name: Known stars and lights that are not theirs
         shell: bash
         run: sh examples/zdohad/star-check.sh ./programs/star.exe
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: zdohad-programs
           path: programs
@@ -73,7 +73,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: zdohad-programs
           path: programs
@@ -82,7 +82,7 @@ jobs:
           case $SEED in ''|*[!0-9]*) echo "seed must be a whole number" >&2; exit 2;; esac
           mkdir lines
           sh examples/zdohad/exam.sh programs ${{ matrix.speed }} ${{ matrix.noise }} "$SEED" | tee lines/${{ matrix.speed }}-${{ matrix.noise }}.txt
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: zdohad-sky-${{ matrix.speed }}-${{ matrix.noise }}
           path: lines
@@ -100,7 +100,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: zdohad-programs
           path: programs
@@ -123,7 +123,7 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 5
     steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           pattern: zdohad-sky-*
           path: lines
