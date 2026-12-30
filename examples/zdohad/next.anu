@@ -130,13 +130,15 @@ fn point(p: &Pictures, m: &mut Piece, i: usize, at: usize) {
     m.told[at] = told;
     m.kind[at] = kind(size);
     let step: i64 = (p.now[i] * 256i64 - told) * 4096i64 / RATE;
+    // One division for all 98 weights. The board of fpga-lisp/zdohad does the same and must give the same bits.
+    let gain: i64 = step * 65536i64 / size;
     k = 0usize;
     row = corner;
     while k < 49usize {
         let mut c: usize = 0usize;
         while c < 7usize {
-            m.w[k] += step * (p.last[row + c] - base) / size;
-            m.w[49usize + k] += step * (p.older[row + c] - base) / size;
+            m.w[k] += (p.last[row + c] - base) * gain / 65536i64;
+            m.w[49usize + k] += (p.older[row + c] - base) * gain / 65536i64;
             k += 1usize;
             c += 1usize;
         }
