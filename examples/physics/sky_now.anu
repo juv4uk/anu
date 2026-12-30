@@ -1,0 +1,216 @@
+// Where the Sun, the Moon and the planets are seen from the centre of the Earth at a moment of UTC:
+// right ascension and declination on the axes of 2000, the light time counted, and the distance.
+// lib/time.anu turns the moment into TT, lib/gravity.anu moves the bodies from their places of
+// 1.1.1900 (NASA JPL Horizons, DE441) up to it. All in integers. It runs for a minute or two.
+//
+//     anu build examples/physics/sky_now.anu sky_now.exe
+//     sky_now.exe 2026-12-30 12:00
+//
+// Held against Horizons for 30.12.2026 12:00 UTC, 127 years from the start: Mars, Jupiter, Saturn,
+// Uranus and Neptune within 2 seconds of arc, Venus and the Sun within 11, Mercury 19 (it lacks
+// its relativity), the Moon within 1.5 minutes. The distances agree to a few tens of km for the
+// Sun and the Moon.
+mod gravity;
+mod time;
+use crate::gravity::Sky;
+use crate::gravity::empty;
+use crate::gravity::add;
+use crate::gravity::step;
+use crate::gravity::grain;
+use crate::gravity::oblate;
+use crate::gravity::relativity;
+use crate::gravity::seen;
+use crate::time::Utc;
+use crate::time::from_utc;
+use crate::time::terrestrial;
+use system::argument_byte;
+
+const GM: [i64; 10] = [3901186341970231i64, 647644069i64, 9549473288i64, 11717172661i64, 144121658i64, 1258973722i64, 3724821154641i64, 1115293270335i64, 170335533459i64, 200965080148i64];
+const PLACE: [i64; 30] = [47747643554i64, 88230585206i64, 36565177817i64, -5762931486314i64, -2283854689293i64, -625800755349i64, 10545561072122i64, -2320398284884i64, -1711483645134i64, -2905565371539i64, 13344831633794i64, 5787502896143i64, -2903112302025i64, 13310741818835i64, 5773492812689i64, 6578256600038i64, -18292171498105i64, -8571232491526i64, -45192858517595i64, -61805950719360i64, -25395021997224i64, -5456747133852i64, -139480268802208i64, -57341548760645i64, -97141102714470i64, -245720983003864i64, -106244345016369i64, 22770899791782i64, 414427666622900i64, 169062266403553i64];
+const PACE: [i64; 30] = [-6892321i64, 3188838i64, 1561207i64, 4755690716i64, -20318980833i64, -11345640423i64, 4951232833i64, 16710266542i64, 7198052204i64, -16080382427i64, -3014115707i64, -1308455209i64, -15506353950i64, -2976045235i64, -1235941318i64, 12984942197i64, 4804498999i64, 1849240468i64, 5775859955i64, -3284281098i64, -1549037006i64, 4937406897i64, -116189212i64, -259728486i64, 3437787114i64, -1291547321i64, -614459595i64, -2956117850i64, 129046221i64, 126385004i64];
+// The speed of light in whole units (1/15000000 au, 10 km) per step.
+const LIGHT: i64 = 162322000i64;
+// Seconds of one step, 1/16 of a day, and from 1.1.1900 to 1.1.1970.
+const STEP: i64 = 5400i64;
+const BEFORE: i64 = 2208988800i64;
+// atan(2^-i) in 10^-9 of a degree, and the growth of a vector turned by all of them.
+const TURN: [i64; 33] = [45000000000i64, 26565051177i64, 14036243468i64, 7125016349i64, 3576334375i64, 1789910608i64, 895173710i64, 447614171i64, 223810500i64, 111905677i64, 55952892i64, 27976453i64, 13988227i64, 6994114i64, 3497057i64, 1748528i64, 874264i64, 437132i64, 218566i64, 109283i64, 54642i64, 27321i64, 13660i64, 6830i64, 3415i64, 1708i64, 854i64, 427i64, 213i64, 107i64, 53i64, 27i64, 13i64];
+const GROWTH: i64 = 1646760258i64;
+const HALF_TURN: i64 = 180000000000i64;
+
+struct Polar {
+    angle: i64,
+    length: i64,
+}
+
+// The angle and the length (times GROWTH / 10^9) of the flat vector x, y, by CORDIC.
+fn polar(x: i64, y: i64) -> Polar {
+    let mut a: i64 = x;
+    let mut b: i64 = y;
+    let mut angle: i64 = 0i64;
+    if a < 0i64 {
+        a = -a;
+        b = -b;
+        angle = HALF_TURN;
+    }
+    let mut i: usize = 0usize;
+    let mut half: i64 = 1i64;
+    while i < 33usize {
+        let u: i64 = a / half;
+        let v: i64 = b / half;
+        if b > 0i64 {
+            a += v;
+            b -= u;
+            angle += TURN[i];
+        } else {
+            a -= v;
+            b += u;
+            angle -= TURN[i];
+        }
+        half += half;
+        i += 1usize;
+    }
+    return Polar { angle: angle, length: a };
+}
+
+// The place of a body from the Earth, where its light left it.
+fn look(s: &Sky, of: usize, out: &mut [i64; 3]) {
+    if of == 3usize {
+        return;
+    }
+    let way = seen(s, 3usize, of, LIGHT);
+    out[0usize] = way.x;
+    out[1usize] = way.y;
+    out[2usize] = way.z;
+}
+
+// The value rest seconds after b, on the parabola through a, b, c, one step apart.
+fn between_steps(a: i64, b: i64, c: i64, rest: i64) -> i64 {
+    return b + (c - a) * rest / (STEP + STEP) + (c - b - b + a) * rest / STEP * rest / (STEP + STEP);
+}
+
+fn name(body: usize) {
+    if body == 0usize {
+        println!("Sun");
+    } else if body == 1usize {
+        println!("Mercury");
+    } else if body == 2usize {
+        println!("Venus");
+    } else if body == 4usize {
+        println!("Moon");
+    } else if body == 5usize {
+        println!("Mars");
+    } else if body == 6usize {
+        println!("Jupiter");
+    } else if body == 7usize {
+        println!("Saturn");
+    } else if body == 8usize {
+        println!("Uranus");
+    } else {
+        println!("Neptune");
+    }
+}
+
+fn tell(body: usize, x: i64, y: i64, z: i64) {
+    // Scaled so that CORDIC keeps its digits and does not overflow.
+    let mut a: i64 = x;
+    let mut b: i64 = y;
+    let mut c: i64 = z;
+    let mut up: i64 = 1i64;
+    while a < 100000000000000i64 && a > -100000000000000i64 && b < 100000000000000i64 && b > -100000000000000i64 && c < 100000000000000i64 && c > -100000000000000i64 {
+        a += a;
+        b += b;
+        c += c;
+        up += up;
+    }
+    let flat = polar(a, b);
+    let high = polar(flat.length, c / 1000000i64 * GROWTH / 1000i64);
+    // Right ascension in tenths of a second of time: 864000 of them in a turn.
+    let mut ra: i64 = (flat.angle + 2i64 * HALF_TURN) % (2i64 * HALF_TURN);
+    ra = (ra * 3i64 + 625000i64) / 1250000i64 % 864000i64;
+    // Declination in seconds of arc.
+    let mut dec: i64 = high.angle;
+    let south: bool = dec < 0i64;
+    if south {
+        dec = -dec;
+    }
+    dec = (dec * 9i64 + 1250000i64) / 2500000i64;
+    let km: i64 = high.length / up * 1000000000i64 / 2711819348i64 * 9973191i64 / 1000000i64;
+    name(body);
+    if south {
+        println!("  ra {}h {}m {}.{}s  dec -{}d {}m {}s  {} km", ra / 36000i64, ra / 600i64 % 60i64, ra / 10i64 % 60i64, ra % 10i64, dec / 3600i64, dec / 60i64 % 60i64, dec % 60i64, km);
+    } else {
+        println!("  ra {}h {}m {}.{}s  dec +{}d {}m {}s  {} km", ra / 36000i64, ra / 600i64 % 60i64, ra / 10i64 % 60i64, ra % 10i64, dec / 3600i64, dec / 60i64 % 60i64, dec % 60i64, km);
+    }
+}
+
+// The number written at places from .. from + long of an argument.
+fn number(which: usize, from: usize, long: usize) -> i64 {
+    let mut value: i64 = 0i64;
+    let mut i: usize = 0usize;
+    while i < long {
+        let digit: u8 = argument_byte(which, from + i);
+        assert!(digit >= b'0' && digit <= b'9');
+        value = value * 10i64 + i64::from(digit - b'0');
+        i += 1usize;
+    }
+    return value;
+}
+
+fn main() {
+    // sky_now 2026-12-30 12:00
+    let utc = Utc { year: number(0usize, 0usize, 4usize), month: number(0usize, 5usize, 2usize), day: number(0usize, 8usize, 2usize), hour: number(1usize, 0usize, 2usize), minute: number(1usize, 3usize, 2usize), second: 0i64, atto: 0i64 };
+    let moment = from_utc(&utc);
+    let tt = terrestrial(&moment);
+    let past: i64 = tt.seconds + BEFORE;
+    let steps: i64 = past / STEP;
+    let rest: i64 = past % STEP;
+
+    let mut s = empty();
+    grain(&mut s, 256i64);
+    let mut i: usize = 0usize;
+    while i < 10usize {
+        let body = add(&mut s, GM[i], PLACE[3usize * i], PLACE[3usize * i + 1usize], PLACE[3usize * i + 2usize], PACE[3usize * i], PACE[3usize * i + 1usize], PACE[3usize * i + 2usize]);
+        i += 1usize;
+    }
+    oblate(&mut s, 3usize, 4usize, 664i64);
+    relativity(&mut s, 0usize, 3usize, 4usize, LIGHT);
+    let mut done: i64 = 0i64;
+    while done < steps - 1i64 {
+        step(&mut s);
+        done += 1i64;
+    }
+    let mut before: [i64; 30] = [0i64; 30];
+    let mut at: [i64; 30] = [0i64; 30];
+    let mut after: [i64; 30] = [0i64; 30];
+    let mut turn: usize = 0usize;
+    while turn < 3usize {
+        let mut body: usize = 0usize;
+        while body < 10usize {
+            let mut way: [i64; 3] = [0i64; 3];
+            look(&s, body, &mut way);
+            let mut k: usize = 0usize;
+            while k < 3usize {
+                if turn == 0usize {
+                    before[3usize * body + k] = way[k];
+                } else if turn == 1usize {
+                    at[3usize * body + k] = way[k];
+                } else {
+                    after[3usize * body + k] = way[k];
+                }
+                k += 1usize;
+            }
+            body += 1usize;
+        }
+        step(&mut s);
+        turn += 1usize;
+    }
+    let mut body: usize = 0usize;
+    while body < 10usize {
+        if body != 3usize {
+            let j: usize = 3usize * body;
+            tell(body, between_steps(before[j], at[j], after[j], rest), between_steps(before[j + 1usize], at[j + 1usize], after[j + 1usize], rest), between_steps(before[j + 2usize], at[j + 2usize], after[j + 2usize], rest));
+        }
+        body += 1usize;
+    }
+}
