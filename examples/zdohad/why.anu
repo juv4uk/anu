@@ -112,7 +112,7 @@ fn main() {
             glow[2] = sight::value_of(&l, b"y_______");
         }
         // The second look of next.anu: what nobody could explain last time is still there.
-        if round != 1i64 && sight::is_kind(&l, b"stays___") {
+        if round != 1i64 && sight::is_kind(&l, b"stays___") && !sight::has(&l, b"cause___") {
             sight::add_name(&mut l, b"asked___", b"why_____");
             if seen_before(&before, sight::value_of(&l, b"ra______"), sight::value_of(&l, b"dec_____"), sight::value_of(&l, b"picture_")) {
                 sight::add_name(&mut l, b"cause___", b"newstar_");

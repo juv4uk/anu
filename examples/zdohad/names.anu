@@ -1,0 +1,39 @@
+// Writes the bright stars of a catalogue as lines for star.anu: "star hip H ra RA dec DEC light L", places of 2000 in millionths of
+// a degree, L the magnitude in thousandths. HIP 0 has no number of the Hipparcos catalogue.
+// Usage: names FAINTEST < stars_0_0v0_21.cat > stars.lines    FAINTEST in thousandths of a magnitude, 4000 gives 518 stars
+// The star file of Stellarium is described in compare.anu; it and what is made of it are not part of this repository.
+mod compare;
+mod sight;
+use crate::compare::Catalogue;
+use system::read_stdin;
+use system::argument_byte;
+
+fn number(which: usize) -> i64 {
+    let mut value: i64 = 0i64;
+    let mut i: usize = 0usize;
+    let mut c: u8 = argument_byte(which, i);
+    while c >= b'0' && c <= b'9' {
+        value = value * 10i64 + i64::from(c - b'0');
+        i += 1usize;
+        c = argument_byte(which, i);
+    }
+    return value;
+}
+
+fn main() {
+    let mut file: [u8; 524288] = [0u8; 524288];
+    let len: usize = read_stdin(&mut file);
+    let mut c = Catalogue { n: 0usize, x: [0i64; 5200], y: [0i64; 5200], z: [0i64; 5200], light: [0i64; 5200], hip: [0i64; 5200] };
+    compare::load(&file, len, number(0usize), &mut c);
+    let mut i: usize = 0usize;
+    while i < c.n {
+        let mut l: [u8; 1024] = [0u8; 1024];
+        let d: [i64; 3] = [c.x[i] * 1024i64, c.y[i] * 1024i64, c.z[i] * 1024i64];
+        sight::put_word(&mut l, b"star____");
+        sight::add(&mut l, b"hip_____", c.hip[i]);
+        sight::add_direction(&mut l, &d);
+        sight::add(&mut l, b"light___", c.light[i]);
+        sight::write_line(&l);
+        i += 1usize;
+    }
+}

@@ -141,6 +141,7 @@ fn stands(l: &[u8; 1024], from: usize, w: &[u8; 8]) -> bool {
     return l[from + i] == 0u8 || l[from + i] == b' ';
 }
 
+pub fn is_star(l: &[u8; 1024]) -> bool { return stands(l, 0usize, b"star____"); }
 pub fn is_view(l: &[u8; 1024]) -> bool { return stands(l, 0usize, b"view____"); }
 pub fn is_kind(l: &[u8; 1024], kind: &[u8; 8]) -> bool {
     return stands(l, 0usize, b"sight___") && stands(l, after_word(l, 0usize), kind);
@@ -415,6 +416,11 @@ pub fn add_view(l: &mut [u8; 1024], v: &[i64; 16]) {
 
 fn say_place(l: &mut [u8; 1024], d: &[i64; 3], day: i64) {
     add(l, b"day_____", day);
+    add_direction(l, d);
+}
+
+// Adds ra and dec of an arrow to a line.
+pub fn add_direction(l: &mut [u8; 1024], d: &[i64; 3]) {
     add(l, b"ra______", part_of_turn(d[0], d[1]) * 360000000i64 / WHOLE_TURN);
     let mut high: i64 = part_of_turn(square_root(d[0] * d[0] + d[1] * d[1]), d[2]);
     if high > WHOLE_TURN / 2i64 { high -= WHOLE_TURN; }

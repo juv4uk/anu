@@ -7,6 +7,9 @@
 #   FILM      a hundred years over Hawaii as Stellarium draws them, 192 x 192 bytes, a picture a night, see next.anu
 #   FIRST     the picture of FILM the year begins with;  PICTURES  770 without it; nothing is planted in the first 370, the sphere is walked round first
 # A line for the whole and for each part left out, by tabs:
+# YEAR_STARS=FILE gives the expert the names of the stars: lines of names.anu; star.exe must then be in PROGRAMS. Measured 30.12.2026 on six
+# years never seen before, three over Hawaii and three from a balcony, 486 events, without and with 518 stars: right 455 and 452,
+# wrong 2 and 5, false alarms without a name 62 and 1.
 # YEAR_STEP=0 is for a camera that follows the sky: any film of a sky that stands still will do, as film.exe 0 3 770 1 0.
 #   seen      of the planted flashes, particles, streaks, clouds and new stars, how many were noticed at all
 #   right     how many of them got their true name; for a flash that is "nobody knows"
@@ -38,6 +41,7 @@ wait $a; wait $b; wait $c; wait $d
 join() {
     { grep '^view' "$work/$2"; { cat "$work/$3"; grep '^sight' "$work/$2" || true; } | sort -s -k4,4n -k2,2r; } > "$work/lines"
     # The expert learns in the first year too; only the lines after it are counted.
+    if [ -n "${YEAR_STARS:-}" ]; then cat "$YEAR_STARS" "$work/lines" | "$programs/star.exe" > "$work/named"; mv "$work/named" "$work/lines"; fi
     # First what the eye sees by itself, then the law, then the memory.
     if [ "$5" = why ]; then "$programs/why.exe" 3 24 1 < "$work/lines" > "$work/eyes"; else cp "$work/lines" "$work/eyes"; fi
     if [ "$4" = law ]; then "$programs/wander.exe" < "$work/eyes" > "$work/lawful"; else cp "$work/eyes" "$work/lawful"; fi

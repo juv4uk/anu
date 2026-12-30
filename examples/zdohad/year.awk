@@ -31,7 +31,7 @@ $1 == "sight" && $4 >= 370 {
     if ($2 != "flash" && $2 != "stays") next
     # The Moon and the planets may stand behind a planted cloud.
     if (planted[best] == "cloud" && cause ~ /^(moon|mercury|venus|mars|jupiter|saturn|uranus|neptune)$/) best = ""
-    if (best == "") { if (cause == "") open++; else if (cause ~ /^(moon|mercury|venus|mars|jupiter|saturn|uranus|neptune|restless)$/) moon++; else made++; next }
+    if (best == "") { if (cause == "") open++; else if (cause ~ /^(moon|mercury|venus|mars|jupiter|saturn|uranus|neptune|restless|star)$/) moon++; else made++; next }
     k = planted[best]; seen[best] = 1
     if (cause == k || (k == "flash" && cause == "")) right[best] = 1
     # The first night of a new star nobody can know that it will stay.
