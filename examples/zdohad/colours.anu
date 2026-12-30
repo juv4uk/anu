@@ -1,0 +1,159 @@
+// Turns a coloured film into films of one colour or into a grey one, and joins what was seen in the colours.
+//
+// A coloured film has COLOURS pictures of 192 x 192 bytes for every moment, one for each colour, always in the
+// same order: 3 for a usual camera, as many as there are filters for a telescope. At most 32.
+//
+//   colours.exe g COLOURS < film        grey: one picture a moment, the mean of all colours
+//   colours.exe p COLOURS WHICH < film  picks one colour, counted from 1
+//   colours.exe j [LEAST] < lines       joins the lines of next.anu, colour after colour: before the lines of each
+//                                       colour stands a line "colour WHICH". Two flashes of one picture no more than
+//                                       2 points apart are one flash.
+// What j writes: flash PICTURE X Y STRENGTH SPREAD SEEN STRONGEST
+//   the place, strength and spread are those of the colour that saw it best, STRONGEST is that colour, SEEN is in
+//   how many colours it was seen. Fewer than LEAST, 1 without it, are left out: a particle that hits
+//   the camera, or a spoiled point, shines in one colour, a star in several.
+// look.sh does all this at once.
+// Measured: a drawn sky in 3 colours, 300 pictures, 20 particles in one colour each and 3 flashes in all of them.
+// Grey and colour name all 23; with LEAST 2 the 3 flashes stay and none of the 20 particles.
+use system::argument_byte;
+use system::read_some;
+use system::write_stdout;
+
+const POINTS: usize = 36864usize;
+const MOST: usize = 60000usize;
+
+struct Seen { n: usize, picture: [i64; 60000], x: [i64; 60000], y: [i64; 60000], strength: [i64; 60000], spread: [i64; 60000], colour: [i64; 60000], done: [bool; 60000] }
+
+fn number(which: usize, otherwise: i64) -> i64 {
+    let mut value: i64 = 0i64;
+    let mut i: usize = 0usize;
+    let mut c: u8 = argument_byte(which, i);
+    if c == 0u8 { return otherwise; }
+    while c != 0u8 {
+        assert!(c >= b'0' && c <= b'9');
+        value = value * 10i64 + i64::from(c - b'0');
+        i += 1usize;
+        c = argument_byte(which, i);
+    }
+    return value;
+}
+
+fn byte(value: i64) -> u8 {
+    let mut left: i64 = value;
+    let mut out: u8 = 0u8;
+    let mut power: i64 = 128i64;
+    let mut same: u8 = 128u8;
+    while power > 0i64 {
+        if left >= power { left -= power; out += same; }
+        power = power / 2i64;
+        same = same / 2u8;
+    }
+    return out;
+}
+
+// One colour of COLOURS, or with which == 0 their mean.
+fn film(colours: i64, which: i64) {
+    assert!(colours >= 1i64 && colours <= 32i64 && which <= colours);
+    let mut sum: [i64; 36864] = [0i64; 36864];
+    let mut out = [0u8; 262144];
+    let mut bytes = [0u8; 65536];
+    let mut at: usize = 0usize;
+    let mut colour: i64 = 1i64;
+    let mut len: usize = read_some(&mut bytes);
+    while len > 0usize {
+        let mut b: usize = 0usize;
+        while b < len {
+            if which == 0i64 { sum[at] += i64::from(bytes[b]); } else if which == colour { out[at] = bytes[b]; }
+            at += 1usize;
+            b += 1usize;
+            if at == POINTS {
+                at = 0usize;
+                if colour == colours {
+                    if which == 0i64 {
+                        let mut i: usize = 0usize;
+                        while i < POINTS { out[i] = byte((sum[i] + colours / 2i64) / colours); sum[i] = 0i64; i += 1usize; }
+                    }
+                    write_stdout(&out, POINTS);
+                    colour = 0i64;
+                }
+                colour += 1i64;
+            }
+        }
+        len = read_some(&mut bytes);
+    }
+    // A film cut in the middle of a moment has another number of colours than was said.
+    assert!(at == 0usize && colour == 1i64);
+}
+
+fn near(a: i64, b: i64) -> bool { return a - b <= 2i64 && b - a <= 2i64; }
+
+// All that one flash showed in the colours, from its first line `i` on.
+fn tell(s: &mut Seen, i: usize, least: i64) {
+    let mut best: usize = i;
+    let mut seen: i64 = 1i64;
+    let mut colour: i64 = s.colour[i];
+    let mut j: usize = i + 1usize;
+    while j < s.n {
+        if !s.done[j] && s.picture[j] == s.picture[i] && near(s.x[j], s.x[i]) && near(s.y[j], s.y[i]) {
+            s.done[j] = true;
+            if s.colour[j] != colour { seen += 1i64; colour = s.colour[j]; }
+            if s.strength[j] > s.strength[best] { best = j; }
+        }
+        j += 1usize;
+    }
+    if seen >= least {
+        println!("flash {} {} {} {} {} {} {}", s.picture[best], s.x[best], s.y[best], s.strength[best], s.spread[best], seen, s.colour[best]);
+    }
+}
+
+fn join(least: i64) {
+    let mut s = Seen { n: 0usize, picture: [0i64; 60000], x: [0i64; 60000], y: [0i64; 60000], strength: [0i64; 60000], spread: [0i64; 60000], colour: [0i64; 60000], done: [false; 60000] };
+    let mut bytes = [0u8; 65536];
+    let mut f: [i64; 5] = [0i64; 5];
+    let mut n: usize = 0usize;
+    let mut first: u8 = 0u8;
+    let mut any: bool = false;
+    let mut colour: i64 = 0i64;
+    let mut len: usize = read_some(&mut bytes);
+    while len > 0usize {
+        let mut i: usize = 0usize;
+        while i < len {
+            let c: u8 = bytes[i];
+            if first == 0u8 { first = c; n = 0usize; f = [0i64; 5]; any = false; }
+            if c >= b'0' && c <= b'9' {
+                if n < 5usize { f[n] = f[n] * 10i64 + i64::from(c - b'0'); }
+                any = true;
+            } else if any { n += 1usize; any = false; }
+            if c == b'\n' {
+                if first == b'c' { assert!(n == 1usize); colour = f[0]; }
+                if first == b'f' {
+                    assert!(n >= 5usize && colour > 0i64 && s.n < MOST);
+                    let k: usize = s.n;
+                    s.picture[k] = f[0];
+                    s.x[k] = f[1];
+                    s.y[k] = f[2];
+                    s.strength[k] = f[3];
+                    s.spread[k] = f[4];
+                    s.colour[k] = colour;
+                    s.n = k + 1usize;
+                }
+                first = 0u8;
+            }
+            i += 1usize;
+        }
+        len = read_some(&mut bytes);
+    }
+    let mut i: usize = 0usize;
+    while i < s.n {
+        if !s.done[i] { tell(&mut s, i, least); }
+        i += 1usize;
+    }
+}
+
+fn main() {
+    let what: u8 = argument_byte(0usize, 0usize);
+    if what == b'g' { film(number(1usize, 3i64), 0i64); return; }
+    if what == b'p' { let which: i64 = number(2usize, 1i64); assert!(which > 0i64); film(number(1usize, 3i64), which); return; }
+    assert!(what == b'j');
+    join(number(1usize, 1i64));
+}
