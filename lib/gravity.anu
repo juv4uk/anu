@@ -8,8 +8,8 @@
 // better than either of the two. The caller chooses the unit of length and the step of time;
 // GM is then in length^3 / step^2, a place in millionths of a unit, a speed in millionths of a unit per
 // step. Momentum is GM times speed, and a pair pulls with GM * GM / distance^2, both rounded
-// toward zero: choose units that make these numbers large. A distance must stay below
-// 2000000000 units and a momentum must fit i64; a program that leaves this stops.
+// toward zero: choose units that make these numbers large. The square of a distance must fit i64,
+// so a distance stays below about 3000000000 units; momentum too. A program that leaves this stops.
 
 pub const CAPACITY: usize = 16;
 // Parts of a unit of length in which a place is kept.
