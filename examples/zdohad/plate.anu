@@ -7,9 +7,11 @@
 //   X0 X1 Y0 Y1      the part to look at, without the margins and the notes on them; X1 and Y1 are left out
 //   EXPOSURES        2 or 3
 //
-// Output: how many dots, the step, the stars by it and by chance (the same step turned aside), then
-//   alone X Y strength S area N like STARS     a lone dot that looks like the stars of its strength
-// X, Y in points, S in scatters of the ground. A lone dot like a star is not yet a flash: a flaw of the emulsion may look
+// Output: how many dots, the step, the stars by it and by chance (the same step turned aside), then in the language of sight.anu
+//   sight step x X y Y                         from one exposure to the next, a line for each
+//   sight star x X y Y strength S              the uppermost dot of a star
+//   sight alone x X y Y strength S area N      a lone dot that looks like the stars of its strength
+// X, Y in hundredths of a point, S in scatters of the ground. A lone dot like a star is not yet a flash: a flaw of the emulsion may look
 // so. It is to be held against asteroids and satellites, and sought on another plate of the same sky.
 //
 // How: 1. the ground and its scatter in squares of 50 x 50 points: the median and the quarters;
@@ -471,6 +473,8 @@ fn main() {
         }
         let met: i64 = stars(&mut d, ax, ay, bx, by, three, true);
         println!("step {} {} and {} {}: stars {}, by chance {} in 5 tries", best[one].x, best[one].y, best[two].x, best[two].y, met, chance);
+        println!("sight step x {} y {}", ax, ay);
+        if three { println!("sight step x {} y {}", bx, by); }
         // The exam: how many dots of stars are known as such by the others.
         let mut known: i64 = 0i64;
         let mut all: i64 = 0i64;
@@ -478,6 +482,8 @@ fn main() {
         while i < d.n {
             if d.star[i] > 0u32 {
                 all += 1i64;
+                // The uppermost dot gave the star its number.
+                if d.star[i] == u32_from_usize(i) + 1u32 { println!("sight star x {} y {} strength {}", d.x[i], d.y[i], d.light[i]); }
                 if like(&d, i) == 4i64 { known += 1i64; }
             }
             i += 1usize;
@@ -507,7 +513,7 @@ fn main() {
                         strong += 1i64;
                         if like(&d, i) == 4i64 {
                             same += 1i64;
-                            println!("alone {} {} strength {} area {}", nearest(x), nearest(y), d.light[i], d.what[i * 4usize]);
+                            println!("sight alone x {} y {} strength {} area {}", x, y, d.light[i], d.what[i * 4usize]);
                         }
                     }
                 }

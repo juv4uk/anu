@@ -22,8 +22,8 @@ perl -e '
     binmode STDOUT; print pack "C*", map { my $v = int($_ + 0.5); $v < 0 ? 0 : $v > 255 ? 255 : $v } @p;
 ' "$seed" "$work/truth" > "$work/plate"
 "$program" 1500 20 1480 20 1480 3 < "$work/plate" > "$work/said"
-grep -v '^alone' "$work/said"
-awk 'FNR == NR { if ($1 == "alone") { n++; x[n] = $2; y[n] = $3 } next }
+grep -v '^sight' "$work/said"
+awk 'FNR == NR { if ($2 == "alone") { n++; x[n] = $4 / 100; y[n] = $6 / 100 } next }
      { all[$1]++; for (i = 1; i <= n; i++) if ((x[i] - $2) ^ 2 + (y[i] - $3) ^ 2 < 16) { met[$1]++; break } }
      END { printf "flashes %d, found %d; dust %d, taken for a star %d; other %d\n", all["flash"], met["flash"], all["dust"], met["dust"], n - met["flash"] - met["dust"]
            exit !(met["flash"] >= 20 && met["dust"] <= 6 && n - met["flash"] - met["dust"] <= 3) }' "$work/said" "$work/truth" && echo ok
