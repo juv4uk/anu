@@ -1,0 +1,315 @@
+// The fixed part of every program: stopping with a message, printing, reading.
+use crate::bytes::here;
+use crate::bytes::hole;
+use crate::bytes::jump_to;
+use crate::bytes::patch;
+use crate::bytes::put;
+use crate::bytes::put2;
+use crate::bytes::put3;
+use crate::bytes::put4;
+use crate::bytes::put_number;
+use crate::bytes::put_text;
+use crate::bytes::zeros;
+use crate::machine::address;
+use crate::machine::jump_if;
+use crate::machine::pop;
+use crate::machine::push;
+use crate::machine::set_eax;
+use crate::machine::set_edi;
+use crate::machine::set_edx;
+use crate::machine::syscall;
+use crate::machine::test_rax;
+use crate::state::C;
+use crate::system::u32_from_usize;
+
+pub const MESSAGES: [u8; 194] = *b"panicked: add overflow\npanicked: sub overflow\npanicked: mul overflow\npanicked: divide by zero\npanicked: index out of bounds\npanicked: assertion failed\npanicked: no return\npanicked: div overflow\n";
+// The words of the message about an index out of range.
+pub const INDEX_WORDS: [u8; 53] = *b"panicked: index out of bounds, line , index , length ";
+
+// Write a message to stderr and exit with code 101.
+pub fn stop_routine(c: &mut C, from_at: usize, length: usize) -> usize {
+    let start = c.length;
+    set_eax(c, 1);
+    set_edi(c, 2);
+    put3(c, b'\x48', b'\x8D', b'\x35'); // lea rsi, [message]
+    let message = hole(c);
+    set_edx(c, u32_from_usize(length));
+    syscall(c);
+    set_edi(c, 101);
+    set_eax(c, 60);
+    syscall(c);
+    // the message follows the code, whose length depends on the target's syscall
+    here(c, message);
+    let mut i = 0usize;
+    while i < length {
+        put(c, MESSAGES[from_at + i]);
+        i += 1;
+    }
+    return start;
+}
+
+// Put the words from_at .. from_at + length before the text that rsi points at.
+pub fn words_before(c: &mut C, from_at: usize, length: usize) {
+    let mut i = length;
+    while i > 0 {
+        i -= 1;
+        put3(c, b'\x48', b'\xFF', b'\xCE'); // dec rsi
+        put3(c, b'\xC6', b'\x06', INDEX_WORDS[from_at + i]); // mov byte [rsi], the character
+    }
+}
+
+// Put rax in decimal before the text that rsi points at.
+pub fn number_before(c: &mut C) {
+    put(c, b'\xB9'); // mov ecx, 10
+    put_number(c, 10, 4);
+    put2(c, b'\x31', b'\xD2'); // loop: xor edx, edx
+    put3(c, b'\x48', b'\xF7', b'\xF1'); // div rcx
+    put3(c, b'\x80', b'\xC2', b'0'); // add dl, '0'
+    put3(c, b'\x48', b'\xFF', b'\xCE'); // dec rsi
+    put2(c, b'\x88', b'\x16'); // mov [rsi], dl
+    test_rax(c);
+    put2(c, b'\x75', b'\xEE'); // jnz to the start of the loop
+}
+
+// Say which index of which line left an array of what length, and stop. On entry rcx is the index,
+// edx the length, r8d the line.
+pub fn index_stop_routine(c: &mut C) -> usize {
+    let start = c.length;
+    put4(c, b'\x48', b'\x81', b'\xEC', 128); // sub rsp, 128
+    zeros(c, 3);
+    put4(c, b'\x48', b'\x8D', b'\xB4', b'\x24'); // lea rsi, [rsp+128]
+    put_number(c, 128, 4);
+    put3(c, b'\x49', b'\x89', b'\xCA'); // mov r10, rcx
+    put3(c, b'\x41', b'\x89', b'\xD1'); // mov r9d, edx
+    put3(c, b'\x48', b'\xFF', b'\xCE'); // dec rsi
+    put3(c, b'\xC6', b'\x06', 10); // mov byte [rsi], newline
+    put3(c, b'\x4C', b'\x89', b'\xC8'); // mov rax, r9
+    number_before(c);
+    words_before(c, 44, 9); // ", length "
+    put3(c, b'\x4C', b'\x89', b'\xD0'); // mov rax, r10
+    number_before(c);
+    words_before(c, 36, 8); // ", index "
+    put3(c, b'\x4C', b'\x89', b'\xC0'); // mov rax, r8
+    number_before(c);
+    words_before(c, 0, 36);
+    put4(c, b'\x48', b'\x8D', b'\x94', b'\x24'); // lea rdx, [rsp+128]
+    put_number(c, 128, 4);
+    put3(c, b'\x48', b'\x29', b'\xF2'); // sub rdx, rsi
+    set_eax(c, 1);
+    set_edi(c, 2);
+    syscall(c);
+    set_edi(c, 101);
+    set_eax(c, 60);
+    syscall(c);
+    return start;
+}
+
+// The same stop, saying the line: "panicked: add overflow, line 5". r8d is the line on entry.
+pub fn line_stop_routine(c: &mut C, from_at: usize, length: usize) -> usize {
+    let start = c.length;
+    put4(c, b'\x48', b'\x81', b'\xEC', 128); // sub rsp, 128
+    zeros(c, 3);
+    put4(c, b'\x48', b'\x8D', b'\xB4', b'\x24'); // lea rsi, [rsp+128]
+    put_number(c, 128, 4);
+    put3(c, b'\x48', b'\xFF', b'\xCE'); // dec rsi
+    put3(c, b'\xC6', b'\x06', 10); // mov byte [rsi], newline
+    put3(c, b'\x4C', b'\x89', b'\xC0'); // mov rax, r8
+    number_before(c);
+    words_before(c, 29, 7); // ", line "
+    let mut i = length - 1; // the message without its newline
+    while i > 0 {
+        i -= 1;
+        put3(c, b'\x48', b'\xFF', b'\xCE'); // dec rsi
+        put3(c, b'\xC6', b'\x06', MESSAGES[from_at + i]); // mov byte [rsi], the character
+    }
+    put4(c, b'\x48', b'\x8D', b'\x94', b'\x24'); // lea rdx, [rsp+128]
+    put_number(c, 128, 4);
+    put3(c, b'\x48', b'\x29', b'\xF2'); // sub rdx, rsi
+    set_eax(c, 1);
+    set_edi(c, 2);
+    syscall(c);
+    set_edi(c, 101);
+    set_eax(c, 60);
+    syscall(c);
+    return start;
+}
+
+// After the procedures: for every check, the piece that names its line and stops.
+pub fn stop_stubs(c: &mut C) {
+    let mut i = 0usize;
+    while i < c.stop_count {
+        here(c, c.stop_sites[i]);
+        put2(c, b'\x41', b'\xB8'); // mov r8d, line
+        put_number(c, c.stop_lines[i], 4);
+        put(c, b'\xE9');
+        jump_to(c, c.stop_targets[i]);
+        i += 1;
+    }
+}
+
+// Print rax as a decimal number.
+pub fn print_routine(c: &mut C) {
+    c.print = c.length;
+    put4(c, b'\x48', b'\x83', b'\xEC', b'\x20'); // sub rsp, 32
+    put3(c, b'\x48', b'\x8D', b'\x74'); // lea rsi, [rsp+32]
+    put2(c, b'\x24', b'\x20');
+    put(c, b'\xB9'); // mov ecx, 10
+    put_number(c, 10, 4);
+    put2(c, b'\x31', b'\xD2'); // loop: xor edx, edx
+    put3(c, b'\x48', b'\xF7', b'\xF1'); // div rcx
+    put3(c, b'\x80', b'\xC2', b'0'); // add dl, '0'
+    put3(c, b'\x48', b'\xFF', b'\xCE'); // dec rsi
+    put2(c, b'\x88', b'\x16'); // mov [rsi], dl
+    test_rax(c);
+    put2(c, b'\x75', b'\xEE'); // jnz to the start of the loop
+    put3(c, b'\x48', b'\x8D', b'\x54'); // lea rdx, [rsp+32]
+    put2(c, b'\x24', b'\x20');
+    put3(c, b'\x48', b'\x29', b'\xF2'); // sub rdx, rsi
+    set_eax(c, 1);
+    set_edi(c, 1);
+    syscall(c);
+    put4(c, b'\x48', b'\x83', b'\xC4', b'\x20'); // add rsp, 32
+    put(c, b'\xC3');
+}
+
+pub fn print_signed_routine(c: &mut C) {
+    c.print_signed = c.length;
+    test_rax(c);
+    put2(c, b'\x0F', b'\x89'); // jns: non-negative number
+    let positive = hole(c);
+    push(c);
+    put4(c, b'\x48', b'\x83', b'\xEC', b'\x08');
+    put4(c, b'\xC6', b'\x04', b'\x24', b'-');
+    put3(c, b'\x48', b'\x89', b'\xE6');
+    set_edx(c, 1);
+    set_eax(c, 1);
+    set_edi(c, 1);
+    syscall(c);
+    put4(c, b'\x48', b'\x83', b'\xC4', b'\x08');
+    pop(c);
+    put3(c, b'\x48', b'\xF7', b'\xD8'); // neg rax
+    put(c, b'\xE8');
+    jump_to(c, c.print);
+    put(c, b'\xC3');
+    here(c, positive);
+    put(c, b'\xE8');
+    jump_to(c, c.print);
+    put(c, b'\xC3');
+}
+
+// Print true or false from the value in rax.
+pub fn bool_routine(c: &mut C) {
+    let words = c.length + 2;
+    put2(c, b'\xEB', b'\x09'); // jump past the words
+    put_text(c, b"truefalse~                      ");
+    c.print_bool = c.length;
+    put(c, b'\xBE'); // mov esi, "true"
+    put_number(c, address(c, words), 4);
+    set_edx(c, 4);
+    test_rax(c);
+    put2(c, b'\x75', b'\x0A'); // jnz: print
+    put(c, b'\xBE'); // mov esi, "false"
+    put_number(c, address(c, words + 4), 4);
+    set_edx(c, 5);
+    set_eax(c, 1); // print
+    set_edi(c, 1);
+    syscall(c);
+    put(c, b'\xC3');
+}
+
+// Read all input into [rsi], at most 524288 bytes; rax is the number of bytes read.
+pub fn read_routine(c: &mut C) {
+    c.read = c.length;
+    put3(c, b'\x45', b'\x31', b'\xC0'); // xor r8d, r8d
+    let loop_start = c.length;
+    set_edx(c, 524288); // loop
+    put3(c, b'\x4C', b'\x29', b'\xC2'); // sub rdx, r8
+    put2(c, b'\x0F', b'\x84'); // jz: input buffer is full
+    let full = hole(c);
+    put2(c, b'\x31', b'\xC0'); // xor eax, eax
+    put2(c, b'\x31', b'\xFF'); // xor edi, edi
+    syscall(c);
+    test_rax(c);
+    jump_if(c, b'\x88', c.assert_stop); // js
+    put2(c, b'\x0F', b'\x84'); // jz: input is complete
+    let complete = hole(c);
+    put3(c, b'\x48', b'\x01', b'\xC6'); // add rsi, rax
+    put3(c, b'\x49', b'\x01', b'\xC0'); // add r8, rax
+    put(c, b'\xE9'); // jump to the loop
+    let repeat = hole(c);
+    let full_at = c.length;
+    patch(c, full, full_at);
+    put4(c, b'\x48', b'\x83', b'\xEC', b'\x08'); // full: even one more byte means the input is too long
+    put3(c, b'\x48', b'\x89', b'\xE6'); // mov rsi, rsp
+    set_edx(c, 1);
+    put2(c, b'\x31', b'\xC0');
+    put2(c, b'\x31', b'\xFF');
+    syscall(c);
+    put4(c, b'\x48', b'\x83', b'\xC4', b'\x08');
+    test_rax(c);
+    jump_if(c, b'\x85', c.assert_stop); // jnz
+    let complete_at = c.length;
+    patch(c, complete, complete_at);
+    put3(c, b'\x4C', b'\x89', b'\xC0'); // done: mov rax, r8
+    put(c, b'\xC3');
+    patch(c, repeat, loop_start);
+}
+
+// Read one chunk into [rsi]; rdx is the buffer capacity, rax is the byte count.
+pub fn read_some_routine(c: &mut C) {
+    c.read_some = c.length;
+    set_eax(c, 0); // read
+    put2(c, b'\x31', b'\xFF'); // stdin
+    syscall(c);
+    test_rax(c);
+    jump_if(c, b'\x88', c.assert_stop); // js: read error
+    put(c, b'\xC3');
+}
+
+// Set reserved r14d once before main; it remains unchanged by generated functions.
+pub fn detect_avx2(c: &mut C) {
+    put3(c, b'\x45', b'\x31', b'\xF6'); // xor r14d, r14d
+    set_eax(c, 0);
+    put2(c, b'\x31', b'\xC9');
+    put2(c, b'\x0F', b'\xA2');
+    put3(c, b'\x83', b'\xF8', b'\x07');
+    put2(c, b'\x0F', b'\x82');
+    let no_leaf7 = hole(c);
+
+    set_eax(c, 1);
+    put2(c, b'\x31', b'\xC9');
+    put2(c, b'\x0F', b'\xA2');
+    put2(c, b'\xF7', b'\xC1');
+    put_number(c, 134217728, 4);
+    put2(c, b'\x0F', b'\x84');
+    let no_osxsave = hole(c);
+    put2(c, b'\xF7', b'\xC1');
+    put_number(c, 268435456, 4);
+    put2(c, b'\x0F', b'\x84');
+    let no_avx = hole(c);
+
+    put2(c, b'\x31', b'\xC9');
+    put3(c, b'\x0F', b'\x01', b'\xD0');
+    put3(c, b'\x83', b'\xE0', b'\x07');
+    put3(c, b'\x83', b'\xF8', b'\x07');
+    put2(c, b'\x0F', b'\x85');
+    let no_ymm_state = hole(c);
+
+    set_eax(c, 7);
+    put2(c, b'\x31', b'\xC9');
+    put2(c, b'\x0F', b'\xA2');
+    put2(c, b'\xF7', b'\xC3');
+    put_number(c, 32, 4);
+    put2(c, b'\x0F', b'\x84');
+    let no_avx2 = hole(c);
+
+    put2(c, b'\x41', b'\xBE'); // mov r14d, 1
+    put_number(c, 1, 4);
+    let done = c.length;
+    put(c, b'\xC3'); // ret
+    patch(c, no_leaf7, done);
+    patch(c, no_osxsave, done);
+    patch(c, no_avx, done);
+    patch(c, no_ymm_state, done);
+    patch(c, no_avx2, done);
+}

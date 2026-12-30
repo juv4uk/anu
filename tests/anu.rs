@@ -607,18 +607,18 @@ fn semantics_fixture_runs_with_its_file_module_from_lib() {
 }
 
 #[test]
-fn fifteen_modules_in_a_chain_run_and_a_cycle_among_them_is_refused() {
+fn thirty_one_modules_in_a_chain_run_and_a_cycle_among_them_is_refused() {
     let mut source = String::from("mod m1 {\n    pub fn f1() -> u32 { return 1u32; }\n}\n");
-    for n in 2..=15u32 {
+    for n in 2..=31u32 {
         let p = n - 1;
         source += &format!(
             "mod m{n} {{\n    use crate::m{p}::f{p};\n    pub fn f{n}() -> u32 {{ return f{p}() + 1u32; }}\n}}\n"
         );
     }
-    source += "use crate::m15::f15;\nfn main() {\n    println!(\"{}\", f15());\n}\n";
+    source += "use crate::m31::f31;\nfn main() {\n    println!(\"{}\", f31());\n}\n";
     let output = anu_with_stdin(&["run", "-"], source.as_bytes());
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "15\n");
-    let cycle = source.replace("mod m1 {\n", "mod m1 {\n    use crate::m15::f15;\n");
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "31\n");
+    let cycle = source.replace("mod m1 {\n", "mod m1 {\n    use crate::m31::f31;\n");
     let output = anu_with_stdin(&["run", "-"], cycle.as_bytes());
     assert!(!output.status.success());
     let said = format!(

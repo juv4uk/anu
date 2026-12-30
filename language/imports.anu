@@ -1,0 +1,220 @@
+// Modules of a program: their names, what each takes from another, and no circles.
+use crate::diagnostics::refuse;
+use crate::diagnostics::refuse_import_cycle;
+use crate::names::same_bytes;
+use crate::scanner::END;
+use crate::scanner::NAME;
+use crate::scanner::is_text;
+use crate::scanner::mark;
+use crate::scanner::source_byte_column;
+use crate::state::C;
+
+
+// Module number named by token k, or 0.
+pub fn module_named(c: &C, k: usize) -> u8 {
+    let mut i = 0usize;
+    let mut number = 1u8;
+    while i < c.module_count {
+        if c.kind[k] == NAME && same_bytes(c, k, c.module_start[i], c.module_span[i]) {
+            return number;
+        }
+        i += 1;
+        number += 1;
+    }
+    return 0;
+}
+
+// Modules become a flat token stream: "mod name {", "}", "pub", "use module::name;"
+// and "module::" are removed; visibility is stored for each token.
+pub fn modules(c: &mut C) {
+    let mut r = 0usize;
+    while r + 1 < c.count {
+        if is_text(c, r, b"mod     ", 3) && c.kind[r + 1] == NAME {
+            assert!(c.module_count < 33);
+            let i = c.module_count;
+            c.module_start[i] = c.start[r + 1];
+            c.module_span[i] = c.span[r + 1];
+            c.module_count += 1;
+        }
+        r += 1;
+    }
+    r = 0;
+    let mut w = 0usize;
+    let mut inside = 0u8;
+    let mut next_module = 0u8;
+    let mut depth = 0u32;
+    let mut public = false;
+    let mut through = 0u8;
+    while r < c.count && !c.failed {
+        let mut q = 0u8;
+        if r + 2 < c.count && mark(c, r + 1, b':') && mark(c, r + 2, b':') {
+            q = module_named(c, r);
+        }
+        if is_text(c, r, b"mod     ", 3) && inside == 0 && depth > 0 {
+            // A "}" is missing before this module: point at the last token in front of it.
+            c.at = r - 1;
+            refuse(c);
+        } else if is_text(c, r, b"mod     ", 3) {
+            // Nested mod declarations and mod declarations from compiler.anu are not supported.
+            if inside != 0 || r + 2 >= c.count || !mark(c, r + 2, b'{') {
+                c.at = r;
+                refuse(c);
+            }
+            next_module += 1;
+            inside = next_module;
+            depth = 0;
+            public = false;
+            r += 3;
+        } else if inside != 0 && depth == 0 && mark(c, r, b'}') {
+            inside = 0;
+            r += 1;
+        } else if is_text(c, r, b"pub     ", 3) {
+            public = true;
+            r += 1;
+        } else if inside != 0 && q != 0 {
+            c.at = r;
+            refuse(c);
+        } else if depth != 0 && is_text(c, r, b"use     ", 3) {
+            c.at = r;
+            refuse(c);
+        } else if is_text(c, r, b"use     ", 3)
+            && r + 1 < c.count
+            && module_named(c, r + 1) != 0
+        {
+            c.at = r;
+            refuse(c);
+        } else if is_text(c, r, b"use     ", 3)
+            && r + 8 < c.count
+            && is_text(c, r + 1, b"crate   ", 5)
+            && module_named(c, r + 4) != 0
+        {
+            assert!(c.import_count < 1024);
+            let i = c.import_count;
+            c.import_from[i] = module_named(c, r + 4);
+            c.import_in[i] = inside;
+            c.import_line[i] = c.line[r];
+            c.import_column[i] = source_byte_column(c, r);
+            c.import_start[i] = c.start[r + 7];
+            c.import_span[i] = c.span[r + 7];
+            c.import_count += 1;
+            if !mark(c, r + 2, b':')
+                || !mark(c, r + 3, b':')
+                || !mark(c, r + 5, b':')
+                || !mark(c, r + 6, b':')
+                || !mark(c, r + 8, b';')
+            {
+                c.at = r;
+                refuse(c);
+            }
+            r += 9;
+        } else if q != 0 {
+            through = q;
+            r += 3;
+        } else {
+            if mark(c, r, b'{') {
+                depth += 1;
+            } else if mark(c, r, b'}') && depth > 0 {
+                depth -= 1;
+            }
+            c.kind[w] = c.kind[r];
+            c.start[w] = c.start[r];
+            c.span[w] = c.span[r];
+            c.line[w] = c.line[r];
+            c.module[w] = inside;
+            c.exported[w] = public;
+            c.qualified[w] = through;
+            public = false;
+            through = 0;
+            w += 1;
+            r += 1;
+        }
+    }
+    if !c.failed {
+        c.kind[w] = END;
+        c.span[w] = 0;
+        c.line[w] = c.line[c.count];
+        c.count = w;
+        c.at = 0;
+    }
+}
+
+// Whether module home contains a visible declaration with this name.
+pub fn declared(c: &C, d: usize, home: u8, start: usize, span: usize) -> bool {
+    return c.module[d] == home && c.exported[d - 1] && same_bytes(c, d, start, span);
+}
+
+// rustc would reject use of a missing or private item.
+pub fn check_import_cycles(c: &mut C) {
+    let mut reaches: [[bool; 32]; 32] = [[false; 32]; 32];
+    let mut i = 0usize;
+    while i < c.import_count {
+        let owner = c.import_in[i];
+        let target = c.import_from[i];
+        if owner > 0 && target > 0 {
+            let owner_index = usize::from(owner) - 1;
+            let target_index = usize::from(target) - 1;
+            reaches[owner_index][target_index] = true;
+        }
+        i += 1;
+    }
+    let mut middle = 0usize;
+    while middle < 32 {
+        i = 0;
+        while i < 32 {
+            let mut j = 0usize;
+            while j < 32 {
+                if reaches[i][middle] && reaches[middle][j] {
+                    reaches[i][j] = true;
+                }
+                j += 1;
+            }
+            i += 1;
+        }
+        middle += 1;
+    }
+    i = 0;
+    while i < c.import_count {
+        let owner = c.import_in[i];
+        let target = c.import_from[i];
+        if owner > 0 && target > 0 {
+            let owner_index = usize::from(owner) - 1;
+            let target_index = usize::from(target) - 1;
+            if reaches[target_index][owner_index] {
+                refuse_import_cycle(c, c.import_line[i], c.import_column[i]);
+                return;
+            }
+        }
+        i += 1;
+    }
+}
+
+pub fn check_imports(c: &mut C) {
+    check_import_cycles(c);
+    let mut i = 0usize;
+    while i < c.import_count && !c.failed {
+        let home = c.import_from[i];
+        let start = c.import_start[i];
+        let span = c.import_span[i];
+        let mut found = false;
+        let mut j = 0usize;
+        while j < c.function_count {
+            found = found || declared(c, c.functions[j], home, start, span);
+            j += 1;
+        }
+        j = 0;
+        while j < c.constant_count {
+            found = found || declared(c, c.constants[j], home, start, span);
+            j += 1;
+        }
+        j = 0;
+        while j < c.struct_count {
+            found = found || declared(c, c.structs[j], home, start, span);
+            j += 1;
+        }
+        if !found {
+            c.at = 0;
+            refuse(c);
+        }
+        i += 1;
+    }
+}

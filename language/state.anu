@@ -77,8 +77,8 @@ pub struct C {
     pub module: [u8; 131072],
     pub exported: [bool; 131072],
     pub qualified: [u8; 131072],
-    pub module_start: [usize; 17],
-    pub module_span: [usize; 17],
+    pub module_start: [usize; 33],
+    pub module_span: [usize; 33],
     pub module_count: usize,
     // Imports record the owner module, target module, and imported name.
     pub import_start: [usize; 1025],

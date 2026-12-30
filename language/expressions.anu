@@ -1,0 +1,1537 @@
+// Expressions, and everything that calls back into them. These functions call one another in a circle, so they live together.
+use crate::bytes::here;
+use crate::bytes::hole;
+use crate::bytes::jump_to;
+use crate::bytes::negative;
+use crate::bytes::patch;
+use crate::bytes::put;
+use crate::bytes::put2;
+use crate::bytes::put3;
+use crate::bytes::put4;
+use crate::bytes::put_number;
+use crate::bytes::zeros;
+use crate::cuda::CUDA_DATA_COUNT;
+use crate::cuda_host::cuda_lea_data;
+use crate::diagnostics::refuse;
+use crate::diagnostics::refuse_unknown_name;
+use crate::intrinsics::at_part;
+use crate::intrinsics::emit_clock;
+use crate::intrinsics::emit_gcd;
+use crate::intrinsics::emit_pe_argument_byte;
+use crate::intrinsics::emit_pe_argument_count;
+use crate::intrinsics::emit_pin_cpu;
+use crate::intrinsics::emit_tick_hz;
+use crate::intrinsics::emit_ticks;
+use crate::intrinsics::emit_times_over;
+use crate::intrinsics::parallel_worker;
+use crate::intrinsics::run_workers;
+use crate::intrinsics::write_all;
+use crate::literals::condition;
+use crate::literals::number;
+use crate::literals::power_of_two_literal;
+use crate::literals::suffix;
+use crate::machine::jump_if;
+use crate::machine::load_slot;
+use crate::machine::pop;
+use crate::machine::pop_operands;
+use crate::machine::push;
+use crate::machine::push_value;
+use crate::machine::push_wide;
+use crate::machine::set_eax;
+use crate::machine::set_edi;
+use crate::machine::set_edx;
+use crate::machine::slot_offset;
+use crate::machine::syscall;
+use crate::machine::test_rax;
+use crate::names::expect;
+use crate::names::find_constant;
+use crate::names::find_field;
+use crate::names::find_function;
+use crate::names::find_local;
+use crate::names::find_struct;
+use crate::names::name;
+use crate::names::see;
+use crate::names::see_field;
+use crate::scanner::BYTE;
+use crate::scanner::BYTES;
+use crate::scanner::NAME;
+use crate::scanner::NUMBER;
+use crate::scanner::advance;
+use crate::scanner::double;
+use crate::scanner::is;
+use crate::scanner::is_text;
+use crate::scanner::mark;
+use crate::scanner::name_is;
+use crate::scanner::same_token;
+use crate::scanner::sign;
+use crate::state::C;
+use crate::types::ADDRESS;
+use crate::types::ANY;
+use crate::types::ARRAY;
+use crate::types::BOOL;
+use crate::types::FUNCTION;
+use crate::types::I32;
+use crate::types::I64;
+use crate::types::STRUCT;
+use crate::types::U16;
+use crate::types::U32;
+use crate::types::U8;
+use crate::types::USIZE;
+use crate::types::bytes_of;
+use crate::types::is_function_kind;
+use crate::types::is_signed;
+use crate::types::largest;
+use crate::types::scalar_kind;
+use crate::values::address_of;
+use crate::values::argument;
+use crate::values::arithmetic;
+use crate::values::array_value_kind;
+use crate::values::borrowed_name;
+use crate::values::bound;
+use crate::values::check_borrows;
+use crate::values::copy_from_rax;
+use crate::values::copyable;
+use crate::values::declare;
+use crate::values::element_size;
+use crate::values::fill;
+use crate::values::finish_fraction_call;
+use crate::values::fraction_function;
+use crate::values::fraction_kind;
+use crate::values::fraction_literal;
+use crate::values::function_value;
+use crate::values::intern_array;
+use crate::values::is_bound;
+use crate::values::is_fraction_value;
+use crate::values::is_struct_kind;
+use crate::values::length_of;
+use crate::values::load;
+use crate::values::load_local;
+use crate::values::mark_shared_state;
+use crate::values::move_to;
+use crate::values::need;
+use crate::values::need_number;
+use crate::values::need_writable;
+use crate::values::path;
+use crate::values::rational_number_here;
+use crate::values::scalar_reference;
+use crate::values::short_circuit;
+use crate::values::struct_type;
+use crate::values::text_value;
+use crate::values::type_at;
+use crate::values::unite;
+use crate::values::value_type;
+use crate::values::widens;
+use crate::windows::API_GET_PROCESS_HEAP;
+use crate::windows::API_HEAP_ALLOC;
+use crate::windows::call_import_with_windows_stack;
+use crate::system::u32_from_usize;
+use crate::system::usize_from_u32;
+
+
+// Put the address of a variable, field, or element on the stack; type is in type_kind and type_length.
+pub fn place(c: &mut C, k: usize) {
+    let slot = find_local(c, c.start[k], c.span[k]);
+    if slot < 256 {
+        if c.by_reference[slot] {
+            load_slot(c, slot_offset(c, slot));
+        } else {
+            put3(c, b'\x48', b'\x8D', b'\x85'); // lea rax, [rbp+..]
+            put_number(c, slot_offset(c, slot), 4);
+        }
+        push(c);
+        c.type_kind = c.local_types[slot];
+        c.type_length = c.local_lengths[slot];
+    } else {
+        let i = find_constant(c, k);
+        if i < c.constant_count && c.constant_lengths[i] != 0 {
+            see(c, k, c.constants[i]);
+            push_wide(c, c.values[i]);
+            c.type_kind = c.constant_types[i];
+            c.type_length = c.constant_lengths[i];
+        } else {
+            if sign(c, b':') || sign(c, b'!') { refuse(c); } else { refuse_unknown_name(c, k); }
+            c.type_kind = U32;
+            c.type_length = 0;
+        }
+    }
+    while sign(c, b'.') || sign(c, b'[') {
+        if sign(c, b'.') {
+            advance(c);
+            let f = name(c);
+            let i = find_field(c, c.type_kind, f);
+            if i < c.field_count && c.type_length == 0 {
+                see_field(c, f, c.fields[i]);
+                pop(c);
+                put2(c, b'\x48', b'\x05'); // add rax, offset
+                put_number(c, c.field_offsets[i], 4);
+                push(c);
+                c.type_kind = c.field_types[i];
+                c.type_length = c.field_lengths[i];
+            } else {
+                refuse(c);
+            }
+        } else {
+            let line = c.line[c.at];
+            advance(c);
+            let kind = c.type_kind;
+            let length = c.type_length;
+            if length == 0 {
+                refuse(c);
+            }
+            let previous_expected = c.expected_kind;
+            c.expected_kind = USIZE;
+            let index = expression(c);
+            c.expected_kind = previous_expected;
+            need(c, USIZE, index);
+            expect(c, b']');
+            // rax: the address of the array, rcx: the index.
+            pop_operands(c);
+            put3(c, b'\x48', b'\x81', b'\xF9'); // cmp rcx, length
+            put_number(c, length, 4);
+            // Inside the array the jump goes over the call of the routine that reports the rest.
+            put2(c, b'\x72', 16); // jb
+            put(c, b'\xBA'); // mov edx, length
+            put_number(c, length, 4);
+            put2(c, b'\x41', b'\xB8'); // mov r8d, line
+            put_number(c, line, 4);
+            put(c, b'\xE9');
+            jump_to(c, c.index_stop);
+            c.label = c.length;
+            let size = element_size(c, kind);
+            if size == 1 {
+                put4(c, b'\x48', b'\x8D', b'\x04', b'\x08'); // lea rax, [rax + rcx]
+            } else if size == 2 {
+                put4(c, b'\x48', b'\x8D', b'\x04', b'\x48'); // lea rax, [rax + rcx * 2]
+            } else if size == 4 {
+                put4(c, b'\x48', b'\x8D', b'\x04', b'\x88'); // lea rax, [rax + rcx * 4]
+            } else if size == 8 {
+                put4(c, b'\x48', b'\x8D', b'\x04', b'\xC8'); // lea rax, [rax + rcx * 8]
+            } else {
+                put3(c, b'\x48', b'\x69', b'\xC9'); // imul rcx, rcx, size
+                put_number(c, size, 4);
+                put3(c, b'\x48', b'\x01', b'\xC8'); // add rax, rcx
+            }
+            push(c);
+            if kind >= ARRAY {
+                // The element is an array: its kind and length come from the type table.
+                let e = usize_from_u32(kind - ARRAY);
+                c.type_kind = c.array_elem_kinds[e];
+                c.type_length = c.array_elem_lengths[e];
+            } else {
+                c.type_kind = kind;
+                c.type_length = 0;
+            }
+        }
+    }
+}
+
+pub fn borrow(c: &mut C) -> u32 {
+    expect(c, b'&');
+    let mutable = is(c, b"mut     ", 3);
+    if mutable {
+        advance(c);
+    }
+    if c.kind[c.at] == BYTES {
+        return text_value(c);
+    }
+    let k = name(c);
+    // &mut can only take a variable declared with let mut.
+    if mutable {
+        need_writable(c, k, false);
+    }
+    place(c, k);
+    c.address_kind = c.type_kind;
+    c.address_length = c.type_length;
+    c.address_mode = 1;
+    if mutable {
+        c.address_mode = 2;
+    }
+    return ADDRESS;
+}
+
+// Compiler input can use 524288 bytes; stdout writes use 262144-byte chunks.
+pub fn buffer(c: &mut C, mode: u8) {
+    borrow(c);
+    let length = c.address_length;
+    let wrong_length = (mode == 1 && length != 262144)
+        || (mode == 2 && length != 262144 && length != 524288);
+    if c.address_kind != U8 || wrong_length || c.address_mode < mode {
+        refuse(c);
+    }
+}
+
+// Procedures in the system module; the name has already been read.
+pub fn builtin(c: &mut C, k: usize) -> u32 {
+    expect(c, b'(');
+    if !name_is(c, k, b"u32_from_usize~                 ")
+        && !name_is(c, k, b"usize_from_u32~                 ")
+        && !name_is(c, k, b"i32_from_i64~                   ")
+        && !name_is(c, k, b"avx2~                           ")
+        && !name_is(c, k, b"gcd~                            ")
+        && !name_is(c, k, b"times_over~                     ")
+    {
+        mark_shared_state(c);
+    }
+    let mut result = ANY;
+    if name_is(c, k, b"parallel_map~                   ") {
+        parallel_map(c, false);
+        result = U32;
+    } else if name_is(c, k, b"parallel_each~                  ") {
+        parallel_each(c);
+        result = U32;
+    } else if name_is(c, k, b"argument_count~                 ") {
+        if c.target_pe {
+            emit_pe_argument_count(c);
+        } else {
+            put3(c, b'\x49', b'\x8B', b'\x07'); // mov rax, [r15]: argc
+            put3(c, b'\x48', b'\xFF', b'\xC8'); // dec rax: exclude argv[0]
+            push(c);
+        }
+        result = USIZE;
+    } else if name_is(c, k, b"argument_byte~                  ") {
+        let index = expression(c);
+        need(c, USIZE, index);
+        expect(c, b',');
+        let offset = expression(c);
+        need(c, USIZE, offset);
+        if c.target_pe {
+            emit_pe_argument_byte(c);
+        } else {
+            put2(c, b'\x59', b'\x5A'); // pop rcx (byte offset); pop rdx (argument index)
+            put3(c, b'\x49', b'\x8B', b'\x07'); // mov rax, [r15]: argc
+            put3(c, b'\x48', b'\xFF', b'\xC8'); // dec rax: user argument count
+            put3(c, b'\x48', b'\x39', b'\xC2'); // cmp rdx, rax
+            jump_if(c, b'\x83', c.length); // placeholder for an out-of-range index
+            let invalid_index = c.length - 4;
+            put4(c, b'\x49', b'\x8B', b'\x44', b'\xD7'); // mov rax, [r15+rdx*8+16]
+            put(c, 16);
+            put3(c, b'\x49', b'\x89', b'\xC0'); // mov r8, rax: argument pointer
+            let scan = c.length;
+            put4(c, b'\x41', b'\x0F', b'\xB6', b'\x00'); // movzx eax, byte [r8]
+            put3(c, b'\x48', b'\x85', b'\xC0'); // test rax, rax
+            jump_if(c, b'\x84', c.length); // placeholder for the end of the argument
+            let end_of_argument = c.length - 4;
+            put3(c, b'\x48', b'\x85', b'\xC9'); // test rcx, rcx
+            jump_if(c, b'\x84', c.length); // placeholder for the requested byte
+            let requested_byte = c.length - 4;
+            put3(c, b'\x49', b'\xFF', b'\xC0'); // inc r8
+            put3(c, b'\x48', b'\xFF', b'\xC9'); // dec rcx
+            put(c, b'\xE9');
+            let repeat_scan = hole(c);
+            patch(c, repeat_scan, scan);
+            let found = c.length;
+            patch(c, requested_byte, found);
+            push(c);
+            put(c, b'\xE9');
+            let finished = hole(c);
+            let zero = c.length;
+            patch(c, invalid_index, zero);
+            patch(c, end_of_argument, zero);
+            set_eax(c, 0);
+            push(c);
+            patch(c, finished, c.length);
+        }
+        result = U8;
+    } else if name_is(c, k, b"read_some~                      ") {
+        if sign(c, b'&') {
+            borrow(c);
+        } else {
+            let buffer = name(c);
+            let slot = find_local(c, c.start[buffer], c.span[buffer]);
+            if slot == 256 || !c.by_reference[slot] || !c.writable[slot] {
+                refuse(c);
+            } else {
+                place(c, buffer);
+                c.address_kind = c.type_kind;
+                c.address_length = c.type_length;
+                c.address_mode = 2;
+            }
+        }
+        let capacity = c.address_length;
+        if c.address_kind != U8 || c.address_mode < 2 || capacity == 0 {
+            refuse(c);
+        }
+        put(c, b'\x5E'); // pop rsi: buffer
+        set_edx(c, capacity);
+        put(c, b'\xE8');
+        jump_to(c, c.read_some);
+        push(c);
+        result = USIZE;
+    } else if name_is(c, k, b"read_stdin~                     ") {
+        buffer(c, 2);
+        put(c, b'\x5E'); // pop rsi
+        put(c, b'\xE8');
+        jump_to(c, c.read);
+        push(c);
+        result = USIZE;
+    } else if name_is(c, k, b"write_stdout~                   ") {
+        buffer(c, 1);
+        expect(c, b',');
+        let size = expression(c);
+        need(c, USIZE, size);
+        put2(c, b'\x5A', b'\x5E'); // pop rdx; pop rsi
+        put3(c, b'\x48', b'\x81', b'\xFA'); // cmp rdx, buffer length
+        put_number(c, 524288, 4);
+        jump_if(c, b'\x87', c.bounds_stop); // ja
+        write_all(c);
+    } else if name_is(c, k, b"write_stdout_byte~              ") {
+        let byte = expression(c);
+        need(c, U8, byte);
+        put(c, b'\x58'); // pop rax
+        put(c, b'\x50'); // push rax as the one-byte write buffer
+        put3(c, b'\x48', b'\x89', b'\xE6'); // mov rsi, rsp
+        set_edx(c, 1);
+        set_eax(c, 1);
+        set_edi(c, 1);
+        write_all(c);
+        put(c, b'\x58'); // discard the temporary byte
+    } else if name_is(c, k, b"heap_alloc~                     ") {
+        let size = expression(c);
+        need(c, USIZE, size);
+        put(c, b'\x5E'); // pop rsi: limb count
+        put3(c, b'\x48', b'\x85', b'\xF6'); // test rsi, rsi
+        jump_if(c, b'\x88', c.assert_stop); // js: byte-size overflow
+        put3(c, b'\x48', b'\xC1', b'\xE6'); // shl rsi, 1: bytes
+        put(c, 1);
+        jump_if(c, b'\x82', c.assert_stop); // reject byte-size overflow
+        if c.target_pe {
+            call_import_with_windows_stack(c, API_GET_PROCESS_HEAP);
+            put3(c, b'\x48', b'\x89', b'\xC1'); // rcx = process heap
+            put(c, b'\xBA');
+            put_number(c, 8, 4); // HEAP_ZERO_MEMORY
+            put3(c, b'\x49', b'\x89', b'\xF0'); // r8 = allocation size
+            call_import_with_windows_stack(c, API_HEAP_ALLOC);
+            test_rax(c);
+            jump_if(c, b'\x84', c.assert_stop); // allocation failed
+        } else {
+            set_eax(c, 12); // brk(0): get the current end of the data segment
+            put2(c, b'\x31', b'\xFF');
+            syscall(c);
+            put3(c, b'\x49', b'\x89', b'\xC0'); // mov r8, rax: save the allocation start
+            put3(c, b'\x48', b'\x89', b'\xC7'); // mov rdi, rax: requested new break
+            put3(c, b'\x48', b'\x01', b'\xF7'); // add rdi, rsi
+            jump_if(c, b'\x82', c.assert_stop); // jc: address overflow
+            set_eax(c, 12); // brk(new_break)
+            syscall(c);
+            put3(c, b'\x48', b'\x39', b'\xF8'); // cmp rax, rdi
+            jump_if(c, b'\x85', c.assert_stop); // jne: allocation failed
+            put3(c, b'\x4C', b'\x89', b'\xC0'); // mov rax, r8
+        }
+        push(c);
+        result = USIZE;
+    } else if name_is(c, k, b"heap_read~                      ") {
+        let pointer = expression(c);
+        need(c, USIZE, pointer);
+        expect(c, b',');
+        let index = expression(c);
+        need(c, USIZE, index);
+        put2(c, b'\x59', b'\x58'); // pop rcx (index); pop rax (pointer)
+        put4(c, b'\x48', b'\xC1', b'\xE1', b'\x01'); // shl rcx, 1
+        put3(c, b'\x48', b'\x01', b'\xC8'); // add rax, rcx
+        put3(c, b'\x0F', b'\xB7', b'\x00'); // movzx eax, word [rax]
+        push(c);
+        result = U16;
+    } else if name_is(c, k, b"heap_write~                     ") {
+        let pointer = expression(c);
+        need(c, USIZE, pointer);
+        expect(c, b',');
+        let index = expression(c);
+        need(c, USIZE, index);
+        expect(c, b',');
+        let value = expression(c);
+        need(c, U16, value);
+        put(c, b'\x5A'); // pop rdx (value)
+        put2(c, b'\x59', b'\x58'); // pop rcx (index); pop rax (pointer)
+        put4(c, b'\x48', b'\xC1', b'\xE1', b'\x01'); // shl rcx, 1
+        put3(c, b'\x48', b'\x01', b'\xC8'); // add rax, rcx
+        put3(c, b'\x66', b'\x89', b'\x10'); // mov word [rax], dx
+    } else if name_is(c, k, b"u16_from_u32~                   ") {
+        let value = expression(c);
+        need(c, U32, value);
+        put4(c, b'\x48', b'\x8B', b'\x04', b'\x24'); // mov rax, [rsp]
+        put2(c, b'\x48', b'\x3D'); // cmp rax, 65535
+        put_number(c, 65535, 4);
+        jump_if(c, b'\x87', c.assert_stop); // ja
+        result = U16;
+    } else if name_is(c, k, b"u32_from_usize~                 ") {
+        let wide = expression(c);
+        need(c, USIZE, wide);
+        put4(c, b'\x48', b'\x8B', b'\x04', b'\x24'); // mov rax, [rsp]
+        put4(c, b'\x48', b'\xC1', b'\xE8', b'\x20'); // shr rax, 32
+        jump_if(c, b'\x85', c.assert_stop);
+        result = U32;
+    } else if name_is(c, k, b"i32_from_i64~                   ") {
+        let wide = expression(c);
+        need(c, I64, wide);
+        put4(c, b'\x48', b'\x8B', b'\x04', b'\x24'); // mov rax, [rsp]
+        put3(c, b'\x48', b'\x63', b'\xC8'); // movsxd rcx, eax
+        put3(c, b'\x48', b'\x39', b'\xC8'); // cmp rax, rcx
+        jump_if(c, b'\x85', c.assert_stop); // jne: the value does not fit
+        result = I32;
+    } else if name_is(c, k, b"usize_from_u32~                 ") {
+        let narrow = expression(c);
+        need(c, U32, narrow);
+        result = USIZE;
+    } else if is_text(c, k, b"ticks   ", 5) {
+        emit_ticks(c);
+        result = USIZE;
+    } else if is_text(c, k, b"tick_hz ", 7) {
+        emit_tick_hz(c);
+        result = USIZE;
+    } else if is_text(c, k, b"pin_cpu ", 7) {
+        emit_pin_cpu(c);
+        result = U32;
+    } else if is_text(c, k, b"avx2    ", 4) {
+        c.avx2_used = true;
+        put3(c, b'\x44', b'\x89', b'\xF0'); // mov eax, cached r14d feature flag
+        push(c);
+        result = BOOL;
+    } else if name_is(c, k, b"gpu_map_read~                   ") {
+        gpu_map_read(c);
+        result = BOOL;
+    } else if is_text(c, k, b"gpu_map ", 7) {
+        parallel_map(c, true);
+        result = BOOL;
+    } else if is_text(c, k, b"xor_u32 ", 7) {
+        let array = expression(c);
+        let array_kind = c.address_kind;
+        let array_length = c.address_length;
+        let array_mode = c.address_mode;
+        if array != ADDRESS || array_mode != 2 || array_kind != U32 || array_length == 0 {
+            refuse(c);
+        }
+        expect(c, b',');
+        let mask = expression(c);
+        need(c, U32, mask);
+        if !c.failed {
+            if c.target_pe {
+                c.cuda_used = true;
+                put(c, b'\x5A'); // pop rdx
+                put(c, b'\x58'); // pop rax
+                put3(c, b'\x48', b'\x89', b'\xC1'); // mov rcx, rax
+                put2(c, b'\x41', b'\xB8'); // mov r8d, array length
+                put_number(c, array_length, 4);
+                put2(c, b'\x41', b'\x55'); // save r13
+                put3(c, b'\x49', b'\x89', b'\xE5'); // preserve rsp
+                put4(c, b'\x48', b'\x83', b'\xE4', b'\xF0'); // align for Win64 call
+                put4(c, b'\x48', b'\x83', b'\xEC', b'\x20'); // shadow space
+                put(c, b'\xE8');
+                assert!(c.cuda_call_count < 128);
+                c.cuda_call_sites[c.cuda_call_count] = hole(c);
+                c.cuda_call_count += 1;
+                put3(c, b'\x4C', b'\x89', b'\xEC'); // restore rsp
+                put2(c, b'\x41', b'\x5D'); // restore r13
+                push(c);
+            } else {
+                put(c, b'\x5A'); // pop rdx (mask)
+                pop(c); // pop array pointer
+                put(c, b'\xB9'); // mov ecx, array length
+                put_number(c, array_length, 4);
+                let loop_start = c.length;
+                put2(c, b'\x31', b'\x10'); // xor dword [rax], edx
+                put4(c, b'\x48', b'\x83', b'\xC0', 4); // add rax, 4
+                put2(c, b'\xFF', b'\xC9'); // dec ecx
+                put2(c, b'\x0F', b'\x85'); // jne loop_start
+                let repeat = hole(c);
+                patch(c, repeat, loop_start);
+                set_eax(c, 0);
+                push(c);
+            }
+        }
+        result = BOOL;
+    } else if name_is(c, k, b"clock~                          ") {
+        emit_clock(c);
+        result = I64;
+    } else if name_is(c, k, b"gcd~                            ") {
+        let first_value = expression(c);
+        need(c, I64, first_value);
+        expect(c, b',');
+        let second_value = expression(c);
+        need(c, I64, second_value);
+        emit_gcd(c);
+        result = I64;
+    } else if name_is(c, k, b"times_over~                     ") {
+        let multiplicand = expression(c);
+        need(c, I64, multiplicand);
+        expect(c, b',');
+        let multiplier = expression(c);
+        need(c, I64, multiplier);
+        expect(c, b',');
+        let divisor = expression(c);
+        need(c, I64, divisor);
+        emit_times_over(c);
+        result = I64;
+    } else {
+        refuse(c);
+    }
+    expect(c, b')');
+    return result;
+}
+
+// system::gpu_map_read(f, &input, &mut output): output[i] becomes f(i, &input). The arrays are both
+// u32, or both i32; the output is as long as the input or shorter, and f(i, &input) is computed for
+// the i it has room for. The card gets the whole input, so f may read any element;
+// if the card cannot do the work, the processor does it on one thread and the output is the same.
+pub fn gpu_map_read(c: &mut C) {
+    let named = name(c);
+    let f = find_function(c, named);
+    if f == c.function_count {
+        refuse(c);
+        return;
+    }
+    see(c, named, c.functions[f]);
+    put3(c, b'\x48', b'\x8D', b'\x05'); // lea rax, [rip + procedure address]
+    assert!(c.function_value_count < 4096);
+    let v = c.function_value_count;
+    c.function_values[v] = hole(c);
+    c.function_value_names[v] = named;
+    c.function_value_count += 1;
+    push(c);
+    expect(c, b',');
+    let input = expression(c);
+    let count = c.address_length;
+    let kind = c.address_kind;
+    if c.failed || input != ADDRESS || c.address_mode == 0 || (kind != U32 && kind != I32) || count == 0 {
+        refuse(c);
+        return;
+    }
+    expect(c, b',');
+    let output = expression(c);
+    if c.failed || output != ADDRESS || c.address_mode != 2 || c.address_kind != kind || c.address_length == 0 || c.address_length > count {
+        refuse(c);
+        return;
+    }
+    let results = c.address_length;
+    let first = c.first[f];
+    if c.arity[f] != 2 || c.parameter_kinds[first] != U32 || c.parameter_modes[first] != 0
+        || c.parameter_lengths[first] != 0 || c.parameter_kinds[first + 1] != kind
+        || c.parameter_modes[first + 1] != 1 || c.parameter_lengths[first + 1] != count
+        || c.results[f] != kind || c.results_length[f] != 0 {
+        refuse(c);
+        return;
+    }
+    assert!(c.parallel_count < 64);
+    c.parallel_targets[c.parallel_count] = named;
+    c.parallel_count += 1;
+    assert!(c.gpu_map_count < 64);
+    c.gpu_targets[c.gpu_map_count] = named;
+    let mut on_card = 0usize;
+    if c.target_pe {
+        c.cuda_used = true;
+        put4(c, b'\x48', b'\x8B', b'\x4C', b'\x24');
+        put(c, 8); // mov rcx, [rsp+8]: the input
+        put4(c, b'\x4C', b'\x8B', b'\x0C', b'\x24'); // mov r9, [rsp]: the output
+        put3(c, b'\x48', b'\x8D', b'\x15'); // lea rdx, [rip + kernel]
+        c.gpu_kernel_sites[c.gpu_map_count] = hole(c);
+        put2(c, b'\x49', b'\xB8'); // mov r8, input length below, result count above
+        put_number(c, count, 4);
+        put_number(c, results, 4);
+        c.gpu_limits[c.gpu_map_count] = results;
+        put2(c, b'\x41', b'\x55'); // save r13
+        put3(c, b'\x49', b'\x89', b'\xE5'); // preserve rsp
+        put4(c, b'\x48', b'\x83', b'\xE4', b'\xF0'); // align for Win64 call
+        put4(c, b'\x48', b'\x83', b'\xEC', b'\x20'); // shadow space
+        cuda_lea_data(c, 0, CUDA_DATA_COUNT + 1 + c.gpu_map_count); // rax = this site's slot
+        put(c, b'\xE8');
+        c.gpu_call_sites[c.gpu_map_count] = hole(c);
+        put3(c, b'\x4C', b'\x89', b'\xEC'); // restore rsp
+        put2(c, b'\x41', b'\x5D'); // restore r13
+        put2(c, b'\x85', b'\xC0'); // test eax
+        put2(c, b'\x0F', b'\x85'); // jnz: the card did it
+        on_card = hole(c);
+    }
+    c.gpu_map_count += 1;
+    // The processor: [rsp] index, [rsp+8] output, [rsp+16] input, [rsp+24] function.
+    put2(c, b'\x6A', 0); // push 0
+    let top = c.length;
+    put4(c, b'\x48', b'\x81', b'\x3C', b'\x24'); // cmp qword [rsp], length
+    put_number(c, results, 4);
+    put2(c, b'\x0F', b'\x83'); // jae: done
+    let done = hole(c);
+    put4(c, b'\x48', b'\x8B', b'\x04', b'\x24'); // mov rax, [rsp]
+    put(c, b'\x50'); // the index argument
+    put4(c, b'\x48', b'\x8B', b'\x44', b'\x24');
+    put(c, 24); // mov rax, [rsp+24]: the input
+    put(c, b'\x50'); // the array argument
+    put4(c, b'\xFF', b'\x54', b'\x24', 40); // call [rsp+40]
+    put4(c, b'\x48', b'\x83', b'\xC4', 16); // drop the arguments
+    put4(c, b'\x48', b'\x8B', b'\x0C', b'\x24'); // mov rcx, [rsp]: the index
+    put4(c, b'\x48', b'\x8B', b'\x54', b'\x24');
+    put(c, 8); // mov rdx, [rsp+8]: the output
+    put3(c, b'\x89', b'\x04', b'\x8A'); // mov [rdx+rcx*4], eax
+    put4(c, b'\x48', b'\xFF', b'\x04', b'\x24'); // inc qword [rsp]
+    put(c, b'\xE9');
+    let back = hole(c);
+    patch(c, back, top);
+    here(c, done);
+    put4(c, b'\x48', b'\x83', b'\xC4', 32); // drop index, output, input, function
+    put2(c, b'\x31', b'\xC0'); // xor eax, eax: false, the processor did it
+    if c.target_pe {
+        put(c, b'\xE9');
+        let join = hole(c);
+        here(c, on_card);
+        put4(c, b'\x48', b'\x83', b'\xC4', 24); // drop output, input, function
+        set_eax(c, 1);
+        here(c, join);
+    }
+    push(c);
+}
+
+// system::parallel_each(f, &input, &mut parts): f(i, input, &mut parts[i]) for every part. Each part is
+// written by one thread only and `input` by none, so no order of the threads can be seen.
+pub fn parallel_each(c: &mut C) {
+    let named = name(c);
+    let f = find_function(c, named);
+    if f == c.function_count {
+        refuse(c);
+        return;
+    }
+    see(c, named, c.functions[f]);
+    put3(c, b'\x48', b'\x8D', b'\x05'); // lea rax, [rip + procedure address]
+    assert!(c.function_value_count < 4096);
+    let v = c.function_value_count;
+    c.function_values[v] = hole(c);
+    c.function_value_names[v] = named;
+    c.function_value_count += 1;
+    push(c);
+    expect(c, b',');
+    let read = borrowed_name(c, c.at);
+    let input = expression(c);
+    let shared = c.address_kind;
+    if c.failed || input != ADDRESS || c.address_mode == 0 || c.address_length != 0 || shared < STRUCT {
+        refuse(c);
+        return;
+    }
+    expect(c, b',');
+    // What the threads read may not be a part of what they write, or their order would be seen.
+    if same_token(c, read, borrowed_name(c, c.at)) {
+        refuse(c);
+        return;
+    }
+    let array = expression(c);
+    let kind = c.address_kind;
+    let count = c.address_length;
+    if c.failed || array != ADDRESS || c.address_mode != 2 || count == 0 || kind < STRUCT {
+        refuse(c);
+        return;
+    }
+    let first = c.first[f];
+    if c.arity[f] != 3 || c.parameter_kinds[first] != U32 || c.parameter_modes[first] != 0
+        || c.parameter_lengths[first] != 0 || c.parameter_kinds[first + 1] != shared
+        || c.parameter_modes[first + 1] != 1 || c.parameter_lengths[first + 1] != 0
+        || c.parameter_kinds[first + 2] != kind || c.parameter_modes[first + 2] != 2
+        || c.parameter_lengths[first + 2] != 0 || c.results[f] != ANY {
+        refuse(c);
+        return;
+    }
+    assert!(c.parallel_count < 64);
+    c.parallel_targets[c.parallel_count] = named;
+    c.parallel_count += 1;
+    let size = element_size(c, kind);
+    put3(c, b'\x5A', b'\x59', b'\x58'); // pop rdx: the parts; rcx: the input; rax: the function
+    put(c, b'\xE9');
+    let over = hole(c);
+    // The worker: rcx points to {function, next index, parts, flags, input}.
+    let worker = c.length;
+    put4(c, b'\x53', b'\x56', b'\x57', b'\x55'); // push rbx, rsi, rdi, rbp
+    put4(c, b'\x41', b'\x54', b'\x41', b'\x55'); // push r12, r13
+    put4(c, b'\x41', b'\x56', b'\x41', b'\x57'); // push r14, r15
+    put4(c, b'\x44', b'\x8B', b'\x71', 24); // mov r14d, [rcx+24]
+    put(c, b'\x51'); // push rcx: the record
+    let claim = c.length;
+    put4(c, b'\x48', b'\x8B', b'\x1C', b'\x24'); // mov rbx, [rsp]
+    set_eax(c, 1);
+    put4(c, b'\xF0', b'\x48', b'\x0F', b'\xC1');
+    put2(c, b'\x43', 8); // lock xadd [rbx+8], rax: the next index
+    put2(c, b'\x48', b'\x3D'); // cmp rax, count
+    put_number(c, count, 4);
+    put2(c, b'\x0F', b'\x83'); // jae: nothing is left
+    let done = hole(c);
+    put(c, b'\x50'); // the index
+    put3(c, b'\xFF', b'\x73', 32); // push qword [rbx+32]: the input
+    put3(c, b'\x48', b'\x69', b'\xC0'); // imul rax, rax, size of a part
+    put_number(c, size, 4);
+    put4(c, b'\x48', b'\x03', b'\x43', 16); // add rax, [rbx+16]
+    put(c, b'\x50'); // the part
+    put2(c, b'\xFF', b'\x13'); // call [rbx]
+    put4(c, b'\x48', b'\x83', b'\xC4', 24);
+    put(c, b'\xE9');
+    let back = hole(c);
+    patch(c, back, claim);
+    here(c, done);
+    put(c, b'\x59'); // drop the record
+    put4(c, b'\x41', b'\x5F', b'\x41', b'\x5E'); // pop r15, r14
+    put4(c, b'\x41', b'\x5D', b'\x41', b'\x5C'); // pop r13, r12
+    put4(c, b'\x5D', b'\x5F', b'\x5E', b'\x5B'); // pop rbp, rdi, rsi, rbx
+    put3(c, b'\x31', b'\xC0', b'\xC3'); // xor eax, eax; ret
+    here(c, over);
+    put4(c, b'\x48', b'\x83', b'\xEC', 64); // the shared record and three handles
+    let mut parts = 1u32;
+    if c.target_pe {
+        parts = 4;
+    }
+    at_part(c, b'\x48', b'\x89', b'\x84', 0); // function = rax
+    put4(c, b'\x48', b'\xC7', b'\x44', b'\x24');
+    put(c, 8);
+    zeros(c, 4); // next index = 0
+    at_part(c, b'\x48', b'\x89', b'\x94', 16); // parts = rdx
+    at_part(c, b'\x4C', b'\x89', b'\xB4', 24); // flags = r14
+    at_part(c, b'\x48', b'\x89', b'\x8C', 32); // input = rcx
+    run_workers(c, worker, parts);
+    put4(c, b'\x48', b'\x83', b'\xC4', 64); // add rsp, 64
+    push_value(c, parts); // the number of threads
+}
+
+// system::parallel_map(f, &mut array): every element becomes f(element). On Windows four
+// threads take portions of the array until none are left; elsewhere one thread does them all.
+pub fn parallel_map(c: &mut C, gpu: bool) {
+    let named = name(c);
+    let f = find_function(c, named);
+    if f == c.function_count {
+        refuse(c);
+        return;
+    }
+    // A private procedure in a module cannot be run from here, just as it cannot be called.
+    see(c, named, c.functions[f]);
+    put3(c, b'\x48', b'\x8D', b'\x05'); // lea rax, [rip + procedure address]
+    assert!(c.function_value_count < 4096);
+    let v = c.function_value_count;
+    c.function_values[v] = hole(c);
+    c.function_value_names[v] = named;
+    c.function_value_count += 1;
+    push(c);
+    expect(c, b',');
+    let array = expression(c);
+    let kind = c.address_kind;
+    let count = c.address_length;
+    if c.failed || array != ADDRESS || c.address_mode != 2 || !scalar_kind(kind) || count == 0 {
+        refuse(c);
+        return;
+    }
+    let first = c.first[f];
+    if c.arity[f] != 1 || c.parameter_kinds[first] != kind || c.parameter_modes[first] != 0
+        || c.parameter_lengths[first] != 0 || c.results[f] != kind || c.results_length[f] != 0 {
+        refuse(c);
+        return;
+    }
+    assert!(c.parallel_count < 64);
+    c.parallel_targets[c.parallel_count] = named;
+    c.parallel_count += 1;
+    // gpu_map tries the card first; the processor's code below is what runs if it cannot.
+    let mut on_card = 0usize;
+    if gpu {
+        if kind != U32 {
+            refuse(c);
+            return;
+        }
+        assert!(c.gpu_map_count < 64);
+        c.gpu_targets[c.gpu_map_count] = named;
+        if c.target_pe {
+            c.cuda_used = true;
+            put4(c, b'\x48', b'\x8B', b'\x0C', b'\x24'); // mov rcx, [rsp]: the array
+            put3(c, b'\x49', b'\x89', b'\xC9'); // mov r9, rcx: the results go back into it
+            put3(c, b'\x48', b'\x8D', b'\x15'); // lea rdx, [rip + kernel]
+            c.gpu_kernel_sites[c.gpu_map_count] = hole(c);
+            put2(c, b'\x49', b'\xB8'); // mov r8, array length in both halves
+            put_number(c, count, 4);
+            put_number(c, count, 4);
+            c.gpu_limits[c.gpu_map_count] = count;
+            put2(c, b'\x41', b'\x55'); // save r13
+            put3(c, b'\x49', b'\x89', b'\xE5'); // preserve rsp
+            put4(c, b'\x48', b'\x83', b'\xE4', b'\xF0'); // align for Win64 call
+            put4(c, b'\x48', b'\x83', b'\xEC', b'\x20'); // shadow space
+            cuda_lea_data(c, 0, CUDA_DATA_COUNT + 1 + c.gpu_map_count); // rax = this site's slot
+            put(c, b'\xE8');
+            c.gpu_call_sites[c.gpu_map_count] = hole(c);
+            put3(c, b'\x4C', b'\x89', b'\xEC'); // restore rsp
+            put2(c, b'\x41', b'\x5D'); // restore r13
+            put2(c, b'\x85', b'\xC0'); // test eax
+            put2(c, b'\x0F', b'\x85'); // jnz: the card did it
+            on_card = hole(c);
+        }
+        c.gpu_map_count += 1;
+    }
+    put2(c, b'\x5A', b'\x58'); // pop rdx: the array; pop rax: the function
+    put(c, b'\xE9');
+    let over = hole(c);
+    let worker = parallel_worker(c, kind);
+    here(c, over);
+    put4(c, b'\x48', b'\x83', b'\xEC', 64); // the shared record and three handles
+    let mut parts = 1u32;
+    if c.target_pe {
+        parts = 4;
+    }
+    let size = bytes_of(kind);
+    let mut portion = count / 64;
+    if portion == 0 {
+        portion = 1;
+    }
+    at_part(c, b'\x48', b'\x89', b'\x84', 0); // function = rax
+    at_part(c, b'\x48', b'\x89', b'\x94', 8); // next = rdx
+    put3(c, b'\x48', b'\x8D', b'\x8A'); // lea rcx, [rdx + end]
+    put_number(c, count * size, 4);
+    at_part(c, b'\x48', b'\x89', b'\x8C', 16);
+    at_part(c, b'\x4C', b'\x89', b'\xB4', 24); // flags = r14
+    put4(c, b'\x48', b'\xC7', b'\x44', b'\x24');
+    put(c, 32);
+    put_number(c, portion * size, 4); // portion
+    run_workers(c, worker, parts);
+    put4(c, b'\x48', b'\x83', b'\xC4', 64); // add rsp, 64
+    if !gpu {
+        push_value(c, parts); // the number of parts
+        return;
+    }
+    put2(c, b'\x31', b'\xC0'); // xor eax, eax: false, the processor did it
+    if c.target_pe {
+        put(c, b'\xE9');
+        let join = hole(c);
+        here(c, on_card);
+        put4(c, b'\x48', b'\x83', b'\xC4', 16); // drop the function and the array
+        set_eax(c, 1);
+        here(c, join);
+    }
+    push(c);
+}
+
+// Call a procedure; arguments remain on the stack until it returns.
+pub fn call(c: &mut C, k: usize) {
+    let mut count = 0u32;
+    let f = find_function(c, k);
+    let mut i = 0usize;
+    if f < c.function_count {
+        i = c.first[f];
+        see(c, k, c.functions[f]);
+    }
+    let open = c.at;
+    expect(c, b'(');
+    while !sign(c, b')') && c.at < c.count {
+        c.address_mode = 0;
+        let previous_expected = c.expected_kind;
+        if f < c.function_count && count < c.arity[f] {
+            c.expected_kind = c.parameter_kinds[i];
+        }
+        let got = expression(c);
+        c.expected_kind = previous_expected;
+        if f < c.function_count && count < c.arity[f] {
+            argument(c, i, got);
+            let kind = c.parameter_kinds[i];
+            let length = c.parameter_lengths[i];
+            if c.parameter_modes[i] == 0 && (length != 0 || (kind >= STRUCT && !is_function_kind(kind))) {
+                // Copy now: the struct from the call is below the top of the stack and the next argument would overwrite it.
+                let copy = declare(c, k, kind, length, false);
+                c.local_count -= 1;
+                pop(c);
+                copy_from_rax(c, copy, kind, length);
+                put3(c, b'\x48', b'\x8D', b'\x85');
+                put_number(c, slot_offset(c, copy), 4);
+                push(c);
+            }
+            i += 1;
+        }
+        count += 1;
+        if sign(c, b',') {
+            advance(c);
+        }
+    }
+    expect(c, b')');
+    check_borrows(c, open, f);
+    // With a different argument count, the procedure would read unrelated data from the caller's stack.
+    if f < c.function_count && c.arity[f] != count {
+        refuse(c);
+    }
+    put(c, b'\xE8');
+    assert!(c.call_count < 8192);
+    let i = c.call_count;
+    c.calls[i] = hole(c);
+    c.called[i] = k;
+    c.call_count += 1;
+    put3(c, b'\x48', b'\x81', b'\xC4'); // add rsp, 8 * count
+    put_number(c, 8 * count, 4);
+}
+
+pub fn indirect_call(c: &mut C, slot: usize, kind: u32) -> u32 {
+    mark_shared_state(c);
+    let index = usize_from_u32(kind - FUNCTION);
+    let arity = c.function_type_arity[index];
+    let mut count = 0u32;
+    let open = c.at;
+    expect(c, b'(');
+    while !sign(c, b')') && c.at < c.count {
+        c.address_mode = 0;
+        let previous_expected = c.expected_kind;
+        if count < arity {
+            c.expected_kind = c.function_type_parameters[c.function_type_first[index] + usize_from_u32(count)];
+        }
+        let got = expression(c);
+        c.expected_kind = previous_expected;
+        if count < arity {
+            let expected = c.function_type_parameters[c.function_type_first[index] + usize_from_u32(count)];
+            need(c, expected, got);
+            if (expected == BOOL || is_function_kind(expected)) && got == ANY {
+                refuse(c);
+            }
+        } else {
+            refuse(c);
+        }
+        count += 1;
+        if sign(c, b',') {
+            advance(c);
+        }
+    }
+    expect(c, b')');
+    check_borrows(c, open, c.function_count);
+    if count != arity {
+        refuse(c);
+    }
+    if c.failed {
+        return U32;
+    }
+    load_slot(c, slot_offset(c, slot));
+    put2(c, b'\xFF', b'\xD0'); // call rax
+    put3(c, b'\x48', b'\x81', b'\xC4'); // add rsp, 8 * count
+    put_number(c, 8 * count, 4);
+    return c.function_type_results[index];
+}
+
+pub fn primary(c: &mut C) -> u32 {
+    if c.kind[c.at] == NUMBER || c.kind[c.at] == BYTE {
+        if rational_number_here(c) {
+            let k = c.at;
+            return fraction_literal(c, k);
+        }
+        let mut kind = U8;
+        if c.kind[c.at] == NUMBER {
+            kind = suffix(c, c.at);
+        }
+        let value = number(c);
+        push_wide(c, value);
+        return kind;
+    } else if sign(c, b'(') {
+        advance(c);
+        let kind = expression(c);
+        expect(c, b')');
+        return kind;
+    } else if sign(c, b'!') {
+        advance(c);
+        // Bitwise ! on integers is not supported by compiler.anu.
+        if primary(c) != BOOL {
+            refuse(c);
+        }
+        pop(c);
+        put3(c, b'\x83', b'\xF0', b'\x01'); // xor eax, 1
+        push(c);
+        return BOOL;
+    } else if sign(c, b'-') {
+        advance(c);
+        let literal = c.kind[c.at] == NUMBER;
+        c.negative = literal;
+        let kind = primary(c);
+        c.negative = false;
+        if is_fraction_value(c, kind) {
+            if literal {
+                return kind;
+            }
+            let function = fraction_function(c, 7);
+            if function == c.function_count {
+                refuse(c);
+                return U32;
+            }
+            return finish_fraction_call(c, function, 1);
+        }
+        if !is_signed(kind) {
+            refuse(c);
+            return I64;
+        }
+        pop(c);
+        put3(c, b'\x48', b'\xF7', b'\xD8'); // neg rax
+        jump_if(c, b'\x80', c.over_stop); // jo: minimum i64
+        if bytes_of(kind) < 8 {
+            put2(c, b'\x48', b'\x3D'); // cmp rax, maximum
+            put_number(c, u32_from_usize(largest(kind)), 4);
+            jump_if(c, b'\x8F', c.over_stop); // jg
+        }
+        push(c);
+        return kind;
+    } else if sign(c, b'*') {
+        // *x: value through a numeric reference.
+        advance(c);
+        let k = name(c);
+        if c.failed || !scalar_reference(c, k) {
+            refuse(c);
+            return U32;
+        }
+        place(c, k);
+        let kind = c.type_kind;
+        load(c, kind);
+        return kind;
+    } else if sign(c, b'&') {
+        return borrow(c);
+    } else if sign(c, b'[') {
+        return array_value(c);
+    } else if c.kind[c.at] == BYTES {
+        return text_value(c);
+    } else if is(c, b"true    ", 4) {
+        advance(c);
+        push_value(c, 1);
+        return BOOL;
+    } else if is(c, b"false   ", 5) {
+        advance(c);
+        push_value(c, 0);
+        return BOOL;
+    } else if is(c, b"match   ", 5) {
+        refuse(c);
+        return U32;
+    }
+    if c.kind[c.at] == NAME && find_struct(c, c.at) < c.struct_count && mark(c, c.at + 1, b'{') {
+        // Struct literal in an expression: use a temporary variable and put its address on the stack.
+        let kind = struct_type(c, c.at);
+        let mutable = c.mutable_next;
+        c.mutable_next = false;
+        define_struct(c, c.at, false);
+        c.mutable_next = mutable;
+        address_of(c, c.local_count - 1);
+        push(c);
+        c.address_kind = kind;
+        c.address_length = 0;
+        c.address_mode = 0;
+        return ADDRESS;
+    }
+    let k = name(c);
+    if c.failed {
+        return U32;
+    }
+    if path(c) {
+        advance(c);
+        expect(c, b':');
+        let f = name(c);
+        let target = type_at(c, k);
+        if target == ANY {
+            return builtin(c, f); // system::...
+        }
+        if is_bound(c, f, target) {
+            push_wide(c, bound(c, f, target));
+            return target;
+        }
+        // u32::from(x), usize::from(x): the value remains unchanged.
+        expect(c, b'(');
+        let source = expression(c);
+        if !widens(c, k, target, source) {
+            refuse(c);
+        }
+        expect(c, b')');
+        return target;
+    } else if sign(c, b'(') {
+        let slot = find_local(c, c.start[k], c.span[k]);
+        if slot < 256 {
+            let kind = c.local_types[slot];
+            if is_function_kind(kind) && !c.by_reference[slot] && c.local_lengths[slot] == 0 {
+                let result = indirect_call(c, slot, kind);
+                push(c);
+                return result;
+            }
+            refuse(c);
+            return U32;
+        }
+        let i = find_function(c, k);
+        if i == c.function_count {
+            return builtin(c, k);
+        }
+        call(c, k);
+        if c.results_length[i] != 0 {
+            push(c);
+            c.address_kind = c.results[i];
+            c.address_length = c.results_length[i];
+            c.address_mode = 0;
+            return ADDRESS;
+        }
+        if c.results[i] >= STRUCT && c.results[i] < ADDRESS {
+            // Struct result: copy it now because the callee's frame will be cleared.
+            let slot = declare(c, k, c.results[i], 0, false);
+            c.local_count -= 1;
+            copy_from_rax(c, slot, c.results[i], 0);
+            address_of(c, slot);
+            push(c);
+            c.address_kind = c.results[i];
+            c.address_length = 0;
+            c.address_mode = 0;
+            return ADDRESS;
+        }
+        push(c);
+        return c.results[i];
+    }
+    let slot = find_local(c, c.start[k], c.span[k]);
+    let constant = find_constant(c, k);
+    if slot == 256 && constant < c.constant_count && c.constant_lengths[constant] == 0 {
+        see(c, k, c.constants[constant]);
+        push_wide(c, c.values[constant]);
+        return c.constant_types[constant];
+    }
+    if slot == 256 {
+        let f = find_function(c, k);
+        if f < c.function_count {
+            return function_value(c, k);
+        }
+    }
+    if slot < 256 && !c.by_reference[slot] && c.local_lengths[slot] == 0 && scalar_kind(c.local_types[slot])
+        && !mark(c, c.at, b'[') && !mark(c, c.at, b'.') {
+        let kind = c.local_types[slot];
+        load_local(c, slot, kind);
+        return kind;
+    }
+    let before = c.at;
+    place(c, k);
+    let kind = c.type_kind;
+    // An array or struct is not read; its address follows. A numeric reference without *
+    // is only passed on, so its address is used here too.
+    if c.type_length != 0 || (kind >= STRUCT && !is_function_kind(kind)) || scalar_reference(c, k) {
+        // It is a reference only when the parameter itself is passed on.
+        c.address_kind = kind;
+        c.address_length = c.type_length;
+        c.address_mode = 0;
+        if slot < 256 && c.by_reference[slot] && c.at == before {
+            c.address_mode = 1;
+            if c.writable[slot] {
+                c.address_mode = 2;
+            }
+        }
+        return ADDRESS;
+    }
+    load(c, kind);
+    return kind;
+}
+
+pub fn product(c: &mut C) -> u32 {
+    let mut kind = primary(c);
+    while sign(c, b'*') || sign(c, b'/') || sign(c, b'%') {
+        let op = c.t[c.start[c.at]];
+        advance(c);
+        let power_shift = power_of_two_literal(c, c.at);
+        let left_fraction = is_fraction_value(c, kind);
+        let previous_expected = c.expected_kind;
+        if left_fraction {
+            c.expected_kind = fraction_kind(c);
+        } else if kind < STRUCT && kind != ANY {
+            c.expected_kind = kind;
+        }
+        let right = primary(c);
+        c.expected_kind = previous_expected;
+        if left_fraction && is_fraction_value(c, right) {
+            if op == b'%' {
+                refuse(c);
+            } else if op == b'*' {
+                kind = finish_fraction_call(c, fraction_function(c, 3), 2);
+            } else {
+                kind = finish_fraction_call(c, fraction_function(c, 4), 2);
+            }
+        } else {
+            kind = unite(c, kind, right);
+            need_number(c, kind);
+            arithmetic(c, op, kind, power_shift);
+        }
+    }
+    return kind;
+}
+
+pub fn sum(c: &mut C) -> u32 {
+    let mut kind = product(c);
+    while sign(c, b'+') || sign(c, b'-') {
+        let op = c.t[c.start[c.at]];
+        advance(c);
+        let left_fraction = is_fraction_value(c, kind);
+        let previous_expected = c.expected_kind;
+        if left_fraction {
+            c.expected_kind = fraction_kind(c);
+        } else if kind < STRUCT && kind != ANY {
+            c.expected_kind = kind;
+        }
+        let right = product(c);
+        c.expected_kind = previous_expected;
+        if left_fraction && is_fraction_value(c, right) {
+            if op == b'+' {
+                kind = finish_fraction_call(c, fraction_function(c, 1), 2);
+            } else {
+                kind = finish_fraction_call(c, fraction_function(c, 2), 2);
+            }
+        } else {
+            kind = unite(c, kind, right);
+            need_number(c, kind);
+            arithmetic(c, op, kind, 0);
+        }
+    }
+    return kind;
+}
+
+pub fn comparison(c: &mut C) -> u32 {
+    let left = sum(c);
+    let left_fraction = is_fraction_value(c, left);
+    let mut code = condition(c, left);
+    if code != b'\x00' {
+        let signed_code = condition(c, I64);
+        advance(c);
+        let previous_expected = c.expected_kind;
+        if left_fraction {
+            c.expected_kind = fraction_kind(c);
+        } else if left < STRUCT && left != ANY {
+            c.expected_kind = left;
+        }
+        let right = sum(c);
+        c.expected_kind = previous_expected;
+        if left_fraction && is_fraction_value(c, right) {
+            let mut operation = 0u8;
+            if code == b'\x94' || code == b'\x95' {
+                operation = 8;
+            } else if code == b'\x92' || code == b'\x9C' {
+                operation = 9;
+            } else if code == b'\x96' || code == b'\x9E' {
+                operation = 10;
+            } else if code == b'\x97' || code == b'\x9F' {
+                operation = 11;
+            } else if code == b'\x93' || code == b'\x9D' {
+                operation = 12;
+            }
+            let function = fraction_function(c, operation);
+            if operation == 0 || function == c.function_count {
+                refuse(c);
+                return BOOL;
+            }
+            finish_fraction_call(c, function, 2);
+            if code == b'\x95' {
+                pop(c);
+                put3(c, b'\x83', b'\xF0', b'\x01'); // xor eax, 1
+                push(c);
+            }
+            return BOOL;
+        }
+        let kind = unite(c, left, right);
+        if is_signed(kind) {
+            code = signed_code;
+        }
+        pop_operands(c);
+        put3(c, b'\x48', b'\x39', b'\xC8'); // cmp rax, rcx
+        put3(c, b'\x0F', code, b'\xC0'); // set.. al
+        put3(c, b'\x0F', b'\xB6', b'\xC0'); // movzx eax, al
+        push(c);
+        c.compared_end = c.length;
+        c.compared = code;
+        return BOOL;
+    }
+    return left;
+}
+
+pub fn conjunction(c: &mut C) -> u32 {
+    let mut kind = comparison(c);
+    while double(c, b'&', b'&') {
+        advance(c);
+        need(c, BOOL, kind);
+        let at = short_circuit(c, b'\x84');
+        kind = comparison(c);
+        need(c, BOOL, kind);
+        here(c, at);
+    }
+    return kind;
+}
+
+pub fn expression(c: &mut C) -> u32 {
+    assert!(c.depth < 200);
+    c.depth += 1;
+    let mut kind = conjunction(c);
+    while double(c, b'|', b'|') {
+        advance(c);
+        need(c, BOOL, kind);
+        let at = short_circuit(c, b'\x85');
+        kind = conjunction(c);
+        need(c, BOOL, kind);
+        here(c, at);
+    }
+    c.depth -= 1;
+    return kind;
+}
+
+// let x = Struct { field: value, field: [value; N] };
+pub fn define_struct(c: &mut C, k: usize, semicolon: bool) {
+    let kind = struct_type(c, c.at);
+    let named = find_struct(c, c.at);
+    see(c, c.at, c.structs[named]);
+    advance(c);
+    expect(c, b'{');
+    let slot = declare(c, k, kind, 0, false);
+    // Field values cannot see the new variable name yet: hide the name without moving the counter.
+    let saved = c.locals[slot];
+    c.locals[slot] = c.count;
+    let mut assigned = [false; 192];
+    while !sign(c, b'}') && c.at < c.count {
+        let f = name(c);
+        let i = find_field(c, kind, f);
+        expect(c, b':');
+        if i == c.field_count {
+            refuse(c);
+        } else {
+            if assigned[i] { refuse(c); }
+            assigned[i] = true;
+            see_field(c, f, c.fields[i]);
+            let array = sign(c, b'[');
+            let array_field = c.field_lengths[i] != 0;
+            if array {
+                advance(c);
+            }
+            let previous_expected = c.expected_kind;
+            c.expected_kind = c.field_types[i];
+            let got = expression(c);
+            c.expected_kind = previous_expected;
+            let nested = !array && !array_field && is_struct_kind(c, c.field_types[i]);
+            if array_field && !array {
+                if got != ADDRESS || c.address_mode != 0 || c.address_kind != c.field_types[i]
+                    || c.address_length != c.field_lengths[i]
+                {
+                    refuse(c);
+                }
+            } else if nested {
+                // Struct field: the stack contains the source address, not a number.
+                if got != c.field_types[i] && (got != ADDRESS || c.address_mode != 0 || c.address_kind != c.field_types[i] || c.address_length != 0) {
+                    refuse(c);
+                }
+            } else if !array_field {
+                need(c, c.field_types[i], got);
+            } else if is_struct_kind(c, c.field_types[i]) {
+                if got != c.field_types[i] && (got != ADDRESS || c.address_mode != 0 || c.address_kind != c.field_types[i] || c.address_length != 0) {
+                    refuse(c);
+                }
+            } else {
+                need(c, c.field_types[i], got);
+            }
+            if array {
+                expect(c, b';');
+                length_of(c);
+                expect(c, b']');
+            }
+            put3(c, b'\x48', b'\x8D', b'\x85'); // lea rax, [field]
+            let offset = negative(c.offsets[slot] - c.field_offsets[i]);
+            put_number(c, offset, 4);
+            if array {
+                push(c);
+                fill(c, c.field_types[i], c.field_lengths[i]);
+            } else if nested {
+                put(c, b'\x5E'); // pop rsi: source address
+                put3(c, b'\x48', b'\x89', b'\xC7'); // mov rdi, rax
+                put(c, b'\xB9'); // mov ecx, struct size
+                put_number(c, element_size(c, c.field_types[i]), 4);
+                put2(c, b'\xF3', b'\xA4'); // rep movsb
+            } else if array_field {
+                put(c, b'\x5E'); // pop rsi: source array address
+                put3(c, b'\x48', b'\x89', b'\xC7'); // mov rdi, rax
+                put(c, b'\xB9'); // mov ecx, array size
+                put_number(c, element_size(c, c.field_types[i]) * c.field_lengths[i], 4);
+                put2(c, b'\xF3', b'\xA4'); // rep movsb
+            } else {
+                put(c, b'\x59'); // pop rcx: the value was pushed first
+                move_to(c, c.field_types[i]);
+            }
+            if sign(c, b',') {
+                advance(c);
+            }
+        }
+    }
+    expect(c, b'}');
+    let mut field = 0usize;
+    while field < c.field_count {
+        if c.owners[field] == kind && !assigned[field] {
+            refuse(c);
+        }
+        field += 1;
+    }
+    if semicolon {
+        expect(c, b';');
+    }
+    c.locals[slot] = saved;
+}
+
+// let x: T = expression; or let a = [expression; N];
+// Array list [a, b, c]: the first value is already on the stack; the remaining values follow,
+// then all values are moved into the array from last to first.
+// [x; N] or [a, b, c] in an expression: use a temporary variable and put its address on the stack;
+// returns kind ARRAY plus its index (the array type).
+pub fn array_value(c: &mut C) -> u32 {
+    let open = c.at;
+    advance(c);
+    let mut found = expression(c);
+    if found == ADDRESS && c.address_mode == 0 && c.address_length == 0 && is_struct_kind(c, c.address_kind) {
+        found = c.address_kind;
+    } else if found == ADDRESS && c.address_mode == 0 && c.address_length != 0 {
+        found = array_value_kind(c, c.address_kind, c.address_length);
+    }
+    value_type(c, found);
+    let mut ek = c.value_kind;
+    let mut el = c.value_length;
+    let mut count = 1u32;
+    let mut repeat = false;
+    if sign(c, b';') {
+        advance(c);
+        count = length_of(c);
+        expect(c, b']');
+        repeat = true;
+    } else {
+        while sign(c, b',') {
+            advance(c);
+            if !sign(c, b']') {
+                let mut item = expression(c);
+                if item == ADDRESS && c.address_mode == 0 && c.address_length == 0 && is_struct_kind(c, c.address_kind) {
+                    item = c.address_kind;
+                } else if item == ADDRESS && c.address_mode == 0 && c.address_length != 0 {
+                    item = array_value_kind(c, c.address_kind, c.address_length);
+                }
+                value_type(c, item);
+                if c.value_kind == ANY {
+                    // Unsuffixed literal: its type comes from context.
+                } else if ek == ANY {
+                    ek = c.value_kind;
+                    el = c.value_length;
+                } else if c.value_kind != ek || c.value_length != el {
+                    refuse(c);
+                }
+                count += 1;
+            }
+        }
+        expect(c, b']');
+    }
+    if ek == ANY || is_function_kind(ek) || ek == ADDRESS
+        || (repeat && is_struct_kind(c, ek) && !copyable(c, ek)) {
+        refuse(c);
+        return ARRAY;
+    }
+    let kind = intern_array(c, ek, el, count);
+    let mut slot_kind = ek;
+    if el != 0 {
+        slot_kind = kind;
+    }
+    let slot = declare(c, open, slot_kind, count, false);
+    if repeat {
+        put3(c, b'\x48', b'\x8D', b'\x85');
+        put_number(c, slot_offset(c, slot), 4);
+        push(c);
+        fill(c, slot_kind, count);
+    } else {
+        let size = element_size(c, slot_kind);
+        let mut i = count;
+        while i > 0 {
+            i -= 1;
+            put3(c, b'\x48', b'\x8D', b'\x85');
+            put_number(c, negative(c.offsets[slot] - i * size), 4);
+            if is_struct_kind(c, ek) || el != 0 {
+                put(c, b'\x5E'); // pop rsi: element address
+                put3(c, b'\x48', b'\x89', b'\xC7'); // mov rdi, rax
+                put(c, b'\xB9');
+                put_number(c, size, 4);
+                put2(c, b'\xF3', b'\xA4'); // rep movsb
+            } else {
+                put(c, b'\x59'); // pop rcx: value
+                move_to(c, ek);
+            }
+        }
+    }
+    address_of(c, slot);
+    push(c);
+    c.address_kind = slot_kind;
+    c.address_length = count;
+    c.address_mode = 0;
+    return kind;
+}

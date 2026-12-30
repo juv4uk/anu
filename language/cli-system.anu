@@ -619,9 +619,9 @@ pub mod cli_system {
                     declaration.line, declaration.name
                 ));
             }
-            if names.len() > 15 {
+            if names.len() > 31 {
                 return Err(format!(
-                    "{source_label}:{}: at most fifteen user modules are supported",
+                    "{source_label}:{}: at most thirty-one user modules are supported",
                     declaration.line
                 ));
             }
