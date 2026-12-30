@@ -469,6 +469,29 @@ fn digits(o: &mut Out, n: u32) {
     o.count += 1usize;
 }
 
+// A multiplier is the scarcest thing on a small chip. By a constant none is needed to see the
+// overflow, and none for the product itself when the constant has few one bits.
+fn ones(n: u32) -> u32 {
+    let mut left: u32 = n;
+    let mut count: u32 = 0u32;
+    while left > 0u32 {
+        count += left % 2u32;
+        left = left / 2u32;
+    }
+    return count;
+}
+
+// The constant side of a product, or the node itself when neither side is a number.
+fn factor(tree: &Tree, n: usize) -> usize {
+    if tree.op[tree.b[n]] == NUMBER {
+        return tree.b[n];
+    }
+    if tree.op[tree.a[n]] == NUMBER {
+        return tree.a[n];
+    }
+    return n;
+}
+
 fn constant(o: &mut Out, n: u32) {
     put(o, b"32'd~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
     digits(o, n);
@@ -521,6 +544,30 @@ fn value(o: &mut Out, tree: &Tree, n: usize) {
             }
             put(o, b" >> ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
             digits(o, shift);
+        }
+        put(o, b")~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        return;
+    }
+    if op == MUL && factor(tree, n) != n && ones(tree.value[factor(tree, n)]) <= 4u32 {
+        // Shifts and additions.
+        let f: usize = factor(tree, n);
+        let mut other: usize = a;
+        if f == a {
+            other = b;
+        }
+        put(o, b"(32'd0~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        let mut left: u32 = tree.value[f];
+        let mut shift: u32 = 0u32;
+        while left > 0u32 {
+            if left % 2u32 == 1u32 {
+                put(o, b" + (~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                value(o, tree, other);
+                put(o, b" << ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                digits(o, shift);
+                put(o, b")~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            }
+            left = left / 2u32;
+            shift += 1u32;
         }
         put(o, b")~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
         return;
@@ -598,6 +645,20 @@ fn stops(o: &mut Out, tree: &Tree, n: usize) {
         put(o, b"} + {1'b0, ~~~~~~~~~~~~~~~~~~~~~");
         value(o, tree, b);
         put(o, b"}) > 33'h0ffffffff)~~~~~~~~~~~~~");
+    } else if op == MUL && factor(tree, n) != n {
+        // x * c overflows exactly when x > u32::MAX / c.
+        let f: usize = factor(tree, n);
+        let mut other: usize = a;
+        if f == a {
+            other = b;
+        }
+        if tree.value[f] > 0u32 {
+            put(o, b" | (~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            value(o, tree, other);
+            put(o, b" > ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            constant(o, 4294967295u32 / tree.value[f]);
+            put(o, b")~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        }
     } else if op == MUL {
         put(o, b" | (({32'd0, ~~~~~~~~~~~~~~~~~~~");
         value(o, tree, a);

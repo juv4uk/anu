@@ -35,7 +35,7 @@ The function of `work.anu` (eight Collatz walks), 64 inputs:
 | processor and GTX 1050 Ti | the same lines |
 | simulated circuit (Icarus Verilog) | the same lines, about 4800 clocks an input |
 | `stops.anu`, simulated | stops on the same 40 inputs of 64 |
-| Gowin, Tang Primer 25K (GW5A-25), synthesis and placing only | 457 of 23040 LUT, 232 registers, 2 of 28 multipliers, up to 108 MHz at a constraint of 50 MHz |
+| Gowin, Tang Primer 25K (GW5A-25), synthesis and placing only | fits; see below |
 
 At 50 MHz one module does about 10 thousand inputs a second.
 
@@ -47,16 +47,21 @@ answer.
 
 | Modules | Clocks for the 64 inputs, simulated | Gowin |
 |---|---|---|
-| 1 | 309931 | 457 LUT, 2 multipliers, 108 MHz |
-| 14 | 25783, twelve times faster | 5951 LUT (26%), all 28 multipliers, 72 MHz |
+| 1 | 309931 | |
+| 14 | 25783, twelve times faster | |
+| 32 | | 14973 LUT (65%), no multiplier, 51 MHz |
+| 40 | 12298, twenty-five times faster | 18841 LUT (82%), no multiplier, 52 MHz |
 
-Fourteen at 50 MHz do about 120 thousand inputs a second. The multipliers run out first: every module
-uses two. The processor and the card are still faster at this; a board wins where the answer must come
-in a fixed time, or the computer must stay free. Nothing has been loaded onto the board.
+Forty at 50 MHz do about 260 thousand of these inputs a second (64 are too few to keep all of them busy
+to the end). A multiplication by a constant with few one bits is made of shifts and additions, and its
+overflow is one comparison, so this function uses none of the 28 multipliers; a product of two
+variables still takes them. Now the logic runs out first. The processor and the card are still faster at
+this; a board wins where the answer must come in a fixed time, or the computer must stay free. Nothing
+has been loaded onto the board.
 
 ## Not yet
 
 - Loading the module and passing data to it: fpga-lisp has a measured cable.
 - `anu` choosing the executor itself, and starting work on the card to collect the result later.
-- Arrays in block memory; fewer multipliers per module.
+- Arrays in block memory; smaller modules.
 - The translation inside the compiler: today `verilog.anu` reads only `fn work(x: u32) -> u32`.

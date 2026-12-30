@@ -12,6 +12,7 @@ fn work(x: u32) -> u32 {
     } else {
         s += x * FAR - 5u32 * FAR;
     }
+    s += (x % 100000u32) * (x % 70000u32) + 5u32 * (x % 9u32) + (x % 11u32) * 0u32;
     return s;
 }
 
@@ -36,6 +37,7 @@ fn main() {
         } else {
             s += wide * 100000000u64 - 500000000u64;
         }
+        s += (wide % 100000u64) * (wide % 70000u64) + 5u64 * (wide % 9u64);
         if stop || s > 4294967295u64 {
             println!("1 0");
         } else {
