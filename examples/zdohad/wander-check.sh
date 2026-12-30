@@ -3,7 +3,7 @@
 # 30.12.2026): their places on 1.1.1950 and 1.1.2000, a hundred years after the start.
 # Usage: sh wander-check.sh WANDER.exe
 # Prints how far each is off, seen from the Earth, in hundredths of a minute of arc. Ends with an error
-# when a planet or the Sun is off by more than 0.5 minutes or the Moon by more than 15.
+# when a planet or the Sun is off by more than 0.5 minutes or the Moon by more than 3.
 # The truth: days since 1.1.1900, the body (0 Sun .. 9 Neptune), its place from the Sun, 10^-9 of the
 # distance from the Earth to the Sun, axes of the equator of 2000.
 set -eu
@@ -46,6 +46,6 @@ END
             for (c = 3; c <= 5; c++) off += (v[1, c] / long[1] - v[2, c] / long[2]) ^ 2
             off = int(sqrt(off) * 343774.7 + 0.5)
             print t, names[b + 1], off
-            if (off > (b == 4 ? 1500 : 50)) { print names[b + 1] " is lost"; bad = 1 }
+            if (off > (b == 4 ? 300 : 50)) { print names[b + 1] " is lost"; bad = 1 }
         }
         exit bad }'

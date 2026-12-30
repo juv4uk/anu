@@ -11,14 +11,15 @@
 //   MOON, WANDERER         how near a flash must be, in points: 60 to the Moon with its glow, 4 to a planet
 //
 // How: positions are in 2^-56 of the distance from the Earth to the Sun, speeds in 2^-56 of it a day, whole numbers
-// only. A step is a sixteenth of a day by the fourth-order rule of Forest, Ruth and Yoshida (1990): the bodies move
+// only. A step is a 32nd part of a day by the fourth-order rule of Forest, Ruth and Yoshida (1990): the bodies move
 // freely, are pulled, move again. The start and the masses are from NASA JPL Horizons (DE441),
-// https://ssd.jpl.nasa.gov/horizons/, read 30.12.2026. Left out: the shape of the Earth, the tides, relativity, the
+// https://ssd.jpl.nasa.gov/horizons/, read 30.12.2026. The Earth pulls the Moon as a body flat at the poles.
+// Left out: the tides, relativity, the
 // time light needs. The axis of the Earth circles the pole of its path once in 25770 years, as a top does.
 //
-// Measured: seen from the Earth, the Sun and the planets are within 0.2 minutes of arc of Horizons after a hundred
-// years, the Moon within 9 (6.7 after fifty); with a step twice as long the Moon is 37 off. Of the 9777 flashes that
-// next.anu named in 36525 drawn nights over Hawaii, 8131 were given to the Moon, 740 to planets, 906 stayed new,
+// Measured: seen from the Earth, the Sun and the planets are within 0.2 minutes of arc of Horizons after a hundred years, the
+// Moon within 1.2 (0.5 after fifty). With the Earth as a ball the Moon is 12 off, with a step twice as long 7.6. Of the 9777 flashes that
+// next.anu named in 36525 drawn nights over Hawaii, by an earlier version with a round Earth, 8131 were given to the Moon, 740 to planets, 906 stayed new,
 // the novae of 1918, 1920 and 1975 and the comet of 1996 among them.
 use system::argument_byte;
 use system::read_some;
@@ -75,6 +76,18 @@ fn add_pull(b: &mut Bodies, on: usize, by: usize, w: &Arrow, near: i64, sign: i6
     b.a[3usize * on + 2usize] += sign * (strength * w.z / divide);
 }
 
+// The Earth is not a ball but flat at the poles, and that pulls the Moon a little otherwise: by the second zonal term,
+// J2 = 0.0010826 with a radius of 6378.137 km. The axis is taken as that of 2000.
+fn flatten(u: &mut Arrow, near: i64) {
+    let mut q: i64 = near * 13613100i64;
+    let mut k: i64 = 0i64;
+    while k < u.bits { q = q / 4i64; k += 1i64; }
+    let s: i64 = 5i64 * (u.z * u.z / UNIT);
+    u.x += u.x / 1024i64 * (q * (UNIT - s) / UNIT) / UNIT;
+    u.y += u.y / 1024i64 * (q * (UNIT - s) / UNIT) / UNIT;
+    u.z += u.z / 1024i64 * (q * (3i64 * UNIT - s) / UNIT) / UNIT;
+}
+
 fn pulls(b: &mut Bodies) {
     let mut i: usize = 0usize;
     while i < 30usize { b.a[i] = 0i64; i += 1usize; }
@@ -86,7 +99,8 @@ fn pulls(b: &mut Bodies) {
             let r: i64 = root(d.x * d.x + d.y * d.y + d.z * d.z);
             let one: i64 = UNIT * UNIT / r;
             let near: i64 = one * one / UNIT;
-            let u = Arrow { x: d.x * UNIT / r, y: d.y * UNIT / r, z: d.z * UNIT / r, bits: d.bits };
+            let mut u = Arrow { x: d.x * UNIT / r, y: d.y * UNIT / r, z: d.z * UNIT / r, bits: d.bits };
+            if i == 3usize && j == 4usize { flatten(&mut u, near); }
             add_pull(b, i, j, &u, near, 1i64);
             add_pull(b, j, i, &u, near, -1i64);
             j += 1usize;
@@ -97,16 +111,16 @@ fn pulls(b: &mut Bodies) {
 
 fn drift(b: &mut Bodies, part: i64) {
     let mut i: usize = 0usize;
-    while i < 30usize { b.x[i] += b.v[i] / 1024i64 * part / 32768i64; i += 1usize; }
+    while i < 30usize { b.x[i] += b.v[i] / 1024i64 * part / 65536i64; i += 1usize; }
 }
 
 fn kick(b: &mut Bodies, part: i64) {
     pulls(b);
     let mut i: usize = 0usize;
-    while i < 30usize { b.v[i] += b.a[i] / 65536i64 * part / 65536i64; i += 1usize; }
+    while i < 30usize { b.v[i] += b.a[i] / 65536i64 * part / 131072i64; i += 1usize; }
 }
 
-// A sixteenth of a day. The parts are 1 / (2 - 2^(1/3)) and what is left of 1, in 2^20.
+// A 32nd part of a day. The parts are 1 / (2 - 2^(1/3)) and what is left of 1, in 2^20.
 fn step(b: &mut Bodies) {
     drift(b, 1416843i64);
     kick(b, 1416843i64);
@@ -220,10 +234,10 @@ fn main() {
     while k < 63usize { b.power[k] = b.power[k - 1usize] * 2i64; k += 1usize; }
     let mut done: i64 = 0i64;
     if argument_byte(0usize, 0usize) == b'c' {
-        while done < 584384i64 {
+        while done < 1168768i64 {
             step(&mut b);
             done += 1i64;
-            if done == 292192i64 || done == 584384i64 { tell(&b, done / 16i64); }
+            if done == 584384i64 || done == 1168768i64 { tell(&b, done / 32i64); }
         }
         return;
     }
@@ -251,7 +265,7 @@ fn main() {
                     assert!(n >= 5usize);
                     let when: i64 = first + f[0] * 100000i64;
                     // The nearest sixteenth of a day; the pictures come in order of time.
-                    while done * 6250i64 + 3125i64 < when { step(&mut b); done += 1i64; }
+                    while done * 3125i64 + 1562i64 < when { step(&mut b); done += 1i64; }
                     name(&b, &eye, &limits, &f, when);
                 }
                 start = true;
