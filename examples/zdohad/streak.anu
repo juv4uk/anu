@@ -3,7 +3,7 @@
 //
 // Input: pictures of 192 x 192 bytes one after another, 0 where there is no picture.
 // Output, for every picture whose best line passes the limit:
-//   streak IMAGE ANGLE DISTANCE STRENGTH THROUGH
+//   sight streak picture IMAGE angle ANGLE distance DISTANCE strength STRENGTH heart THROUGH by streak     (see sight.anu)
 // The line is made of the points where x * cos(ANGLE) + y * sin(ANGLE) = DISTANCE, x to the right and
 // y down from the corner of the picture, ANGLE in degrees, DISTANCE in points.
 // THROUGH is 1 when the line passes the heart of a bright star or galaxy: most likely it is a ray of that
@@ -26,6 +26,7 @@ use system::read_some;
 use system::argument_byte;
 use system::u32_from_usize;
 use system::usize_from_u32;
+mod sight;
 
 const SIDE: usize = 192usize;
 const POINTS: usize = 36864usize;
@@ -297,7 +298,16 @@ fn main() {
                         }
                         i += 1usize;
                     }
-                    println!("streak {} {} {} {} {}", images, best_angle, i64::from(u32_from_usize(best_line)) * 2i64 - 191i64, best, hearts);
+                    let mut l: [u8; 1024] = [0u8; 1024];
+                    let far: i64 = i64::from(u32_from_usize(best_line)) * 2i64 - 191i64;
+                    sight::begin(&mut l, b"streak__");
+                    sight::add(&mut l, b"picture_", images);
+                    sight::add(&mut l, b"angle___", i64::from(u32_from_usize(best_angle)));
+                    sight::add(&mut l, b"distance", far);
+                    sight::add(&mut l, b"strength", best);
+                    sight::add(&mut l, b"heart___", hearts);
+                    sight::add_name(&mut l, b"by______", b"streak__");
+                    sight::write_line(&l);
                 }
 
                 images += 1i64;

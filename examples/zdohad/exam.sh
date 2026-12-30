@@ -35,9 +35,10 @@ events=$(awk '
     function off(v) { return v < 0 ? -v : v }
     FILENAME == ARGV[1] && $1 == "streak" { n++; angle[$2] = atan2($4, $3) * 57.29578; far[$2] = $6 }
     FILENAME == ARGV[1] && $1 == "flash" { m++; x[$2] = $3; y[$2] = $4 }
-    FILENAME == ARGV[2] { t = $2 + 2
-        if (t in angle && off($3 - angle[t]) <= 2 && off($4 - far[t]) <= 3) found++; else wrong++ }
-    FILENAME == ARGV[3] && !($2 in angle) { t = $2
-        if (t in x && off($3 - x[t]) <= 1 && off($4 - y[t]) <= 1) { if (!(t in lit)) seen++; lit[t] = 1 } else more++ }
+    # The places of the words are those in which streak.anu and next.anu write them, see sight.anu.
+    FILENAME == ARGV[2] { t = $4 + 2
+        if (t in angle && off($6 - angle[t]) <= 2 && off($8 - far[t]) <= 3) found++; else wrong++ }
+    FILENAME == ARGV[3] && $2 == "flash" && !($4 in angle) { t = $4
+        if (t in x && off($6 - x[t]) <= 1 && off($8 - y[t]) <= 1) { if (!(t in lit)) seen++; lit[t] = 1 } else more++ }
     END { printf "%d of %d\t%d\t%d of %d\t%d", found, n, wrong, seen, m, more }' "$work/truth" "$work/streaks" "$work/flashes")
 printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$speed" "$noise" "$seed" "$errors" "$stream" "$events"

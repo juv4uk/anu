@@ -2,12 +2,11 @@
 // 1 January 1900 and then move by Newton's law alone: every body pulls every other. No table of later places is used.
 //
 //   wander.exe check                  where the bodies are after 18262 and 36524 days, to be held against NASA
-//   wander.exe FIRST POLE SCALE TURN [STEP [MOON [WANDERER]]] < lines of next.anu
+//   wander.exe [MOON [WANDERER]] < lines    is asked for the cause of flashes
 //
-// The second way gives each line "flash PICTURE X Y STRENGTH SPREAD" back with one more word: moon, mercury, venus,
-// mars, jupiter, saturn, uranus, neptune, or new when none of them stands there. Other lines are dropped. Numbers after SPREAD are not given back.
-//   FIRST                  time of the first picture, in 1/100000 of a day from Julian date 2415020.5; one picture a day
-//   POLE SCALE TURN STEP   the camera, as next.anu takes them
+// The lines are those of sight.anu. Each flash without a cause gets the words "asked wander" and, when a body stands there,
+// "cause" and its name: moon, mercury, venus, mars, jupiter, saturn, uranus, neptune. Every other line is given back as it was. The
+// line "view" says how the camera looked; without one before the first flash the program stops.
 //   MOON, WANDERER         how near a flash must be, in points: 60 to the Moon with its glow, 4 to a planet
 //
 // How: positions are in 2^-56 of the distance from the Earth to the Sun, speeds in 2^-56 of it a day, whole numbers
@@ -22,7 +21,7 @@
 // next.anu named in 36525 drawn nights over Hawaii, by an earlier version with a round Earth, 8131 were given to the Moon, 740 to planets, 906 stayed new,
 // the novae of 1918, 1920 and 1975 and the comet of 1996 among them.
 use system::argument_byte;
-use system::read_some;
+mod sight;
 
 // 0 Sun, 1 Mercury, 2 Venus, 3 Earth, 4 Moon, 5 Mars, 6 Jupiter, 7 Saturn, 8 Uranus, 9 Neptune.
 // The pull of a body is PULL / 2^PULL_BITS, in distances from the Earth to the Sun, cubed, a day squared.
@@ -33,9 +32,6 @@ const SPEED: [i64; 30] = [-529753639957i64, 245098649182i64, 119996582889i64, 36
 const UNIT: i64 = 1073741824i64;
 
 struct Bodies { x: [i64; 30], v: [i64; 30], a: [i64; 30], power: [i64; 63] }
-// The camera: the height of the pole over it, and the sidereal time, as cosines and sines in parts of UNIT.
-struct Angle { c: i64, s: i64 }
-struct Eye { pole: Angle, scale: i64, turn: i64, step: i64 }
 
 // Three distances brought to numbers below 2^30, and by how many doublings they were made smaller.
 struct Arrow { x: i64, y: i64, z: i64, bits: i64 }
@@ -131,52 +127,35 @@ fn step(b: &mut Bodies) {
     drift(b, 1416843i64);
 }
 
-// The cosine and sine of a part of 2^32 of a full turn: of its 1024th by the series, then doubled ten times.
-fn angle(turn: i64) -> Angle {
-    let t: i64 = turn * 1647099i64 / 1073741824i64;
-    // t is in 2^-30 of a radian after the division by 1024 that the factor holds.
-    let square: i64 = t * t / UNIT;
-    let mut c: i64 = UNIT - square / 2i64 + square * square / UNIT / 24i64;
-    let mut s: i64 = t - square * t / UNIT / 6i64;
-    let mut k: i64 = 0i64;
-    while k < 10i64 {
-        let c2: i64 = (c * c - s * s) / UNIT;
-        s = 2i64 * (c * s / UNIT);
-        c = c2;
-        k += 1i64;
-    }
-    return Angle { c: c, s: s };
-}
-
 // Where in the picture body `of` stands, in tenths of a point; far outside when it is under the camera.
-fn seen(b: &Bodies, of: usize, eye: &Eye, picture: i64, hundredths: i64) -> Arrow {
+fn seen(b: &Bodies, of: usize, eye: &[i64; 8], picture: i64, hundredths: i64) -> Arrow {
     let far = arrow(b.x[3usize * of] - b.x[9usize], b.x[3usize * of + 1usize] - b.x[10usize], b.x[3usize * of + 2usize] - b.x[11usize]);
     // From the equator of 2000 to the path of the Earth, along it by the turning of the axis, and back.
     let ec: i64 = 985138863i64;
     let es: i64 = 427109969i64;
     let y1: i64 = (far.y * ec + far.z * es) / UNIT;
     let z1: i64 = (far.z * ec - far.y * es) / UNIT;
-    // 50.29 seconds of arc a year, in 2^-30 of a radian for a thousand days: 716747; 36524.5 days before 2000.
-    let p: i64 = (3652450000i64 - hundredths) * 716747i64 / 100000000i64;
-    let pc: i64 = UNIT - p * p / UNIT / 2i64;
-    let ps: i64 = p - p * p / UNIT * p / UNIT / 6i64;
+    let mut w: [i64; 2] = [0i64; 2];
+    sight::axis(hundredths, &mut w);
+    let pc: i64 = w[0];
+    let ps: i64 = w[1];
     let x: i64 = (far.x * pc + y1 * ps) / UNIT;
     let y2: i64 = (y1 * pc - far.x * ps) / UNIT;
     let y: i64 = (y2 * ec - z1 * es) / UNIT;
     let z: i64 = (z1 * ec + y2 * es) / UNIT;
-    let t = angle((eye.turn + picture * eye.step) % 4294967296i64);
-    let south: i64 = (x * t.c + y * t.s) / UNIT;
-    let east: i64 = (y * t.c - x * t.s) / UNIT;
+    sight::circle((eye[4] + picture * eye[5]) % 4294967296i64, &mut w);
+    let south: i64 = (x * w[0] + y * w[1]) / UNIT;
+    let east: i64 = (y * w[0] - x * w[1]) / UNIT;
     // The camera stands on the ground, not in the middle of the Earth: that moves the Moon by up to a degree.
     let mut ground: i64 = 3072190830750i64;
     let mut k: i64 = 0i64;
     while k < far.bits { ground = ground / 2i64; k += 1i64; }
-    let up: i64 = (south * eye.pole.s + z * eye.pole.c) / UNIT - ground;
-    let north: i64 = (z * eye.pole.s - south * eye.pole.c) / UNIT;
+    let up: i64 = (south * eye[2] + z * eye[1]) / UNIT - ground;
+    let north: i64 = (z * eye[2] - south * eye[1]) / UNIT;
     let mut long: i64 = root(up * up + north * north + east * east);
     long = long + up;
     if long < 100000000i64 { return Arrow { x: -99999i64, y: -99999i64, z: 0i64, bits: 0i64 }; }
-    return Arrow { x: 960i64 - eye.scale * east / long, y: 960i64 - eye.scale * north / long, z: 0i64, bits: 0i64 };
+    return Arrow { x: 960i64 - eye[3] * east / long, y: 960i64 - eye[3] * north / long, z: 0i64, bits: 0i64 };
 }
 
 fn number(which: usize, otherwise: i64) -> i64 {
@@ -201,31 +180,36 @@ fn tell(b: &Bodies, day: i64) {
     }
 }
 
+// How near a flash must be, in points: to the Moon with its glow, and to a planet.
 struct Limits { moon: i64, wanderer: i64 }
 
-fn name(b: &Bodies, eye: &Eye, l: &Limits, f: &[i64; 5], when: i64) {
+// Adds to the line that this program was asked, and the cause when a body stands there.
+fn name(b: &Bodies, eye: &[i64; 8], near: &Limits, l: &mut [u8; 1024], when: i64) {
+    let picture: i64 = sight::value_of(l, b"picture_");
+    let x: i64 = sight::value_of(l, b"x_______");
+    let y: i64 = sight::value_of(l, b"y_______");
     let mut found: usize = 0usize;
     let mut i: usize = 1usize;
     while i < 10usize {
         if i != 3usize && found != 4usize {
-            let at = seen(b, i, eye, f[0], when);
-            let dx: i64 = f[1] * 10i64 + 5i64 - at.x;
-            let dy: i64 = f[2] * 10i64 + 5i64 - at.y;
-            let mut near: i64 = l.wanderer * 10i64;
-            if i == 4usize { near = l.moon * 10i64; }
-            if dx * dx + dy * dy <= near * near { found = i; }
+            let at = seen(b, i, eye, picture, when);
+            let dx: i64 = x * 10i64 + 5i64 - at.x;
+            let dy: i64 = y * 10i64 + 5i64 - at.y;
+            let mut far: i64 = near.wanderer * 10i64;
+            if i == 4usize { far = near.moon * 10i64; }
+            if dx * dx + dy * dy <= far * far { found = i; }
         }
         i += 1usize;
     }
-    if found == 0usize { println!("flash {} {} {} {} {} new", f[0], f[1], f[2], f[3], f[4]); }
-    if found == 1usize { println!("flash {} {} {} {} {} mercury", f[0], f[1], f[2], f[3], f[4]); }
-    if found == 2usize { println!("flash {} {} {} {} {} venus", f[0], f[1], f[2], f[3], f[4]); }
-    if found == 4usize { println!("flash {} {} {} {} {} moon", f[0], f[1], f[2], f[3], f[4]); }
-    if found == 5usize { println!("flash {} {} {} {} {} mars", f[0], f[1], f[2], f[3], f[4]); }
-    if found == 6usize { println!("flash {} {} {} {} {} jupiter", f[0], f[1], f[2], f[3], f[4]); }
-    if found == 7usize { println!("flash {} {} {} {} {} saturn", f[0], f[1], f[2], f[3], f[4]); }
-    if found == 8usize { println!("flash {} {} {} {} {} uranus", f[0], f[1], f[2], f[3], f[4]); }
-    if found == 9usize { println!("flash {} {} {} {} {} neptune", f[0], f[1], f[2], f[3], f[4]); }
+    sight::add_name(l, b"asked___", b"wander__");
+    if found == 1usize { sight::add_name(l, b"cause___", b"mercury_"); }
+    if found == 2usize { sight::add_name(l, b"cause___", b"venus___"); }
+    if found == 4usize { sight::add_name(l, b"cause___", b"moon____"); }
+    if found == 5usize { sight::add_name(l, b"cause___", b"mars____"); }
+    if found == 6usize { sight::add_name(l, b"cause___", b"jupiter_"); }
+    if found == 7usize { sight::add_name(l, b"cause___", b"saturn__"); }
+    if found == 8usize { sight::add_name(l, b"cause___", b"uranus__"); }
+    if found == 9usize { sight::add_name(l, b"cause___", b"neptune_"); }
 }
 
 fn main() {
@@ -241,37 +225,22 @@ fn main() {
         }
         return;
     }
-    let first: i64 = number(0usize, 0i64);
-    let eye = Eye { pole: angle(number(1usize, 9000i64) * 4294967296i64 / 36000i64), scale: number(2usize, 2638i64), turn: number(3usize, 0i64), step: number(4usize, 11759230i64) };
-    let limits = Limits { moon: number(5usize, 60i64), wanderer: number(6usize, 4i64) };
-    let mut bytes = [0u8; 65536];
-    let mut f: [i64; 5] = [0i64; 5];
-    let mut n: usize = 0usize;
-    let mut skip: bool = false;
-    let mut start: bool = true;
-    let mut any: bool = false;
-    let mut len: usize = read_some(&mut bytes);
-    while len > 0usize {
-        let mut i: usize = 0usize;
-        while i < len {
-            let c: u8 = bytes[i];
-            if start { skip = c != b'f'; start = false; n = 0usize; f = [0i64; 5]; any = false; }
-            if c >= b'0' && c <= b'9' && !skip {
-                if n < 5usize { f[n] = f[n] * 10i64 + i64::from(c - b'0'); }
-                any = true;
-            } else if any { n += 1usize; any = false; }
-            if c == b'\n' {
-                if !skip {
-                    assert!(n >= 5usize);
-                    let when: i64 = first + f[0] * 100000i64;
-                    // The nearest sixteenth of a day; the pictures come in order of time.
-                    while done * 3125i64 + 1562i64 < when { step(&mut b); done += 1i64; }
-                    name(&b, &eye, &limits, &f, when);
-                }
-                start = true;
-            }
-            i += 1usize;
+    let near = Limits { moon: number(0usize, 60i64), wanderer: number(1usize, 4i64) };
+    let mut eye: [i64; 8] = [0i64; 8];
+    let mut bytes: [u8; 65536] = [0u8; 65536];
+    let mut at: [usize; 2] = [0usize; 2];
+    let mut l: [u8; 1024] = [0u8; 1024];
+    while sight::read_line(&mut bytes, &mut at, &mut l) {
+        if sight::is_view(&l) { sight::take_view(&l, &mut eye); }
+        if sight::is_kind(&l, b"flash___") && !sight::has(&l, b"cause___") {
+            // Without a view nobody knows where the picture looked, and an answer would be invented.
+            assert!(eye[0] == 1i64);
+            let when: i64 = eye[6] + sight::value_of(&l, b"picture_") * eye[7];
+            // The pictures come in order of time; the bodies do not go back.
+            assert!(when >= 0i64 && done * 3125i64 <= when + 3125i64);
+            while done * 3125i64 + 1562i64 < when { step(&mut b); done += 1i64; }
+            name(&b, &eye, &near, &mut l, when);
         }
-        len = read_some(&mut bytes);
+        sight::write_line(&l);
     }
 }

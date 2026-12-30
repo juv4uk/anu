@@ -19,20 +19,23 @@
 //   moved   the last picture moved on as it moved the time before (best of 49 shifts for each piece)
 //   learned this program
 // With 2 [LIMIT [WIDE]]: the flashes, from picture 100 on, counted from 0:
-// flash PICTURE X Y STRENGTH SPREAD, at most five of a picture. SPREAD, 1 to 9, is how many points of the 3 x 3 share its
+// sight flash picture PICTURE x X y Y strength STRENGTH spread SPREAD by next, at most five of a picture (see sight.anu). SPREAD, 1 to 9, is how many points of the 3 x 3 share its
 // light: light that came through the lens is spread, 1 or 2 is most likely a particle that struck the camera itself. STRENGTH is how much brighter than foretold the point and its neighbours are, in tenths of what is usual in
 // such surroundings; LIMIT is 120 without it. The program learns where it is usually wrong: a miss that is common
 // beside a bright star is a wonder in an empty place.
 // What shines wide, a cloud or an aurora, is no flash and is told apart, one line for a picture:
-// glow PICTURE X Y STRENGTH PLACES, the middle of the strongest place of 16 x 16 points and how many such places
+// sight glow picture PICTURE x X y Y strength STRENGTH places PLACES by next, the middle of the strongest place of 16 x 16 points and how many such places
 // passed the limit WIDE, 45 without it.
-// 2 LIMIT WIDE MORE POLE SCALE TURN STEP: the same for a camera that stands still and looks straight up, one picture
+// 2 LIMIT WIDE MORE POLE SCALE TURN STEP [DAY [EVERY]]: the same for a camera that stands still and looks straight up, one picture
 // a night. Every point gets its place on the sphere, and the sphere remembers the strongest light seen there. A
 // flash is named only where the sphere has never shown such a light: it must be stronger by MORE steps of a byte.
 //   POLE   how far the camera stands from the north pole of the Earth, in hundredths of a degree
 //   SCALE  how many tenths of a point from the middle of the picture lies the place 90 degrees from it
 //   TURN   the sidereal time of the camera at the first picture, and STEP how much is added for each next one, in
 //          parts of 2^32 of a full turn. STEP is 11759230 without it: one night later at the same hour of the clock.
+//   DAY    when the first picture was taken, in 1/100000 of a day from Julian date 2415020.5; EVERY the time from one
+//          picture to the next, 100000 without it. With DAY it first writes the line "view", and every line says where on
+//          the sphere of 2000 the point stands and when it was seen. MORE may then be 0: a camera whose place is known, but no memory
 // A place looked at fewer than 20 times is passed over in silence. Pictures: the projection of Stellarium, north up,
 // east on the left.
 // Measured on 1101 drawn nights over Hawaii (Stellarium, 80 degrees, October 1917 to October 1920; the Moon and
@@ -42,9 +45,11 @@
 // truth was as foretold, more where it was brighter, 0 at the border. For streak.anu and the like.
 use system::parallel_each;
 use system::usize_from_u32;
+use system::u32_from_usize;
 use system::read_some;
 use system::write_stdout;
 use system::argument_byte;
+mod sight;
 
 const SIDE: usize = 192usize;
 const POINTS: usize = 36864usize;
@@ -255,8 +260,17 @@ fn spread(v: &Wonder, i: usize) -> i64 {
     return many;
 }
 
+fn whole_of(i: usize) -> i64 { return i64::from(u32_from_usize(i)); }
+
+// Where on the sphere it was, when that is known, and who saw it.
+fn tell(l: &mut [u8; 1024], eye: &[i64; 8], picture: i64, x: i64, y: i64) {
+    if eye[0] == 1i64 { sight::add_place(l, eye, picture, x, y); }
+    sight::add_name(l, b"by______", b"next____");
+    sight::write_line(l);
+}
+
 // Names the picture in which wide places, 16 x 16 points, shine more than usual: a cloud, an aurora.
-fn glows(p: &Pictures, v: &mut Wonder, picture: i64, limit: i64) {
+fn glows(p: &Pictures, v: &mut Wonder, eye: &[i64; 8], picture: i64, limit: i64) {
     let mut most: i64 = 0i64;
     let mut place: usize = 0usize;
     let mut many: i64 = 0i64;
@@ -277,7 +291,16 @@ fn glows(p: &Pictures, v: &mut Wonder, picture: i64, limit: i64) {
         q += 1usize;
     }
     if many > 0i64 && picture >= 100i64 {
-        println!("glow {} {} {} {} {}", picture, place % 12usize * 16usize + 8usize, place / 12usize * 16usize + 8usize, most, many);
+        let x: i64 = whole_of(place % 12usize) * 16i64 + 8i64;
+        let y: i64 = whole_of(place / 12usize) * 16i64 + 8i64;
+        let mut l: [u8; 1024] = [0u8; 1024];
+        sight::begin(&mut l, b"glow____");
+        sight::add(&mut l, b"picture_", picture);
+        sight::add(&mut l, b"x_______", x);
+        sight::add(&mut l, b"y_______", y);
+        sight::add(&mut l, b"strength", most);
+        sight::add(&mut l, b"places__", many);
+        tell(&mut l, eye, picture, x, y);
     }
 }
 
@@ -425,7 +448,7 @@ fn remember(b: &mut Sphere, p: &Pictures) {
 
 // Names the points of the picture that shine more than anything usual explains, and then learns from
 // this picture what is usual.
-fn flashes(p: &Pictures, u: &mut Usual, v: &mut Wonder, b: &Sphere, picture: i64, limit: i64, more: i64) {
+fn flashes(p: &Pictures, u: &mut Usual, v: &mut Wonder, b: &Sphere, eye: &[i64; 8], picture: i64, limit: i64, more: i64) {
     let mut k: usize = 0usize;
     while k < 64usize { u.root[k] = root(u.square[k]) + 1i64; k += 1usize; }
     let mut i: usize = 0usize;
@@ -473,7 +496,16 @@ fn flashes(p: &Pictures, u: &mut Usual, v: &mut Wonder, b: &Sphere, picture: i64
         while i < POINTS { if v.score[i] > v.score[best] { best = i; } i += 1usize; }
         if v.score[best] < limit { turn = 5usize; } else {
             if more == 0i64 || !known(b, p, best, more) {
-                println!("flash {} {} {} {} {}", picture, best % SIDE, best / SIDE, v.score[best], spread(v, best));
+                let x: i64 = whole_of(best % SIDE);
+                let y: i64 = whole_of(best / SIDE);
+                let mut l: [u8; 1024] = [0u8; 1024];
+                sight::begin(&mut l, b"flash___");
+                sight::add(&mut l, b"picture_", picture);
+                sight::add(&mut l, b"x_______", x);
+                sight::add(&mut l, b"y_______", y);
+                sight::add(&mut l, b"strength", v.score[best]);
+                sight::add(&mut l, b"spread__", spread(v, best));
+                tell(&mut l, eye, picture, x, y);
                 turn += 1usize;
             }
             k = 0usize;
@@ -510,6 +542,21 @@ fn main() {
     let step: usize = index(number(7usize, 11759230i64));
     let mut sphere = Sphere { start: [0usize; 36864], count: [0usize; 36864], turn: [0usize; 36864], cell: [0usize; 36864], most: [0i64; 196608], visits: [0i64; 196608] };
     if more > 0i64 { settle(&mut sphere, number(4usize, 9000i64), number(5usize, 2638i64)); }
+    let mut eye: [i64; 8] = [0i64; 8];
+    let day: i64 = number(8usize, 0i64 - 1i64);
+    if flash && day >= 0i64 {
+        let mut l: [u8; 1024] = [0u8; 1024];
+        sight::put_word(&mut l, b"view____");
+        sight::add(&mut l, b"pole____", number(4usize, 9000i64));
+        sight::add(&mut l, b"scale___", number(5usize, 2638i64));
+        sight::add(&mut l, b"turn____", number(6usize, 0i64));
+        sight::add(&mut l, b"step____", number(7usize, 11759230i64));
+        sight::add(&mut l, b"day_____", day);
+        sight::add(&mut l, b"every___", number(9usize, 100000i64));
+        sight::add_name(&mut l, b"by______", b"hand____");
+        sight::take_view(&l, &mut eye);
+        sight::write_line(&l);
+    }
     let mut usual = Usual { square: [0i64; 64], root: [0i64; 64] };
     let mut wonder = Wonder { kind: [0usize; 36864], z: [0i64; 36864], score: [0i64; 36864], here: [0i64; 36864], glow: [0i64; 144], miss: [0i64; 36864], fine: [0i64; 36864] };
     let mut p = Pictures { now: [0i64; 36864], last: [0i64; 36864], older: [0i64; 36864], told: [0i64; 36864] };
@@ -558,7 +605,7 @@ fn main() {
                         }
                         i += 1usize;
                     }
-                    if flash { flashes(&p, &mut usual, &mut wonder, &sphere, seen, limit, more); glows(&p, &mut wonder, seen, wide); }
+                    if flash { flashes(&p, &mut usual, &mut wonder, &sphere, &eye, seen, limit, more); glows(&p, &mut wonder, &eye, seen, wide); }
                     if surprise { write_stdout(&out, POINTS); }
                 }
                 if more > 0i64 { remember(&mut sphere, &p); turned = (turned + step) % CIRCLE; }

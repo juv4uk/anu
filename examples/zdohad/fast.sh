@@ -9,6 +9,12 @@ here=$(cd "$(dirname "$0")" && pwd)
 source=$1; name=$2
 kit=${RATL_KIT:-$HOME/Downloads/rattle-for-windows/rattle-for-windows}
 whole=$name.ratl.rt
+# The modules it names, of its own folder or of lib.
+grep -oE "^mod [a-z_]+;" "$source" | tr -d ";" | while read -r mod module; do
+    for from in "$(dirname "$source")" "$here/../../lib"; do
+        if [ -f "$from/$module.anu" ]; then tr -d "\r" < "$from/$module.anu" > "$module.rt"; break; fi
+    done
+done
 {
     printf '#![dialect(Rust)]\n#![targets("x86_64-windows")]\n'
     # The one input that system.anu lacks: the bytes of the arguments.
