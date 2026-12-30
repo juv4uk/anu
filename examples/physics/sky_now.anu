@@ -6,6 +6,12 @@
 //     anu build examples/physics/sky_now.anu sky_now.exe
 //     sky_now.exe 2026-12-30 12:00
 //     sky_now.exe                      now, by the clock of the computer
+//     sky_now.exe 50.45 30.52          and where to look from a place: latitude north, longitude
+//     sky_now.exe 2026-12-30 12:00 50.45 30.52       east, in degrees
+//
+// From a place each body also has its azimuth (from the north through the east) and its height
+// above the horizon, on the Earth taken as a ball and without the air, which lifts a body by half
+// a degree at the horizon.
 //
 // Held against Horizons for 30.12.2026 12:00 UTC, 127 years from the start: Mars, Jupiter, Saturn,
 // Uranus and Neptune within 2 seconds of arc, Venus and the Sun within 11, Mercury 19 (it lacks
@@ -25,8 +31,10 @@ use crate::time::Utc;
 use crate::time::from_utc;
 use crate::time::now;
 use crate::time::to_utc;
+use crate::time::posix;
 use crate::time::terrestrial;
 use system::argument_byte;
+use system::times_over;
 
 const GM: [i64; 10] = [3901186341970231i64, 647644069i64, 9549473288i64, 11717172661i64, 144121658i64, 1258973722i64, 3724821154641i64, 1115293270335i64, 170335533459i64, 200965080148i64];
 const PLACE: [i64; 30] = [47747643554i64, 88230585206i64, 36565177817i64, -5762931486314i64, -2283854689293i64, -625800755349i64, 10545561072122i64, -2320398284884i64, -1711483645134i64, -2905565371539i64, 13344831633794i64, 5787502896143i64, -2903112302025i64, 13310741818835i64, 5773492812689i64, 6578256600038i64, -18292171498105i64, -8571232491526i64, -45192858517595i64, -61805950719360i64, -25395021997224i64, -5456747133852i64, -139480268802208i64, -57341548760645i64, -97141102714470i64, -245720983003864i64, -106244345016369i64, 22770899791782i64, 414427666622900i64, 169062266403553i64];
@@ -92,6 +100,136 @@ fn between_steps(a: i64, b: i64, c: i64, rest: i64) -> i64 {
     return b + (c - a) * rest / (STEP + STEP) + (c - b - b + a) * rest / STEP * rest / (STEP + STEP);
 }
 
+struct Flat {
+    x: i64,
+    y: i64,
+}
+
+// The flat vector x, y turned by an angle in 10^-9 of a degree, by CORDIC, its length kept.
+fn turned(x: i64, y: i64, angle: i64) -> Flat {
+    let mut a: i64 = x;
+    let mut b: i64 = y;
+    let mut left: i64 = angle % (HALF_TURN + HALF_TURN);
+    if left > HALF_TURN {
+        left -= HALF_TURN + HALF_TURN;
+    } else if left < -HALF_TURN {
+        left += HALF_TURN + HALF_TURN;
+    }
+    if left > HALF_TURN / 2i64 {
+        a = -a;
+        b = -b;
+        left -= HALF_TURN;
+    } else if left < -HALF_TURN / 2i64 {
+        a = -a;
+        b = -b;
+        left += HALF_TURN;
+    }
+    let mut i: usize = 0usize;
+    let mut half: i64 = 1i64;
+    while i < 33usize {
+        let u: i64 = a / half;
+        let v: i64 = b / half;
+        if left > 0i64 {
+            a -= v;
+            b += u;
+            left -= TURN[i];
+        } else {
+            a += v;
+            b -= u;
+            left += TURN[i];
+        }
+        half += half;
+        i += 1usize;
+    }
+    return Flat { x: times_over(a, 1000000000i64, GROWTH), y: times_over(b, 1000000000i64, GROWTH) };
+}
+
+// Where to look from a place: since is the seconds of UTC from noon of 1.1.2000, the place is in
+// 10^-9 of a degree, x, y, z are the body from the centre of the Earth on the axes of 2000.
+fn from_place(x: i64, y: i64, z: i64, since: i64, latitude: i64, longitude: i64) {
+    // In parts of 10^-5 of a unit, so that the angles keep their digits.
+    let mut a: i64 = x * 100000i64;
+    let mut b: i64 = y * 100000i64;
+    let mut c: i64 = z * 100000i64;
+    // The axes move from those of 2000 to those of today (precession), in 10^-12 of a radian.
+    let around: i64 = times_over(22360423000i64, since, 3155760000i64);
+    let lean: i64 = times_over(9716600000i64, since, 3155760000i64);
+    let big: i64 = 1000000000000i64;
+    let old_a: i64 = a;
+    a = a - times_over(b, around, big) - times_over(c, lean, big);
+    b = b + times_over(old_a, around, big);
+    c = c + times_over(old_a, lean, big);
+    // How far the Earth has turned: Greenwich mean sidereal time, and the longitude.
+    let day: i64 = 86400i64;
+    let of_day: i64 = (since % day + day) % day;
+    let turn: i64 = 280460618370i64 + of_day * 12500000i64 / 3i64 + times_over(since, 98564736629i64, 8640000i64) + longitude;
+    // The place itself is 6371 km from the centre, which matters for the Moon.
+    let radius: i64 = 63880900i64;
+    let ring = turned(radius, 0i64, latitude);
+    let around_axis = turned(ring.x, 0i64, turn);
+    a -= around_axis.x;
+    b -= around_axis.y;
+    c -= ring.y;
+    // Towards the meridian and the east, then up and north.
+    let level = turned(a, b, -(turn % (HALF_TURN + HALF_TURN)));
+    let stand = turned(level.x, c, -latitude);
+    let up: i64 = stand.x;
+    let north: i64 = stand.y;
+    let east: i64 = level.y;
+    let way = polar(north, east);
+    let height = polar(times_over(way.length, 1000000000i64, GROWTH), up);
+    // Tenths of a degree.
+    let azimuth: i64 = ((way.angle + 2i64 * HALF_TURN) % (2i64 * HALF_TURN) + 50000000i64) / 100000000i64 % 3600i64;
+    let mut high: i64 = height.angle;
+    let below: bool = high < 0i64;
+    if below {
+        high = -high;
+    }
+    high = (high + 50000000i64) / 100000000i64;
+    if below && high != 0i64 {
+        println!("  azimuth {}.{}  height -{}.{}  (below the horizon)", azimuth / 10i64, azimuth % 10i64, high / 10i64, high % 10i64);
+    } else {
+        println!("  azimuth {}.{}  height {}.{}", azimuth / 10i64, azimuth % 10i64, high / 10i64, high % 10i64);
+    }
+}
+
+// A number of degrees like -33.87 in an argument, as 10^-9 of a degree.
+fn degrees(which: usize) -> i64 {
+    let mut i: usize = 0usize;
+    let below: bool = argument_byte(which, 0usize) == b'-';
+    if below {
+        i = 1usize;
+    }
+    let mut value: i64 = 0i64;
+    let mut scale: i64 = 1000000000i64;
+    let mut point: bool = false;
+    let mut digits: u32 = 0u32;
+    while argument_byte(which, i) != 0u8 {
+        let byte: u8 = argument_byte(which, i);
+        if byte == b'.' {
+            assert!(!point);
+            point = true;
+        } else {
+            assert!(byte >= b'0' && byte <= b'9');
+            assert!(value <= 100000000000i64);
+            if point {
+                if scale > 1i64 {
+                    scale = scale / 10i64;
+                }
+            }
+            value = value * 10i64 + i64::from(byte - b'0');
+            digits += 1u32;
+        }
+        i += 1usize;
+    }
+    assert!(digits > 0u32);
+    value = value * scale;
+    if below {
+        return -value;
+    }
+    return value;
+}
+
 fn name(body: usize) {
     if body == 0usize {
         println!("Sun");
@@ -114,7 +252,14 @@ fn name(body: usize) {
     }
 }
 
-fn tell(body: usize, x: i64, y: i64, z: i64) {
+struct Place {
+    given: bool,
+    since: i64,
+    latitude: i64,
+    longitude: i64,
+}
+
+fn tell(body: usize, x: i64, y: i64, z: i64, place: &Place) {
     // Scaled so that CORDIC keeps its digits and does not overflow.
     let mut a: i64 = x;
     let mut b: i64 = y;
@@ -145,6 +290,9 @@ fn tell(body: usize, x: i64, y: i64, z: i64) {
     } else {
         println!("  ra {}h {}m {}.{}s  dec +{}d {}m {}s  {} km", ra / 36000i64, ra / 600i64 % 60i64, ra / 10i64 % 60i64, ra % 10i64, dec / 3600i64, dec / 60i64 % 60i64, dec % 60i64, km);
     }
+    if place.given {
+        from_place(x, y, z, place.since, place.latitude, place.longitude);
+    }
 }
 
 // The number written at places from .. from + long of an argument.
@@ -161,11 +309,21 @@ fn number(which: usize, from: usize, long: usize) -> i64 {
 }
 
 fn main() {
-    // sky_now 2026-12-30 12:00
+    // sky_now [2026-12-30 12:00] [latitude longitude]
     let mut moment = now();
-    if argument_byte(0usize, 0usize) != 0u8 {
+    let mut first: usize = 0usize;
+    if argument_byte(0usize, 4usize) == b'-' {
+        first = 2usize;
         let asked = Utc { year: number(0usize, 0usize, 4usize), month: number(0usize, 5usize, 2usize), day: number(0usize, 8usize, 2usize), hour: number(1usize, 0usize, 2usize), minute: number(1usize, 3usize, 2usize), second: 0i64, atto: 0i64 };
         moment = from_utc(&asked);
+    }
+    let mut place = Place { given: false, since: posix(&moment) - 946728000i64, latitude: 0i64, longitude: 0i64 };
+    if argument_byte(first, 0usize) != 0u8 {
+        place.given = true;
+        place.latitude = degrees(first);
+        place.longitude = degrees(first + 1usize);
+        assert!(place.latitude >= -90000000000i64 && place.latitude <= 90000000000i64);
+        assert!(place.longitude >= -180000000000i64 && place.longitude <= 180000000000i64);
     }
     let shown = to_utc(&moment);
     println!("UTC {}-{}-{} {}h {}m {}s", shown.year, shown.month, shown.day, shown.hour, shown.minute, shown.second);
@@ -217,7 +375,7 @@ fn main() {
     while body < 10usize {
         if body != 3usize {
             let j: usize = 3usize * body;
-            tell(body, between_steps(before[j], at[j], after[j], rest), between_steps(before[j + 1usize], at[j + 1usize], after[j + 1usize], rest), between_steps(before[j + 2usize], at[j + 2usize], after[j + 2usize], rest));
+            tell(body, between_steps(before[j], at[j], after[j], rest), between_steps(before[j + 1usize], at[j + 1usize], after[j + 1usize], rest), between_steps(before[j + 2usize], at[j + 2usize], after[j + 2usize], rest), &place);
         }
         body += 1usize;
     }

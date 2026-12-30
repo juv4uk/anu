@@ -1123,8 +1123,12 @@ use crate::time::to_utc;
 use crate::time::gps;
 use crate::time::terrestrial;
 use crate::time::known;
+use crate::time::posix;
 
 fn main() {
+    let noon = Utc { year: 2000i64, month: 1i64, day: 1i64, hour: 12i64, minute: 0i64, second: 0i64, atto: 0i64 };
+    let j2000 = from_utc(&noon);
+    assert!(posix(&j2000) == 946728000i64);
     let first_day = Utc { year: 1972i64, month: 1i64, day: 1i64, hour: 0i64, minute: 0i64, second: 0i64, atto: 0i64 };
     let mut t = from_utc(&first_day);
     let last_day = Utc { year: 2200i64, month: 1i64, day: 1i64, hour: 0i64, minute: 0i64, second: 0i64, atto: 0i64 };

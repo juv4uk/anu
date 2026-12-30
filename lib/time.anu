@@ -128,6 +128,13 @@ fn offset_of(midnight: i64) -> i64 {
     return offset;
 }
 
+// The seconds of UTC since 1.1.1970 at a moment, leap seconds not counted, as a computer's clock
+// tells them.
+pub fn posix(t: &Time) -> i64 {
+    let u = to_utc(t);
+    return days_of(u.year, u.month, u.day) * DAY + u.hour * 3600i64 + u.minute * 60i64 + u.second;
+}
+
 // This moment, by the clock of the computer: as right as that clock is.
 pub fn now() -> Time {
     let nanos: i64 = clock();
