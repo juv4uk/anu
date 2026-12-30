@@ -53,8 +53,8 @@ const PE_TEXT_OFFSET: usize = 512;
 const PE_TEXT_RVA: u32 = 4096;
 const PE_STACK_PAGE_SIZE: u32 = 4096;
 const PE_STACK_PROLOGUE_SIZE: u32 = 48;
-const PE_KERNEL_API_COUNT: usize = 23;
-const PE_API_COUNT: usize = 24;
+const PE_KERNEL_API_COUNT: usize = 24;
+const PE_API_COUNT: usize = 25;
 const API_GET_STD_HANDLE: usize = 0;
 const API_WRITE_FILE: usize = 1;
 const API_READ_FILE: usize = 2;
@@ -78,8 +78,9 @@ const API_CREATE_THREAD: usize = 19;
 const API_WAIT_FOR_SINGLE_OBJECT: usize = 20;
 const API_CLOSE_HANDLE: usize = 21;
 const API_SET_THREAD_STACK_GUARANTEE: usize = 22;
-const API_COMMAND_LINE_TO_ARGV_W: usize = 23;
-const API_WINDOWS_SYSCALL: usize = 24;
+const API_GET_SYSTEM_TIME: usize = 23;
+const API_COMMAND_LINE_TO_ARGV_W: usize = 24;
+const API_WINDOWS_SYSCALL: usize = 25;
 const CUDA_DATA_FORCE_CPU: usize = 0;
 const CUDA_DATA_FORCE_CPU_ONE: usize = 1;
 const CUDA_DATA_DLL: usize = 2;
@@ -1337,7 +1338,17 @@ fn call_import_with_windows_stack_eight_args(c: &mut C, api: usize) {
 }
 
 fn put_api_name(c: &mut C, api: usize) {
-    if api == API_CREATE_THREAD {
+    if api == API_GET_SYSTEM_TIME {
+        // GetSystemTimePreciseAsFileTime
+        put4(c, b'G', b'e', b't', b'S');
+        put4(c, b'y', b's', b't', b'e');
+        put4(c, b'm', b'T', b'i', b'm');
+        put4(c, b'e', b'P', b'r', b'e');
+        put4(c, b'c', b'i', b's', b'e');
+        put4(c, b'A', b's', b'F', b'i');
+        put4(c, b'l', b'e', b'T', b'i');
+        put2(c, b'm', b'e');
+    } else if api == API_CREATE_THREAD {
         put4(c, b'C', b'r', b'e', b'a');
         put4(c, b't', b'e', b'T', b'h');
         put4(c, b'r', b'e', b'a', b'd');
@@ -4461,6 +4472,35 @@ fn emit_times_over(c: &mut C) {
     push(c); // done
 }
 
+// system::clock(): nanoseconds of UTC since 1.1.1970, as the operating system tells them.
+fn emit_clock(c: &mut C) {
+    if c.target_pe {
+        put(c, b'\x50'); // push rax: room for the FILETIME
+        put3(c, b'\x48', b'\x89', b'\xE1'); // mov rcx, rsp
+        call_import_with_windows_stack(c, API_GET_SYSTEM_TIME);
+        put(c, b'\x58'); // pop rax: 100 ns since 1.1.1601
+        put2(c, b'\x48', b'\xB9'); // mov rcx, 116444736000000000: from 1601 to 1970
+        put4(c, 0, b'\x80', b'\x3E', b'\xD5');
+        put4(c, b'\xDE', b'\xB1', b'\x9D', b'\x01');
+        put3(c, b'\x48', b'\x29', b'\xC8'); // sub rax, rcx
+        put4(c, b'\x48', b'\x6B', b'\xC0', 100); // imul rax, rax, 100
+    } else {
+        put4(c, b'\x48', b'\x83', b'\xEC', 16); // sub rsp, 16: a timespec
+        put(c, b'\xB8'); // mov eax, 228: clock_gettime
+        put_number(c, 228, 4);
+        put2(c, b'\x31', b'\xFF'); // xor edi, edi: CLOCK_REALTIME
+        put3(c, b'\x48', b'\x89', b'\xE6'); // mov rsi, rsp
+        put2(c, b'\x0F', b'\x05'); // syscall
+        put4(c, b'\x48', b'\x8B', b'\x04', b'\x24'); // mov rax, [rsp]: seconds
+        put3(c, b'\x48', b'\x69', b'\xC0'); // imul rax, rax, 1000000000
+        put_number(c, 1000000000, 4);
+        put4(c, b'\x48', b'\x03', b'\x44', b'\x24');
+        put(c, 8); // add rax, [rsp+8]: nanoseconds
+        put4(c, b'\x48', b'\x83', b'\xC4', 16); // add rsp, 16
+    }
+    push(c);
+}
+
 // Procedures in the system module; the name has already been read.
 fn builtin(c: &mut C, k: usize) -> u32 {
     let length = c.span[k];
@@ -4758,6 +4798,9 @@ fn builtin(c: &mut C, k: usize) -> u32 {
             }
         }
         result = BOOL;
+    } else if name_is(c, k, b"clock~                          ") {
+        emit_clock(c);
+        result = I64;
     } else if name_is(c, k, b"gcd~                            ") {
         let first_value = expression(c);
         need(c, I64, first_value);

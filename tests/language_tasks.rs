@@ -1187,3 +1187,30 @@ fn main() {
     let output = run("no-leap", never);
     assert!(!output.status.success(), "{output:?}");
 }
+
+#[test]
+fn the_built_in_clock_tells_the_time_of_the_computer() {
+    let now = || {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("after 1970")
+            .as_nanos()
+    };
+    let before = now();
+    let output = run(
+        "clock",
+        "mod time;\nuse crate::time::now;\nuse system::clock;\nfn main() { let a: i64 = clock(); let t = now(); let b: i64 = clock(); println!(\"{}\", a); println!(\"{}\", t.seconds - a / 1000000000i64); println!(\"{}\", b >= a); }\n",
+    );
+    let after = now();
+    assert!(output.status.success(), "{output:?}");
+    let text = String::from_utf8_lossy(&output.stdout);
+    let mut lines = text.lines();
+    let told: u128 = lines.next().expect("the clock").parse().expect("a number");
+    // The clock may be set between two readings, but not by a minute.
+    let minute = 60_000_000_000_u128;
+    assert!(told + minute > before && told < after + minute, "{told}");
+    // TAI is 37 whole seconds ahead of UTC; the second may turn between the two readings.
+    let ahead = lines.next().expect("TAI less UTC");
+    assert!(ahead == "37" || ahead == "38", "{ahead}");
+    assert_eq!(lines.next(), Some("true"));
+}

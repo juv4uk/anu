@@ -66,6 +66,15 @@ mod system {
         return x;
     }
 
+    /// Nanoseconds of UTC since 1.1.1970, as the operating system tells them.
+    #[allow(dead_code)] // for Anu programs; the compiler itself does not call it
+    pub fn clock() -> i64 {
+        let since = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("the clock is before 1970");
+        i64::try_from(since.as_nanos()).expect("the clock is too far ahead")
+    }
+
     /// `a * b / c` with a product of 128 bits, to the nearest, halves away from zero. Stop the
     /// program when `c` is 0 or the result does not fit.
     #[allow(dead_code)] // for Anu programs; the compiler itself does not call it

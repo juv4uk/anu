@@ -313,13 +313,17 @@ A call site remembers the input it sent: later calls send only the 64 KiB pieces
 
 `mod gravity;` moves up to 16 bodies in space under gravity, in integers only: `empty()`, `add(&mut s, gm, x, y, z, vx, vy, vz)`, `step(&mut s)`, `back(&mut s)`, `same(&a, &b)`, `x_of`, `y_of`, `z_of`, `momentum_x`, `momentum_y`, `momentum_z`. The step is the fourth-order one of Forest, Ruth and Yoshida. A body is given by its GM in length^3 / step^2, its place and speed in millionths of a unit (speed per step); the caller chooses the units. Total momentum never changes and `back` undoes `step` to the last bit; energy is not exact. The product of two GM may be wider than `i64`. See `examples/physics/orbit.anu` and `earth.anu` (the Sun, the Earth and the Moon with their real GM). `seen(&s, eye, of, light)` gives the way to a body where its light left it, and `si::redshifted(picometres, z_millionths)` stretches a wavelength by a redshift. `oblate(&mut s, flat, near, shape)` adds the flattening of one body (its axis is z) as the other feels it; `shape` is 1.5 J2 radius^2. `grain(&mut s, parts)`, before the first body, keeps momentum that many times finer: a short step needs it. `relativity(&mut s, heavy, first, second, light)` makes the pair `first`, `second` pull weaker by `6 GM / (light^2 r)` of the body `heavy`: without it the Moon is 3.5 minutes of arc ahead after a century (`examples/physics/century.anu`).
 
-`mod time;` is exact time in integers: a `Time` is TAI seconds since 1.1.1970 and attoseconds. `from_utc(&u)` and `to_utc(&t)` turn it into a date of UTC with its leap seconds (second 60), `terrestrial(&t)` into TT, `gps(&t)` into GPS time, `after` and `between` count with it. The leap seconds are those of the IANA list, which holds until 28.6.2027: `known(&t)`. UTC before 1972 stops the program. See `examples/leap_second.anu`.
+`mod time;` is exact time in integers: a `Time` is TAI seconds since 1.1.1970 and attoseconds. `now()` is this moment; `from_utc(&u)` and `to_utc(&t)` turn it into a date of UTC and back with its leap seconds (second 60), `terrestrial(&t)` into TT, `gps(&t)` into GPS time, `after` and `between` count with it. The leap seconds are those of the IANA list, which holds until 28.6.2027: `known(&t)`. UTC before 1972 stops the program. See `examples/leap_second.anu`.
 
 `mod si;` holds the seven defining constants of the SI, exact by definition, `SPEED_OF_LIGHT` among them, and `gigahertz(picometres)`, `picometres(gigahertz)`, `light_milliseconds(kilometres)` in integers, rounded down. For an exact value write it with plain numbers: `299792458 / 540000000000000` is a rational.
 
 `system::i32_from_i64(x)` converts `i64` to `i32` and stops the program if the value does not fit.
 
 `use system::gcd;` - `gcd(a, b)` is the greatest common divisor of two `i64`, never negative; `gcd(0, 0)` is 0, and `gcd(i64::MIN, 0)` stops the program.
+
+`use system::clock;` - `clock()` is the time of the computer's clock in `i64` nanoseconds of UTC since
+1.1.1970, leap seconds not counted: as right as that clock is. `mod time;` gives it as `now()`, a
+`Time`. A function run on several cores may not call it.
 
 `use system::times_over;` - `times_over(a, b, c)` is `a * b / c` in `i64` with a product of 128 bits, to the nearest, halves away from zero; it stops the program when `c` is 0 or the result does not fit.
 

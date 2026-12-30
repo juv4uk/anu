@@ -6,3 +6,4 @@ allow gravity system
 allow fixed system
 allow random system
 deny fraction compiler
+allow time system

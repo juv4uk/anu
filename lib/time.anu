@@ -7,6 +7,8 @@
 // holds until 28.6.2027; a later one may come, see known(). UTC before 1972 was not a whole
 // number of seconds from TAI, so it stops the program.
 
+use crate::system::clock;
+
 pub const ATTO: i64 = 1000000000000000000i64;
 const DAY: i64 = 86400i64;
 // The first moment, as UTC seconds since 1970, of each TAI - UTC: 10 s, then one more each.
@@ -124,6 +126,13 @@ fn offset_of(midnight: i64) -> i64 {
         i += 1;
     }
     return offset;
+}
+
+// This moment, by the clock of the computer: as right as that clock is.
+pub fn now() -> Time {
+    let nanos: i64 = clock();
+    let utc: i64 = nanos / 1000000000i64;
+    return Time { seconds: utc + offset_of(utc), atto: nanos % 1000000000i64 * 1000000000i64 };
 }
 
 // The moment a date of UTC means. A date, an hour or a leap second that never was stops.

@@ -28,6 +28,8 @@ fn main() {
 946728064.184000000000000000 946728032
 ```
 
+`now()` is this moment by the computer's clock, as right as that clock is.
+
 ## Gravity
 
 `mod gravity;` holds up to 16 bodies. You choose the unit of length and the step.

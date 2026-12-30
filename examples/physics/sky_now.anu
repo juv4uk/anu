@@ -5,6 +5,7 @@
 //
 //     anu build examples/physics/sky_now.anu sky_now.exe
 //     sky_now.exe 2026-12-30 12:00
+//     sky_now.exe                      now, by the clock of the computer
 //
 // Held against Horizons for 30.12.2026 12:00 UTC, 127 years from the start: Mars, Jupiter, Saturn,
 // Uranus and Neptune within 2 seconds of arc, Venus and the Sun within 11, Mercury 19 (it lacks
@@ -22,6 +23,8 @@ use crate::gravity::relativity;
 use crate::gravity::seen;
 use crate::time::Utc;
 use crate::time::from_utc;
+use crate::time::now;
+use crate::time::to_utc;
 use crate::time::terrestrial;
 use system::argument_byte;
 
@@ -159,8 +162,13 @@ fn number(which: usize, from: usize, long: usize) -> i64 {
 
 fn main() {
     // sky_now 2026-12-30 12:00
-    let utc = Utc { year: number(0usize, 0usize, 4usize), month: number(0usize, 5usize, 2usize), day: number(0usize, 8usize, 2usize), hour: number(1usize, 0usize, 2usize), minute: number(1usize, 3usize, 2usize), second: 0i64, atto: 0i64 };
-    let moment = from_utc(&utc);
+    let mut moment = now();
+    if argument_byte(0usize, 0usize) != 0u8 {
+        let asked = Utc { year: number(0usize, 0usize, 4usize), month: number(0usize, 5usize, 2usize), day: number(0usize, 8usize, 2usize), hour: number(1usize, 0usize, 2usize), minute: number(1usize, 3usize, 2usize), second: 0i64, atto: 0i64 };
+        moment = from_utc(&asked);
+    }
+    let shown = to_utc(&moment);
+    println!("UTC {}-{}-{} {}h {}m {}s", shown.year, shown.month, shown.day, shown.hour, shown.minute, shown.second);
     let tt = terrestrial(&moment);
     let past: i64 = tt.seconds + BEFORE;
     let steps: i64 = past / STEP;
