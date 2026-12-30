@@ -488,6 +488,9 @@ fn refuse(c: &mut C) {
         } else if is_text(c, k, b"ensures ", 7) {
             println!("unsupported syntax: `ensures` is not Anu syntax");
             println!("hint: use `assert!(condition);` in the function body; Rattle proof cases live in `tests/verification/`");
+        } else if is_text(c, k, b"print   ", 5) && k + 1 < c.count && punct(c, k + 1, b'!') {
+            println!("unsupported syntax: `print!` is not supported");
+            println!("hint: use `println!` for a newline, or `system::write_stdout` to write bytes without one");
         } else if is_text(c, k, b"for     ", 3) {
             println!("unsupported syntax: `for` loops are not supported");
             println!("hint: use `while` with an explicit index and condition");
@@ -8123,6 +8126,8 @@ fn statement(c: &mut C) {
             expect(c, b';');
         }
         leave(c);
+    } else if is(c, b"print   ", 5) && c.at + 1 < c.count && punct(c, c.at + 1, b'!') {
+        refuse(c);
     } else if is(c, b"println ", 7) {
         print_statement(c);
     } else if is(c, b"assert  ", 6) {

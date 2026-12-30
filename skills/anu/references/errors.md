@@ -134,7 +134,7 @@ fn main() {
 not yet supported, line 2
 ```
 
-## `not yet supported` at `print!`
+## `print!` is not supported
 
 ```anu
 fn main() {
@@ -142,7 +142,8 @@ fn main() {
 }
 ```
 ```says
-not yet supported, line 2
+unsupported syntax: `print!` is not supported
+hint: use `println!` for a newline, or `system::write_stdout` to write bytes without one
 ```
 
 ## `expected type: i32` ... `found type: array` at a `const` array
