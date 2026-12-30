@@ -310,4 +310,6 @@ A call site remembers the input it sent: later calls send only the 64 KiB pieces
 
 `system::i32_from_i64(x)` converts `i64` to `i32` and stops the program if the value does not fit.
 
+`use system::gcd;` - `gcd(a, b)` is the greatest common divisor of two `i64`, never negative; `gcd(0, 0)` is 0, and `gcd(i64::MIN, 0)` stops the program.
+
 Known limits: `println!` takes at most eight values, and the literal `-2147483648i32` is refused.

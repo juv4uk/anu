@@ -45,6 +45,27 @@ mod system {
         input.read(buf).expect("failed to read standard input")
     }
 
+    /// The greatest common divisor of `a` and `b`, never negative; `gcd(0, 0)` is 0. Stop the program
+    /// when the divisor does not fit: `gcd(i64::MIN, 0)`.
+    #[allow(dead_code)] // for Anu programs; the compiler itself does not call it
+    pub fn gcd(a: i64, b: i64) -> i64 {
+        let mut x: i64 = a;
+        let mut y: i64 = b;
+        while y != 0i64 {
+            // Every number divides by -1, and i64::MIN % -1 would overflow.
+            let mut rest: i64 = 0i64;
+            if y != -1i64 {
+                rest = x % y;
+            }
+            x = y;
+            y = rest;
+        }
+        if x < 0i64 {
+            return 0i64 - x;
+        }
+        return x;
+    }
+
     /// Convert `usize` to `u32`; stop if the value does not fit.
     pub fn u32_from_usize(x: usize) -> u32 {
         assert!(x <= 4294967295); // Value does not fit in u32.

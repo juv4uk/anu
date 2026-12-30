@@ -968,3 +968,13 @@ fn siddhanta_periods_and_epoch_against_modern_values() {
         "mean Sun, longitude from the equinox of 2000: 12\nMercury -32\nVenus 34\nMars -11\nJupiter 17\nSaturn -20\n"
     );
 }
+
+#[test]
+fn system_gcd_divides_two_whole_numbers() {
+    let output = run(
+        "gcd",
+        "use system::gcd;\nfn main() {\n    println!(\"{} {} {}\", gcd(1577917828i64, 57753336i64), gcd(-12i64, 18i64), gcd(7i64, 0i64));\n    println!(\"{} {} {}\", gcd(0i64, 0i64), gcd(i64::MIN, -1i64), gcd(i64::MIN, 6i64));\n}\n",
+    );
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "4 6 7\n0 1 2\n");
+}

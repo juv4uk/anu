@@ -4287,12 +4287,36 @@ fn emit_pin_cpu(c: &mut C) {
     push(c);
 }
 
+// system::gcd(a, b): Euclid's remainders of the two values on the stack, and never negative.
+fn emit_gcd(c: &mut C) {
+    put(c, b'\x59'); // pop rcx: b
+    pop(c); // a
+    put3(c, b'\x48', b'\x85', b'\xC9'); // the loop: test rcx, rcx
+    put2(c, b'\x74', b'\x17'); // jz done
+    put4(c, b'\x48', b'\x83', b'\xF9', b'\xFF'); // cmp rcx, -1
+    put2(c, b'\x74', b'\x07'); // je minus: i64::MIN / -1 does not fit
+    put2(c, b'\x48', b'\x99'); // cqo
+    put3(c, b'\x48', b'\xF7', b'\xF9'); // idiv rcx
+    put2(c, b'\xEB', b'\x02'); // jmp next
+    put2(c, b'\x31', b'\xD2'); // minus: xor edx, edx: every number divides by -1
+    put3(c, b'\x48', b'\x89', b'\xC8'); // next: mov rax, rcx
+    put3(c, b'\x48', b'\x89', b'\xD1'); // mov rcx, rdx
+    put2(c, b'\xEB', b'\xE4'); // jmp the loop
+    put3(c, b'\x48', b'\x85', b'\xC0'); // done: test rax, rax
+    put2(c, b'\x79', b'\x09'); // jns over the next two
+    put3(c, b'\x48', b'\xF7', b'\xD8'); // neg rax
+    jump_if(c, b'\x80', c.over_stop); // jo: the divisor is 2^63
+    push(c);
+}
+
 // Procedures in the system module; the name has already been read.
 fn builtin(c: &mut C, k: usize) -> u32 {
     let length = c.span[k];
     let first = c.t[c.start[k]];
     expect(c, b'(');
-    if !(length == 14 && first == b'u') && !(length == 12 && first == b'i') && !is_text(c, k, b"avx2    ", 4) {
+    if !(length == 14 && first == b'u') && !(length == 12 && first == b'i') && !is_text(c, k, b"avx2    ", 4)
+        && !name_is(c, k, b"gcd~                            ")
+    {
         mark_shared_state(c);
     }
     let mut result = ANY;
@@ -4581,6 +4605,14 @@ fn builtin(c: &mut C, k: usize) -> u32 {
             }
         }
         result = BOOL;
+    } else if name_is(c, k, b"gcd~                            ") {
+        let first_value = expression(c);
+        need(c, I64, first_value);
+        expect(c, b',');
+        let second_value = expression(c);
+        need(c, I64, second_value);
+        emit_gcd(c);
+        result = I64;
     } else {
         refuse(c);
     }
