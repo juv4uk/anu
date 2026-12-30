@@ -813,6 +813,30 @@ fn file_module_diagnostics_name_the_module_file_and_original_line() {
 }
 
 #[test]
+fn runtime_assertion_in_file_module_names_the_module_file_and_original_line() {
+    let directory = test_directory("file-module-runtime-position");
+    let source = directory.join("main.anu");
+    let module = directory.join("helper.anu");
+    fs::write(
+        &source,
+        "mod helper;\nuse crate::helper::fail;\nfn main() { println!(\"before\"); fail(); }\n",
+    )
+    .expect("write program with a failing file-module assertion");
+    fs::write(&module, "pub fn fail() {\n    assert!(false);\n}\n")
+        .expect("write file module with a failing assertion");
+
+    let output = anu(&["run", source.to_str().expect("UTF-8 test path")]);
+    fs::remove_dir_all(directory).expect("remove file-module runtime-position directory");
+    assert_eq!(output.status.code(), Some(101));
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "before\n");
+    let diagnostic = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        diagnostic.contains(&format!("in {}, line 2", module.display())),
+        "{diagnostic}"
+    );
+}
+
+#[test]
 fn explicit_integer_array_context_types_unsuffixed_elements() {
     let output = anu(&["run", "tests/rattle/typed_array_context.anu"]);
     assert!(

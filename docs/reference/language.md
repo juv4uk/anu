@@ -131,7 +131,14 @@ program, `anu run` says so on stderr; on Windows a full stack prints
 `program stopped: stack overflow`. A built executable started directly prints
 nothing of its own.
 
-A program stopped by a run-time check prints `panicked:`, the reason and the line on standard error (`panicked: add overflow, line 3`) and ends with code 101. An index out of range also says the index and the length: `panicked: index out of bounds, line 2, index 7, length 4`.
+A program stopped by a run-time check prints `panicked:`, the reason and the line
+on standard error (`panicked: add overflow, line 3`) and ends with code 101. An
+index out of range also says the index and the length:
+`panicked: index out of bounds, line 2, index 7, length 4`.
+When a run-time check fails inside a file module, `anu run` also prints that
+module's path and original line on the next line, such as `in path/helper.anu,
+line 2`. A built executable started directly does not have this source-path
+mapping.
 
 ## 5. Converting numbers
 
