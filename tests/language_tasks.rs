@@ -1047,3 +1047,32 @@ fn system_times_over_keeps_the_whole_product() {
         "{output:?}"
     );
 }
+
+#[test]
+fn modules_may_have_functions_of_the_same_name() {
+    // A private half in a module and a half in the program are two functions; a fraction_add of
+    // the program does not take over the arithmetic of fractions.
+    let module = "mod small {\n    fn half(a: i64) -> i64 { return a / 2i64; }\n    pub fn quarter(a: i64) -> i64 { return half(half(a)); }\n}\n";
+    let output = run(
+        "same-name",
+        &format!(
+            "{module}fn half(a: i64) -> i64 {{ return a / 2i64 + 100i64; }}\nfn fraction_add(a: i64) -> i64 {{ return a; }}\nfn main() {{\n    println!(\"{{}} {{}} {{}}\", half(8i64), small::quarter(8i64), 1 / 3 + 1 / 6);\n    println!(\"{{}}\", fraction_add(5i64));\n}}\n"
+        ),
+    );
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "104 2 1/2\n5\n");
+    // A function beside an import of the same name is refused, and a private one stays private.
+    for (name, rest) in [
+        (
+            "beside-use",
+            "use crate::small::quarter;\nfn quarter(a: i64) -> i64 { return a; }\nfn main() { println!(\"{}\", quarter(8i64)); }\n",
+        ),
+        (
+            "private",
+            "fn main() { println!(\"{}\", small::half(8i64)); }\n",
+        ),
+    ] {
+        let output = run(name, &format!("{module}{rest}"));
+        assert!(!output.status.success(), "{name}: {output:?}");
+    }
+}
