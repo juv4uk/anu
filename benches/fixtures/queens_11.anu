@@ -1,0 +1,35 @@
+fn place(board: &mut [usize; 11], row: usize) -> u32 {
+    if row == 11 {
+        return 1;
+    }
+    let mut solutions = 0u32;
+    let mut column = 0usize;
+    while column < 11 {
+        let mut safe = true;
+        let mut prior = 0usize;
+        while prior < row {
+            let prior_column = board[prior];
+            if column == prior_column {
+                safe = false;
+            } else if column > prior_column {
+                if column - prior_column == row - prior {
+                    safe = false;
+                }
+            } else if prior_column - column == row - prior {
+                safe = false;
+            }
+            prior += 1;
+        }
+        if safe {
+            board[row] = column;
+            solutions += place(board, row + 1);
+        }
+        column += 1;
+    }
+    return solutions;
+}
+
+fn main() {
+    let mut board = [0usize; 11];
+    println!("{}", place(&mut board, 0));
+}

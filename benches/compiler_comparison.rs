@@ -67,6 +67,30 @@ const FIXTURES: &[(&str, &str, bool, &str)] = &[
         "160000\n",
     ),
     (
+        "queens_11",
+        include_str!("fixtures/queens_11.anu"),
+        true,
+        "2680\n",
+    ),
+    (
+        "collatz_to_2000000",
+        include_str!("fixtures/collatz_to_2000000.anu"),
+        true,
+        "1723519 556\n",
+    ),
+    (
+        "sieve_200000_100",
+        include_str!("fixtures/sieve_200000_100.anu"),
+        true,
+        "1798400\n",
+    ),
+    (
+        "integer_square_root_d24",
+        include_str!("../experiments/exhaustive-checking/integer-square-root-d24.anu"),
+        true,
+        "16777216\n",
+    ),
+    (
         "struct_array_walk",
         include_str!("fixtures/struct_array_walk.anu"),
         true,

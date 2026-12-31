@@ -1,0 +1,34 @@
+fn main() {
+    let mut prime = [true; 200001];
+    let mut repetition = 0usize;
+    let mut total = 0usize;
+    while repetition < 100 {
+        let mut reset = 0usize;
+        while reset <= 200000 {
+            prime[reset] = true;
+            reset += 1usize;
+        }
+        prime[0] = false;
+        prime[1] = false;
+        let mut factor = 2usize;
+        while factor <= 200000 / factor {
+            if prime[factor] {
+                let mut multiple = factor * factor;
+                while multiple <= 200000 {
+                    prime[multiple] = false;
+                    multiple += factor;
+                }
+            }
+            factor += 1usize;
+        }
+        let mut value = 2usize;
+        while value <= 200000 {
+            if prime[value] {
+                total += 1usize;
+            }
+            value += 1usize;
+        }
+        repetition += 1usize;
+    }
+    println!("{}", total);
+}
