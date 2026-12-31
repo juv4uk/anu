@@ -1,0 +1,42 @@
+// Pi and e between two ratios, and the digits the two agree on. No float anywhere.
+mod constants;
+use crate::constants::Ratio;
+use crate::constants::pi;
+use crate::constants::e;
+use crate::constants::times;
+use crate::constants::PI_LAST;
+use crate::constants::E_LAST;
+
+// The whole part and eighteen digits after the point, cut, not rounded.
+fn show(r: Ratio) {
+    let den = r.den;
+    let mut rest = r.num;
+    println!("  {} / {}", r.num, r.den);
+    let whole = rest / den;
+    rest = rest % den;
+    let mut digits = 0i64;
+    let mut i = 0u32;
+    while i < 18u32 {
+        rest = rest * 10i64;
+        digits = digits * 10i64 + rest / den;
+        rest = rest % den;
+        i += 1u32;
+    }
+    println!("  = {} and {} parts in 10^18", whole, digits);
+}
+
+fn main() {
+    println!("pi, short and good:");
+    show(pi(3usize));
+    println!("pi, below:");
+    show(pi(PI_LAST));
+    println!("pi, above:");
+    show(pi(PI_LAST - 1usize));
+    println!("e, below:");
+    show(e(E_LAST - 1usize));
+    println!("e, above:");
+    show(e(E_LAST));
+    // The way round the Sun at the mean distance of the Earth, in metres: 2 pi r.
+    let r: i64 = 149597870700i64;
+    println!("{} <= the circle in metres <= {}", times(2i64 * r, pi(PI_LAST)), times(2i64 * r, pi(PI_LAST - 1usize)));
+}

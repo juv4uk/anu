@@ -3661,3 +3661,118 @@ fn a_long_division_is_the_same_on_both_sides_of_two_to_the_fifty_second() {
     let output = anu_with_stdin(&["run", "-"], source.as_bytes());
     assert_eq!(String::from_utf8_lossy(&output.stdout), expected);
 }
+
+// Numbers of any size, little end first, in base 10^9: enough to check lib/constants.anu exactly.
+const LIMB: u64 = 1_000_000_000;
+
+fn big_times(a: &[u64], m: u64) -> Vec<u64> {
+    let mut out = Vec::new();
+    let mut carry = 0u128;
+    for &x in a {
+        let v = x as u128 * m as u128 + carry;
+        out.push((v % LIMB as u128) as u64);
+        carry = v / LIMB as u128;
+    }
+    while carry > 0 {
+        out.push((carry % LIMB as u128) as u64);
+        carry /= LIMB as u128;
+    }
+    out
+}
+
+fn big_divide(a: &[u64], d: u64) -> Vec<u64> {
+    let mut out = vec![0; a.len()];
+    let mut rest = 0u64;
+    for i in (0..a.len()).rev() {
+        let v = rest * LIMB + a[i];
+        out[i] = v / d;
+        rest = v % d;
+    }
+    out
+}
+
+fn big_add(a: &[u64], b: &[u64], minus: bool) -> Vec<u64> {
+    let mut out = Vec::new();
+    let mut carry = 0i64;
+    for i in 0..a.len().max(b.len()) {
+        let x = *a.get(i).unwrap_or(&0) as i64;
+        let y = *b.get(i).unwrap_or(&0) as i64;
+        let v = x + if minus { -y } else { y } + carry;
+        out.push(v.rem_euclid(LIMB as i64) as u64);
+        carry = v.div_euclid(LIMB as i64);
+    }
+    if carry > 0 {
+        out.push(carry as u64);
+    }
+    out
+}
+
+fn big_less(a: &[u64], b: &[u64]) -> bool {
+    for i in (0..a.len().max(b.len())).rev() {
+        let (x, y) = (*a.get(i).unwrap_or(&0), *b.get(i).unwrap_or(&0));
+        if x != y {
+            return x < y;
+        }
+    }
+    false
+}
+
+// Pi and e times 10^90, each cut a few units short at most: pi by Machin, e as the sum of 1/k!.
+#[test]
+fn pi_and_e_lie_between_their_neighbouring_ratios() {
+    let mut one = vec![0u64; 10];
+    one.push(1); // 10^90
+    let zero = |a: &[u64]| a.iter().all(|&x| x == 0);
+    let arctan = |x: u64| {
+        let mut power = big_divide(&one, x);
+        let mut sum = power.clone();
+        let mut k = 1u64;
+        while !zero(&power) {
+            power = big_divide(&power, x * x);
+            sum = big_add(&sum, &big_divide(&power, 2 * k + 1), k % 2 == 1);
+            k += 1;
+        }
+        sum
+    };
+    let pi = big_add(
+        &big_times(&arctan(5), 16),
+        &big_times(&arctan(239), 4),
+        true,
+    );
+    let mut e = one.clone();
+    let mut term = one.clone();
+    let mut k = 1u64;
+    while !zero(&term) {
+        term = big_divide(&term, k);
+        e = big_add(&e, &term, false);
+        k += 1;
+    }
+
+    let source = "mod constants;\nuse crate::constants::pi;\nuse crate::constants::e;\nuse crate::constants::PI_LAST;\nuse crate::constants::E_LAST;\nfn main() {\n    let mut k = 0usize;\n    while k <= PI_LAST {\n        let r = pi(k);\n        println!(\"pi {} {}\", r.num, r.den);\n        k += 1usize;\n    }\n    k = 0usize;\n    while k <= E_LAST {\n        let r = e(k);\n        println!(\"e {} {}\", r.num, r.den);\n        k += 1usize;\n    }\n}\n";
+    let output = anu_with_stdin(&["run", "-"], source.as_bytes());
+    let text = String::from_utf8_lossy(&output.stdout);
+    for (name, value, count) in [("pi", &pi, 33), ("e", &e, 38)] {
+        // p/q < value is p * 10^90 < value * q; the few units cut off are far below the gaps.
+        let below = |p: u64, q: u64| big_less(&big_times(&one, p), &big_times(value, q));
+        let (mut p1, mut q1) = (1u64, 0u64);
+        let mut seen = 0;
+        for line in text.lines().filter(|l| l.starts_with(&format!("{name} "))) {
+            let mut part = line.split(' ').skip(1).map(|v| v.parse::<u64>().unwrap());
+            let (p, q) = (part.next().unwrap(), part.next().unwrap());
+            assert_eq!(below(p, q), seen % 2 == 0, "{name} {seen}: wrong side");
+            if seen > 0 {
+                // The term is the largest that keeps the side: one step more crosses the number.
+                assert_eq!(
+                    below(p + p1, q + q1),
+                    seen % 2 != 0,
+                    "{name} {seen}: term too small"
+                );
+                let step = (p as i128 * q1 as i128 - p1 as i128 * q as i128).abs();
+                assert_eq!(step, 1, "{name} {seen}: not neighbours");
+            }
+            (p1, q1) = (p, q);
+            seen += 1;
+        }
+        assert_eq!(seen, count, "{name}: {text}");
+    }
+}

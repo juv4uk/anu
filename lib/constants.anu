@@ -1,0 +1,71 @@
+// Pi and e as ratios of whole numbers, with nothing rounded that need not be. The k-th ratio is the
+// k-th convergent of the continued fraction of the number: no ratio with a denominator that small
+// is nearer to it. An even k is below the number and an odd k above it, so two neighbours hold it
+// between them, and they are 1 / (den * den of the next) apart. The terms are those of
+// https://oeis.org/A001203 (pi) and https://oeis.org/A003417 (e); tests/anu.rs checks every ratio
+// against pi and e computed to 90 places.
+
+use crate::system::times_over;
+
+#[derive(Clone, Copy)]
+pub struct Ratio {
+    pub num: i64,
+    pub den: i64,
+}
+
+// The last k whose denominator is below i64::MAX / 10, so that ten times a remainder still fits.
+pub const PI_LAST: usize = 32usize;
+pub const E_LAST: usize = 37usize;
+
+const PI_TERMS: [i64; 33] = [3i64, 7i64, 15i64, 1i64, 292i64, 1i64, 1i64, 1i64, 2i64, 1i64, 3i64, 1i64, 14i64, 2i64, 1i64, 1i64, 2i64, 2i64, 2i64, 2i64, 1i64, 84i64, 2i64, 1i64, 1i64, 15i64, 3i64, 13i64, 1i64, 4i64, 2i64, 6i64, 6i64];
+
+// The terms of e follow a rule: 2; 1, 2, 1, 1, 4, 1, 1, 6, ...
+fn e_term(i: usize) -> i64 {
+    if i == 0usize {
+        return 2i64;
+    }
+    if i % 3usize != 2usize {
+        return 1i64;
+    }
+    let mut n = 0i64;
+    let mut j = 0usize;
+    while j <= i {
+        n += 2i64;
+        j += 3usize;
+    }
+    return n;
+}
+
+pub fn pi(k: usize) -> Ratio {
+    assert!(k <= PI_LAST);
+    let mut now = Ratio { num: 1i64, den: 0i64 };
+    let mut before = Ratio { num: 0i64, den: 1i64 };
+    let mut i = 0usize;
+    while i <= k {
+        let next = Ratio { num: PI_TERMS[i] * now.num + before.num, den: PI_TERMS[i] * now.den + before.den };
+        before = now;
+        now = next;
+        i += 1usize;
+    }
+    return now;
+}
+
+pub fn e(k: usize) -> Ratio {
+    assert!(k <= E_LAST);
+    let mut now = Ratio { num: 1i64, den: 0i64 };
+    let mut before = Ratio { num: 0i64, den: 1i64 };
+    let mut i = 0usize;
+    while i <= k {
+        let term = e_term(i);
+        let next = Ratio { num: term * now.num + before.num, den: term * now.den + before.den };
+        before = now;
+        now = next;
+        i += 1usize;
+    }
+    return now;
+}
+
+// x times the ratio, to the nearest whole, with a product of 128 bits.
+pub fn times(x: i64, r: Ratio) -> i64 {
+    return times_over(x, r.num, r.den);
+}

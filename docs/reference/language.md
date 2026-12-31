@@ -321,6 +321,8 @@ A call site remembers the input it sent: later calls send only the 64 KiB pieces
 
 `mod time;` is exact time in integers: a `Time` is TAI seconds since 1.1.1970 and attoseconds. `now()` is this moment; `posix(&t)` its seconds of UTC since 1970; `from_utc(&u)` and `to_utc(&t)` turn it into a date of UTC and back with its leap seconds (second 60), `terrestrial(&t)` into TT, `gps(&t)` into GPS time, `after` and `between` count with it. The leap seconds are those of the IANA list, which holds until 28.6.2027: `known(&t)`. UTC before 1972 stops the program. See `examples/leap_second.anu`.
 
+`mod constants;` gives pi and e as ratios of whole numbers: `pi(k)` and `e(k)` are the k-th convergents, an even `k` below the number and an odd `k` above it, up to `PI_LAST` and `E_LAST` (denominators near 10^17, more than eighteen true digits); `times(x, ratio)` is `x` times one, to the nearest. Keep pi as a factor as long as you can and multiply by a ratio once, at the end. See `examples/pi_and_e.anu`.
+
 `mod si;` holds the seven defining constants of the SI, exact by definition, `SPEED_OF_LIGHT` among them, and `gigahertz(picometres)`, `picometres(gigahertz)`, `light_milliseconds(kilometres)` in integers, rounded down. For an exact value write it with plain numbers: `299792458 / 540000000000000` is a rational.
 
 `system::i32_from_i64(x)` converts `i64` to `i32` and stops the program if the value does not fit.
