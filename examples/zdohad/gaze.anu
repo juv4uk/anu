@@ -5,7 +5,7 @@
 //   PHOTOGRAPH  1152 x 768 points, rows from the top, one number a point: light, without a header
 //   FOCUS       how far the sheet is from the middle of the sphere, in tenths of a point, as the lens says; it may be off by
 //               FAR hundredths and is measured anew. A lens of 70 mm on a Canon EOS 350D, 3 x 3 points made one: 36345
-//   BYTES       1 or 2 bytes a number, the higher first
+//   BYTES       1 or 2 bytes a number, the higher first; a third argument 1 goes straight to the search over the whole sphere
 // The first input is a star file of Stellarium, see compare.anu; how long it is, it says itself.
 //
 // Output: view focus F ra RA dec DEC roll ROLL midx 5760 midy 3840 stars N of M rest R by stars, where M is how many catalogue
@@ -16,15 +16,19 @@
 // 2. compare.anu guesses the direction from the 10 brightest, for the focus as told and then a little shorter and longer;
 // 3. the guess is laid on the sheet of sight.anu and every catalogue star looks for the bright point nearest to it; the sheet is
 // shifted, turned and stretched by least squares, and again, ever stricter;
-// 4. the guess stands only if stars that took no part in it are where it says.
+// 4. the guess stands only if stars that took no part in it are where it says;
+// 5. when no guess stands, seek.anu lays the points on the whole sphere in 1.2 thousand million ways, on the graphics card, and the best of them
+// go through 3 and 4. Without a card this is left out, unless the third argument asks for it: then it takes minutes.
 //
 // Whole numbers only. Left out: the bending of the lens and of the air near the ground.
 mod compare;
+mod seek;
 mod sight;
 use crate::compare::Catalogue;
 use crate::compare::Near;
 use crate::compare::Photo;
 use crate::compare::Answer;
+use crate::seek::Ways;
 use system::read_some;
 use system::argument_byte;
 use system::u32_from_usize;
@@ -318,6 +322,7 @@ fn lay(c: &Catalogue, best: &Points, v: &mut [i64; 16], reach: i64, mend: bool, 
     let shift_x: i64 = (s[3] - (a * s[1] - b * s[2]) / 1048576i64) / n;
     let shift_y: i64 = (s[4] - (b * s[1] + a * s[2]) / 1048576i64) / n;
     let under: i64 = (a * a + b * b) / 1048576i64;
+    if under == 0i64 { return; }
     // What the old sheet had where the middle of the picture is, and where its upper edge is.
     let mut d: [i64; 3] = [0i64; 3];
     let mut e: [i64; 3] = [0i64; 3];
@@ -332,13 +337,78 @@ fn lay(c: &Catalogue, best: &Points, v: &mut [i64; 16], reach: i64, mend: bool, 
 // 16 pieces and mixed, never more than 26 of a hundred, and never more than 7 stars.
 fn holds(laid: &Laid) -> bool { return laid.met >= 8i64 && laid.met * 2i64 >= laid.all; }
 
+// Lays the catalogue ever stricter, and at the end only looks.
+fn tighten(c: &Catalogue, best: &Points, v: &mut [i64; 16], from: i64, laid: &mut Laid) {
+    let mut reach: i64 = from;
+    let mut round: i64 = 0i64;
+    while round < 10i64 {
+        lay(c, best, v, reach, true, laid);
+        reach = reach * 3i64 / 4i64;
+        if reach < 5i64 * FINE / 2i64 { reach = 5i64 * FINE / 2i64; }
+        round += 1i64;
+    }
+    lay(c, best, v, 5i64 * FINE / 2i64, false, laid);
+}
+
+// The catalogue and the brightest points. The picture itself is not needed after that, and its place goes to the search.
+fn look(c: &mut Catalogue, best: &mut Points, bytes: i64) {
+    let mut picture: [i64; 884736] = [0i64; 884736];
+    take(c, &mut picture, bytes);
+    let mut mean: [i64; 864] = [0i64; 864];
+    let mut scatter: [i64; 864] = [0i64; 864];
+    sky(&picture, &mut mean, &mut scatter);
+    let mut found = Points { n: 0usize, x: [0i64; 20000], y: [0i64; 20000], light: [0i64; 20000] };
+    find(&picture, &mean, &scatter, &mut found);
+    choose(&mut found, best);
+}
+
+// The second way, when the first did not recognise the sky: the photograph is laid on the whole sphere, see seek.anu, and the best
+// ways are checked one after another. A part of the picture may be hidden, so a third of the stars is enough; on the wrong
+// ways of the photographs tried at most 8 stars had a point, of 55 that lay in the picture.
+fn whole_sky(c: &Catalogue, best: &mut Points, focus: i64, patient: bool, v: &mut [i64; 16], laid: &mut Laid) -> bool {
+    if best.n < seek::POINTS { return false; }
+    let mut left: [i64; 16] = [0i64; 16];
+    let mut up: [i64; 16] = [0i64; 16];
+    let mut i: usize = 0usize;
+    while i < seek::POINTS {
+        left[i] = 92160i64 - best.x[i];
+        up[i] = 61440i64 - best.y[i];
+        i += 1usize;
+    }
+    let mut w = Ways { n: 0usize, miss: [0i64; 400], arrows: [0i64; 3600], longer: [0i64; 400] };
+    let card: bool = seek::seek(c, &left, &up, focus, patient, &mut w);
+    let all: usize = best.n;
+    let mut done: bool = false;
+    i = 0usize;
+    while i < w.n && !done {
+        v[0] = 2i64;
+        v[3] = focus * (100i64 + w.longer[i]) / 100i64;
+        v[14] = 92160i64;
+        v[15] = 61440i64;
+        let q: usize = i * 9usize;
+        let d: [i64; 3] = [w.arrows[q], w.arrows[q + 1usize], w.arrows[q + 2usize]];
+        let e: [i64; 3] = [d[0] + w.arrows[q + 6usize] / 4i64, d[1] + w.arrows[q + 7usize] / 4i64, d[2] + w.arrows[q + 8usize] / 4i64];
+        aim(v, &d, &e, 0i64, 60000i64);
+        // The way is rough, a third of a degree, so at first only the brightest points take part.
+        best.n = seek::POINTS;
+        lay(c, best, v, 40i64 * FINE, true, laid);
+        lay(c, best, v, 25i64 * FINE, true, laid);
+        lay(c, best, v, 16i64 * FINE, true, laid);
+        best.n = all;
+        tighten(c, best, v, 12i64 * FINE, laid);
+        done = laid.met >= 8i64 && laid.met * 3i64 >= laid.all;
+        i += 1usize;
+    }
+    return done;
+}
+
 fn main() {
     let focus: i64 = told(0usize) * 16i64;
     let bytes: i64 = told(1usize);
     assert!(focus > 0i64 && (bytes == 1i64 || bytes == 2i64));
     let mut c = Catalogue { n: 0usize, x: [0i64; 5200], y: [0i64; 5200], z: [0i64; 5200], light: [0i64; 5200], hip: [0i64; 5200] };
-    let mut picture: [i64; 884736] = [0i64; 884736];
-    take(&mut c, &mut picture, bytes);
+    let mut best = Points { n: 0usize, x: [0i64; 20000], y: [0i64; 20000], light: [0i64; 20000] };
+    look(&mut c, &mut best, bytes);
     let mut near = Near { start: [0usize; 5201], star: [0usize; 400000], far: [0i64; 400000] };
     // Only stars to magnitude 5.5 are compared: more of them would not fit, and the brightest points are not fainter.
     let mut few = Catalogue { n: 0usize, x: [0i64; 5200], y: [0i64; 5200], z: [0i64; 5200], light: [0i64; 5200], hip: [0i64; 5200] };
@@ -355,13 +425,6 @@ fn main() {
         i += 1usize;
     }
     compare::neighbours(&few, &mut near);
-    let mut mean: [i64; 864] = [0i64; 864];
-    let mut scatter: [i64; 864] = [0i64; 864];
-    sky(&picture, &mut mean, &mut scatter);
-    let mut found = Points { n: 0usize, x: [0i64; 20000], y: [0i64; 20000], light: [0i64; 20000] };
-    find(&picture, &mean, &scatter, &mut found);
-    let mut best = Points { n: 0usize, x: [0i64; 20000], y: [0i64; 20000], light: [0i64; 20000] };
-    choose(&mut found, &mut best);
 
     let mut v: [i64; 16] = [0i64; 16];
     let mut laid = Laid { all: 0i64, met: 0i64, off: 0i64 };
@@ -398,19 +461,12 @@ fn main() {
             let d: [i64; 3] = [answer.x * 1024i64, answer.y * 1024i64, answer.z * 1024i64];
             let e: [i64; 3] = [few.x[star] * 1024i64, few.y[star] * 1024i64, few.z[star] * 1024i64];
             aim(&mut v, &d, &e, 92160i64 - best.x[own], 61440i64 - best.y[own]);
-            let mut round: i64 = 0i64;
-            let mut reach: i64 = 12i64 * FINE;
-            while round < 10i64 {
-                lay(&c, &best, &mut v, reach, true, &mut laid);
-                reach = reach * 3i64 / 4i64;
-                if reach < 5i64 * FINE / 2i64 { reach = 5i64 * FINE / 2i64; }
-                round += 1i64;
-            }
-            lay(&c, &best, &mut v, 5i64 * FINE / 2i64, false, &mut laid);
+            tighten(&c, &best, &mut v, 12i64 * FINE, &mut laid);
             done = holds(&laid);
         }
         step += 1i64;
     }
+    if !done || told(2usize) == 1i64 { done = whole_sky(&c, &mut best, focus, told(2usize) == 1i64, &mut v, &mut laid); }
     let mut l: [u8; 1024] = [0u8; 1024];
     if done {
         sight::put_word(&mut l, b"view____");

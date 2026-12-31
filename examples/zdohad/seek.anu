@@ -1,0 +1,260 @@
+// Where on the sphere does a photograph lie? Every direction, every turn and seven lengths of the lens are tried, so nothing has
+// to be guessed from a few stars: it works also when a half of the picture is hidden.
+//
+// The sphere is cut into cells, and a cell is 1 where a star of the catalogue is near. The 16 brightest points of the photograph are laid
+// on the sphere in every way, and the fewer of them miss the stars, the better. The 8 brightest are nearly always in the
+// catalogue, the next ones often too faint for it, so a miss of the first ones counts twice. The graphics card does it, 8 turns
+// in a thread; it takes 5 to 9 seconds on a GTX 1050 Ti. Without a card the processor does the same in minutes.
+// The best ways are then for gaze.anu to check exactly.
+//
+// Whole numbers only. A side of an arrow from -1 to 1 is held as 0 to 32768, because the card reads an array with u32.
+use crate::compare::Catalogue;
+use crate::compare::root;
+use crate::sight::circle;
+use system::usize_from_u32;
+use system::u32_from_usize;
+
+pub const POINTS: usize = 16usize;
+// How many ways are kept for the check.
+pub const WAYS: usize = 400usize;
+// Directions in one call for the card.
+const AT_ONCE: usize = 2048usize;
+// A ring of directions every 0.3 degrees, in parts of 2^32 of a circle.
+const RINGS: i64 = 600i64;
+
+// The best ways, the best first: points beside a star, the arrows ahead, left and up of the picture, how much longer the lens is
+// than was told, in hundredths.
+pub struct Ways { pub n: usize, pub miss: [i64; 400], pub arrows: [i64; 3600], pub longer: [i64; 400] }
+
+// The table for the card: 794976 cells, 6 sides of a cube of 364 x 364; then for 360 turns, 7 lenses and 16 points how far left
+// and up a point is; then for 7 lenses and 16 points how far ahead; then the 9 numbers of every direction.
+fn lie(i: u32, t: &[u32; 1048576]) -> u32 {
+    let from: u32 = 875728u32 + i / 45u32 * 9u32;
+    let mut best: u32 = 4294967295u32;
+    let mut turn: u32 = i % 45u32 * 8u32;
+    let last: u32 = turn + 8u32;
+    let xa: u32 = t[usize_from_u32(from)];
+    let xb: u32 = t[usize_from_u32(from + 1u32)];
+    let xc: u32 = t[usize_from_u32(from + 2u32)];
+    let ya: u32 = t[usize_from_u32(from + 3u32)];
+    let yb: u32 = t[usize_from_u32(from + 4u32)];
+    let yc: u32 = t[usize_from_u32(from + 5u32)];
+    let za: u32 = t[usize_from_u32(from + 6u32)];
+    let zb: u32 = t[usize_from_u32(from + 7u32)];
+    let zc: u32 = t[usize_from_u32(from + 8u32)];
+    while turn < last {
+        let mut lens: u32 = 0u32;
+        while lens < 7u32 {
+            let mut miss: u32 = 0u32;
+            let mut k: u32 = 0u32;
+            while k < 16u32 && miss < 11u32 {
+                let a: u32 = t[usize_from_u32(875616u32 + lens * 16u32 + k)];
+                let b: u32 = t[usize_from_u32(794976u32 + (turn * 112u32 + lens * 16u32 + k) * 2u32)];
+                let c: u32 = t[usize_from_u32(794977u32 + (turn * 112u32 + lens * 16u32 + k) * 2u32)];
+                // The product of two arrows: 2^28 more than it is, then shortened to 0 to 32768.
+                let x: u32 = (xa * a + xb * b + xc * c + 1073741824u32 - 16384u32 * (xa + xb + xc + a + b + c)) / 16384u32;
+                let y: u32 = (ya * a + yb * b + yc * c + 1073741824u32 - 16384u32 * (ya + yb + yc + a + b + c)) / 16384u32;
+                let z: u32 = (za * a + zb * b + zc * c + 1073741824u32 - 16384u32 * (za + zb + zc + a + b + c)) / 16384u32;
+                let mut p: u32 = x;
+                if x < 16384u32 { p = 32768u32 - x; }
+                let mut q: u32 = y;
+                if y < 16384u32 { q = 32768u32 - y; }
+                let mut r: u32 = z;
+                if z < 16384u32 { r = 32768u32 - z; }
+                let mut cell: u32 = 0u32;
+                if p >= q && p >= r {
+                    if x < 16384u32 { cell = 132496u32; }
+                    cell += (y - 4784u32) / 64u32 * 364u32 + (z - 4784u32) / 64u32;
+                } else if q >= r {
+                    cell = 264992u32;
+                    if y < 16384u32 { cell = 397488u32; }
+                    cell += (x - 4784u32) / 64u32 * 364u32 + (z - 4784u32) / 64u32;
+                } else {
+                    cell = 529984u32;
+                    if z < 16384u32 { cell = 662480u32; }
+                    cell += (x - 4784u32) / 64u32 * 364u32 + (y - 4784u32) / 64u32;
+                }
+                if t[usize_from_u32(cell)] == 0u32 {
+                    miss += 1u32;
+                    if k < 8u32 { miss += 1u32; }
+                }
+                k += 1u32;
+            }
+            if miss * 4096u32 + turn * 8u32 + lens < best { best = miss * 4096u32 + turn * 8u32 + lens; }
+            lens += 1u32;
+        }
+        turn += 1u32;
+    }
+    return best;
+}
+
+// A number from 0 to 65535 as u32.
+fn small(x: i64) -> u32 {
+    let mut rest: i64 = x;
+    let mut out: u32 = 0u32;
+    let mut bit: u32 = 32768u32;
+    while bit > 0u32 {
+        if rest >= i64::from(bit) { rest -= i64::from(bit); out += bit; }
+        bit = bit / 2u32;
+    }
+    return out;
+}
+
+fn side(x: i64) -> u32 { return small(16384i64 + x / 65536i64); }
+
+// Marks the cells no farther than a third of a degree from the stars.
+fn mark(c: &Catalogue, t: &mut [u32; 1048576]) {
+    let mut i: usize = 0usize;
+    while i < 794976usize { t[i] = 0u32; i += 1usize; }
+    i = 0usize;
+    while i < c.n {
+        if c.light[i] <= 6000i64 {
+            let s: [i64; 3] = [c.x[i] / 64i64, c.y[i] / 64i64, c.z[i] / 64i64];
+            let mut face: usize = 0usize;
+            while face < 6usize {
+                let main: usize = face / 2usize;
+                let mut one: usize = 0usize;
+                let mut two: usize = 2usize;
+                if main == 0usize { one = 1usize; }
+                if main == 2usize { two = 1usize; }
+                let mut front: i64 = s[main];
+                if face % 2usize == 1usize { front = 0i64 - front; }
+                if front > 8000i64 {
+                    let row: i64 = (s[one] + 11600i64) / 64i64;
+                    let col: i64 = (s[two] + 11600i64) / 64i64;
+                    let mut k: i64 = 0i64;
+                    while k < 49i64 {
+                        let r: i64 = row + k / 7i64 - 3i64;
+                        let q: i64 = col + k % 7i64 - 3i64;
+                        if r >= 0i64 && q >= 0i64 && r < 364i64 && q < 364i64 {
+                            let u: i64 = r * 64i64 + 32i64 - 11600i64;
+                            let v: i64 = q * 64i64 + 32i64 - 11600i64;
+                            let w: i64 = root(268435456i64 - u * u - v * v) - front;
+                            if (u - s[one]) * (u - s[one]) + (v - s[two]) * (v - s[two]) + w * w <= NEAR * NEAR {
+                                t[face * 132496usize + usize_from_u32(small(r)) * 364usize + usize_from_u32(small(q))] = 1u32;
+                            }
+                        }
+                        k += 1i64;
+                    }
+                }
+                face += 1usize;
+            }
+        }
+        i += 1usize;
+    }
+}
+const NEAR: i64 = 103i64;
+
+fn keep(w: &mut Ways, miss: i64, d: &[i64; 9], longer: i64) {
+    // A neighbour of a kept way is the same way: only the better of them stays.
+    let mut at: usize = w.n;
+    let mut i: usize = 0usize;
+    while i < w.n {
+        let mut far: i64 = 0i64;
+        let mut k: usize = 0usize;
+        while k < 9usize {
+            let e: i64 = (w.arrows[i * 9usize + k] - d[k]) / 1024i64;
+            far += e * e;
+            k += 1usize;
+        }
+        // About 3 degrees.
+        if far < 6000000000i64 && at == w.n { at = i; }
+        i += 1usize;
+    }
+    if at < w.n {
+        if w.miss[at] <= miss { return; }
+    } else if w.n < WAYS {
+        w.n = at + 1usize;
+    } else {
+        at = WAYS - 1usize;
+        if w.miss[at] <= miss { return; }
+    }
+    while at > 0usize && w.miss[at - 1usize] > miss {
+        w.miss[at] = w.miss[at - 1usize];
+        w.longer[at] = w.longer[at - 1usize];
+        i = 0usize;
+        while i < 9usize { w.arrows[at * 9usize + i] = w.arrows[at * 9usize - 9usize + i]; i += 1usize; }
+        at -= 1usize;
+    }
+    w.miss[at] = miss;
+    w.longer[at] = longer;
+    i = 0usize;
+    while i < 9usize { w.arrows[at * 9usize + i] = d[i]; i += 1usize; }
+}
+
+// left and up are the places of the brightest points from the middle of the picture, focus is in the same measure. True if the
+// card did it. Without a card it takes minutes, so only who is patient gets the ways.
+pub fn seek(c: &Catalogue, left: &[i64; 16], up: &[i64; 16], focus: i64, patient: bool, w: &mut Ways) -> bool {
+    let mut t: [u32; 1048576] = [0u32; 1048576];
+    let mut said: [u32; 92160] = [0u32; 92160];
+    let mut a: [i64; 2] = [0i64; 2];
+    let mut o: [i64; 2] = [0i64; 2];
+    let mut on_card: bool = true;
+    w.n = 0usize;
+    mark(c, &mut t);
+    let mut i: usize = 0usize;
+    while i < 40320usize {
+        let k: usize = i % 16usize;
+        let f: i64 = focus * (97i64 + i64::from(u32_from_usize(i / 16usize % 7usize))) / 100i64;
+        let long: i64 = root(left[k] * left[k] + up[k] * up[k] + f * f);
+        circle(i64::from(u32_from_usize(i / 112usize)) * 11930465i64, &mut a);
+        let l: i64 = left[k] * 1073741824i64 / long;
+        let u: i64 = up[k] * 1073741824i64 / long;
+        t[794976usize + 2usize * i] = side((l / 32768i64 * a[0] - u / 32768i64 * a[1]) / 32768i64);
+        t[794977usize + 2usize * i] = side((l / 32768i64 * a[1] + u / 32768i64 * a[0]) / 32768i64);
+        if i < 112usize { t[875616usize + i] = side(f * 1073741824i64 / long); }
+        i += 1usize;
+    }
+    let mut frames: [i64; 18432] = [0i64; 18432];
+    let mut n: usize = 0usize;
+    let mut ring: i64 = 0i64;
+    while ring < RINGS {
+        // From the south pole to the north pole.
+        circle((3221225472i64 + (2i64 * ring + 1i64) * 1073741824i64 / RINGS) % 4294967296i64, &mut a);
+        let around: i64 = 1i64 + a[0] / 65536i64 * 2i64 * RINGS / 16384i64;
+        let mut step: i64 = 0i64;
+        while step < around {
+            circle(step * 4294967296i64 / around, &mut o);
+            let d: [i64; 9] = [a[0] / 32768i64 * o[0] / 32768i64, 0i64 - o[1], 0i64 - a[1] / 32768i64 * o[0] / 32768i64,
+                a[0] / 32768i64 * o[1] / 32768i64, o[0], 0i64 - a[1] / 32768i64 * o[1] / 32768i64, a[1], 0i64, a[0]];
+            i = 0usize;
+            while i < 9usize {
+                frames[n * 9usize + i] = d[i];
+                t[875728usize + n * 9usize + i] = side(d[i]);
+                i += 1usize;
+            }
+            n += 1usize;
+            step += 1i64;
+            if n == AT_ONCE || step == around && ring == RINGS - 1i64 {
+                on_card = system::gpu_map_read(lie, &t, &mut said) && on_card;
+                if !on_card && !patient {
+                    w.n = 0usize;
+                    return false;
+                }
+                i = 0usize;
+                while i < n * 45usize {
+                    let miss: u32 = said[i] / 4096u32;
+                    if miss < 11u32 {
+                        let turn: i64 = i64::from(said[i] / 8u32 % 512u32);
+                        circle(turn * 11930465i64, &mut o);
+                        // The picture's own left and up among the stars.
+                        let mut way: [i64; 9] = [0i64; 9];
+                        let mut k: usize = 0usize;
+                        while k < 3usize {
+                            let from: usize = i / 45usize * 9usize + k * 3usize;
+                            way[k] = frames[from];
+                            way[3usize + k] = (frames[from + 1usize] / 32768i64 * o[0] + frames[from + 2usize] / 32768i64 * o[1]) / 32768i64;
+                            way[6usize + k] = (frames[from + 2usize] / 32768i64 * o[0] - frames[from + 1usize] / 32768i64 * o[1]) / 32768i64;
+                            k += 1usize;
+                        }
+                        keep(w, i64::from(miss), &way, i64::from(said[i] % 8u32) - 3i64);
+                    }
+                    i += 1usize;
+                }
+                n = 0usize;
+            }
+        }
+        ring += 1i64;
+    }
+    return on_card;
+}
