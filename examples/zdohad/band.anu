@@ -1,0 +1,544 @@
+// The expert part of Zdohad that knows one thing in many kinds of light: what shines in gamma rays here, in X-rays there and in radio
+// beside them may be one and the same, though every telescope saw it with its own sharpness.
+//
+// Input: lines of sight.anu, "sight source band B ra RA dec DEC near N strong S", see bands.sh. B is radio, infrared, light, xray or gamma.
+//   near    how sure the place is, in tenths of a second of arc: on each of two axes the error is so large in 68 cases of 100
+//   strong  how much light, in any unit; it is compared only inside of its own band
+// band.exe [SURE [PERHAPS]] < lines      90 and 50 without them, of 100
+// Output:
+//   sight object ra RA dec DEC bands N radio I light K sure P       one thing in N bands; I and K are the lines of the input, counted
+//                                                                   from 0, the place is that of the surest of them
+//   sight perhaps ...      the same words, when the gamma source belongs there by less than SURE
+//   sight several gamma I count N sure P    P of 100 that it is one of the N things there, nobody knows which
+//   sight alone gamma I                     nothing here explains it, or as good as nothing
+//   seen in N bands M                       at the end: how many things are seen in so many of the four sharp bands
+//
+// How it learns: nobody tells it which sources belong together. It looks beside every source, and then beside four empty places near it,
+// as if the source stood there. What is found more often at the source than at the empty places belongs to it; what is found as often is
+// there by chance. So it learns how often a source of one band has a companion of each kind in another, and how thick each kind stands.
+// Then a companion weighs as much as it is near and rare: the formula of the likelihood ratio, as in Budavari and Szalay,
+// https://arxiv.org/abs/0707.1611 , with the numbers taken from the sky itself.
+// First the four sharp bands are joined in pairs into things. Then gamma, whose places are hundreds of times less sure, looks for its thing;
+// there the kind is the set of the bands the thing is seen in and how strong it is among its like.
+// Whole numbers only. Places are arrows in parts of 2^30.
+mod sight;
+use system::argument_byte;
+use system::i32_from_i64;
+use system::times_over;
+use system::u32_from_usize;
+use system::usize_from_u32;
+
+const MOST: usize = 400000usize;
+const NOBODY: u32 = 4294967295u32;
+const PLACES: usize = 262144usize;
+const ONE: i64 = 1048576i64;
+const FULL: i64 = 1073741824i64;
+// What a weight of one is divided by: 2^56.
+const HEAVY: i64 = 72057594037927936i64;
+const FOUND: usize = 4096usize;
+
+struct Sky {
+    n: usize, x: [i32; 400000], y: [i32; 400000], z: [i32; 400000], near: [i32; 400000],
+    // The next one in the same cell, and the next one of the same thing.
+    next: [u32; 400000], chain: [u32; 400000],
+    // band 0 radio, 1 infrared, 2 light, 3 xray, 4 gamma; strong 0 to 3; mask the bands of the thing whose surest place this is.
+    band: [u8; 400000], strong: [u8; 400000], mask: [u8; 400000],
+}
+
+// The sky cut into cubes; `cell` is as wide as the farthest search.
+struct Cells { cell: i64, head: [u32; 262144] }
+
+struct Found { n: usize, who: [u32; 4096], far: [i64; 4096], both: [i64; 4096] }
+
+struct Learnt { askers: i64, often: [i64; 64], thick: [i64; 64], all: i64, usual: [i64; 16] }
+
+fn index(value: i64) -> usize {
+    let mut left: i64 = value;
+    let mut out: usize = 0usize;
+    let mut power: i64 = 524288i64;
+    let mut same: usize = 524288usize;
+    while power > 0i64 {
+        if left >= power { left -= power; out += same; }
+        power = power / 2i64;
+        same = same / 2usize;
+    }
+    return out;
+}
+
+fn number_in(which: usize, otherwise: i64) -> i64 {
+    if argument_byte(which, 0usize) == 0u8 { return otherwise; }
+    let mut out: i64 = 0i64;
+    let mut i: usize = 0usize;
+    while argument_byte(which, i) != 0u8 {
+        let c: u8 = argument_byte(which, i);
+        assert!(c >= b'0' && c <= b'9');
+        out = out * 10i64 + i64::from(c - b'0');
+        i += 1usize;
+    }
+    return out;
+}
+
+fn band_of(l: &[u8; 1024]) -> u8 {
+    if sight::says(l, b"band____", b"radio___") { return 0u8; }
+    if sight::says(l, b"band____", b"infrared") { return 1u8; }
+    if sight::says(l, b"band____", b"light___") { return 2u8; }
+    if sight::says(l, b"band____", b"xray____") { return 3u8; }
+    assert!(sight::says(l, b"band____", b"gamma___"));
+    return 4u8;
+}
+
+fn bit_of(band: u8) -> u8 {
+    if band == 0u8 { return 1u8; }
+    if band == 1u8 { return 2u8; }
+    if band == 2u8 { return 4u8; }
+    if band == 3u8 { return 8u8; }
+    return 16u8;
+}
+
+fn has_bit(mask: u8, bit: u8) -> bool { return mask / bit % 2u8 == 1u8; }
+
+// The logarithm to the base 2, in eighths: which of 512 heaps a strength belongs to.
+fn heap_of(value: i64) -> usize {
+    let mut v: i64 = value;
+    let mut out: usize = 0usize;
+    while v >= 16i64 { v = v / 2i64; out += 8usize; }
+    while v < 8i64 { v = v * 2i64; }
+    return out + index(v - 8i64);
+}
+
+fn cell_at(k: &Cells, x: i64, y: i64, z: i64) -> usize {
+    // 64 cells along each side, then again from the beginning: neighbours never fall together.
+    let a: i64 = (x + FULL) / k.cell % 64i64;
+    let b: i64 = (y + FULL) / k.cell % 64i64;
+    let c: i64 = (z + FULL) / k.cell % 64i64;
+    return index(a + 64i64 * b + 4096i64 * c);
+}
+
+// Puts the sources of one band into the cells, or, with band 5, one for every thing.
+fn fill(s: &mut Sky, k: &mut Cells, band: u8, cell: i64) {
+    k.cell = cell;
+    let mut i: usize = 0usize;
+    while i < PLACES { k.head[i] = NOBODY; i += 1usize; }
+    i = 0usize;
+    while i < s.n {
+        if s.band[i] == band || (band == 5u8 && s.mask[i] != 0u8 && s.band[i] != 4u8) {
+            let at: usize = cell_at(k, i64::from(s.x[i]), i64::from(s.y[i]), i64::from(s.z[i]));
+            s.next[i] = k.head[at];
+            k.head[at] = u32_from_usize(i);
+        }
+        i += 1usize;
+    }
+}
+
+// All that stand within three errors of the place, or within `wide` when it is not 0.
+fn look(s: &Sky, k: &Cells, d: &[i64; 3], near: i64, wide: i64, f: &mut Found) {
+    f.n = 0usize;
+    let mut i: i64 = 0i64;
+    while i < 27i64 {
+        let x: i64 = d[0] + (i % 3i64 - 1i64) * k.cell;
+        let y: i64 = d[1] + (i / 3i64 % 3i64 - 1i64) * k.cell;
+        let z: i64 = d[2] + (i / 9i64 - 1i64) * k.cell;
+        i += 1i64;
+        if x + FULL >= 0i64 && y + FULL >= 0i64 && z + FULL >= 0i64 {
+            let mut who: u32 = k.head[cell_at(k, x, y, z)];
+            while who != NOBODY {
+                let j: usize = usize_from_u32(who);
+                let a: i64 = i64::from(s.x[j]) - d[0];
+                let b: i64 = i64::from(s.y[j]) - d[1];
+                let c: i64 = i64::from(s.z[j]) - d[2];
+                let far: i64 = a * a + b * b + c * c;
+                let own: i64 = i64::from(s.near[j]);
+                let both: i64 = near * near + own * own;
+                let mut reach: i64 = 9i64 * both;
+                if wide > 0i64 { reach = wide * wide; }
+                if far <= reach {
+                    assert!(f.n < FOUND);
+                    f.who[f.n] = who;
+                    f.far[f.n] = far;
+                    f.both[f.n] = both;
+                    f.n += 1usize;
+                }
+                who = s.next[j];
+            }
+        }
+    }
+}
+
+fn arrow_at(s: &Sky, i: usize, d: &mut [i64; 3]) {
+    d[0] = i64::from(s.x[i]);
+    d[1] = i64::from(s.y[i]);
+    d[2] = i64::from(s.z[i]);
+}
+
+// One of four places beside the arrow, `by` parts of 2^30 away: to the east, west, north or south.
+fn beside(d: &[i64; 3], which: usize, by: i64, out: &mut [i64; 3]) {
+    let mut e: [i64; 3] = [0i64 - d[1], d[0], 0i64];
+    let mut flat: i64 = d[0] * d[0] + d[1] * d[1];
+    // Near the pole of the Earth another pole will do.
+    if flat < FULL / 8i64 * (FULL / 8i64) { e[0] = 0i64; e[1] = 0i64 - d[2]; e[2] = d[1]; flat = d[1] * d[1] + d[2] * d[2]; }
+    let mut long: i64 = 0i64;
+    let mut step: i64 = 1073741824i64;
+    while step > 0i64 {
+        if (long + step) * (long + step) <= flat { long += step; }
+        step = step / 2i64;
+    }
+    let mut j: usize = 0usize;
+    while j < 3usize { e[j] = e[j] * FULL / long; j += 1usize; }
+    if which >= 2usize {
+        let n: [i64; 3] = [(d[1] * e[2] - d[2] * e[1]) / FULL, (d[2] * e[0] - d[0] * e[2]) / FULL, (d[0] * e[1] - d[1] * e[0]) / FULL];
+        j = 0usize;
+        while j < 3usize { e[j] = n[j]; j += 1usize; }
+    }
+    let mut way: i64 = by;
+    if which % 2usize == 1usize { way = 0i64 - by; }
+    let shorter: i64 = FULL - by * by / FULL / 2i64;
+    j = 0usize;
+    while j < 3usize { out[j] = d[j] * shorter / FULL + e[j] * way / FULL; j += 1usize; }
+}
+
+// The kind of a companion: of a single source how strong it is, of a thing also in which bands it is seen.
+fn kind_of(s: &Sky, i: usize, things: bool) -> usize {
+    let strong: usize = usize_from_u32(u32::from(s.strong[i]));
+    if things { return usize_from_u32(u32::from(s.mask[i])) * 4usize + strong; }
+    return strong;
+}
+
+// How many things of every set of bands stand around the place.
+fn crowd(s: &Sky, k: &Cells, d: &[i64; 3], f: &mut Found, many: &mut [i64; 16]) {
+    let mut m: usize = 0usize;
+    while m < 16usize { many[m] = 0i64; m += 1usize; }
+    look(s, k, d, 0i64, k.cell, f);
+    let mut j: usize = 0usize;
+    while j < f.n { many[usize_from_u32(u32::from(s.mask[usize_from_u32(f.who[j])]))] += 1i64; j += 1usize; }
+}
+
+// How much thicker than usual things of this set stand here, in parts of 2^10. Five usual ones are added, so that few say little.
+fn thicker(t: &Learnt, many: &[i64; 16], m: usize) -> i64 {
+    // usual is in 256ths.
+    return (many[m] * 256i64 + 1280i64) * 1024i64 / (t.usual[m] + 1280i64);
+}
+
+fn learn(s: &Sky, k: &Cells, band: u8, things: bool, f: &mut Found, t: &mut Learnt) {
+    let mut real: [i64; 64] = [0i64; 64];
+    let mut moved: [i64; 64] = [0i64; 64];
+    let mut j: usize = 0usize;
+    while j < 64usize { t.often[j] = 0i64; t.thick[j] = 0i64; j += 1usize; }
+    j = 0usize;
+    while j < 16usize { t.usual[j] = 0i64; j += 1usize; }
+    t.askers = 0i64;
+    let mut d: [i64; 3] = [0i64; 3];
+    let mut e: [i64; 3] = [0i64; 3];
+    let mut many: [i64; 16] = [0i64; 16];
+    let mut i: usize = 0usize;
+    if things {
+        while i < s.n {
+            if s.band[i] == band {
+                arrow_at(s, i, &mut d);
+                crowd(s, k, &d, f, &mut many);
+                t.askers += 1i64;
+                j = 0usize;
+                while j < 16usize { t.usual[j] += many[j]; j += 1usize; }
+            }
+            i += 1usize;
+        }
+        j = 0usize;
+        while j < 16usize { if t.askers > 0i64 { t.usual[j] = t.usual[j] * 256i64 / t.askers; } j += 1usize; }
+    }
+    t.askers = 0i64;
+    let mut squares: i64 = 0i64;
+    i = 0usize;
+    while i < s.n {
+        let near: i64 = i64::from(s.near[i]);
+        if s.band[i] == band && near * 4i64 < k.cell {
+            t.askers += 1i64;
+            squares += near * near / 1024i64;
+            arrow_at(s, i, &mut d);
+            if things { crowd(s, k, &d, f, &mut many); }
+            look(s, k, &d, near, 0i64, f);
+            j = 0usize;
+            while j < f.n { real[kind_of(s, usize_from_u32(f.who[j]), things)] += 1i64; j += 1usize; }
+            let mut way: usize = 0usize;
+            while way < 4usize {
+                // Beyond the errors of both and a tenth of a degree more.
+                beside(&d, way, near * 8i64 + 1874000i64, &mut e);
+                look(s, k, &e, near, 0i64, f);
+                j = 0usize;
+                while j < f.n {
+                    let kind: usize = kind_of(s, usize_from_u32(f.who[j]), things);
+                    moved[kind] += 1i64;
+                    let mut w: i64 = HEAVY / f.both[j];
+                    if things { w = w * 1024i64 / thicker(t, &many, kind / 4usize); }
+                    t.thick[kind] += w;
+                    j += 1usize;
+                }
+                way += 1usize;
+            }
+        }
+        i += 1usize;
+    }
+    t.all = 0i64;
+    if t.askers == 0i64 { return; }
+    // A kind that never stood at an empty place still may: as if it had, once.
+    let usual: i64 = HEAVY / (squares / t.askers * 1024i64 + 1024i64);
+    j = 0usize;
+    while j < 64usize {
+        t.thick[j] += usual;
+        // More than chance and more than the unrest of chance, which is the root of the count.
+        let mut noise: i64 = 0i64;
+        while noise * noise < moved[j] / 4i64 + 1i64 { noise += 1i64; }
+        let more: i64 = real[j] - moved[j] / 4i64 - noise;
+        if more > 0i64 { t.often[j] = more * ONE / t.askers; }
+        t.all += t.often[j];
+        j += 1usize;
+    }
+    // Nobody is ever so sure that there must be a companion.
+    if t.all > ONE / 100i64 * 98i64 {
+        j = 0usize;
+        while j < 64usize { t.often[j] = times_over(t.often[j], ONE / 100i64 * 98i64, t.all); j += 1usize; }
+        t.all = ONE / 100i64 * 98i64;
+    }
+}
+
+// e to the power of minus far / (2 both), in parts of 2^20.
+fn bell(far: i64, both: i64) -> i64 {
+    let mut u: i64 = FULL - times_over(far, 524288i64, both);
+    let mut j: usize = 0usize;
+    while j < 10usize { u = u * u / FULL; j += 1usize; }
+    return u / 1024i64;
+}
+
+// Asks for the companion of source i. says[0] the likeliest one's place in f, says[1] how sure, says[2] how sure that it is one of all, in
+// 2^20; says[3] how many of them have at least a tenth of the sureness.
+fn ask(s: &Sky, k: &Cells, i: usize, things: bool, t: &Learnt, f: &mut Found, says: &mut [i64; 4]) {
+    let mut d: [i64; 3] = [0i64; 3];
+    let mut many: [i64; 16] = [0i64; 16];
+    let near: i64 = i64::from(s.near[i]);
+    let mut j: usize = 0usize;
+    while j < 4usize { says[j] = 0i64; j += 1usize; }
+    if near * 4i64 >= k.cell || t.askers == 0i64 { return; }
+    arrow_at(s, i, &mut d);
+    if things { crowd(s, k, &d, f, &mut many); }
+    look(s, k, &d, near, 0i64, f);
+    let mut sum: i64 = 0i64;
+    let mut best: i64 = 0i64;
+    j = 0usize;
+    while j < f.n {
+        let kind: usize = kind_of(s, usize_from_u32(f.who[j]), things);
+        // How many times likelier here if they are one than if by chance. The four empty places and the circle of three errors make 18.
+        let mut like: i64 = times_over(18i64 * t.askers, HEAVY / f.both[j], t.thick[kind]);
+        if things { like = like * 1024i64 / thicker(t, &many, kind / 4usize); }
+        like = times_over(like, t.often[kind] * bell(f.far[j], f.both[j]) / 1024i64, 1024i64);
+        f.far[j] = like;
+        sum += like;
+        if like > best { best = like; says[0] = i64::from(f.who[j]); }
+        j += 1usize;
+    }
+    let whole: i64 = ONE - t.all + sum;
+    says[1] = times_over(best, ONE, whole);
+    says[2] = times_over(sum, ONE, whole);
+    j = 0usize;
+    while j < f.n { if f.far[j] * 10i64 >= whole { says[3] += 1i64; } j += 1usize; }
+}
+
+fn bands_in(mask: u8) -> usize {
+    let mut n: usize = 0usize;
+    let mut left: u8 = mask;
+    while left > 0u8 { if left % 2u8 == 1u8 { n += 1usize; } left = left / 2u8; }
+    return n;
+}
+
+// The one of the thing whose place is the surest; only its mask is not 0.
+fn head_of(s: &Sky, i: usize) -> usize {
+    let mut j: usize = i;
+    while s.mask[j] == 0u8 { j = usize_from_u32(s.chain[j]); }
+    return j;
+}
+
+// Makes one of two things, when no band is in both. The chain of a thing is a ring.
+fn unite(s: &mut Sky, a: usize, b: usize) {
+    let p: usize = head_of(s, a);
+    let q: usize = head_of(s, b);
+    let mut bit: u8 = 1u8;
+    if p == q { return; }
+    while bit < 16u8 {
+        if has_bit(s.mask[p], bit) && has_bit(s.mask[q], bit) { return; }
+        bit = bit * 2u8;
+    }
+    let mut keep: usize = p;
+    let mut drop: usize = q;
+    if s.near[q] < s.near[p] { keep = q; drop = p; }
+    s.mask[keep] = s.mask[p] + s.mask[q];
+    s.mask[drop] = 0u8;
+    let after: u32 = s.chain[p];
+    s.chain[p] = s.chain[q];
+    s.chain[q] = after;
+}
+
+// Every source of `from` looks for its companion in `to`.
+fn pair(s: &mut Sky, k: &mut Cells, f: &mut Found, t: &mut Learnt, from: u8, to: u8, sure: i64) {
+    fill(s, k, to, 2097152i64);
+    learn(s, k, from, false, f, t);
+    let mut says: [i64; 4] = [0i64; 4];
+    let mut i: usize = 0usize;
+    while i < s.n {
+        if s.band[i] == from {
+            ask(s, k, i, false, t, f, &mut says);
+            if says[1] >= sure { unite(s, i, index(says[0])); }
+        }
+        i += 1usize;
+    }
+}
+
+fn say_thing(l: &mut [u8; 1024], s: &Sky, head: usize, gamma: usize, sure: i64) {
+    let mut d: [i64; 3] = [0i64; 3];
+    arrow_at(s, head, &mut d);
+    sight::add_direction(l, &d);
+    let mut bands: i64 = 0i64;
+    let mut m: u8 = s.mask[head];
+    if gamma < MOST && !has_bit(m, 16u8) { bands = 1i64; }
+    while m > 0u8 { bands += i64::from(m % 2u8); m = m / 2u8; }
+    sight::add(l, b"bands___", bands);
+    let mut b: u8 = 0u8;
+    while b < 4u8 {
+        let mut j: usize = head;
+        let mut open: bool = has_bit(s.mask[head], bit_of(b));
+        while open {
+            if s.band[j] == b {
+                let line: i64 = i64::from(u32_from_usize(j));
+                if b == 0u8 { sight::add(l, b"radio___", line); }
+                if b == 1u8 { sight::add(l, b"infrared", line); }
+                if b == 2u8 { sight::add(l, b"light___", line); }
+                if b == 3u8 { sight::add(l, b"xray____", line); }
+                open = false;
+            }
+            j = usize_from_u32(s.chain[j]);
+        }
+        b += 1u8;
+    }
+    if gamma < MOST {
+        sight::add(l, b"gamma___", i64::from(u32_from_usize(gamma)));
+        sight::add(l, b"sure____", sure * 100i64 / ONE);
+    }
+}
+
+fn main() {
+    let sure: i64 = number_in(0usize, 90i64) * ONE / 100i64;
+    let perhaps: i64 = number_in(1usize, 50i64) * ONE / 100i64;
+    let mut s = Sky { n: 0usize, x: [0i32; 400000], y: [0i32; 400000], z: [0i32; 400000], near: [0i32; 400000], next: [0u32; 400000], chain: [0u32; 400000], band: [0u8; 400000], strong: [0u8; 400000], mask: [0u8; 400000] };
+    let mut k = Cells { cell: 1i64, head: [0u32; 262144] };
+    let mut f = Found { n: 0usize, who: [0u32; 4096], far: [0i64; 4096], both: [0i64; 4096] };
+    let mut t = Learnt { askers: 0i64, often: [0i64; 64], thick: [0i64; 64], all: 0i64, usual: [0i64; 16] };
+    let mut heaps: [i64; 2560] = [0i64; 2560];
+    let mut total: [i64; 5] = [0i64; 5];
+    let mut bytes: [u8; 65536] = [0u8; 65536];
+    let mut at: [usize; 2] = [0usize; 2];
+    let mut l: [u8; 1024] = [0u8; 1024];
+    let mut d: [i64; 3] = [0i64; 3];
+    while sight::read_line(&mut bytes, &mut at, &mut l) {
+        if sight::is_kind(&l, b"source__") {
+            let n: usize = s.n;
+            assert!(n < MOST);
+            sight::arrow_to(sight::value_of(&l, b"ra______"), sight::value_of(&l, b"dec_____"), &mut d);
+            s.x[n] = i32_from_i64(d[0]);
+            s.y[n] = i32_from_i64(d[1]);
+            s.z[n] = i32_from_i64(d[2]);
+            // A tenth of a second of arc is 520.6 parts of 2^30.
+            s.near[n] = i32_from_i64(sight::value_of(&l, b"near____") * 5206i64 / 10i64 + 1i64);
+            s.band[n] = band_of(&l);
+            s.mask[n] = bit_of(s.band[n]);
+            s.chain[n] = u32_from_usize(n);
+            let b: usize = usize_from_u32(u32::from(s.band[n]));
+            let heap: usize = heap_of(sight::value_of(&l, b"strong__") + 1i64);
+            heaps[b * 512usize + heap] += 1i64;
+            total[b] += 1i64;
+            // Until all are counted, this holds the heap.
+            s.next[n] = u32_from_usize(heap);
+            s.n = n + 1usize;
+        }
+    }
+    // Among its like: 3 the strongest sixty-fourth, 2 the strongest sixteenth, 1 the strongest quarter.
+    let mut b: usize = 0usize;
+    while b < 5usize {
+        let mut above: i64 = 0i64;
+        let mut h: usize = 512usize;
+        while h > 0usize {
+            h -= 1usize;
+            above += heaps[b * 512usize + h];
+            let mut class: i64 = 0i64;
+            if above * 4i64 <= total[b] { class = 1i64; }
+            if above * 16i64 <= total[b] { class = 2i64; }
+            if above * 64i64 <= total[b] { class = 3i64; }
+            heaps[b * 512usize + h] = class;
+        }
+        b += 1usize;
+    }
+    let mut i: usize = 0usize;
+    while i < s.n {
+        let class: i64 = heaps[usize_from_u32(u32::from(s.band[i])) * 512usize + usize_from_u32(s.next[i])];
+        if class == 1i64 { s.strong[i] = 1u8; }
+        if class == 2i64 { s.strong[i] = 2u8; }
+        if class == 3i64 { s.strong[i] = 3u8; }
+        i += 1usize;
+    }
+    pair(&mut s, &mut k, &mut f, &mut t, 3u8, 0u8, sure);
+    pair(&mut s, &mut k, &mut f, &mut t, 3u8, 2u8, sure);
+    pair(&mut s, &mut k, &mut f, &mut t, 3u8, 1u8, sure);
+    pair(&mut s, &mut k, &mut f, &mut t, 1u8, 2u8, sure);
+    pair(&mut s, &mut k, &mut f, &mut t, 1u8, 0u8, sure);
+    pair(&mut s, &mut k, &mut f, &mut t, 2u8, 0u8, sure);
+    // A thing is as strong as its strongest band.
+    i = 0usize;
+    while i < s.n {
+        if s.mask[i] != 0u8 {
+            let mut j: usize = usize_from_u32(s.chain[i]);
+            while j != i {
+                if s.strong[j] > s.strong[i] { s.strong[i] = s.strong[j]; }
+                j = usize_from_u32(s.chain[j]);
+            }
+        }
+        i += 1usize;
+    }
+    fill(&mut s, &mut k, 5u8, 33554432i64);
+    learn(&s, &k, 4u8, true, &mut f, &mut t);
+    let mut says: [i64; 4] = [0i64; 4];
+    let mut seen: [i64; 6] = [0i64; 6];
+    i = 0usize;
+    while i < s.n {
+        if s.band[i] == 4u8 {
+            ask(&s, &k, i, true, &t, &mut f, &mut says);
+            if says[1] >= perhaps {
+                let head: usize = index(says[0]);
+                if says[1] >= sure { sight::begin(&mut l, b"object__"); } else { sight::begin(&mut l, b"perhaps_"); }
+                say_thing(&mut l, &s, head, i, says[1]);
+            } else { if says[2] >= perhaps {
+                sight::begin(&mut l, b"several_");
+                sight::add(&mut l, b"gamma___", i64::from(u32_from_usize(i)));
+                sight::add(&mut l, b"count___", says[3]);
+                sight::add(&mut l, b"sure____", says[2] * 100i64 / ONE);
+            } else {
+                sight::begin(&mut l, b"alone___");
+                sight::add(&mut l, b"gamma___", i64::from(u32_from_usize(i)));
+            } }
+            sight::write_line(&l);
+        }
+        i += 1usize;
+    }
+    i = 0usize;
+    while i < s.n {
+        let n: usize = bands_in(s.mask[i]);
+        if s.band[i] != 4u8 && n > 0usize {
+            seen[n] += 1i64;
+            if n > 1usize {
+                sight::begin(&mut l, b"object__");
+                say_thing(&mut l, &s, i, MOST, 0i64);
+                sight::write_line(&l);
+            }
+        }
+        i += 1usize;
+    }
+    let mut n: usize = 1usize;
+    while n < 5usize {
+        println!("seen in {} bands {}", n, seen[n]);
+        n += 1usize;
+    }
+}

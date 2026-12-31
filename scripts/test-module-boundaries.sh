@@ -15,7 +15,7 @@ assert_contains() {
 }
 
 project_output=$(bash "$CHECKER" "$POLICY" "$ROOT/language" "$ROOT/lib")
-assert_contains "$project_output" 'MODULE-BOUNDARIES PASS dependencies=649'
+assert_contains "$project_output" 'MODULE-BOUNDARIES PASS dependencies=650'
 assert_contains "$project_output" 'MODULE-BOUNDARY ALLOW source=compiler target=system at=language/compiler.anu:21'
 assert_contains "$project_output" 'MODULE-BOUNDARY ALLOW source=fraction target=system at=lib/fraction.anu:5'
 

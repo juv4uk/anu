@@ -1043,3 +1043,42 @@ pub fn fraction_print(r: Fraction) {
 pub fn fraction_print_inline(r: Fraction) {
     fraction_write(r, false);
 }
+
+// A typed integer that meets a rational: the compiler passes its size and whether it is negative.
+fn integer_digit(v: u64) -> u16 {
+    let mut rest = v;
+    let mut bit: u64 = 2048u64;
+    let mut step = 2048u16;
+    let mut digit = 0u16;
+    while bit > 0u64 {
+        if rest >= bit {
+            rest -= bit;
+            digit += step;
+        }
+        bit = bit / 2u64;
+        step = step / 2u16;
+    }
+    return digit;
+}
+
+pub fn fraction_from_integer(magnitude: u64, negative: u32) -> Fraction {
+    if magnitude == 0u64 {
+        return fraction_zero();
+    }
+    let mut place: u64 = 1u64;
+    while magnitude / place >= 4096u64 {
+        place = place * 4096u64;
+    }
+    let mut num = big_zero();
+    while place > 0u64 {
+        num = big_mul(big_mul(num, big_from_u16(64u16)), big_from_u16(64u16));
+        num = big_add(num, big_from_u16(integer_digit(magnitude / place % 4096u64)));
+        place = place / 4096u64;
+    }
+    let mut sign = 1i8;
+    if negative != 0u32 {
+        sign = 0i8 - 1i8;
+    }
+    let one = fraction_one();
+    return fraction_new_at_width(sign, num, big_from_u16(1u16), one.bits);
+}
