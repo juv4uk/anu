@@ -56,5 +56,5 @@ awk '{ got = got " " $6 "/" $12 "/" $10 } END { sub(/.* rising /, ""); if (got !
 # Another zero moves the mansions of a body at a border, never the tithi.
 for zero in 22411 23857 24740; do "$2" $zero < "$work/births" | tr -d '\r' | awk '{ print $6, $12 }' | tail -1; done | sort -u > "$work/zeros"
 [ "$(cat "$work/zeros")" = "23 4" ]
-# The evening of 10 February 3138 BC: a full Moon near enough to the path of the Sun for an eclipse.
+# Before dawn of 11 February 3138 BC in India: a full Moon near enough to the path of the Sun for an eclipse.
 "$2" < "$work/war" | tr -d '\r' | awk '{ print; for (i = 1; i < NF; i++) if ($i == "north") l = $(i + 1); if (l > 1050 || l < -1050 || $6 < 15 || $6 > 16) { print "WRONG: no eclipse"; exit 1 } }'
