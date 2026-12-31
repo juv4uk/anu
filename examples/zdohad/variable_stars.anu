@@ -1,0 +1,15 @@
+// Known variables in AAVSO VSX, keyed by their Hipparcos identifiers.
+// χ Cygni: HIP 97629, https://vsx.aavso.org/index.php?view=detail.top&oid=13285
+// R Hydrae: HIP 65835, https://vsx.aavso.org/index.php?view=detail.top&oid=15960
+const HIP: [i64; 2] = [97629i64, 65835i64];
+
+pub fn is_variable(star: i64) -> bool {
+    let mut i: usize = 0usize;
+    while i < 2usize {
+        if HIP[i] == star {
+            return true;
+        }
+        i += 1usize;
+    }
+    return false;
+}

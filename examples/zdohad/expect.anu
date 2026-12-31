@@ -12,7 +12,7 @@
 //   sight flash     seen: a light no star of the catalogue explains. A planet is one too: ask wander.anu
 //   the same with "faint 1": such a light, but up to 1.25 of a magnitude below FAINTEST, for whoever expects something at that very place.
 //                   Without a cause it is no news, and it is not counted
-//   expected N there M hidden H missing G changed C flash W
+//   expected N there M hidden H missing G changed C flash W restless R
 //
 // How it knows the brightness: no camera and no lens is asked. The stars of this very photograph are the measure: a light is as bright
 // as the middle one of the nine catalogue stars whose light is nearest to it. Clouds, haze and exposure so fall out by themselves.
@@ -22,6 +22,7 @@ mod compare;
 mod constants;
 mod points;
 mod sight;
+mod variable_stars;
 use system::read_some;
 use crate::compare::Catalogue;
 use crate::points::FINE;
@@ -493,8 +494,8 @@ fn main() {
     let mut deep: i64 = depth(&c, &m);
     if deep < faintest { deep = faintest; }
 
-    // expected, there, hidden, missing, changed, flash
-    let mut sum: [i64; 6] = [0i64; 6];
+    // expected, there, hidden, missing, changed, flash, restless
+    let mut sum: [i64; 7] = [0i64; 7];
     let mut i: usize = 0usize;
     while i < m.n {
         let mag: i64 = c.light[m.star[i]];
@@ -502,22 +503,36 @@ fn main() {
             sum[0] += 1i64;
             if m.own[i] == NOBODY && shines(&c, &m, &lit, m.star[i]) { sum[1] += 1i64; } else if m.own[i] == NOBODY {
                 if hidden(&c, &m, m.x[i], m.y[i], i, deep) { sum[2] += 1i64; } else if !m.crowd[i] {
-                    sum[3] += 1i64;
-                    say(&mut l, b"missing_", m.x[i], m.y[i]);
-                    sight::add(&mut l, b"hip_____", c.hip[m.star[i]]);
-                    sight::add(&mut l, b"mag_____", mag);
-                    end(&mut l, &v, m.x[i], m.y[i]);
+                    if variable_stars::is_variable(c.hip[m.star[i]]) {
+                        sum[6] += 1i64;
+                        say(&mut l, b"restless", m.x[i], m.y[i]);
+                        sight::add(&mut l, b"hip_____", c.hip[m.star[i]]);
+                        end(&mut l, &v, m.x[i], m.y[i]);
+                    } else {
+                        sum[3] += 1i64;
+                        say(&mut l, b"missing_", m.x[i], m.y[i]);
+                        sight::add(&mut l, b"hip_____", c.hip[m.star[i]]);
+                        sight::add(&mut l, b"mag_____", mag);
+                        end(&mut l, &v, m.x[i], m.y[i]);
+                    }
                 }
             } else {
                 sum[1] += 1i64;
                 let seen: i64 = bright(&by, p.light[m.own[i]]);
                 if !m.crowd[i] && mag >= BLINDS && seen < UNKNOWN && compare::absolute(seen - mag) > other {
-                    sum[4] += 1i64;
-                    say(&mut l, b"changed_", m.x[i], m.y[i]);
-                    sight::add(&mut l, b"hip_____", c.hip[m.star[i]]);
-                    sight::add(&mut l, b"mag_____", mag);
-                    sight::add(&mut l, b"seen____", seen);
-                    end(&mut l, &v, m.x[i], m.y[i]);
+                    if variable_stars::is_variable(c.hip[m.star[i]]) {
+                        sum[6] += 1i64;
+                        say(&mut l, b"restless", m.x[i], m.y[i]);
+                        sight::add(&mut l, b"hip_____", c.hip[m.star[i]]);
+                        end(&mut l, &v, m.x[i], m.y[i]);
+                    } else {
+                        sum[4] += 1i64;
+                        say(&mut l, b"changed_", m.x[i], m.y[i]);
+                        sight::add(&mut l, b"hip_____", c.hip[m.star[i]]);
+                        sight::add(&mut l, b"mag_____", mag);
+                        sight::add(&mut l, b"seen____", seen);
+                        end(&mut l, &v, m.x[i], m.y[i]);
+                    }
                 }
             }
         }
@@ -559,6 +574,7 @@ fn main() {
     sight::add(&mut l, b"missing_", sum[3]);
     sight::add(&mut l, b"changed_", sum[4]);
     sight::add(&mut l, b"flash___", sum[5]);
+    sight::add(&mut l, b"restless", sum[6]);
     sight::add(&mut l, b"slope___", by.slope);
     sight::add(&mut l, b"scatter_", by.scatter);
     sight::write_line(&l);

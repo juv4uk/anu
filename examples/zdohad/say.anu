@@ -284,9 +284,10 @@ fn main() {
         }
         let gone: bool = sight::is_kind(&l, b"missing_");
         let other: bool = sight::is_kind(&l, b"changed_");
+        let restless: bool = sight::is_kind(&l, b"restless");
         let flash: bool = sight::is_kind(&l, b"flash___");
         let streak: bool = sight::is_kind(&l, b"streak__");
-        if gone || other || flash || streak {
+        if gone || other || restless || flash || streak {
             set(&mut k, b"________");
             let from: usize = value_at(&l, b"cause___");
             if from > 0usize { letters(&l, from, &mut k); }
@@ -294,6 +295,7 @@ fn main() {
             let mut kind: i64 = 3i64;
             if gone { kind = 1i64; }
             if other { kind = 2i64; }
+            if restless { kind = 4i64; }
             let mut value: i64 = sight::value_or(&l, b"seen____", 0i64);
             if gone { value = sight::value_or(&l, b"mag_____", 0i64); }
             if photograph {
@@ -401,7 +403,7 @@ fn main() {
             line(&mut p);
             seen.kind[i] = 0i64;
         }
-        if seen.kind[i] > 0i64 { news += 1i64; }
+        if seen.kind[i] > 0i64 && seen.kind[i] != 4i64 { news += 1i64; }
         i += 1usize;
     }
     if news == 0i64 { tell(&mut p, &b, b"quiet___", &s, wide, high); } else { tell(&mut p, &b, b"news____", &s, wide, high); }
@@ -419,6 +421,7 @@ fn main() {
         if seen.kind[i] == 1i64 { tell(&mut p, &b, b"missing_", &s, wide, high); line(&mut p); }
         if seen.kind[i] == 2i64 { tell(&mut p, &b, b"changed_", &s, wide, high); line(&mut p); }
         if seen.kind[i] == 3i64 { tell(&mut p, &b, b"flash___", &s, wide, high); line(&mut p); lights += 1i64; }
+        if seen.kind[i] == 4i64 { tell(&mut p, &b, b"restless", &s, wide, high); line(&mut p); }
         i += 1usize;
     }
     if lights > 0i64 && !timed { tell(&mut p, &b, b"untimed_", &s, wide, high); line(&mut p); }

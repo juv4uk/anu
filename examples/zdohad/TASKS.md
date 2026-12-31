@@ -22,7 +22,7 @@ Written on 2026-12-31, for whoever takes it next. Read [README.md](README.md) fi
 
 - [ ] **6. The air bends light.** Photographs close to the horizon need refraction in `place.anu` or `gaze.anu`; `shells.anu` already has the formula. Aberration, up to 20 seconds of arc, is not counted either.
 - [ ] **7. Errors that are known.** Let `wander.anu` carry the bound of its own error with `lib/real.anu` or `lib/measured.anu`, and add it to `body` lines. Today the errors are only measured against Horizons: the Moon 23 seconds of arc in 2026.
-- [ ] **8. Stars that change.** `expect.anu` reports variable stars as news: it was right about chi Cygni and R Hydrae, but nobody told it that they vary. Give it a list of variable stars and a word for them.
+- [x] **8. Stars that change.** *Done 2026-12-31: `variable_stars.anu` lists χ Cygni and R Hydrae by AAVSO VSX HIPs; `expect.anu` reports them as `restless`, and `say.anu` names them separately.* `expect.anu` reports variable stars as news: it was right about chi Cygni and R Hydrae, but nobody told it that they vary. Give it a list of variable stars and a word for them.
 - [ ] **9. Seams of a film.** 27 false new stars at the places where two films were joined, and 82 false particles, in the hundred years over Hawaii. Find the cause in `next.anu` and `why.anu`.
 - [ ] **10. `scale.anu` on a new place.** Its limit of 40 was chosen after seeing the four places it was tried on. Try it on a fifth without touching it. It also cannot get from Hubble to the telescopes on the ground in M51.
 

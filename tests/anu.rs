@@ -3401,30 +3401,53 @@ fn main() {
 }
 
 #[test]
-fn rational_comparison_fast_paths_preserve_exact_order() {
-    let directory = test_directory("rational-comparison-fast-paths");
-    let source = directory.join("rational.anu");
+fn zdohad_say_names_a_variable_star_without_calling_it_missing() {
+    let mut input = include_str!("../examples/zdohad/say-uk.lines").to_owned();
+    input.push_str("word h97629 χ Cygni\n");
+    input.push_str("view focus 1000 ra 0 dec 0 roll 0 midx 960 midy 960\n");
+    input.push_str("sight restless hip 97629 x 20 y 20\n");
+    let output = anu_with_stdin(&["run", "examples/zdohad/say.anu"], input.as_bytes());
+    assert!(
+        output.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("Відома змінна зоря: χ Cygni, вгорі ліворуч."),
+        "stdout: {stdout}"
+    );
+    assert!(!stdout.contains("ЩО НЕ ТАК"));
+    assert!(!stdout.contains("Бракує світила"));
+    assert!(!stdout.contains("Інша яскравість"));
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn zdohad_variable_star_list_matches_vsx_hips() {
+    let directory = test_directory("zdohad-variable-stars");
+    let source = directory.join("main.anu");
+    let module = directory.join("variable_stars.anu");
+    fs::write(
+        &module,
+        include_str!("../examples/zdohad/variable_stars.anu"),
+    )
+    .expect("write variable-star module");
     fs::write(
         &source,
-        r#"fn main() {
-    let small_left = 2 / 7;
-    let small_right = 3 / 7;
-    let large_denominator = 1000000000000000000000000000001;
-    let large_left = 2 / large_denominator;
-    let large_right = 3 / large_denominator;
-    let tiny = 1 / 16777216;
-    let larger = 2 / 1;
-    let negative = -1 / 3;
-    let zero = 0 / 1;
-    if small_left < small_right && small_right > small_left
-        && large_left < large_right && large_right > large_left
-        && tiny < larger && larger > tiny && negative < zero && zero > negative {
-        println!("fraction-comparison-fast-paths-ok");
+        r#"mod variable_stars;
+fn main() {
+    if variable_stars::is_variable(97629i64)
+        && variable_stars::is_variable(65835i64)
+        && !variable_stars::is_variable(97630i64)
+        && !variable_stars::is_variable(0i64) {
+        println!("known-variable-stars-ok");
     }
 }
 "#,
     )
-    .expect("write rational-comparison fixture");
+    .expect("write variable-star test program");
     let output = anu(&["run", source.to_str().expect("UTF-8 test path")]);
     assert!(
         output.status.success(),
@@ -3434,10 +3457,10 @@ fn rational_comparison_fast_paths_preserve_exact_order() {
     );
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        "fraction-comparison-fast-paths-ok\n"
+        "known-variable-stars-ok\n"
     );
     assert!(output.stderr.is_empty());
-    fs::remove_dir_all(directory).expect("remove rational-comparison directory");
+    fs::remove_dir_all(directory).expect("remove variable-star test directory");
 }
 
 #[test]

@@ -5,11 +5,12 @@
 # The photographs are the same kind of cuts as in gaze-check.sh, fetched for the exam and thrown away; gaze itself finds the direction.
 # In each, up to 3 lone stars of magnitude 3 to 5 are covered with the sky beside them, and the light of up to 3 others of magnitude 3
 # to 4.4 is laid on empty places, where it is stronger than what was there: such a photograph is not even in light, sums would lie. Where the stars are is told by the header of the photograph, not by gaze or expect.
-# Asked down to magnitude 5. An untouched photograph gives no news but what the catalogue does not know: a star that changes, two faint
-# ones that the lens made one.
-# Measured 31.12.2026, seeds 61301 to 61303, 24 photographs never seen before: 196 stars of 196 on their places, 49 hidden of 52 and 34
-# planted of 35 noticed, 13 clusters named, 24 news left on the untouched. Two true news were met on the way: chi Cygni was not there
-# (seed 7) and R Hydrae was fainter by two magnitudes (seed 61301). Both are stars that change.
+# Asked down to magnitude 5. Known variable stars are named as restless, not reported as missing or changed. Other news on an untouched
+# photograph may be a star that changes or two faint ones that the lens made one.
+# Earlier baseline, before naming listed variables. Measured 31.12.2026, seeds 61301 to 61303, 24 photographs never seen before:
+# 196 stars of 196 on their places, 49 hidden of 52 and 34
+# planted of 35 noticed, 13 clusters named, 24 news left on the untouched. Two variable-star cases prompted this rule: chi Cygni was not there
+# (seed 7) and R Hydrae was fainter by two magnitudes (seed 61301); VSX marks both as variable stars.
 # Seeds 21 and 22 fail, with the program of that day as with the one before: 29 hidden of 35, and 22 news in one photograph of Carina.
 # Ends with an error when fewer than 9 of 10 are found, or when there are more than two such news a photograph.
 set -eu
@@ -45,9 +46,10 @@ one() {
         cat "$stars" "$deeper" "$d/$v" | "$expect" 2 1 5000 $(cat "$d/view") | cat "$work/clouds" - | "$cloud" | tr -d '\r' | grep -v ' faint 1 ' > "$d/said"
         [ "$v" = bad ] || : > "$d/none"
         awk -v n="$1" -v v="$v" -v did="$([ "$v" = bad ] && echo "$d/did" || echo "$d/none")" 'BEGIN { while ((getline line < did) > 0) { split(line, f, " "); k++; kind[k] = f[1]; x[k] = f[2]; y[k] = f[3]; m[k] = f[4]; all[f[1]]++ } }
+            /^sight restless / { variable++; for (i = 1; i <= k; i++) if (kind[i] == "gone" && ($6 - x[i]) ^ 2 + ($8 - y[i]) ^ 2 < 16 && !hit[i]++) got[kind[i]]++; next }
             /^sight/ { own = 0; for (i = 1; i <= k; i++) if (($6 - x[i]) ^ 2 + ($8 - y[i]) ^ 2 < 16 && (kind[i] == "new") == ($2 == "flash")) { own = 1; if (/ cause /) wrong++; else if (!hit[i]++) got[kind[i]]++ }
                 if (!own && / cause /) clouds++; else if (!own) { extra++; print n, v, "false:", $0 } }
-            /^expected/ { print n, v, "sum gone", got["gone"] + 0, "of", all["gone"] + 0, "new", got["new"] + 0, "of", all["new"] + 0, "false", extra + 0, "expected", $2, "there", $4, "clouds", clouds + 0 }
+            /^expected/ { print n, v, "sum gone", got["gone"] + 0, "of", all["gone"] + 0, "new", got["new"] + 0, "of", all["new"] + 0, "false", extra + 0, "expected", $2, "there", $4, "clouds", clouds + 0, "known variables", variable + 0 }
             END { for (i = 1; i <= k; i++) if (!hit[i]) print n, v, "not noticed:", kind[i], x[i], y[i], m[i] }' "$d/said"
     done > "$d/result"
     rm -f "$d/fits"
@@ -58,6 +60,6 @@ while read -r i ra dec turn wide; do
 done < "$work/hidden"
 wait
 cat "$work"/*/result | sort -n | tee "$work/all" | grep -v " sum "
-awk '/ sum / { gone += $5; g += $7; new += $9; w += $11; if ($2 == "sky") { quiet++; f0 += $13; e += $15; t += $17; c += $19 } else { f1 += $13 } } / nowhere/ { lost++ }
-    END { printf "stars that must be there and are: %d of %d; hidden stars noticed: %d of %d; planted lights noticed: %d of %d; clusters called by name: %d; news left: %d on %d untouched photographs, %d on the spoiled; nowhere %d\n", t, e, gone, g, new, w, c, f0, quiet, f1, lost
+awk '/ sum / { gone += $5; g += $7; new += $9; w += $11; variables += $22; if ($2 == "sky") { quiet++; f0 += $13; e += $15; t += $17; c += $19 } else { f1 += $13 } } / nowhere/ { lost++ }
+    END { printf "stars that must be there and are: %d of %d; hidden stars noticed: %d of %d; planted lights noticed: %d of %d; clusters called by name: %d; known variables named: %d; news left: %d on %d untouched photographs, %d on the spoiled; nowhere %d\n", t, e, gone, g, new, w, c, variables, f0, quiet, f1, lost
     exit !(gone * 10 >= g * 9 && new * 10 >= w * 9 && f0 <= 2 * quiet && quiet) }' "$work/all"

@@ -39,7 +39,7 @@ word saturn Сатурн
 word uranus Уран
 word neptune Нептун
 word streak Риска через небо, супутник чи літак
-word restless Неспокійна зоря
+word restless Відома змінна зоря: {n}, {p}.
 word newstar Нова зоря
 word particle Частинка, що вдарила в камеру
 word cloud Хмара
