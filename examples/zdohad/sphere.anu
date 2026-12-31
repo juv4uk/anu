@@ -1,3 +1,5 @@
+mod constants;
+use crate::constants::whole_root;
 use system::usize_from_u32;
 
 // The sky as a sphere with the Earth at its centre: 12 faces of equal area (the published
@@ -61,24 +63,14 @@ fn direction(place: &Place) -> Direction {
     return Direction { high: high, ring: ring, t: t };
 }
 
-fn root(value: i64) -> i64 {
-    let mut guess: i64 = value;
-    let mut next: i64 = (value + 1i64) / 2i64;
-    while next < guess {
-        guess = next;
-        next = (guess + value / guess) / 2i64;
-    }
-    return guess;
-}
-
 // The pixel that looks in this direction. Stops the program if none does.
 fn place(d: &Direction) -> Place {
     // The ring number from the height: the belt is |height| <= 2/3, the rest are the caps.
     let mut i: i64 = 2i64 * N - d.high / (2i64 * N);
     if d.high > 2i64 * N * N {
-        i = root(3i64 * N * N - d.high);
+        i = whole_root(3i64 * N * N - d.high);
     } else if d.high < -2i64 * N * N {
-        i = 4i64 * N - root(3i64 * N * N + d.high);
+        i = 4i64 * N - whole_root(3i64 * N * N + d.high);
     }
     let mut face: i64 = 0i64;
     while face < 12i64 {

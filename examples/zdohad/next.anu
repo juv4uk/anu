@@ -46,6 +46,8 @@
 // 984 when the Earth was made to turn the wrong way (MORE 8). The novae of 1918 and 1920 were named every time.
 // With 1: for each picture from the third on, a picture of the surprise, 192 x 192 bytes: 80 where the
 // truth was as foretold, more where it was brighter, 0 at the border. For streak.anu and the like.
+mod constants;
+use crate::constants::whole_root;
 use system::parallel_each;
 use system::usize_from_u32;
 use system::u32_from_usize;
@@ -231,16 +233,6 @@ fn kind(size: i64) -> usize {
     return k;
 }
 
-fn root(of: i64) -> i64 {
-    let mut r: i64 = 0i64;
-    let mut step: i64 = 1048576i64;
-    while step > 0i64 {
-        if (r + step) * (r + step) <= of { r += step; }
-        step = step / 2i64;
-    }
-    return r;
-}
-
 // How strange the picture is as a whole, 64 for a usual one. When all of it is stranger than usual, the camera, a
 // cloud or the packing of the film did it, not a star. One strong light counts little.
 fn whole(v: &Wonder) -> i64 {
@@ -256,7 +248,7 @@ fn whole(v: &Wonder) -> i64 {
         }
         i += 1usize;
     }
-    let r: i64 = root(all / n);
+    let r: i64 = whole_root(all / n);
     if r < 64i64 { return 64i64; }
     return r;
 }
@@ -324,7 +316,7 @@ fn glows(p: &Pictures, v: &mut Wonder, eye: &[i64; 16], picture: i64, limit: i64
             k += 1usize;
         }
         sum = sum / 256i64;
-        let strength: i64 = sum * 10i64 / (root(v.glow[q]) + 1i64);
+        let strength: i64 = sum * 10i64 / (whole_root(v.glow[q]) + 1i64);
         if strength >= limit { many += 1i64; }
         if strength > most { most = strength; place = q; }
         v.glow[q] += (sum * sum - v.glow[q]) / 64i64;
@@ -356,7 +348,7 @@ struct Sphere { start: [usize; 36864], count: [usize; 36864], turn: [usize; 3686
 
 // The direction (c, s) as a part of a full turn: doubling the angle brings out its binary digits one by one.
 fn turn_of(c0: i64, s0: i64) -> i64 {
-    let long: i64 = root62(c0 * c0 + s0 * s0);
+    let long: i64 = whole_root(c0 * c0 + s0 * s0);
     if long == 0i64 { return 0i64; }
     let mut c: i64 = c0 * 32768i64 / long * 32768i64;
     let mut s: i64 = s0 * 32768i64 / long * 32768i64;
@@ -370,16 +362,6 @@ fn turn_of(c0: i64, s0: i64) -> i64 {
         bit = bit / 2i64;
     }
     return turn;
-}
-
-fn root62(of: i64) -> i64 {
-    let mut r: i64 = 0i64;
-    let mut step: i64 = UNIT;
-    while step > 0i64 {
-        if (r + step) * (r + step) <= of { r += step; }
-        step = step / 2i64;
-    }
-    return r;
 }
 
 // A whole number from 0 below 2^34 as a place in an array.
@@ -429,13 +411,13 @@ fn settle(b: &mut Sphere, pole: i64, scale: i64) {
             let mut size: i64 = 128i64;
             let mut first: i64 = 0i64;
             if high * 3i64 > 65536i64 {
-                ring = root(3i64 * 16384i64 * (32768i64 - high) / 32768i64);
+                ring = whole_root(3i64 * 16384i64 * (32768i64 - high) / 32768i64);
                 if ring < 1i64 { ring = 1i64; }
                 if ring > 127i64 { ring = 127i64; }
                 size = ring;
                 first = 2i64 * ring * (ring - 1i64);
             } else if high * 3i64 < 0i64 - 65536i64 {
-                size = root(3i64 * 16384i64 * (32768i64 + high) / 32768i64);
+                size = whole_root(3i64 * 16384i64 * (32768i64 + high) / 32768i64);
                 if size < 1i64 { size = 1i64; }
                 if size > 127i64 { size = 127i64; }
                 first = 196608i64 - 2i64 * size * (size + 1i64);
@@ -551,7 +533,7 @@ fn again(b: &mut Sphere, p: &Pictures, eye: &[i64; 16], picture: i64) {
 // this picture what is usual.
 fn flashes(p: &Pictures, u: &mut Usual, v: &mut Wonder, b: &mut Sphere, eye: &[i64; 16], picture: i64, limit: i64, more: i64) {
     let mut k: usize = 0usize;
-    while k < 64usize { u.root[k] = root(u.square[k]) + 1i64; k += 1usize; }
+    while k < 64usize { u.root[k] = whole_root(u.square[k]) + 1i64; k += 1usize; }
     let mut i: usize = 0usize;
     while i < POINTS {
         v.miss[i] = 0i64;
@@ -572,7 +554,7 @@ fn flashes(p: &Pictures, u: &mut Usual, v: &mut Wonder, b: &mut Sphere, eye: &[i
         if inside(i) {
             // What is usual in such surroundings, or at this very place when that is much more: a lamp, a spoiled point.
             let mut usual: i64 = u.root[v.kind[i]];
-            if v.here[i] > 4i64 * usual * usual { usual = root(v.here[i]) + 1i64; }
+            if v.here[i] > 4i64 * usual * usual { usual = whole_root(v.here[i]) + 1i64; }
             v.z[i] = v.fine[i] * 64i64 / usual;
         }
         i += 1usize;

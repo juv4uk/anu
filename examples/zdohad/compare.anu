@@ -11,6 +11,7 @@
 // Whole numbers only. The sphere here has radius 2^20, so one unit is about 0.2 second of arc.
 use crate::system::usize_from_u32;
 use crate::constants::pi;
+use crate::constants::whole_root;
 
 pub const R: i64 = 1048576i64;
 
@@ -45,18 +46,7 @@ pub fn absolute(a: i64) -> i64 {
 }
 
 // The whole square root, rounded down.
-pub fn root(a: i64) -> i64 {
-    if a < 2i64 { return a; }
-    // Newton's steps go down to the root from any number above it; most numbers here are small.
-    let mut x: i64 = a;
-    if a < 4i64 * R * R { x = 2i64 * R; }
-    let mut next: i64 = (x + a / x) / 2i64;
-    while next < x {
-        x = next;
-        next = (x + a / x) / 2i64;
-    }
-    return x;
-}
+pub fn root(a: i64) -> i64 { return whole_root(a); }
 
 fn little(file: &[u8; 524288], at: usize, bytes: usize) -> i64 {
     let mut value: i64 = 0i64;

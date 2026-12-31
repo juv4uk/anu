@@ -11,6 +11,8 @@
 // with 32 fraction bits. The same seed gives the same run on every machine.
 //
 // The sky functions are a copy of sky.anu: a module cannot yet use another module (issue 783).
+mod constants;
+use crate::constants::whole_root;
 mod fixed;
 mod random;
 
@@ -257,23 +259,9 @@ fn shadow(z: &[i32; 512], u: &[i32; 128], k: usize, p: usize) -> i32 {
     return from_products(sum);
 }
 
-// Integer square root.
-fn root(value: i64) -> i64 {
-    if value < 2i64 {
-        return value;
-    }
-    let mut guess: i64 = value;
-    let mut next: i64 = (value + 1i64) / 2i64;
-    while next < guess {
-        guess = next;
-        next = (guess + value / guess) / 2i64;
-    }
-    return guess;
-}
-
 // Root mean square of a description along one direction, never below 1/64.
 fn spread_of(squares: i64) -> i64 {
-    let mut r: i64 = root(squares / 64i64);
+    let mut r: i64 = whole_root(squares / 64i64);
     if r < 1024i64 {
         r = 1024i64;
     }
