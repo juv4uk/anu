@@ -75,3 +75,19 @@ when the program itself needs stdin or when you want to keep the source.
 The compiler emits native code and `anu run` is not a sandbox. Run only code you
 trust. See [guarantees and limits](GUARANTEES.md) before treating a passing check as
 a correctness or safety proof.
+
+## Rattle is the teacher
+
+Every agent working on Anu works in this loop. It is fine-tuning, except that the weights are the rules of
+the language and we change them by hand.
+
+1. **Example.** Before changing a rule of the language or a function of `lib/`, write a small Anu program
+   with the property as `assert!`: at the start of a function what it requires, before `return` what it
+   promises. Put it in `tests/verification/<name>/core.anu` with `expected` (`prove` or `reject`).
+2. **Judge.** Give it to the pinned Rattle. It either proves the property or shows numbers that break it.
+3. **Loss.** Count the cases where Rattle's verdict differs from what was expected.
+4. **Step.** Lower that count: fix the code, the language, or a wrong expectation, and say which. Never
+   weaken an `assert!` only to get a pass.
+
+Ideal proof is not the goal. A case Rattle cannot judge yet stays listed with the reason; it is not counted
+as proved. What is proved is the small program, not the Anu compiler. Rattle runs on Linux only (WSL or CI).

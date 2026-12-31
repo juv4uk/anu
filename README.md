@@ -156,6 +156,11 @@ This repository was previously named `juv4uk/cml`.
 The author's own work is under [VOLNOSTI](LICENSE) ([explanation, in Ukrainian](LICENSE.uk.md)). Work of other
 people in this repository stays under their own licenses and notices.
 
+## How we work: Rattle is the teacher
+
+Agents change Anu in a loop: a small example with `assert!`, a verdict from Rattle (proof or counterexample),
+a fix. The rule is in [docs/AI-QUICKSTART.md](docs/AI-QUICKSTART.md#rattle-is-the-teacher).
+
 ## Repository map
 
 - `src/` — the Rust host for the CLI and the integration-test entry point.
