@@ -139,7 +139,7 @@ jobs:
           awk -F '\t' '
             $1 == "whole" { whole = $7 + 0; found = 1; if ($8 > 2) { print "::error::the whole gave " $8 " false names"; bad = 1 } next }
             found && $7 + 0 > whole { print "::error::the whole is worse than " $1; bad = 1 }
-            END { if (whole < 70 || NR != 8) { print "::error::the whole named only " whole " of 85, lines " NR; bad = 1 } exit bad }' table
+            END { if (whole < 70 || NR != 9) { print "::error::the whole named only " whole " of 85, lines " NR; bad = 1 } exit bad }' table
 
   verdict:
     name: Verdict
