@@ -1,0 +1,23 @@
+mod random;
+
+fn page_count(rows: u32, page_size: u32) -> u32 {
+    assert!(page_size > 0u32);
+    return (rows + page_size - 1u32) / page_size;
+}
+
+fn main() {
+    let seed = 20261231u32;
+    let mut rng = random::seeded(seed);
+    let mut checked = 0u32;
+    while checked < 100u32 {
+        let rows = random::below(&mut rng, 10000u32);
+        let page_size = random::below(&mut rng, 200u32) + 1u32;
+        let pages = page_count(rows, page_size);
+        assert!(pages * page_size >= rows);
+        if pages > 0u32 {
+            assert!((pages - 1u32) * page_size < rows);
+        }
+        checked += 1u32;
+    }
+    println!("seed={} cases={}", seed, checked);
+}

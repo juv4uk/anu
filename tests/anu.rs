@@ -4293,6 +4293,25 @@ fn function_arguments_allow_testable_service_injection() {
     assert!(output.stderr.is_empty(), "{output:?}");
 }
 
+#[test]
+fn seeded_property_checks_are_repeatable() {
+    let run = || {
+        Command::new(env!("CARGO_BIN_EXE_anu"))
+            .arg("run")
+            .arg(root().join("examples/seeded_property_check.anu"))
+            .output()
+            .expect("run anu")
+    };
+    let first = run();
+    let second = run();
+    assert!(first.status.success(), "{first:?}");
+    assert!(second.status.success(), "{second:?}");
+    assert_eq!(first.stdout, b"seed=20261231 cases=100\n");
+    assert_eq!(second.stdout, first.stdout);
+    assert!(first.stderr.is_empty(), "{first:?}");
+    assert!(second.stderr.is_empty(), "{second:?}");
+}
+
 // A const is one number: the refusal says so, instead of leaving the reader to guess.
 #[test]
 fn a_const_that_computes_is_refused_with_what_it_takes() {
