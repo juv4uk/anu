@@ -6,19 +6,85 @@
 //     FOLDER   holds the programs of Zdohad, one.sh and the word lists beside it, the folder sky, and answers.lines, see install.ps1
 //     With STELLARIUM.exe it starts that program too, unless it already runs, and ends with it. ZDOHAD_PORT 8090 and ZDOHAD_ASK, the file with the word, can be
 //     told by the environment. The place of the observer comes from Stellarium and goes to the programs of this folder, nowhere else.
-// Words:  sky  what stands in the sky now, what a bare eye sees of it, and the day by the almanac of India
+// Words:  sky  what stands in the sky now, what a bare eye sees of it, the day by the almanac of India; and then the sky is watched as a
+//              stream of pictures without an end, and all that goes its own way among the stars gets a circle, see film below
+//         clear  the watching ends
 //         new  what the ZTF survey saw for the first time last night (Fink broker, asked at most once in six hours)
 //         photo  the newest photograph of the folder photos: where it belongs on the sphere, what is on it and what should not be
 #![windows_subsystem = "windows"]
 use std::os::windows::process::CommandExt;
-use std::{collections::HashMap, env, fs, io::{Read, Write}, net::{TcpListener, TcpStream}, path::{Path, PathBuf}, process::{Command, Stdio}, thread::sleep, time::{Duration, SystemTime}};
+use std::{cell::RefCell, collections::HashMap, env, fs, io::{BufRead, BufReader, Read, Write}, net::{TcpListener, TcpStream}, path::{Path, PathBuf}, process::{Child, ChildStdout, Command, Stdio}, thread::sleep, time::{Duration, Instant, SystemTime}};
+
+// While the sky is watched nothing may stand in the picture but the sky; afterwards every switch is put back as it was.
+const SWITCHES: [(&str, &str); 25] = [
+    ("StelCore.currentProjectionTypeKey", "ProjectionPerspective"), ("StelMovementMgr.equatorialMount", "true"), ("StelGui.visible", "false"),
+    ("LandscapeMgr.landscapeDisplayed", "false"), ("LandscapeMgr.fogDisplayed", "false"), ("LandscapeMgr.atmosphereDisplayed", "false"),
+    ("LandscapeMgr.cardinalPointsDisplayed", "false"), ("LandscapeMgr.ordinalPointsDisplayed", "false"), ("LandscapeMgr.labelsDisplayed", "false"),
+    ("GridLinesMgr.gridlinesDisplayed", "false"), ("StarMgr.flagLabelsDisplayed", "false"), ("SolarSystem.labelsDisplayed", "false"),
+    ("SolarSystem.flagHints", "false"), ("SolarSystem.flagMarkers", "false"), ("SolarSystem.trailsDisplayed", "false"), ("SolarSystem.flagOrbits", "false"),
+    ("NebulaMgr.flagHintDisplayed", "false"), ("ConstellationMgr.linesDisplayed", "false"), ("ConstellationMgr.namesDisplayed", "false"),
+    ("ConstellationMgr.artDisplayed", "false"), ("ConstellationMgr.boundariesDisplayed", "false"), ("Satellites.flagHintsVisible", "true"), ("Satellites.flagHideInvisible", "true"),
+    ("Satellites.flagLabelsVisible", "false"), ("Satellites.flagOrbitLines", "false"),
+];
+// The words of the watching: so many lines, so wide, on the right.
+const ROWS: usize = 30;
+const COLUMN: usize = 310;
+const SECOND: f64 = 1.0 / 86400.0;
+
+// How the flat picture of 1152 x 768 points lies on the sphere: the length of the lens and the middle in tenths of a point, the rest in degrees.
+#[derive(Clone, Copy)]
+struct View { f: f64, ra: f64, dec: f64, roll: f64, mx: f64, my: f64, words: Option<(f64, f64)> }
+impl View {
+    // From a point of the picture, in tenths, to the sphere: the way back of the flat projection.
+    fn place(&self, x: f64, y: f64) -> (f64, f64) {
+        let (r, u, t) = ((x - self.mx) / self.f, (self.my - y) / self.f, self.roll.to_radians());
+        let (east, north) = (u * t.sin() - r * t.cos(), u * t.cos() + r * t.sin());
+        let d = self.dec.to_radians();
+        let down = d.cos() - north * d.sin();
+        ((self.ra + east.atan2(down).to_degrees()).rem_euclid(360.0), ((d.sin() + north * d.cos()) / (east * east + down * down).sqrt()).atan().to_degrees())
+    }
+}
+
+fn apart(a: (f64, f64), b: (f64, f64)) -> f64 {
+    let (d, e) = (a.1.to_radians(), b.1.to_radians());
+    (d.sin() * e.sin() + d.cos() * e.cos() * (a.0 - b.0).to_radians().cos()).clamp(-1.0, 1.0).acos().to_degrees()
+}
+
+// A picture of the window, a BMP of 24 or 32 bits, as 1152 x 768 bytes of grey: the widest piece 3 : 2 from its left side, each point the mean
+// of what it covers. Where the words stand, from the point `words` of the window on in the upper `low` ones, the sky beside them is laid as in a mirror: letters are no stars, and an edge would look like one.
+// Gives also the size of the window and how high that piece is in it.
+fn grey(bmp: &[u8], words: usize, low: usize) -> Option<(Vec<u8>, usize, usize, usize)> {
+    let long = |i: usize| bmp.get(i..i + 4).map(|b| i32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    let (from, w, h, deep) = (long(10)? as usize, long(18)? as usize, long(22)?, *bmp.get(28)? as usize / 8);
+    let (up, h) = (h > 0, h.unsigned_abs() as usize);
+    let row = (w * deep + 3) / 4 * 4;
+    if deep < 3 || w < 100 || h < 100 || bmp.len() < from + row * h { return None; }
+    let (cw, ch) = if w * 2 > h * 3 { (h * 3 / 2, h) } else { (w, w * 2 / 3) };
+    let (left, top) = (0, (h - ch) / 2);
+    let mut out = Vec::with_capacity(884736);
+    for y in 0..768 {
+        let (y0, y1) = (top + y * ch / 768, top + ((y + 1) * ch).div_ceil(768));
+        for x in 0..1152 {
+            let (x0, x1) = (left + x * cw / 1152, left + ((x + 1) * cw).div_ceil(1152));
+            let (mut sum, mut n) = (0u32, 0u32);
+            for v in y0..y1 {
+                let line = from + if up { h - 1 - v } else { v } * row;
+                for u in x0..x1 { let p = &bmp[line + u * deep..]; sum += p[0] as u32 * 29 + p[1] as u32 * 150 + p[2] as u32 * 77; n += 256; }
+            }
+            out.push((sum / n) as u8);
+        }
+    }
+    let edge = (words * 1152).div_ceil(cw);
+    if edge > 0 && edge < 1152 { for y in 0..768 { if top + y * ch / 768 < low { for x in edge..1152 { out[y * 1152 + x] = out[y * 1152 + (2 * edge - 1).saturating_sub(x)]; } } } }
+    Some((out, w, h, ch))
+}
 
 type Try<T> = Result<T, String>;
 
 // The parts are programs for a terminal; none of them may open a black window over the sky.
 fn quiet(program: impl AsRef<std::ffi::OsStr>) -> Command { let mut c = Command::new(program); c.creation_flags(0x0800_0000); c }
 
-struct Bridge { home: PathBuf, port: u16, ask: PathBuf, words: HashMap<String, String> }
+struct Bridge { home: PathBuf, port: u16, ask: PathBuf, words: HashMap<String, String>, laws: RefCell<HashMap<&'static str, Law>> }
 
 fn ask_http(port: u16, method: &str, path: &str, body: &str) -> Try<String> {
     let mut s = TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_secs(2)).map_err(|e| e.to_string())?;
@@ -33,7 +99,7 @@ fn ask_http(port: u16, method: &str, path: &str, body: &str) -> Try<String> {
 }
 
 fn encode(s: &str) -> String {
-    s.bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+    s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"()-_.,\"".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
 
 // A text for a script of Stellarium, safe between quotes whatever is in it.
@@ -57,6 +123,21 @@ fn after<'a>(line: &'a str, name: &str) -> Option<&'a str> {
     None
 }
 fn number(line: &str, name: &str) -> f64 { after(line, name).and_then(|v| v.parse().ok()).unwrap_or(0.0) }
+
+// A long sentence goes on in the next line.
+fn rows(lines: &[String], long: usize) -> Vec<String> {
+    let mut rows: Vec<String> = vec![];
+    for l in lines {
+        let mut row = String::new();
+        for w in l.split(' ') {
+            if !row.is_empty() && row.chars().count() + w.chars().count() >= long { rows.push(row); row = String::from("  "); }
+            if !row.is_empty() { row.push(' '); }
+            row += w;
+        }
+        rows.push(row);
+    }
+    rows
+}
 
 fn degrees(v: f64) -> String { quote(&format!("{v:.6}")) }
 
@@ -83,21 +164,21 @@ impl Bridge {
         ask_http(self.port, "POST", "/api/scripts/direct", &format!("code={}", encode(script))).map(|_| ())
     }
 
+    // The plugin takes no more than 16000 bytes at once; a longer script goes in pieces, each of whole lines.
+    fn draw_long(&self, script: &str) -> Try<()> {
+        let mut piece = String::new();
+        for l in script.lines() {
+            if !piece.is_empty() && encode(&piece).len() + encode(l).len() > 12000 { self.draw(&piece)?; piece.clear(); }
+            piece += l;
+            piece.push('\n');
+        }
+        self.draw(&piece)
+    }
+
     // The sentences on the right, one under another, for on the left Stellarium itself tells of the chosen body; the first is the title.
     fn panel(&self, lines: &[String]) -> String {
         let mut s = String::from("LabelMgr.deleteAllLabels(); MarkerMgr.deleteAllMarkers();\nvar x = Math.max(20, core.getScreenWidth() - 620);\n");
-        // A long sentence goes on in the next line.
-        let mut rows: Vec<String> = vec![];
-        for l in lines {
-            let mut row = String::new();
-            for w in l.split(' ') {
-                if row.chars().count() + w.chars().count() > 62 { rows.push(row); row = String::from("   "); }
-                if !row.is_empty() { row.push(' '); }
-                row += w;
-            }
-            rows.push(row);
-        }
-        for (i, l) in rows.iter().take(30).enumerate() {
+        for (i, l) in rows(lines, 62).iter().take(30).enumerate() {
             let (size, colour) = if i == 0 { (20, "#ffd27f") } else { (16, "#dfe8ff") };
             s += &format!("LabelMgr.labelScreen({}, x, {}, true, {size}, \"{colour}\");\n", quote(l), if i == 0 { 90 } else { 98 + i * 26 });
         }
@@ -109,16 +190,200 @@ impl Bridge {
             degrees(ra), degrees(dec), quote(name), degrees(ra), degrees(dec))
     }
 
-    fn sky(&self) -> Try<String> {
-        let now = ask_http(self.port, "GET", "/api/main/status", "")?;
-        let (lat, lon, high) = (field(&now, "latitude")?, field(&now, "longitude")?, field(&now, "altitude")?);
+    fn state(&self) -> Try<String> { ask_http(self.port, "GET", "/api/main/status", "") }
+
+    // Where the window looks: a direction of 2000 and the width of the field.
+    fn looks(&self) -> Try<((f64, f64), f64)> {
+        let v = ask_http(self.port, "GET", "/api/main/view", "")?;
+        let at = v.find("\"j2000\":\"[").ok_or("no j2000")? + 10;
+        let n: Vec<f64> = v[at..].split(']').next().unwrap_or("").split(',').filter_map(|t| t.trim().parse().ok()).collect();
+        if n.len() != 3 { return Err("no direction".into()); }
+        Ok(((n[1].atan2(n[0]).to_degrees().rem_euclid(360.0), n[2].atan2(n[0].hypot(n[1])).to_degrees()), field(&self.state()?, "fov")?))
+    }
+
+    // The switches of Stellarium as they are, or None for one that this Stellarium has not got.
+    fn switches(&self) -> Try<Vec<(&'static str, String)>> {
+        let all = ask_http(self.port, "GET", "/api/stelproperty/list", "")?;
+        Ok(SWITCHES.iter().filter_map(|(name, _)| {
+            let rest = &all[all.find(&format!("\"{name}\":"))?..];
+            let rest = &rest[rest.find("\"value\":")? + 8..];
+            Some((*name, rest.split([',', '}']).next()?.trim().trim_matches('"').to_string()))
+        }).collect())
+    }
+    fn switch(&self, name: &str, value: &str) { ask_http(self.port, "POST", "/api/stelproperty/set", &format!("id={}&value={}", encode(name), encode(value))).ok(); }
+
+    // Watches the sky until the next word. The time of Stellarium goes on by five seconds from picture to picture; the keys that make time run
+    // quicker in Stellarium make this step longer as many times, so that by days the planets go and by seconds the satellites.
+    fn film(&self, head: &[String], marks: &str) -> Try<()> {
+        let before = self.state()?;
+        let (jd, mut rate, wide) = (field(&before, "jday")?, field(&before, "timerate")?, field(&before, "fov")?);
+        let kept = self.switches()?;
+        for (name, value) in SWITCHES { if kept.iter().any(|k| k.0 == name && k.1 != value) { self.switch(name, value); } }
+        if rate == 0.0 { rate = SECOND; }
+        self.draw(&format!("core.setTimeRate({}); {}", rate / SECOND, if !(5.0..=75.0).contains(&wide) { "StelMovementMgr.zoomTo(60, 0.5);" } else { "" }))?;
+        sleep(Duration::from_millis(900));
+        let (looked, begun, flow) = (self.looks()?, Instant::now(), field(&before, "timerate")?);
+        let told = self.watch(head, marks, jd, &kept);
+        for (name, value) in &kept { self.switch(name, value); }
+        let zoom = if (5.0..=75.0).contains(&wide) { String::new() } else { format!("StelMovementMgr.zoomTo({wide}, 0.5);") };
+        // The time and the place looked at come back too.
+        self.draw(&format!("LabelMgr.deleteAllLabels(); MarkerMgr.deleteAllMarkers(); core.setTimeRate({}); core.setJDay({:.8}); core.moveToRaDecJ2000({}, {}, 0); {zoom}",
+            flow / SECOND, jd + begun.elapsed().as_secs_f64() * flow, degrees(looked.0.0), degrees(looked.0.1))).ok();
+        told
+    }
+
+    fn watch(&self, head: &[String], marks: &str, start: f64, kept: &[(&'static str, String)]) -> Try<()> {
+        let work = self.home.join("work");
+        fs::create_dir_all(&work).map_err(|e| e.to_string())?;
+        let (mut jd, mut step) = (start, 0.0);
+        let mut eye: Option<Eye> = None;
+        let (mut looked, mut bodies_at) = (((0.0, 0.0), 0.0), Instant::now() - Duration::from_secs(9));
+        let mut names: HashMap<i64, String> = HashMap::new();
+        let mut starts: HashMap<i64, ((f64, f64), f64)> = HashMap::new();
+        let mut lights: Vec<String> = vec![];
+        // A label comes into sight slowly, so the lines stay and only their text changes. Stellarium numbers its labels in a row.
+        let mut shown = vec![String::from(" "); ROWS];
+        let mut s = format!("LabelMgr.deleteAllLabels(); MarkerMgr.deleteAllMarkers(); var x = Math.max(20, core.getScreenWidth() - {});\n", COLUMN - 6);
+        for i in 0..ROWS { s += &format!("{}LabelMgr.labelScreen(\" \", x, {}, true, {}, \"{}\");\n", if i == 0 { "var first = " } else { "" }, 60 + i * 24, if i == 0 { 18 } else { 14 }, if i == 0 { "#ffd27f" } else { "#dfe8ff" }); }
+        s += "core.resetOutput(); core.output(first); core.saveOutputAs(\"zdohad-first.txt\");\n";
+        let told = self.ask.parent().unwrap_or(Path::new(".")).join("zdohad-first.txt");
+        fs::remove_file(&told).ok();
+        self.draw_long(&s)?;
+        let mut first = None;
+        for _ in 0..50 {
+            first = fs::read_to_string(&told).ok().and_then(|t| t.trim().parse::<usize>().ok());
+            if first.is_some() { break; }
+            sleep(Duration::from_millis(100));
+        }
+        fs::remove_file(&told).ok();
+        let first = first.ok_or("no labels")?;
+        let (mut next, mut named) = (first + ROWS, 0);
+        let mut view = View { f: 1.0, ra: 0.0, dec: 0.0, roll: 0.0, mx: 5760.0, my: 3840.0, words: None };
+        for shot in 0u64.. {
+            let begun = Instant::now();
+            if fs::metadata(&self.ask).map(|m| m.len() > 0).unwrap_or(false) { return Ok(()); }
+            let now = self.state()?;
+            let (clock, rate) = (field(&now, "jday")?, field(&now, "timerate")?);
+            // Somebody has stopped the time: the watching waits.
+            if rate == 0.0 { sleep(Duration::from_millis(300)); jd = clock; continue; }
+            let longer = 5.0 * rate;
+            let look = self.looks()?;
+            let moved = apart(look.0, looked.0) > look.1 / 1500.0 || (look.1 - looked.1).abs() > look.1 / 1000.0;
+            let jumped = (clock - jd).abs() > rate.abs() * 5.0 + longer.abs() * 3.0 + 60.0 * SECOND;
+            if jumped { jd = clock; }
+            // Another place, another time, another step: the following begins anew.
+            if moved || jumped || (longer - step).abs() > longer.abs() / 100.0 {
+                eye = Some(Eye::open(&self.home)?);
+                names.clear();
+                starts.clear();
+                // From day to day a satellite is each time somewhere else, and nobody can follow it.
+                if kept.iter().any(|k| k.0 == "Satellites.flagHintsVisible") { self.switch("Satellites.flagHintsVisible", if longer.abs() < 65.0 * SECOND { "true" } else { "false" }); }
+                lights.clear();
+                step = longer;
+            }
+            looked = look;
+            jd += step;
+            // The circles stand where the lights must be in this picture, but they are drawn after it was taken.
+            let mut lines = head.to_vec();
+            lines.push(String::new());
+            lines.push(format!("{} {}", self.word("moves"), self.pace(step)));
+            let (mut rings, mut some) = (String::new(), 0);
+            for l in &lights {
+                let (x, y) = (number(l, "x10") + number(l, "vx10"), number(l, "y10") + number(l, "vy10"));
+                let id = number(l, "way") as i64;
+                let p = view.place(x, y);
+                // The words hide what is under them.
+                if view.words.is_some_and(|w| x >= w.0 && y < w.1) || some >= 24 { continue; }
+                let from = *starts.entry(id).or_insert((p, jd));
+                let mut speed = number(l, "vx10").hypot(number(l, "vy10")) / view.f * 57.29578 / (step.abs() / SECOND);
+                if (jd - from.1).abs() > step.abs() * 2.5 { speed = apart(p, from.0) / ((jd - from.1).abs() / SECOND); }
+                let known = names.get(&id).map(|n| self.word(n).to_string());
+                let name = known.clone().unwrap_or_else(|| format!("{} {id}", self.word(if speed > 0.01 { "quick" } else { "unknown" })));
+                rings += &self.circle(p.0, p.1, if known.is_some() { "#7fff9f" } else if speed > 0.01 { "#7fdfff" } else { "#ff5f5f" }, 22, &name);
+                some += 1;
+                if some <= 14 { lines.push(format!("{name}: {}", if speed > 0.01 { format!("{speed:.2}° {}", self.word("asecond")) } else if speed > 0.0003 { format!("{:.0}° {}", speed * 3600.0, self.word("anhour")) } else { format!("{:.2}° {}", speed * 86400.0, self.word("aday")) })); }
+            }
+            if some == 0 { lines.push(self.word("still").to_string()); }
+            let name = format!("zdohad-{shot}");
+            let file = work.join(format!("{name}.bmp"));
+            let mut now_rows = rows(&lines, 36);
+            now_rows.resize(ROWS, String::from(" "));
+            let mut words = String::new();
+            for (i, t) in now_rows.iter().enumerate() { if *t != shown[i] { words += &format!("LabelMgr.setLabelText({}, {});\n", first + i, quote(if t.is_empty() { " " } else { t })); } }
+            shown = now_rows;
+            let gone: String = (next - named..next).map(|i| format!("LabelMgr.deleteLabel({i});")).collect();
+            let near = if some == 0 && (jd - start).abs() < 0.02 { marks } else { "" };
+            self.draw_long(&format!("{gone} MarkerMgr.deleteAllMarkers(); core.setJDay({jd:.8}); core.wait(0.03);\ncore.screenshot({}, false, {}, true);\n{words}{rings}{near}",
+                quote(&name), quote(&work.to_string_lossy().replace('\\', "/"))))?;
+            named = rings.matches("labelEquatorial").count() + near.matches("labelEquatorial").count();
+            next += named;
+            let mut got = None;
+            for _ in 0..100 {
+                if let Some(g) = fs::read(&file).ok().and_then(|b| { let w = u32::from_le_bytes([*b.get(18)?, *b.get(19)?, *b.get(20)?, *b.get(21)?]) as usize; grey(&b, w.saturating_sub(COLUMN), 60 + ROWS * 24) }) { got = Some(g); break; }
+                sleep(Duration::from_millis(20));
+            }
+            fs::remove_file(&file).ok();
+            let (picture, w, h, high) = got.ok_or("no picture of the window")?;
+            // The field is told along the shorter side of the window. North of today is not quite north of 2000: the pole went to the side of
+            // right ascension 0 by 20 seconds of arc a year, and the top of the picture looks at the pole of today.
+            let went = (jd - 2451545.0) / 365.25 * 20.04 / 3600.0;
+            let (ra, dec) = look.0;
+            let tenths = 7680.0 / high as f64;
+            view = View { f: w.min(h) as f64 / 2.0 / (look.1 / 2.0).to_radians().tan() * tenths, ra, dec, mx: w as f64 / 2.0 * tenths, my: 3840.0,
+                words: Some((w.saturating_sub(COLUMN) as f64 * tenths, ((60 + ROWS * 24) as f64 - (h - high) as f64 / 2.0) * tenths)),
+                roll: 0.0 - went * ra.to_radians().sin() / dec.to_radians().cos().max(0.01) };
+            lights = eye.as_mut().ok_or("no eye")?.see(picture)?;
+            // Who is it? The laws of the sky are asked where every body stands at this moment.
+            if lights.iter().any(|l| !names.contains_key(&(number(l, "way") as i64))) && bodies_at.elapsed() > Duration::from_secs(2) {
+                bodies_at = Instant::now();
+                let bodies = self.bodies(&now, jd)?;
+                for l in &lights {
+                    let p = view.place(number(l, "x10"), number(l, "y10"));
+                    let near = bodies.lines().filter(|b| b.starts_with("sight body")).map(|b| (apart(p, (number(b, "ra") / 1e6, number(b, "dec") / 1e6)), b)).min_by(|a, b| a.0.total_cmp(&b.0));
+                    if let Some((far, b)) = near { if far < 0.4 { names.insert(number(l, "way") as i64, after(b, "name").unwrap_or("").to_string()); } }
+                }
+            }
+            if let Some(rest) = Duration::from_millis(400).checked_sub(begun.elapsed()) { sleep(rest); }
+        }
+        Ok(())
+    }
+
+    // How much time lies between two pictures, in words.
+    fn pace(&self, step: f64) -> String {
+        let s = (step / SECOND).abs();
+        let (n, w) = if s < 100.0 { (s, "seconds") } else if s < 6000.0 { (s / 60.0, "minutes") } else if s < 100000.0 { (s / 3600.0, "hours") } else { (s / 86400.0, "days") };
+        format!("{n:.0} {}", self.word(w))
+    }
+
+    fn bodies(&self, now: &str, jd: f64) -> Try<String> {
         if !now.contains("\"planet\":\"Earth\"") { return Err(self.word("notearth").into()); }
-        let day = ((field(&now, "jday")? - 2415020.5) * 100000.0).round();
-        let moment = format!("sight time day {day:.0}\n");
+        self.law("here", &format!("stand lat {:.0} lon {:.0} high {:.0}\n", field(now, "latitude")? * 1e6, field(now, "longitude")? * 1e6, field(now, "altitude")?), jd)
+    }
+
+    // Where the bodies stand at a time. The first answer takes many seconds, for the way there begins in 2000; so the program stays and waits.
+    fn law(&self, which: &'static str, stand: &str, jd: f64) -> Try<String> {
+        if jd < 2415021.5 { return Err(self.word("early").into()); }
+        let mut laws = self.laws.borrow_mut();
+        if !laws.contains_key(which) { laws.insert(which, Law::open(&self.home)?); }
+        let l = laws.get_mut(which).ok_or("wander")?;
+        // Of all that was asked only the last answer is of use.
+        let told = l.ask(stand, jd).and_then(|()| { let mut t = String::new(); while l.waits > 0 { t = l.hear()?; } Ok(t) });
+        if told.is_err() { laws.remove(which); }
+        told
+    }
+    // Begins the long way before anybody asks.
+    fn warm(&self) {
+        let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0) * SECOND + 2440587.5;
+        for which in ["here", "middle"] { if let Ok(mut l) = Law::open(&self.home) { if l.ask("", now).is_ok() { self.laws.borrow_mut().insert(which, l); } } }
+    }
+
+    fn sky(&self) -> Try<(Vec<String>, String)> {
+        let now = self.state()?;
+        let (lat, lon) = (field(&now, "latitude")?, field(&now, "longitude")?);
         let place = [format!("{:.0}", lat * 1e6), format!("{:.0}", lon * 1e6)];
-        let seen = self.program("wander", &["places".into()], &format!("stand lat {} lon {} high {high:.0}\n{moment}", place[0], place[1]))?;
+        let seen = self.bodies(&now, field(&now, "jday")?)?;
         let shells = self.program("shells", &[], &seen)?;
-        let middle = self.program("wander", &["places".into()], &moment)?;
+        let middle = self.law("middle", "", field(&now, "jday")?)?;
         let almanac = self.program("almanac", &["23857".into(), place[0].clone(), place[1].clone()], &middle)?;
         let mut lines = vec![self.word("sky").to_string()];
         let (mut yes, mut no, mut marks) = (vec![], vec![], String::new());
@@ -143,7 +408,7 @@ impl Bridge {
             lines.push(format!("{} {}, {} {}", self.word("mansion"), self.word(&format!("n{m}")), self.word("quarter"), number(l, "quarter") as i64));
             if after(l, "rising").is_some() { lines.push(format!("{} {}", self.word("rising"), self.word(&format!("z{}", (number(l, "rising") / 30000.0) as i64 + 1)))); }
         }
-        Ok(self.panel(&lines) + &marks)
+        Ok((lines, marks))
     }
 
     fn new(&self) -> Try<String> {
@@ -200,14 +465,8 @@ impl Bridge {
         let Some(view) = text.lines().find(|l| l.starts_with("view ")) else { return Ok(self.panel(&lines)); };
         let (f, ra, dec, roll) = (number(view, "focus"), number(view, "ra") / 1e6, number(view, "dec") / 1e6, number(view, "roll") / 1e6);
         let (mx, my) = (number(view, "midx"), number(view, "midy"));
-        // From a point of the photograph, in tenths, to the sphere: the way back of the flat projection.
-        let place = |x: f64, y: f64| {
-            let (r, u, t) = ((x - mx) / f, (my - y) / f, roll.to_radians());
-            let (east, north) = (u * t.sin() - r * t.cos(), u * t.cos() + r * t.sin());
-            let d = dec.to_radians();
-            let down = d.cos() - north * d.sin();
-            ((ra + east.atan2(down).to_degrees()).rem_euclid(360.0), ((d.sin() + north * d.cos()) / (east * east + down * down).sqrt()).atan().to_degrees())
-        };
+        let sheet = View { f, ra, dec, roll, mx, my, words: None };
+        let place = |x: f64, y: f64| sheet.place(x, y);
         let mut s = self.panel(&lines);
         // The lower left corner first and then against the clock, whatever the header of StelSkyLayerMgr says: seen by trying.
         let c: Vec<String> = [(0.0, 7680.0), (11520.0, 7680.0), (11520.0, 0.0), (0.0, 0.0)].iter().map(|&(x, y)| { let p = place(x, y); format!("{:.6}, {:.6}", p.0, p.1) }).collect();
@@ -227,21 +486,78 @@ impl Bridge {
     }
 
     fn answer(&self, word: &str) {
-        let told = match word { "sky" => self.sky(), "new" => self.new(), "photo" => self.photo(), _ => return };
+        if word == "clear" { return; }
+        if word == "sky" {
+            let shown = self.sky().and_then(|(lines, marks)| { self.draw_long(&(self.panel(&lines) + &marks))?; Ok((lines, marks)) });
+            match shown.and_then(|(lines, marks)| { sleep(Duration::from_secs(3)); self.film(&lines, &marks) }) {
+                Ok(()) => {}
+                Err(e) => { self.draw(&self.panel(&[self.word("trouble").to_string(), e])).ok(); }
+            }
+            return;
+        }
+        let told = match word { "new" => self.new(), "photo" => self.photo(), _ => return };
         let script = told.unwrap_or_else(|e| self.panel(&[self.word("trouble").to_string(), e]));
-        if let Err(e) = self.draw(&script) { eprintln!("{word}: {e}"); }
+        if let Err(e) = self.draw_long(&script) { eprintln!("{word}: {e}"); }
     }
 }
+
+// wander.exe at work, which has gone to some time already: from there on it is near to any other.
+struct Law { child: Child, out: BufReader<ChildStdout>, waits: usize }
+impl Law {
+    fn open(home: &Path) -> Try<Law> {
+        let mut child = quiet(home.join("wander.exe")).arg("places").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|e| format!("wander: {e}"))?;
+        let out = BufReader::new(child.stdout.take().ok_or("wander")?);
+        Ok(Law { child, out, waits: 0 })
+    }
+    fn ask(&mut self, stand: &str, jd: f64) -> Try<()> {
+        // A line it does not know comes back as it was and tells where the answer ends.
+        self.child.stdin.as_mut().ok_or("wander")?.write_all(format!("{stand}sight time day {:.0}\nsight told\n", (jd - 2415020.5) * 100000.0).as_bytes()).map_err(|e| format!("wander: {e}"))?;
+        self.waits += 1;
+        Ok(())
+    }
+    fn hear(&mut self) -> Try<String> {
+        let mut all = String::new();
+        loop {
+            let mut l = String::new();
+            if self.out.read_line(&mut l).map_err(|e| e.to_string())? == 0 { return Err("wander stopped".into()); }
+            if l.starts_with("sight told") { self.waits -= 1; return Ok(all); }
+            all += &l.replace('\r', "");
+        }
+    }
+}
+impl Drop for Law { fn drop(&mut self) { self.child.kill().ok(); self.child.wait().ok(); } }
+
+// drift.exe at work: a picture goes in, and out come the lines of all lights that go their own way.
+struct Eye { child: Child, out: BufReader<ChildStdout> }
+impl Eye {
+    fn open(home: &Path) -> Try<Eye> {
+        let mut child = quiet(home.join("drift.exe")).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|e| format!("drift: {e}"))?;
+        let out = BufReader::new(child.stdout.take().ok_or("drift")?);
+        Ok(Eye { child, out })
+    }
+    fn see(&mut self, picture: Vec<u8>) -> Try<Vec<String>> {
+        self.child.stdin.as_mut().ok_or("drift")?.write_all(&picture).map_err(|e| format!("drift: {e}"))?;
+        let mut lights = vec![];
+        loop {
+            let mut l = String::new();
+            if self.out.read_line(&mut l).map_err(|e| e.to_string())? == 0 { return Err("drift stopped".into()); }
+            if l.starts_with("sight told") { return Ok(lights); }
+            if l.starts_with("sight moves") { lights.push(l.trim_end().to_string()); }
+        }
+    }
+}
+impl Drop for Eye { fn drop(&mut self) { self.child.kill().ok(); self.child.wait().ok(); } }
 
 fn main() {
     let a: Vec<String> = env::args().collect();
     let home = PathBuf::from(a.get(1).expect("the folder of Zdohad"));
     let ask = env::var("ZDOHAD_ASK").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from(env::var("APPDATA").unwrap_or_default()).join("Stellarium/zdohad-ask.txt"));
     let words = fs::read_to_string(home.join("answers.lines")).expect("answers.lines").lines().filter_map(|l| l.split_once(' ')).map(|(k, v)| (k.to_string(), v.trim().to_string())).collect();
-    let b = Bridge { home, port: env::var("ZDOHAD_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(8090), ask, words };
+    let b = Bridge { home, port: env::var("ZDOHAD_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(8090), ask, words, laws: RefCell::new(HashMap::new()) };
     fs::remove_file(&b.ask).ok();
     // One bridge is enough: the second finds this door taken.
     let Ok(_door) = TcpListener::bind(("127.0.0.1", b.port + 7)) else { return; };
+    b.warm();
     // A Stellarium that already runs is taken as it is.
     let runs = ask_http(b.port, "GET", "/api/scripts/status", "").is_ok();
     let (mut turns, mut silent) = (0, 0);

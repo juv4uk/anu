@@ -10,3 +10,6 @@ LabelMgr.deleteAllLabels();
 MarkerMgr.deleteAllMarkers();
 core.removeSkyImage("zdohad");
 LandscapeMgr.setFlagLandscape(true); LandscapeMgr.setFlagFog(true); LandscapeMgr.setFlagAtmosphere(true);
+core.resetOutput();
+core.output("clear");
+core.saveOutputAs("zdohad-ask.txt");

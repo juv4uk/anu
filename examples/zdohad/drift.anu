@@ -1,0 +1,357 @@
+// What moves among the stars? A stream of pictures without an end, taken so that the stars stand still in them; every light that goes
+// its own way is followed from picture to picture and told of at once: a satellite over seconds, a planet over days.
+//
+// Input: pictures of 1152 x 768 bytes one after another, the time between them always the same. As many as you like: only the last
+// 16 are remembered, as short lists of points.
+// Output, after each picture, a line for every light it follows, and one when the light is gone or the stream ends:
+//   sight moves way W picture K x10 X y10 Y vx10 VX vy10 VY met N strength LIGHT by drift
+//   sight went way W first F last L x10 X y10 Y tox10 X toy10 Y met N strength LIGHT by drift
+//   way   its number;   x10 y10   where it is, in tenths of a point;   vx10 vy10   how far it goes in a picture;   met   in how many pictures
+//   it was found; in "went" x10 y10 is where it was first seen and tox10 toy10 where last
+//   sight told picture K stars S by drift     after all lines of picture K, so that a reader knows it may draw
+// How: 1. points.anu finds the bright points; 2. a point that stands at the same place in half of the remembered pictures is a star; 3. a
+// light that is followed takes the free point nearest to where it must be now, and its way is mended by it; three times not met, and it is
+// gone; 4. two free points of the last two pictures make a guess of a new way, which must have been met in the pictures before them, five
+// times in all, and have gone three points. A light may not change more than eightfold from one picture to the next.
+// It names nothing: what the light is, others ask. What goes less than about a tenth of a point in a picture passes for a star.
+// Whole numbers only. The exam is drift-check.sh.
+mod compare;
+mod constants;
+mod points;
+mod sight;
+use crate::points::FINE;
+use crate::points::Points;
+use system::read_some;
+use system::u32_from_usize;
+
+const KEPT: usize = 600usize;
+const RING: usize = 16usize;
+const NONE: usize = 9600usize;
+const WAYS: usize = 64usize;
+const MET: i64 = 5i64;
+
+// The points of the last 16 pictures; same: in how many of these pictures a point stands at the same place.
+struct Row { n: [usize; 16], x: [i64; 9600], y: [i64; 9600], light: [i64; 9600], same: [i64; 9600], used: [bool; 9600] }
+struct Way {
+    on: [bool; 64], name: [i64; 64], first: [i64; 64], last: [i64; 64], x0: [i64; 64], y0: [i64; 64], x: [i64; 64], y: [i64; 64],
+    vx: [i64; 64], vy: [i64; 64], light: [i64; 64], met: [i64; 64], names: i64,
+}
+
+fn whole(x: usize) -> i64 { return i64::from(u32_from_usize(x)); }
+fn off(a: i64, b: i64) -> i64 { if a > b { return a - b; } return b - a; }
+
+// A light that blinds the camera is a wide white disk, wider than the window of points.anu; its middle is taken over 25 x 25 points, of
+// those that are brighter than 120.
+fn wide(picture: &[i64; 884736], x: &mut i64, y: &mut i64) {
+    let mut round: u32 = 0u32;
+    while round < 4u32 {
+        let u: i64 = *x / FINE;
+        let v: i64 = *y / FINE;
+        if u < 12i64 || v < 12i64 || u >= 1140i64 || v >= 756i64 { return; }
+        let corner: usize = index((v - 12i64) * 1152i64 + u - 12i64);
+        let mut n: i64 = 0i64;
+        let mut sx: i64 = 0i64;
+        let mut sy: i64 = 0i64;
+        let mut i: usize = 0usize;
+        while i < 625usize {
+            let q: i64 = picture[corner + i / 25usize * 1152usize + i % 25usize] - 120i64;
+            if q > 0i64 {
+                n += q;
+                sx += q * whole(i % 25usize);
+                sy += q * whole(i / 25usize);
+            }
+            i += 1usize;
+        }
+        if n < 2000i64 { return; }
+        *x = (u - 12i64) * FINE + sx * FINE / n + FINE / 2i64;
+        *y = (v - 12i64) * FINE + sy * FINE / n + FINE / 2i64;
+        round += 1u32;
+    }
+}
+fn index(v: i64) -> usize {
+    let mut i: usize = 0usize;
+    let mut bit: usize = 524288usize;
+    let mut part: i64 = 524288i64;
+    let mut left: i64 = v;
+    while bit > 0usize {
+        if left >= part { left -= part; i += bit; }
+        bit = bit / 2usize;
+        part = part / 2i64;
+    }
+    return i;
+}
+
+fn list(row: &mut Row, slot: usize, picture: &[i64; 884736]) {
+    let mut mean: [i64; 864] = [0i64; 864];
+    let mut scatter: [i64; 864] = [0i64; 864];
+    let mut found = Points { n: 0usize, x: [0i64; 20000], y: [0i64; 20000], light: [0i64; 20000] };
+    let mut best = Points { n: 0usize, x: [0i64; 20000], y: [0i64; 20000], light: [0i64; 20000] };
+    points::sky(picture, &mut mean, &mut scatter);
+    points::find(picture, &mean, &scatter, &mut found);
+    points::choose(&mut found, &mut best, KEPT);
+    let mut i: usize = 0usize;
+    while i < best.n {
+        let p: usize = slot * KEPT + i;
+        let mut x: i64 = best.x[i];
+        let mut y: i64 = best.y[i];
+        wide(picture, &mut x, &mut y);
+        row.x[p] = x;
+        row.y[p] = y;
+        row.light[p] = best.light[i];
+        row.same[p] = 0i64;
+        // When the list is full, a star at its end is in it one time and out of it another: such a one is nobody's way.
+        row.used[p] = best.n == KEPT && best.light[i] < 2i64 * best.light[KEPT - 1usize];
+        i += 1usize;
+    }
+    row.n[slot] = best.n;
+}
+
+// The nearest point of a picture to a place, not farther than far on either side, of all or of the free ones.
+fn nearest(row: &Row, slot: usize, x: i64, y: i64, far: i64, needed: i64) -> usize {
+    let mut best: usize = NONE;
+    let mut least: i64 = 2i64 * far + 1i64;
+    let mut i: usize = slot * KEPT;
+    while i < slot * KEPT + row.n[slot] {
+        let dx: i64 = off(row.x[i], x);
+        let dy: i64 = off(row.y[i], y);
+        if dx <= far && dy <= far && dx + dy < least {
+            if needed == 0i64 || !row.used[i] && row.same[i] * 2i64 < needed {
+                least = dx + dy;
+                best = i;
+            }
+        }
+        i += 1usize;
+    }
+    return best;
+}
+
+// Adds by to the count of every point of one picture that stands in the other one too.
+fn count(row: &mut Row, slot: usize, other: usize, by: i64) {
+    let mut i: usize = slot * KEPT;
+    while i < slot * KEPT + row.n[slot] {
+        if nearest(row, other, row.x[i], row.y[i], 3i64 * FINE / 4i64, 0i64) < NONE { row.same[i] += by; }
+        i += 1usize;
+    }
+}
+
+fn near_light(a: i64, b: i64) -> bool { return a < 8i64 * b && b < 8i64 * a; }
+fn reach(vx: i64, vy: i64, steps: i64) -> i64 { return 2i64 * FINE + (off(vx, 0i64) + off(vy, 0i64)) * steps / 10i64; }
+
+// All that shines around a light that goes is the same light.
+fn take(row: &mut Row, slot: usize, x: i64, y: i64) {
+    let mut i: usize = slot * KEPT;
+    while i < slot * KEPT + row.n[slot] {
+        if off(row.x[i], x) < 6i64 * FINE && off(row.y[i], y) < 6i64 * FINE { row.used[i] = true; }
+        i += 1usize;
+    }
+}
+
+fn tell(w: &Way, k: usize, picture: i64, went: bool) {
+    let mut l: [u8; 1024] = [0u8; 1024];
+    if went {
+        sight::begin(&mut l, b"went____");
+        sight::add(&mut l, b"way_____", w.name[k]);
+        sight::add(&mut l, b"first___", w.first[k]);
+        sight::add(&mut l, b"last____", w.last[k]);
+        sight::add(&mut l, b"x10_____", w.x0[k] / 16i64);
+        sight::add(&mut l, b"y10_____", w.y0[k] / 16i64);
+        sight::add(&mut l, b"tox10___", w.x[k] / 16i64);
+        sight::add(&mut l, b"toy10___", w.y[k] / 16i64);
+    } else {
+        sight::begin(&mut l, b"moves___");
+        sight::add(&mut l, b"way_____", w.name[k]);
+        sight::add(&mut l, b"picture_", picture);
+        sight::add(&mut l, b"x10_____", w.x[k] / 16i64);
+        sight::add(&mut l, b"y10_____", w.y[k] / 16i64);
+        sight::add(&mut l, b"vx10____", w.vx[k] / 16i64);
+        sight::add(&mut l, b"vy10____", w.vy[k] / 16i64);
+    }
+    sight::add(&mut l, b"met_____", w.met[k]);
+    sight::add(&mut l, b"strength", w.light[k]);
+    sight::add_name(&mut l, b"by______", b"drift___");
+    sight::write_line(&l);
+}
+
+// Goes back in time from two points of the last two pictures; gives how often the light was met and leaves the earliest place in start.
+fn back(row: &Row, picture: i64, slots: &[usize; 16], held: usize, b: usize, a: usize, start: &mut [i64; 3], path: &mut [usize; 16]) -> i64 {
+    let mut vx: i64 = row.x[b] - row.x[a];
+    let mut vy: i64 = row.y[b] - row.y[a];
+    let mut i: usize = 0usize;
+    while i < RING { path[i] = NONE; i += 1usize; }
+    path[0] = b;
+    path[1] = a;
+    let mut met: i64 = 2i64;
+    let mut last: usize = a;
+    let mut from: usize = 1usize;
+    let mut j: usize = 2usize;
+    while j < held && j - from <= 3usize {
+        let steps: i64 = whole(j - from);
+        let p: usize = nearest(row, slots[j], row.x[last] - vx * steps, row.y[last] - vy * steps, reach(vx, vy, steps), whole(held));
+        if p < NONE {
+            if near_light(row.light[p], row.light[last]) {
+                vx = (vx + (row.x[last] - row.x[p]) / steps) / 2i64;
+                vy = (vy + (row.y[last] - row.y[p]) / steps) / 2i64;
+                path[j] = p;
+                met += 1i64;
+                last = p;
+                from = j;
+            }
+        }
+        j += 1usize;
+    }
+    start[0] = picture - whole(from);
+    start[1] = row.x[last];
+    start[2] = row.y[last];
+    return met;
+}
+
+// The lights that are followed already.
+fn go_on(row: &mut Row, w: &mut Way, slot: usize, held: usize, picture: i64) {
+    let mut k: usize = 0usize;
+    while k < WAYS {
+        if w.on[k] {
+            let steps: i64 = picture - w.last[k];
+            let p: usize = nearest(row, slot, w.x[k] + w.vx[k] * steps, w.y[k] + w.vy[k] * steps, reach(w.vx[k], w.vy[k], steps), whole(held));
+            let mut met: bool = false;
+            if p < NONE { met = near_light(row.light[p], w.light[k]); }
+            if met {
+                w.vx[k] = (w.vx[k] + (row.x[p] - w.x[k]) / steps) / 2i64;
+                w.vy[k] = (w.vy[k] + (row.y[p] - w.y[k]) / steps) / 2i64;
+                w.x[k] = row.x[p];
+                w.y[k] = row.y[p];
+                w.light[k] = row.light[p];
+                w.last[k] = picture;
+                w.met[k] += 1i64;
+                take(row, slot, w.x[k], w.y[k]);
+                tell(w, k, picture, false);
+            } else if steps >= 3i64 {
+                tell(w, k, picture, true);
+                w.on[k] = false;
+            }
+        }
+        k += 1usize;
+    }
+}
+
+fn new_ways(row: &mut Row, w: &mut Way, slots: &[usize; 16], held: usize, picture: i64) {
+    let mut more: bool = held >= 5usize;
+    let needed: i64 = whole(held);
+    while more {
+        let mut most: i64 = 0i64;
+        let mut brightest: i64 = 0i64;
+        let mut first: [i64; 3] = [0i64; 3];
+        let mut way: [usize; 16] = [NONE; 16];
+        let mut start: [i64; 3] = [0i64; 3];
+        let mut path: [usize; 16] = [NONE; 16];
+        let mut b: usize = slots[0] * KEPT;
+        while b < slots[0] * KEPT + row.n[slots[0]] {
+            let mut a: usize = slots[1] * KEPT;
+            while !row.used[b] && row.same[b] * 2i64 < needed && a < slots[1] * KEPT + row.n[slots[1]] {
+                // Not farther than a quarter of the picture at once.
+                if !row.used[a] && row.same[a] * 2i64 < needed && near_light(row.light[a], row.light[b]) && off(row.x[a], row.x[b]) < 288i64 * FINE && off(row.y[a], row.y[b]) < 288i64 * FINE {
+                    let met: i64 = back(row, picture, slots, held, b, a, &mut start, &mut path);
+                    let gone: i64 = off(start[1], row.x[b]) + off(start[2], row.y[b]);
+                    if gone >= 3i64 * FINE && (met > most || met == most && row.light[b] > brightest) {
+                        most = met;
+                        brightest = row.light[b];
+                        let mut i: usize = 0usize;
+                        while i < 3usize { first[i] = start[i]; i += 1usize; }
+                        i = 0usize;
+                        while i < RING { way[i] = path[i]; i += 1usize; }
+                    }
+                }
+                a += 1usize;
+            }
+            b += 1usize;
+        }
+        let mut k: usize = 0usize;
+        while k < WAYS && w.on[k % WAYS] { k += 1usize; }
+        more = most >= MET && k < WAYS;
+        if more {
+            let end: usize = way[0];
+            w.on[k] = true;
+            w.names += 1i64;
+            w.name[k] = w.names;
+            w.first[k] = first[0];
+            w.last[k] = picture;
+            w.x0[k] = first[1];
+            w.y0[k] = first[2];
+            w.x[k] = row.x[end];
+            w.y[k] = row.y[end];
+            w.vx[k] = (row.x[end] - first[1]) / (picture - first[0]);
+            w.vy[k] = (row.y[end] - first[2]) / (picture - first[0]);
+            w.light[k] = row.light[end];
+            w.met[k] = most;
+            tell(w, k, picture, false);
+            let mut i: usize = 0usize;
+            while i < held {
+                if way[i] < NONE { take(row, slots[i], row.x[way[i]], row.y[way[i]]); }
+                i += 1usize;
+            }
+        }
+    }
+}
+
+fn main() {
+    let mut row = Row { n: [0usize; 16], x: [0i64; 9600], y: [0i64; 9600], light: [0i64; 9600], same: [0i64; 9600], used: [false; 9600] };
+    let mut w = Way {
+        on: [false; 64], name: [0i64; 64], first: [0i64; 64], last: [0i64; 64], x0: [0i64; 64], y0: [0i64; 64], x: [0i64; 64], y: [0i64; 64],
+        vx: [0i64; 64], vy: [0i64; 64], light: [0i64; 64], met: [0i64; 64], names: 0i64,
+    };
+    let mut picture: [i64; 884736] = [0i64; 884736];
+    let mut part: [u8; 65536] = [0u8; 65536];
+    let mut at: usize = 0usize;
+    let mut seen: i64 = 0i64;
+    let mut held: usize = 0usize;
+    let mut slot: usize = 0usize;
+    let mut n: usize = read_some(&mut part);
+    while n > 0usize {
+        let mut i: usize = 0usize;
+        while i < n {
+            picture[at] = i64::from(part[i]);
+            at += 1usize;
+            if at == 884736usize {
+                at = 0usize;
+                let mut j: usize = 0usize;
+                // The oldest picture is forgotten, and what stood in it counts no more.
+                if held == RING {
+                    while j < RING { if j != slot { count(&mut row, j, slot, 0i64 - 1i64); } j += 1usize; }
+                } else { held += 1usize; }
+                list(&mut row, slot, &picture);
+                let mut slots: [usize; 16] = [0usize; 16];
+                j = 0usize;
+                while j < held { slots[j] = (slot + RING - j) % RING; j += 1usize; }
+                j = 0usize;
+                while j < held {
+                    count(&mut row, slot, slots[j], 1i64);
+                    if j > 0usize { count(&mut row, slots[j], slot, 1i64); }
+                    j += 1usize;
+                }
+                go_on(&mut row, &mut w, slot, held, seen);
+                new_ways(&mut row, &mut w, &slots, held, seen);
+                let mut stars: i64 = 0i64;
+                j = slot * KEPT;
+                while j < slot * KEPT + row.n[slot] {
+                    if row.same[j] * 2i64 >= whole(held) { stars += 1i64; }
+                    j += 1usize;
+                }
+                let mut l: [u8; 1024] = [0u8; 1024];
+                sight::begin(&mut l, b"told____");
+                sight::add(&mut l, b"picture_", seen);
+                sight::add(&mut l, b"stars___", stars);
+                sight::add_name(&mut l, b"by______", b"drift___");
+                sight::write_line(&l);
+                seen += 1i64;
+                slot = (slot + 1usize) % RING;
+            }
+            i += 1usize;
+        }
+        n = read_some(&mut part);
+    }
+    assert!(at == 0usize);
+    let mut k: usize = 0usize;
+    while k < WAYS {
+        if w.on[k] { tell(&w, k, seen, true); }
+        k += 1usize;
+    }
+}
