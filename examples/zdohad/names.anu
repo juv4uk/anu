@@ -3,6 +3,7 @@
 // Usage: names FAINTEST < stars_0_0v0_21.cat > stars.lines    FAINTEST in thousandths of a magnitude, 4000 gives 518 stars
 // The star file of Stellarium is described in compare.anu; it and what is made of it are not part of this repository.
 mod compare;
+mod constants;
 mod sight;
 use crate::compare::Catalogue;
 use system::read_stdin;

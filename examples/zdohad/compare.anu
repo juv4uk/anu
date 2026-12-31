@@ -10,8 +10,20 @@
 //
 // Whole numbers only. The sphere here has radius 2^20, so one unit is about 0.2 second of arc.
 use crate::system::usize_from_u32;
+use crate::constants::pi;
 
 pub const R: i64 = 1048576i64;
+
+// A length of the unit sphere in parts of R as seconds of arc, and back: a radian has 648000 / pi of them.
+pub fn seconds_of(length: i64) -> i64 {
+    let half_turn = pi(4usize);
+    return length * (648000i64 * half_turn.den) / (half_turn.num * R);
+}
+
+pub fn length_of(seconds: i64) -> i64 {
+    let half_turn = pi(4usize);
+    return seconds * R * half_turn.num / (648000i64 * half_turn.den);
+}
 // Stars used from one photograph. Fewer than FEW agreeing stars are not worth counting.
 pub const SEEN: usize = 10;
 pub const FEW: u32 = 4u32;

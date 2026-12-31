@@ -14,6 +14,8 @@
 // real photographs yet.
 //
 // Arguments: seed, photographs, stars in each, spoiled points in each, noise.
+mod constants;
+use crate::constants::whole_root;
 mod random;
 use crate::random::Random;
 use crate::random::seeded;
@@ -24,7 +26,7 @@ use system::argument_byte;
 
 const WIDE: usize = 1152usize;
 const HIGH: usize = 768usize;
-const MOST: usize = 2000usize;
+const SPOTS: usize = 2000usize;
 
 struct Points { n: usize, x: [i64; 2000], y: [i64; 2000], light: [i64; 2000] }
 
@@ -38,18 +40,6 @@ fn number(which: usize) -> u32 {
         c = argument_byte(which, i);
     }
     return value;
-}
-
-// The whole square root, rounded down.
-fn root(a: i64) -> i64 {
-    if a < 2i64 { return a; }
-    let mut x: i64 = a;
-    let mut next: i64 = (a + 1i64) / 2i64;
-    while next < x {
-        x = next;
-        next = (x + a / x) / 2i64;
-    }
-    return x;
 }
 
 // Noise with the shape of a bell: the sum of four even draws.
@@ -132,7 +122,7 @@ fn sky(picture: &[i64; 884736], mean: &mut [i64; 864], scatter: &mut [i64; 864])
                 i += 1usize;
             }
             mean[cell] = sum / n;
-            scatter[cell] = 1i64 + root((squares * n - sum * sum) / (n * n));
+            scatter[cell] = 1i64 + whole_root((squares * n - sum * sum) / (n * n));
             most = mean[cell] + 3i64 * scatter[cell];
             round += 1u32;
         }
@@ -149,7 +139,7 @@ fn find(picture: &[i64; 884736], mean: &[i64; 864], scatter: &[i64; 864], found:
             let cell: usize = y / 32usize * 36usize + x / 32usize;
             let at: usize = y * WIDE + x;
             let peak: i64 = picture[at] - mean[cell];
-            if peak > 5i64 * scatter[cell] && found.n < MOST {
+            if peak > 5i64 * scatter[cell] && found.n < SPOTS {
                 // Of two equal neighbours the later one is the star.
                 let mut top: bool = true;
                 let mut around: i64 = 0i64;
@@ -232,7 +222,7 @@ fn main() {
                 let mut class: usize = 0usize;
                 if stands < 10i64 { class = 1usize; }
                 all[class] += 1i64;
-                let d: i64 = root(nearest(&found, truth.x[i], truth.y[i]));
+                let d: i64 = whole_root(nearest(&found, truth.x[i], truth.y[i]));
                 if d < 150i64 {
                     met[class] += 1i64;
                     off[class] += d;

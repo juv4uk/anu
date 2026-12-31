@@ -1,7 +1,7 @@
 // Zdohad knows why the lights wander. The Sun, the Moon and the eight planets start where they stood on
-// 1 January 1900 and then move by Newton's law alone: every body pulls every other. No table of later places is used.
+// 1 January 1900, or of 2000 for later pictures, and then move by Newton's law alone: every body pulls every other. No table of later places is used.
 //
-//   wander.exe check                  where the bodies are after 18262 and 36524 days, to be held against NASA
+//   wander.exe check [2000]           where the bodies are 18262 and 36524 days after 1900, or 46386 and 54787 days, begun in 2000: to be held against NASA
 //   wander.exe [MOON [WANDERER]] < lines    is asked for the cause of flashes
 //
 // The lines are those of sight.anu. Each flash without a cause gets the words "asked wander" and, when a body stands there,
@@ -10,133 +10,137 @@
 //   MOON, WANDERER         how near a flash must be, in points: 60 to the Moon with its glow, 4 to a planet
 //                          a flash whose word "soft" is below 30 is given to the Moon only within 8 points: it is sharp, the glow is not
 //
-// How: positions are in 2^-56 of the distance from the Earth to the Sun, speeds in 2^-56 of it a day, whole numbers
-// only. A step is a 32nd part of a day by the fourth-order rule of Forest, Ruth and Yoshida (1990): the bodies move
-// freely, are pulled, move again. The start and the masses are from NASA JPL Horizons (DE441),
-// https://ssd.jpl.nasa.gov/horizons/, read 30.12.2026. The Earth pulls the Moon as a body flat at the poles.
+// How: the bodies are moved by lib/gravity.anu, the engine all programs here share, a 16th part of a day at a time. The start
+// and the masses are from NASA JPL Horizons (DE441), https://ssd.jpl.nasa.gov/horizons/, read 30.12.2026. The Earth pulls the Moon
+// as a body flat at the poles, and the Sun bends space a little for the two. A body is seen where its light left it. Between
+// two steps it stands on the parabola through three of them. The time of a picture is that of the clock, and the bodies go by the even
+// time of the ephemerides: from 1972 on lib/time.anu knows the difference, 69 seconds today, half a minute of arc for the Moon.
 // With a view that has "focus", a camera with a lens, a flash is given to the Moon within 1.4 degrees of it.
-// Left out: the tides, relativity, the
-// time light needs. The axis of the Earth circles the pole of its path once in 25770 years, as a top does.
+// Left out: the tides, and before 1972 the difference of the two times, up to 42 seconds. The axis of the Earth circles the pole
+// of its path once in 25770 years, as a top does.
 //
-// Measured: seen from the Earth, the Sun and the planets are within 0.2 minutes of arc of Horizons after a hundred years, the
-// Moon within 1.2 (0.5 after fifty). With the Earth as a ball the Moon is 12 off, with a step twice as long 7.6. Of the 9777 flashes that
-// next.anu named in 36525 drawn nights over Hawaii, by an earlier version with a round Earth, 8131 were given to the Moon, 740 to planets, 906 stayed new,
-// the novae of 1918, 1920 and 1975 and the comet of 1996 among them.
+// Measured: seen from the Earth, the Sun and the planets are within 0.23 minutes of arc of Horizons a hundred years after 1900, the
+// Moon within 1.14; begun in 2000, the planets are within 0.05 and the Moon within 0.28 at the start of 2027, 0.15 and 0.56 in 2050.
 use system::argument_byte;
+mod constants;
+mod gravity;
+mod si;
 mod sight;
+mod time;
+use crate::gravity::Sky;
+use system::times_over;
 
 // 0 Sun, 1 Mercury, 2 Venus, 3 Earth, 4 Moon, 5 Mars, 6 Jupiter, 7 Saturn, 8 Uranus, 9 Neptune.
-// The pull of a body is PULL / 2^PULL_BITS, in distances from the Earth to the Sun, cubed, a day squared.
-const PULL: [i64; 10] = [650717828i64, 906196339i64, 835113196i64, 1024681175i64, 806631449i64, 880790416i64, 636211320i64, 761982575i64, 931003257i64, 549207615i64];
-const PULL_BITS: [i64; 10] = [41i64, 64i64, 60i64, 60i64, 66i64, 63i64, 51i64, 53i64, 56i64, 55i64];
-const START: [i64; 30] = [229372021034035i64, 423845579369161i64, 175653249269229i64, -27684198500614747i64, -10971271602847247i64, -3006246451836956i64, 50659183909142997i64, -11146821174563265i64, -8221692913575443i64, -13957869999533400i64, 64106430691496441i64, 27802235612240658i64, -13946085847053953i64, 63942668688353376i64, 27734933418510511i64, 31600889570858002i64, -87872657858841300i64, -41174826085272503i64, -217099243498291806i64, -296905873737590503i64, -121993612377349954i64, -26213337982582527i64, -670040839043372016i64, -275459602806705032i64, -466650276253061284i64, -1180404189326199562i64, -510380792134337461i64, 109387750204969639i64, 1990844037306577448i64, 812148010642615136i64];
-const SPEED: [i64; 30] = [-529753639957i64, 245098649182i64, 119996582889i64, 365529206383630i64, -1561745996932708i64, -872042188488121i64, 380558853842026i64, 1284375042917654i64, 553252611854911i64, -1235961246802122i64, -231669254392300i64, -100569743220892i64, -1191840595112221i64, -228743103319989i64, -94996221598932i64, 998041272978489i64, 369280680963089i64, 142135273529786i64, 443940876683567i64, -252434553704106i64, -119061205012038i64, 379496172561429i64, -8930469434679i64, -19963103808058i64, 264233246164392i64, -99270178669467i64, -47228245363346i64, -227211455948928i64, 9918677573274i64, 9714132591940i64];
+const GM: [i64; 10] = [3901186341970231i64, 647644069i64, 9549473288i64, 11717172661i64, 144121658i64, 1258973722i64, 3724821154641i64, 1115293270335i64, 170335533459i64, 200965080148i64];
+const PLACE: [i64; 30] = [47747643554i64, 88230585206i64, 36565177817i64, -5762931486314i64, -2283854689293i64, -625800755349i64, 10545561072122i64, -2320398284884i64, -1711483645134i64, -2905565371539i64, 13344831633794i64, 5787502896143i64, -2903112302025i64, 13310741818835i64, 5773492812689i64, 6578256600038i64, -18292171498105i64, -8571232491526i64, -45192858517595i64, -61805950719360i64, -25395021997224i64, -5456747133852i64, -139480268802208i64, -57341548760645i64, -97141102714470i64, -245720983003864i64, -106244345016369i64, 22770899791782i64, 414427666622900i64, 169062266403553i64];
+const PACE: [i64; 30] = [-6892321i64, 3188838i64, 1561207i64, 4755690716i64, -20318980833i64, -11345640423i64, 4951232833i64, 16710266542i64, 7198052204i64, -16080382427i64, -3014115707i64, -1308455209i64, -15506353950i64, -2976045235i64, -1235941318i64, 12984942197i64, 4804498999i64, 1849240468i64, 5775859955i64, -3284281098i64, -1549037006i64, 4937406897i64, -116189212i64, -259728486i64, 3437787114i64, -1291547321i64, -614459595i64, -2956117850i64, 129046221i64, 126385004i64];
+const PLACE_LATER: [i64; 30] = [-107098010135i64, -39659375228i64, -13820879160i64, -2218019205798i64, -6009431917973i64, -2983712765072i64, -10886551263943i64, -595020146179i64, 418523040912i64, -2634967735923i64, 13292984774590i64, 5766520429805i64, -2666818146609i64, 13269274756639i64, 5760235952993i64, 20748317980454i64, -122246195003i64, -615599801336i64, 59944803609269i64, 40964898113085i64, 16099116184651i64, 96021222901519i64, 92553740471810i64, 34095424747478i64, 216350664384726i64, -187652117428193i64, -85246974445935i64, 252054261596318i64, -344753679697827i64, -147384876603268i64];
+const PACE_LATER: [i64; 30] = [5038371i64, -6339324i64, -2844728i64, 19850855270i64, -5170783611i64, -4819780377i64, 486475321i64, -17357902150i64, -7839544454i64, -16151785847i64, -2593359791i64, -1124418966i64, -15848146817i64, -2990390738i64, -1297520400i64, 706220046i64, 12944212225i64, 5918199868i64, -4273217865i64, 5510632398i64, 2466158093i64, -4017886356i64, 3302598270i64, 1536876683i64, 2516019592i64, 2301573603i64, 972440773i64, 2423197337i64, 1557696065i64, 577245999i64];
+// The unit of length is 1 / 15000000 of the distance from the Earth to the Sun, 9973.19 m, the step a 16th part of a day. The
+// radius of the Earth in hundredths of a unit, and its flatness, 1.5 J2 radius^2.
+const RADIUS: i64 = 63953i64;
+const FLATNESS: i64 = 664i64;
+// Steps are counted in 10^-5 of a day, as the time of a picture is.
+const STEP: i64 = 6250i64;
+// The step at which 2000 begins.
+const LATER: i64 = 584384i64;
 const UNIT: i64 = 1073741824i64;
 
-struct Bodies { x: [i64; 30], v: [i64; 30], a: [i64; 30], power: [i64; 63] }
+// The ways from the Earth to them at the last three steps, as light brings them.
+struct Heaven { first: i64, done: i64, ways: [i64; 90] }
 
-// Three distances brought to numbers below 2^30, and by how many doublings they were made smaller.
-struct Arrow { x: i64, y: i64, z: i64, bits: i64 }
+struct Arrow { x: i64, y: i64, z: i64 }
 
-fn size(a: i64) -> i64 { if a < 0i64 { return 0i64 - a; } return a; }
-
-fn arrow(x: i64, y: i64, z: i64) -> Arrow {
-    let mut most: i64 = size(x);
-    if size(y) > most { most = size(y); }
-    if size(z) > most { most = size(z); }
-    let mut bits: i64 = 0i64;
-    let mut by: i64 = 1i64;
-    if most >= 70368744177664i64 { most = most / 65536i64; by = by * 65536i64; bits += 16i64; }
-    if most >= 274877906944i64 { most = most / 256i64; by = by * 256i64; bits += 8i64; }
-    if most >= 17179869184i64 { most = most / 16i64; by = by * 16i64; bits += 4i64; }
-    while most >= UNIT { most = most / 2i64; by = by * 2i64; bits += 1i64; }
-    return Arrow { x: x / by, y: y / by, z: z / by, bits: bits };
+// The speed of light in units per step.
+fn light() -> i64 {
+    return times_over(si::SPEED_OF_LIGHT, 5400i64 * 15000000i64, 149597870700i64);
 }
 
-// The root of a number of 58 to 62 bits.
-fn root(of: i64) -> i64 {
-    let mut r: i64 = 1200000000i64;
-    let mut k: i64 = 0i64;
-    while k < 5i64 { r = (r + of / r) / 2i64; k += 1i64; }
-    return r;
-}
-
-fn add_pull(b: &mut Bodies, on: usize, by: usize, w: &Arrow, near: i64, sign: i64) {
-    let strength: i64 = PULL[by] * near / 2147483648i64;
-    let less: i64 = PULL_BITS[by] + 2i64 * w.bits - 87i64;
-    if less >= 62i64 { return; }
-    let mut k: usize = 0usize;
-    let mut i: i64 = 0i64;
-    while i < less { k += 1usize; i += 1i64; }
-    let divide: i64 = b.power[k];
-    b.a[3usize * on] += sign * (strength * w.x / divide);
-    b.a[3usize * on + 1usize] += sign * (strength * w.y / divide);
-    b.a[3usize * on + 2usize] += sign * (strength * w.z / divide);
-}
-
-// The Earth is not a ball but flat at the poles, and that pulls the Moon a little otherwise: by the second zonal term,
-// J2 = 0.0010826 with a radius of 6378.137 km. The axis is taken as that of 2000.
-fn flatten(u: &mut Arrow, near: i64) {
-    let mut q: i64 = near * 13613100i64;
-    let mut k: i64 = 0i64;
-    while k < u.bits { q = q / 4i64; k += 1i64; }
-    let s: i64 = 5i64 * (u.z * u.z / UNIT);
-    u.x += u.x / 1024i64 * (q * (UNIT - s) / UNIT) / UNIT;
-    u.y += u.y / 1024i64 * (q * (UNIT - s) / UNIT) / UNIT;
-    u.z += u.z / 1024i64 * (q * (3i64 * UNIT - s) / UNIT) / UNIT;
-}
-
-fn pulls(b: &mut Bodies) {
+// The bodies on 1.1.1900, or on 1.1.2000 when what is asked is later: the way there is then short and the Moon truer.
+fn begin(later: bool) -> Sky {
+    let mut s = gravity::empty();
+    gravity::grain(&mut s, 256i64);
+    let mut p: [i64; 30] = [0i64; 30];
+    let mut v: [i64; 30] = [0i64; 30];
     let mut i: usize = 0usize;
-    while i < 30usize { b.a[i] = 0i64; i += 1usize; }
+    while i < 30usize {
+        if later { p[i] = PLACE_LATER[i]; v[i] = PACE_LATER[i]; } else { p[i] = PLACE[i]; v[i] = PACE[i]; }
+        i += 1usize;
+    }
     i = 0usize;
     while i < 10usize {
-        let mut j: usize = i + 1usize;
-        while j < 10usize {
-            let d = arrow(b.x[3usize * j] - b.x[3usize * i], b.x[3usize * j + 1usize] - b.x[3usize * i + 1usize], b.x[3usize * j + 2usize] - b.x[3usize * i + 2usize]);
-            let r: i64 = root(d.x * d.x + d.y * d.y + d.z * d.z);
-            let one: i64 = UNIT * UNIT / r;
-            let near: i64 = one * one / UNIT;
-            let mut u = Arrow { x: d.x * UNIT / r, y: d.y * UNIT / r, z: d.z * UNIT / r, bits: d.bits };
-            if i == 3usize && j == 4usize { flatten(&mut u, near); }
-            add_pull(b, i, j, &u, near, 1i64);
-            add_pull(b, j, i, &u, near, -1i64);
-            j += 1usize;
+        let body: usize = gravity::add(&mut s, GM[i], p[3usize * i], p[3usize * i + 1usize], p[3usize * i + 2usize], v[3usize * i], v[3usize * i + 1usize], v[3usize * i + 2usize]);
+        assert!(body == i);
+        i += 1usize;
+    }
+    gravity::oblate(&mut s, 3usize, 4usize, FLATNESS);
+    gravity::relativity(&mut s, 0usize, 3usize, 4usize, light());
+    return s;
+}
+
+fn look(s: &Sky, h: &mut Heaven) {
+    let mut i: usize = 0usize;
+    while i < 60usize { h.ways[i] = h.ways[i + 30usize]; i += 1usize; }
+    i = 0usize;
+    while i < 10usize {
+        if i != 3usize {
+            let w = gravity::seen(s, 3usize, i, light());
+            h.ways[60usize + 3usize * i] = w.x;
+            h.ways[61usize + 3usize * i] = w.y;
+            h.ways[62usize + 3usize * i] = w.z;
         }
         i += 1usize;
     }
 }
 
-fn drift(b: &mut Bodies, part: i64) {
-    let mut i: usize = 0usize;
-    while i < 30usize { b.x[i] += b.v[i] / 1024i64 * part / 65536i64; i += 1usize; }
+// Goes on until the moment lies between the last three steps. The bodies do not go back.
+fn go(s: &mut Sky, h: &mut Heaven, when: i64) {
+    let mut steps: i64 = when / STEP + 1i64;
+    if steps < h.first + 2i64 { steps = h.first + 2i64; }
+    if h.done == h.first { look(s, h); }
+    while h.done < steps {
+        gravity::step(s);
+        h.done += 1i64;
+        if h.done < h.first + 3i64 || h.done > steps - 3i64 { look(s, h); }
+    }
 }
 
-fn kick(b: &mut Bodies, part: i64) {
-    pulls(b);
-    let mut i: usize = 0usize;
-    while i < 30usize { b.v[i] += b.a[i] / 65536i64 * part / 131072i64; i += 1usize; }
+// One side of the way to a body: the parabola through the last three steps.
+fn between(h: &Heaven, side: usize, when: i64) -> i64 {
+    let t: i64 = when - (h.done - 2i64) * STEP;
+    let a: i64 = h.ways[side];
+    let b: i64 = h.ways[30usize + side];
+    let c: i64 = h.ways[60usize + side];
+    return a + (b - a) * t / STEP + (c - b - b + a) * t / STEP * (t - STEP) / (2i64 * STEP);
 }
 
-// A 32nd part of a day. The parts are 1 / (2 - 2^(1/3)) and what is left of 1, in 2^20.
-fn step(b: &mut Bodies) {
-    drift(b, 1416843i64);
-    kick(b, 1416843i64);
-    drift(b, -368267i64);
-    kick(b, -1785110i64);
-    drift(b, -368267i64);
-    kick(b, 1416843i64);
-    drift(b, 1416843i64);
+// The clock of the picture as the even time, both in 10^-5 of a day since 1.1.1900. The bodies' first day is 25567 days before 1970.
+fn even(when: i64) -> i64 {
+    let clock: i64 = when * 108i64 / 125i64 - 2208988800i64;
+    if clock < 63072000i64 { return when; }
+    // By how much the atomic clocks are ahead of it, found in two rounds.
+    let first = time::at(clock + 10i64, 0i64);
+    let ahead: i64 = clock + 10i64 - time::posix(&first);
+    let second = time::at(clock + ahead, 0i64);
+    let atomic = time::at(clock + clock + ahead - time::posix(&second), 0i64);
+    let t = time::terrestrial(&atomic);
+    return when + (t.seconds - clock) * 125i64 / 108i64;
 }
 
 // Where in the picture body `of` stands, in tenths of a point; far outside when it is under the camera.
-fn seen(b: &Bodies, of: usize, eye: &[i64; 16], picture: i64, hundredths: i64) -> Arrow {
-    let far = arrow(b.x[3usize * of] - b.x[9usize], b.x[3usize * of + 1usize] - b.x[10usize], b.x[3usize * of + 2usize] - b.x[11usize]);
+fn seen(h: &Heaven, of: usize, eye: &[i64; 16], picture: i64, clock: i64, hundredths: i64) -> Arrow {
+    let mut far = Arrow { x: between(h, 3usize * of, clock), y: between(h, 3usize * of + 1usize, clock), z: between(h, 3usize * of + 2usize, clock) };
+    // Made as long as the sheet can take, so that the near Moon keeps its digits too; the Earth grows with it.
+    let mut by: i64 = 1i64;
+    while size(far.x) < UNIT / 4i64 && size(far.y) < UNIT / 4i64 && size(far.z) < UNIT / 4i64 {
+        far = Arrow { x: far.x * 2i64, y: far.y * 2i64, z: far.z * 2i64 };
+        by = by * 2i64;
+    }
     if eye[0] == 2i64 {
         let mut at: [i64; 2] = [0i64; 2];
         let to: [i64; 3] = [far.x, far.y, far.z];
-        if sight::point_of(eye, picture, &to, &mut at) { return Arrow { x: at[0], y: at[1], z: 0i64, bits: 0i64 }; }
-        return Arrow { x: -9999999i64, y: -9999999i64, z: 0i64, bits: 0i64 };
+        if sight::point_of(eye, picture, &to, &mut at) { return Arrow { x: at[0], y: at[1], z: 0i64 }; }
+        return Arrow { x: -9999999i64, y: -9999999i64, z: 0i64 };
     }
     // From the equator of 2000 to the path of the Earth, along it by the turning of the axis, and back.
     let ec: i64 = 985138863i64;
@@ -155,16 +159,16 @@ fn seen(b: &Bodies, of: usize, eye: &[i64; 16], picture: i64, hundredths: i64) -
     let south: i64 = (x * w[0] + y * w[1]) / UNIT;
     let east: i64 = (y * w[0] - x * w[1]) / UNIT;
     // The camera stands on the ground, not in the middle of the Earth: that moves the Moon by up to a degree.
-    let mut ground: i64 = 3072190830750i64;
-    let mut k: i64 = 0i64;
-    while k < far.bits { ground = ground / 2i64; k += 1i64; }
+    let ground: i64 = RADIUS * by / 100i64;
     let up: i64 = (south * eye[2] + z * eye[1]) / UNIT - ground;
     let north: i64 = (z * eye[2] - south * eye[1]) / UNIT;
-    let mut long: i64 = root(up * up + north * north + east * east);
+    let mut long: i64 = constants::whole_root(up * up + north * north + east * east);
     long = long + up;
-    if long < 100000000i64 { return Arrow { x: -99999i64, y: -99999i64, z: 0i64, bits: 0i64 }; }
-    return Arrow { x: 960i64 - eye[3] * east / long, y: 960i64 - eye[3] * north / long, z: 0i64, bits: 0i64 };
+    if long < UNIT / 10i64 { return Arrow { x: -99999i64, y: -99999i64, z: 0i64 }; }
+    return Arrow { x: 960i64 - eye[3] * east / long, y: 960i64 - eye[3] * north / long, z: 0i64 };
 }
+
+fn size(a: i64) -> i64 { if a < 0i64 { return 0i64 - a; } return a; }
 
 fn number(which: usize, otherwise: i64) -> i64 {
     let mut value: i64 = 0i64;
@@ -180,10 +184,11 @@ fn number(which: usize, otherwise: i64) -> i64 {
     return value;
 }
 
-fn tell(b: &Bodies, day: i64) {
+// The places from the Sun, in 10^-9 of the distance from the Earth to it.
+fn tell(s: &Sky, day: i64) {
     let mut i: usize = 0usize;
     while i < 10usize {
-        println!("{} {} {} {} {}", day, i, (b.x[3usize * i] - b.x[0usize]) / 72057594i64, (b.x[3usize * i + 1usize] - b.x[1usize]) / 72057594i64, (b.x[3usize * i + 2usize] - b.x[2usize]) / 72057594i64);
+        println!("{} {} {} {} {}", day, i, (gravity::x_of(s, i) - gravity::x_of(s, 0usize)) * 200i64 / 3i64, (gravity::y_of(s, i) - gravity::y_of(s, 0usize)) * 200i64 / 3i64, (gravity::z_of(s, i) - gravity::z_of(s, 0usize)) * 200i64 / 3i64);
         i += 1usize;
     }
 }
@@ -192,17 +197,18 @@ fn tell(b: &Bodies, day: i64) {
 struct Limits { moon: i64, wanderer: i64 }
 
 // Adds to the line that this program was asked, and the cause when a body stands there.
-fn name(b: &Bodies, eye: &[i64; 16], near: &Limits, l: &mut [u8; 1024], when: i64) {
+fn name(h: &Heaven, eye: &[i64; 16], near: &Limits, l: &mut [u8; 1024], when: i64) {
     let picture: i64 = sight::value_of(l, b"picture_");
     let x: i64 = sight::value_of(l, b"x_______");
     let y: i64 = sight::value_of(l, b"y_______");
     let mut soft: i64 = 100i64;
     if sight::has(l, b"soft____") { soft = sight::value_of(l, b"soft____"); }
+    let clock: i64 = even(when);
     let mut found: usize = 0usize;
     let mut i: usize = 1usize;
     while i < 10usize {
         if i != 3usize && found != 4usize {
-            let at = seen(b, i, eye, picture, when);
+            let at = seen(h, i, eye, picture, clock, when);
             let dx: i64 = x * 10i64 + 5i64 - at.x;
             let dy: i64 = y * 10i64 + 5i64 - at.y;
             let mut far: i64 = near.wanderer * 10i64;
@@ -227,15 +233,21 @@ fn name(b: &Bodies, eye: &[i64; 16], near: &Limits, l: &mut [u8; 1024], when: i6
 }
 
 fn main() {
-    let mut b = Bodies { x: START, v: SPEED, a: [0i64; 30], power: [1i64; 63] };
-    let mut k: usize = 1usize;
-    while k < 63usize { b.power[k] = b.power[k - 1usize] * 2i64; k += 1usize; }
-    let mut done: i64 = 0i64;
+    let mut s = begin(false);
+    let mut h = Heaven { first: 0i64, done: 0i64, ways: [0i64; 90] };
     if argument_byte(0usize, 0usize) == b'c' {
-        while done < 1168768i64 {
-            step(&mut b);
-            done += 1i64;
-            if done == 584384i64 || done == 1168768i64 { tell(&b, done / 32i64); }
+        while argument_byte(1usize, 0usize) == 0u8 && h.done < LATER {
+            gravity::step(&mut s);
+            h.done += 1i64;
+            if h.done == LATER / 2i64 || h.done == LATER { tell(&s, h.done / 16i64); }
+        }
+        if h.done == LATER { return; }
+        s = begin(true);
+        h.done = LATER;
+        while h.done < 876592i64 {
+            gravity::step(&mut s);
+            h.done += 1i64;
+            if h.done == 742176i64 || h.done == 876592i64 { tell(&s, h.done / 16i64); }
         }
         return;
     }
@@ -251,9 +263,15 @@ fn main() {
             assert!(eye[0] > 0i64);
             let when: i64 = eye[6] + sight::value_of(&l, b"picture_") * eye[7];
             // The pictures come in order of time; the bodies do not go back.
-            assert!(when >= 0i64 && done * 3125i64 <= when + 3125i64);
-            while done * 3125i64 + 1562i64 < when { step(&mut b); done += 1i64; }
-            name(&b, &eye, &near, &mut l, when);
+            let clock: i64 = even(when);
+            if h.done == 0i64 && clock >= LATER * STEP {
+                s = begin(true);
+                h.first = LATER;
+                h.done = LATER;
+            }
+            assert!(when >= 0i64 && (h.done < h.first + 3i64 || (h.done - 2i64) * STEP <= clock));
+            go(&mut s, &mut h, clock);
+            name(&h, &eye, &near, &mut l, when);
         }
         sight::write_line(&l);
     }

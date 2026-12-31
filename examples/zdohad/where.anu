@@ -25,7 +25,10 @@
 // of the camera in tenths of a pixel (used only to make the photographs).
 mod random;
 mod compare;
+mod constants;
 use crate::compare::R;
+use crate::compare::seconds_of;
+use crate::compare::length_of;
 use crate::compare::FEW;
 use crate::compare::Catalogue;
 use crate::compare::Near;
@@ -149,7 +152,7 @@ fn missed(best: &Answer, t: &Turn) -> i64 {
     let tx: i64 = t.m[6] * R / t.under;
     let ty: i64 = t.m[7] * R / t.under;
     let tz: i64 = t.m[8] * R / t.under;
-    return root(square(best.x - tx, best.y - ty, best.z - tz)) * 206265i64 / R;
+    return seconds_of(root(square(best.x - tx, best.y - ty, best.z - tz)));
 }
 
 // Look at photographs of all three kinds and write down every success and failure. Right means
@@ -165,7 +168,7 @@ fn live(c: &Catalogue, near: &Near, r: &mut Random, views: u32, error: u32, from
         photograph(r, c, &t, kind, error, &mut p);
         let mut which: usize = from;
         while which < to {
-            recognise(c, &p, tolerance_of(which) * R / 206265i64, near, &mut best);
+            recognise(c, &p, length_of(tolerance_of(which)), near, &mut best);
             if best.agree >= FEW && best.rivals == 0u32 {
                 let at: usize = which * 11usize + usize_from_u32(best.agree);
                 if kind == 0u32 && missed(&best, &t) < 900i64 {

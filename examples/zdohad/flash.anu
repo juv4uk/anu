@@ -14,13 +14,15 @@
 // Input: the known stars, one a line: right ascension and declination in millionths of a degree
 // from the middle, the first already multiplied by the cosine; a line "#"; then the plates, two by
 // two, 835 x 835 points of 16 bits, high byte first. Argument: 1 to show every spot.
+mod constants;
+use crate::constants::whole_root;
 use system::read_some;
 use system::u32_from_usize;
 use system::argument_byte;
 
 const W: usize = 835usize;
 const SMALL: usize = 167usize;
-const MOST: usize = 400usize;
+const SPOTS: usize = 400usize;
 const PLATES: usize = 400usize;
 const KEPT: usize = 40usize;
 
@@ -30,17 +32,6 @@ struct Spots { n: [usize; 400], x: [i64; 16000], y: [i64; 16000], light: [i64; 1
 
 fn whole(x: usize) -> i64 {
     return i64::from(u32_from_usize(x));
-}
-
-fn root(a: i64) -> i64 {
-    if a < 2i64 { return a; }
-    let mut x: i64 = a;
-    let mut next: i64 = (a + 1i64) / 2i64;
-    while next < x {
-        x = next;
-        next = (x + a / x) / 2i64;
-    }
-    return x;
 }
 
 fn blur(small: &mut [i64; 27889], soft: &mut [i64; 27889]) {
@@ -88,7 +79,7 @@ fn glow(soft: &[i64; 27889], mean: &mut i64) -> i64 {
             i += 1usize;
         }
         let m: i64 = sum / n;
-        scatter = 1i64 + root((squares / n - m * m / 256i64) * 256i64);
+        scatter = 1i64 + whole_root((squares / n - m * m / 256i64) * 256i64);
         low = m - 3i64 * scatter;
         high = m + 5i64 * scatter / 2i64;
         *mean = m;
@@ -149,7 +140,7 @@ fn stars(small: &[i64; 27889], soft: &[i64; 27889], mean: i64, scatter: i64, fou
         let mut x: usize = 6usize;
         while x < SMALL - 6usize {
             let peak: i64 = soft[y * SMALL + x];
-            if peak - mean > 6i64 * scatter && found.n < MOST {
+            if peak - mean > 6i64 * scatter && found.n < SPOTS {
                 let mut top: bool = true;
                 let mut light: i64 = 0i64;
                 let mut i: usize = 0usize;
@@ -174,10 +165,10 @@ fn stars(small: &[i64; 27889], soft: &[i64; 27889], mean: i64, scatter: i64, fou
     }
 }
 
-// The number of the nearest star not farther than `reach` points, or MOST.
+// The number of the nearest star not farther than `reach` points, or SPOTS.
 fn near(s: &Stars, x: i64, y: i64, reach: i64) -> usize {
     let mut best: i64 = reach * reach + 1i64;
-    let mut which: usize = MOST;
+    let mut which: usize = SPOTS;
     let mut i: usize = 0usize;
     while i < s.n {
         let dx: i64 = s.x[i] - x;
@@ -256,7 +247,7 @@ fn main() {
                         across = value;
                     } else {
                         // East is on the left; one point of the small picture is 0.002 of a degree.
-                        assert!(known.n < MOST);
+                        assert!(known.n < SPOTS);
                         let n: usize = known.n;
                         known.x[n] = 83i64 - across / 2000i64;
                         known.y[n] = 83i64 - value / 2000i64;
@@ -297,11 +288,11 @@ fn main() {
                     while k < seen.n {
                         all += 1i64;
                         let star: usize = near(&known, seen.x[k], seen.y[k], 5i64);
-                        if star < MOST {
+                        if star < SPOTS {
                             stood += 1i64;
                             let dx: i64 = known.x[star] - seen.x[k];
                             let dy: i64 = known.y[star] - seen.y[k];
-                            far[step(root(dx * dx + dy * dy))] += 1i64;
+                            far[step(whole_root(dx * dx + dy * dy))] += 1i64;
                         } else {
                             if n < KEPT {
                                 left.x[plate * KEPT + n] = seen.x[k];

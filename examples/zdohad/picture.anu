@@ -34,6 +34,8 @@
 // M87, 5, 6, 10, 11 April 2017: a ring 38.3, 38.4, 39.4, 37.8 across, light in the middle 0.13, 0.15, 0.15, 0.21, brightest at
 // 140, 143, 157, 155 degrees. Its finders, eht-imaging: 39.3, 39.6, 40.7, 41.0 and 148, 151, 171, 168, errors 1.4 to 1.8 and 5 to 9:
 // https://arxiv.org/abs/1906.11241, table 7. Data: https://github.com/eventhorizontelescope/2019-D01-01
+mod constants;
+use crate::constants::whole_root;
 use system::argument_byte;
 use system::read_some;
 use system::write_stdout;
@@ -85,16 +87,6 @@ fn index(value: i64) -> usize {
     }
     assert!(left == 0i64);
     return out;
-}
-
-fn root(of: i64) -> i64 {
-    let mut r: i64 = 0i64;
-    let mut step: i64 = 1073741824i64;
-    while step > 0i64 {
-        if (r + step) * (r + step) <= of { r += step; }
-        step = step / 2i64;
-    }
-    return r;
 }
 
 fn nearest(a: i64, b: i64) -> i64 {
@@ -227,8 +219,8 @@ fn take(line: &[u8; 256], file: i64, s: &mut Seen, t: &Tables) {
 
 // No measurement is surer than 2 of 100 of itself.
 fn unsure(w: i64, re: i64, im: i64) -> i64 {
-    let share: i64 = root(re * re + im * im) / 50i64;
-    return root(1000000000000i64 / w + share * share) + 1i64;
+    let share: i64 = whole_root(re * re + im * im) / 50i64;
+    return whole_root(1000000000000i64 / w + share * share) + 1i64;
 }
 
 fn read(s: &mut Seen, t: &Tables) {
@@ -278,7 +270,7 @@ fn place(i: usize, point: i64) -> i64 {
 fn prepare(w: &mut Waves, s: &Seen, t: &Tables, point: i64, brush: i64) {
     let mut k: usize = 0usize;
     while k < s.n {
-        let long: i64 = root(s.u[k] * s.u[k] + s.v[k] * s.v[k]);
+        let long: i64 = whole_root(s.u[k] * s.u[k] + s.v[k] * s.v[k]);
         // The part of a turn across the brush, in 1024ths; the brush is a bell this wide at half of its height.
         let z: i64 = size(turned(long, 0i64, brush, 0i64)) / 4194304i64;
         let left: i64 = fading(z * z * 3732618i64 / UNIT);
@@ -350,7 +342,7 @@ fn steady(c: &mut Canvas, s: &Seen, sweeps: usize) {
             }
             let mut slot: usize = 0usize;
             while slot < s.slots {
-                let long: i64 = root(are[slot] * are[slot] + aim[slot] * aim[slot]);
+                let long: i64 = whole_root(are[slot] * are[slot] + aim[slot] * aim[slot]);
                 if long > 0i64 {
                     // The strength is held near 1, with an error of a fifth.
                     let strong: i64 = (long + 409600i64) * 1024i64 / ((all[slot] + 409600i64) / 1024i64);
@@ -383,7 +375,7 @@ fn missing(c: &Canvas, s: &Seen, backr: &mut [i64; 1024], backi: &mut [i64; 1024
     }
     let mut g: usize = 0usize;
     while g < s.slots * TEAM {
-        let off: i64 = (root(c.gr[g] * c.gr[g] + c.gi[g] * c.gi[g]) - UNIT) / 1024i64;
+        let off: i64 = (whole_root(c.gr[g] * c.gr[g] + c.gi[g] * c.gi[g]) - UNIT) / 1024i64;
         all += off * off * 25i64 / 1024i64;
         g += 1usize;
     }
@@ -627,7 +619,7 @@ fn like(a: &Shown, b: &Shown) -> i64 {
         }
         dy += 2usize;
     }
-    return best * 4i64 * 1000i64 / (root(aa) * root(bb));
+    return best * 4i64 * 1000i64 / (whole_root(aa) * whole_root(bb));
 }
 
 // The light at a place in 16ths of a point, from the four nearest points.
@@ -739,7 +731,7 @@ fn invent(s: &mut Seen, t: &Tables, shape: i64, r: &mut random::Random, sharp: i
         x[i] = mx;
         y[i] = my;
         if shape == 1i64 { light[i] = 1000i64 + 600i64 * cosine(t, turn - first) / UNIT; }
-        if shape == 2i64 { far = root(chance(r, 0i64, one * 14i64 / 10i64) * (one * 14i64 / 10i64)); }
+        if shape == 2i64 { far = whole_root(chance(r, 0i64, one * 14i64 / 10i64) * (one * 14i64 / 10i64)); }
         if shape == 4i64 && cosine(t, turn - first) < 0i64 { light[i] = 0i64; }
         if shape == 3i64 || shape == 5i64 {
             far = size(bell(r)) * sharp / 3000000i64;
@@ -833,7 +825,7 @@ fn main() {
     let mut longest: i64 = 1i64;
     let mut k: usize = 0usize;
     while k < s.n {
-        let long: i64 = root(s.u[k] * s.u[k] + s.v[k] * s.v[k]);
+        let long: i64 = whole_root(s.u[k] * s.u[k] + s.v[k] * s.v[k]);
         if long > longest { longest = long; }
         k += 1usize;
     }
@@ -850,7 +842,7 @@ fn main() {
     let mut strongest: i64 = 0i64;
     k = 0usize;
     while k < s.n {
-        let long: i64 = root(s.re[k] * s.re[k] + s.im[k] * s.im[k]);
+        let long: i64 = whole_root(s.re[k] * s.re[k] + s.im[k] * s.im[k]);
         if long > strongest { strongest = long; }
         k += 1usize;
     }

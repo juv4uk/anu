@@ -23,12 +23,14 @@
 // which it had not met, but wrong in 3 of M51; so the limit was raised, and 40 has not met a new place yet. In the
 // first three places every picture was reached from the first one, through up to 13 pairs, within 1 of 100. In M51 it
 // does not know how to get from Hubble to the telescopes on the ground, and says so.
+mod constants;
+use crate::constants::whole_root;
 use system::argument_byte;
 use system::read_some;
 
 const SIDE: usize = 192usize;
 const POINTS: usize = 36864usize;
-const MOST: usize = 40usize;
+const SPOTS: usize = 40usize;
 const KEEP: usize = 400usize;
 const FEW: usize = 25usize;
 
@@ -74,16 +76,6 @@ fn logarithm(of: i64) -> i64 {
         bit = bit / 2i64;
     }
     return out;
-}
-
-fn root(of: i64) -> i64 {
-    let mut r: i64 = 0i64;
-    let mut step: i64 = 1073741824i64;
-    while step > 0i64 {
-        if (r + step) * (r + step) <= of { r += step; }
-        step = step / 2i64;
-    }
-    return r;
 }
 
 fn lights(look: &Look, l: &mut Lights, list: usize) {
@@ -401,7 +393,7 @@ fn main() {
             at += 1usize;
             b += 1usize;
             if at == POINTS {
-                assert!(pictures < MOST);
+                assert!(pictures < SPOTS);
                 let mut k: usize = 0usize;
                 while k < 3usize {
                     lights(&look, &mut l, pictures * 3usize + k);
@@ -434,14 +426,14 @@ fn main() {
                 let there = search(&l, i, k, j, &mut s);
                 if there.bits > most {
                     most = there.bits;
-                    ratio = wide * 65536i64 / root(there.re * there.re + there.im * there.im);
+                    ratio = wide * 65536i64 / whole_root(there.re * there.re + there.im * there.im);
                     turn = turned(there.re, there.im);
                     best = there;
                 }
                 let back = search(&l, j, k, i, &mut s);
                 if back.bits > most {
                     most = back.bits;
-                    ratio = 1000i64 * 1000i64 * root(back.re * back.re + back.im * back.im) / 65536i64 / wide;
+                    ratio = 1000i64 * 1000i64 * whole_root(back.re * back.re + back.im * back.im) / 65536i64 / wide;
                     turn = (3600i64 - turned(back.re, back.im)) % 3600i64;
                     best = back;
                 }
@@ -450,12 +442,12 @@ fn main() {
             }
             if most >= limit * 1024i64 {
                 println!("pair {} {} {} {} {} {} {}", i + 1usize, j + 1usize, ratio, turn, best.seen, best.all, most / 1024i64);
-                sure[i * MOST + j] = most;
-                sure[j * MOST + i] = most;
-                times[i * MOST + j] = ratio;
-                times[j * MOST + i] = 1000000i64 / ratio;
-                angle[i * MOST + j] = turn;
-                angle[j * MOST + i] = (3600i64 - turn) % 3600i64;
+                sure[i * SPOTS + j] = most;
+                sure[j * SPOTS + i] = most;
+                times[i * SPOTS + j] = ratio;
+                times[j * SPOTS + i] = 1000000i64 / ratio;
+                angle[i * SPOTS + j] = turn;
+                angle[j * SPOTS + i] = (3600i64 - turn) % 3600i64;
             }
             j += 1usize;
         }
@@ -475,15 +467,15 @@ fn main() {
         while i < pictures {
             let mut j: usize = 0usize;
             while j < pictures {
-                if size[i] > 0i64 && size[j] == 0i64 && sure[i * MOST + j] > most { most = sure[i * MOST + j]; from = i; to = j; }
+                if size[i] > 0i64 && size[j] == 0i64 && sure[i * SPOTS + j] > most { most = sure[i * SPOTS + j]; from = i; to = j; }
                 j += 1usize;
             }
             i += 1usize;
         }
         if most == 0i64 { going = false; } else {
-            size[to] = size[from] * times[from * MOST + to] / 1000i64;
+            size[to] = size[from] * times[from * SPOTS + to] / 1000i64;
             steps[to] = steps[from] + 1i64;
-            way[to] = (way[from] + angle[from * MOST + to]) % 3600i64;
+            way[to] = (way[from] + angle[from * SPOTS + to]) % 3600i64;
         }
     }
     i = 0usize;

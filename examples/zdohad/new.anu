@@ -19,6 +19,8 @@
 // seconds of arc; nothing invented in the 16 others, 3 of them answered "do not know". The missed
 // one: the first plate shows a faint star at that very place, and a star that flares is not yet
 // told from one that was always there.
+mod constants;
+use crate::constants::whole_root;
 use system::read_some;
 use system::usize_from_u32;
 use system::u32_from_usize;
@@ -26,7 +28,7 @@ use system::argument_byte;
 
 const W: usize = 835usize;
 const SMALL: usize = 167usize;
-const MOST: usize = 400usize;
+const SPOTS: usize = 400usize;
 
 // Points of the small picture, 5 x 5 points of the plate each.
 struct Stars { n: usize, x: [i64; 400], y: [i64; 400], light: [i64; 400] }
@@ -51,17 +53,6 @@ fn number(which: usize) -> i64 {
 
 fn whole(x: usize) -> i64 {
     return i64::from(u32_from_usize(x));
-}
-
-fn root(a: i64) -> i64 {
-    if a < 2i64 { return a; }
-    let mut x: i64 = a;
-    let mut next: i64 = (a + 1i64) / 2i64;
-    while next < x {
-        x = next;
-        next = (x + a / x) / 2i64;
-    }
-    return x;
 }
 
 // The cosine of an angle in millionths of a degree, in millionths.
@@ -124,7 +115,7 @@ fn glow(soft: &[i64; 27889], mean: &mut i64) -> i64 {
             i += 1usize;
         }
         let m: i64 = sum / n;
-        scatter = 1i64 + root((squares / n - m * m / 256i64) * 256i64);
+        scatter = 1i64 + whole_root((squares / n - m * m / 256i64) * 256i64);
         low = m - 3i64 * scatter;
         high = m + 5i64 * scatter / 2i64;
         *mean = m;
@@ -141,7 +132,7 @@ fn stars(small: &[i64; 27889], soft: &[i64; 27889], mean: i64, scatter: i64, fou
         let mut x: usize = 6usize;
         while x < SMALL - 6usize {
             let peak: i64 = soft[y * SMALL + x];
-            if peak - mean > 6i64 * scatter && found.n < MOST {
+            if peak - mean > 6i64 * scatter && found.n < SPOTS {
                 let mut top: bool = true;
                 let mut light: i64 = 0i64;
                 let mut i: usize = 0usize;
@@ -166,10 +157,10 @@ fn stars(small: &[i64; 27889], soft: &[i64; 27889], mean: i64, scatter: i64, fou
     }
 }
 
-// The number of the nearest star not farther than `reach` points, or MOST.
+// The number of the nearest star not farther than `reach` points, or SPOTS.
 fn near(s: &Stars, x: i64, y: i64, reach: i64) -> usize {
     let mut best: i64 = reach * reach + 1i64;
-    let mut which: usize = MOST;
+    let mut which: usize = SPOTS;
     let mut i: usize = 0usize;
     while i < s.n {
         let dx: i64 = s.x[i] - x;
@@ -251,7 +242,7 @@ fn main() {
     println!("stars on the plates: {} {} {}", a.n, b.n, c.n);
     // Stars seen on the first plate and on the second one, and those missing on the first.
     let mut common: i64 = 0i64;
-    let mut best: usize = MOST;
+    let mut best: usize = SPOTS;
     let mut trust: i64 = 0i64;
     let mut unsure: i64 = 0i64;
     let mut i: usize = 0usize;
@@ -259,8 +250,8 @@ fn main() {
         let x: i64 = b.x[i];
         let y: i64 = b.y[i];
         let before: i64 = stands(&first, first_mean, first_scatter, x, y, 6i64);
-        if near(&a, x, y, 6i64) < MOST { common += 1i64; }
-        if near(&c, x, y, 6i64) < MOST && near(&a, x, y, 6i64) == MOST && before < 60i64 {
+        if near(&a, x, y, 6i64) < SPOTS { common += 1i64; }
+        if near(&c, x, y, 6i64) < SPOTS && near(&a, x, y, 6i64) == SPOTS && before < 60i64 {
             // Witnesses for: fainter stars that the first plate did show.
             let mut witnesses: i64 = 0i64;
             // Against: stars as bright that it did not show either.
@@ -268,7 +259,7 @@ fn main() {
             let mut k: usize = 0usize;
             while k < b.n {
                 if k != i {
-                    let seen: bool = near(&a, b.x[k], b.y[k], 6i64) < MOST;
+                    let seen: bool = near(&a, b.x[k], b.y[k], 6i64) < SPOTS;
                     if seen && 2i64 * b.light[k] < b.light[i] { witnesses += 1i64; }
                     if !seen && b.light[k] > b.light[i] { against += 1i64; }
                 }
@@ -276,7 +267,7 @@ fn main() {
             }
             println!("candidate at {} {}, light {}, witnesses {}, against {}, before {}", x, y, b.light[i], witnesses, against, before);
             if witnesses > against {
-                if best == MOST || b.light[i] > b.light[best] {
+                if best == SPOTS || b.light[i] > b.light[best] {
                     best = i;
                     trust = witnesses;
                 }
@@ -286,7 +277,7 @@ fn main() {
         }
         i += 1usize;
     }
-    if best < MOST {
+    if best < SPOTS {
         // One point of the small picture is 0.002 of a degree.
         let dec: i64 = up + (83i64 - b.y[best]) * 2000i64;
         let ra: i64 = right + (83i64 - b.x[best]) * 2000i64 * 1000000i64 / cosine(up);
