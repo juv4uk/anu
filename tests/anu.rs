@@ -4186,3 +4186,21 @@ fn real_values_compare_only_when_the_answer_is_known() {
         "{output:?}"
     );
 }
+
+// A const is one number: the refusal says so, instead of leaving the reader to guess.
+#[test]
+fn a_const_that_computes_is_refused_with_what_it_takes() {
+    let directory = std::env::temp_dir().join(format!("anu-const-hint-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).expect("make directory");
+    let path = directory.join("const.anu");
+    std::fs::write(&path, "const A: i64 = 2i64 * 3i64;\nfn main() {}\n").expect("write source");
+    let output = Command::new(env!("CARGO_BIN_EXE_anu"))
+        .arg("run")
+        .arg(&path)
+        .output()
+        .expect("run anu");
+    std::fs::remove_dir_all(&directory).expect("remove directory");
+    let text = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{output:?}");
+    assert!(text.contains("a `const` takes one number"), "{text}");
+}

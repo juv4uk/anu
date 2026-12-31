@@ -98,7 +98,8 @@ call`). Fields side by side are apart: `f(&mut s.a, &s.b)` is allowed, two eleme
 of one array are not. A reference passed on whole lets later arguments read through it:
 `f(s, s.a)` with `s: &mut S`.
 
-The bounds of an integer type have their names, as in Rust: `u32::MAX`, `i64::MIN`, also as the value of a `const`.
+The bounds of an integer type have their names, as in Rust: `u32::MAX`, `i64::MIN`, also as the value of a `const`. A `const` takes one number
+or such a bound: it does not compute `a * b` or copy another `const`. A `fn` does that.
 
 ### Real: pi, e and a known error
 

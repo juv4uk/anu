@@ -194,6 +194,15 @@ pub fn refuse_top_level(c: &mut C) {
     }
 }
 
+// What follows the value of a const must be `;`: the compiler does not compute there.
+pub fn refuse_constant_value(c: &mut C) {
+    let first = !c.failed;
+    refuse(c);
+    if first {
+        println!("hint: a `const` takes one number or `u32::MAX` and the like, not an expression or another `const`; compute it in a `fn`");
+    }
+}
+
 pub fn refuse_slice_by_value(c: &mut C) {
     if !c.failed {
         refuse(c);

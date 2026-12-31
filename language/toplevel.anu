@@ -4,6 +4,7 @@ use crate::bytes::low;
 use crate::bytes::patch;
 use crate::bytes::put;
 use crate::diagnostics::refuse;
+use crate::diagnostics::refuse_constant_value;
 use crate::diagnostics::refuse_function_conflict;
 use crate::diagnostics::refuse_struct_capacity;
 use crate::diagnostics::refuse_top_level;
@@ -189,7 +190,10 @@ pub fn constant(c: &mut C) {
     } else if (c.kind[c.at] == NUMBER || c.kind[c.at] == BYTE) && c.type_length == 0 {
         c.values[i] = number(c);
     } else {
-        refuse(c);
+        refuse_constant_value(c);
+    }
+    if !sign(c, b';') {
+        refuse_constant_value(c);
     }
     expect(c, b';');
     c.constant_count += 1;
