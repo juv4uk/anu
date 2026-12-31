@@ -90,20 +90,24 @@ The function of `work.anu` (eight Collatz walks), 64 inputs:
 ## All three at once
 
 `gears.anu` asks which gear wheels turn a year into months: four wheels of 16 to 271 teeth are exactly as many
-questions as there are `u32` numbers. The questions are cut into blocks and whoever is free takes the next one
-(`razom.rs` in fpga-lisp, `zdohad/z-anu`). At the end each does again one block of another; they agreed.
-All 4 294 967 296 questions, 30.12.2026, i5-6400, GTX 1050 Ti, Tang Primer 25K at 50 MHz:
+questions as there are `u32` numbers. Whoever is free takes the next piece, the longer the faster it is
+(`razom.rs` in fpga-lisp, `zdohad/z-anu`). At the end each does again a piece of another; they agreed.
+All 4 294 967 296 questions, 31.12.2026, i5-6400, GTX 1050 Ti, Tang Primer 25K at 50 MHz:
 
-| Who | Blocks of 64 | Alone, million answers a second |
+| Who | Summing in one thread of the computer, million a second | Each sums its own, million a second |
 |---|---:|---:|
-| processor, four cores | 13 | 18.8 |
-| graphics card | 17 | 22.1 |
-| board, one pipeline, 19 % of its logic | 34 | 48.5 |
-| all three | 64 | **91.8**, 46.8 s for everything |
+| processor, four cores | 18.8 | 75 |
+| graphics card | 22.1 | **1070** |
+| board, one pipeline, 19 % of its logic | 48.5 | 48.5 |
 
-The speeds hold everything around the function too: the processor and the card fill and add up arrays in one
-thread of the computer, and that, not the function, is what holds the card back here. The board makes its
-questions and sums itself.
+The function never held the card back, the filling and adding around it did. Now a thread of the card makes 64
+questions and gives back two sums (`gpu_map_read`), and every thread of the processor sums its share
+(`parallel_each`). The body of `work` stands twice in the program, because a function for the card may not call; the
+check of one worker by another catches a difference between the two. The circuit has not changed.
+
+Together, with starting the programs: the card and the board 4.7 to 4.8 s, 905 million a second, 5 % of it from
+the board; the card alone 4.8 to 5.2 s; all three 6.0 to 7.7 s. So here the processor helps more by staying free to
+serve the card. Pieces of equal length are worse still, 13.7 s.
 
 Several dividers in `verilog.anu`: eight programs by chance need 1.5 to 2.7 times fewer clocks than with one.
 The fourth of them, synthesized alone: 38016 clocks became 15744, for 1622 of logic instead of 1217 and 1035
@@ -189,7 +193,7 @@ does so.
 - More than one place of one array of the memory for a question; choosing among an array of structures by the
   question.
 - In `verilog.anu` other work waits until the divisions are done.
-- `gpu_map` of a function that calls others: a block of questions could then be summed on the card.
+- `gpu_map` of a function that calls others: the body of `work` would then stand once in `gears.anu`.
 - In `verilog.anu`, a call to the right of `&&` or `||`.
 - `anu` choosing the executor itself, and starting work on the card to collect the result later.
 - The translation inside the compiler.
