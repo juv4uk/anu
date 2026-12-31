@@ -318,7 +318,7 @@ pub fn add_place(l: &mut [u8; 1024], v: &[i64; 16], picture: i64, x: i64, y: i64
 }
 
 // From the equator of that day to the path of the Earth, back along it by the turning of the axis, and to the equator of 2000.
-fn of_2000(d: &mut [i64; 3], day: i64) {
+pub fn of_2000(d: &mut [i64; 3], day: i64) {
     let ec: i64 = 985138863i64;
     let es: i64 = 427109969i64;
     let mut w: [i64; 2] = [0i64; 2];
