@@ -70,7 +70,7 @@ fn main() {
     let radius: Fraction = 6378137 / metres;
     plain(radius * 100, 63953, half);
     plain(radius * radius * 3/2 * 10826/10000000, 664, half);
-    // The light, which wander.anu takes from si.anu. sky_now.anu has 162322000: the last three digits are left out there.
+    // The light, which wander.anu takes from si.anu. sky_now.anu takes it from there too.
     let light: Fraction = 299792458;
     plain(light * 5400 / metres, 162323093, half);
     println!("the numbers hold");
