@@ -1,0 +1,1299 @@
+// Turns the function `fn work(x: u32) -> u32` of an Anu program into a SystemVerilog module, so
+// that the same source runs on the processor, the graphics card and an FPGA. It reads the program
+// from standard input and writes the module to standard output.
+//
+// The module: give x with a pulse of start; when done, y is the value, or bad says that Anu would
+// have stopped (overflow, division by zero). In one clock the circuit goes on through assignments
+// and conditions as far as nothing reads what the same clock writes, so a whole turn of a loop can
+// take one clock. A division takes one clock for every binary digit that its left side can have, and
+// two more; by a power of two it is a shift and takes none.
+//
+// Loops with a known number of turns, arrays, numbers with a sign and memory: see pipe.anu.
+//
+// The form is that of system::gpu_map: u32 and bool, + - * / %, comparisons, && || !, let, =, +=,
+// -=, if, while, return, u32 constants and numbers written with u32; and calls of other functions of
+// the program that have this form too. A call is written out in its place, so a function may not
+// call itself, and no call may stand to the right of && or ||. Anything else is refused.
+//
+// The most a value can be is followed through the program: a check that cannot fail is left out.
+mod source;
+
+use crate::source::Source;
+use crate::source::cut;
+use crate::source::is;
+use crate::source::same_name;
+use crate::source::letter;
+use crate::source::refuse;
+use crate::source::take;
+use crate::source::binary;
+use crate::source::strength;
+use crate::source::OR;
+use crate::source::AND;
+use crate::source::EQ;
+use crate::source::NE;
+use crate::source::LT;
+use crate::source::GT;
+use crate::source::LE;
+use crate::source::GE;
+use crate::source::ADD;
+use crate::source::SUB;
+use crate::source::MUL;
+use crate::source::DIV;
+use crate::source::REM;
+use system::read_some;
+use system::write_stdout;
+use system::u32_from_usize;
+use system::usize_from_u32;
+
+const ASSIGN: u32 = 1u32;
+const BRANCH: u32 = 2u32;
+const RETURN: u32 = 3u32;
+const JUMP: u32 = 4u32;
+const DIVIDE: u32 = 5u32;
+
+const MOST: u32 = 4294967295u32;
+const DEEPEST: u32 = 16u32;
+
+// The most assignments and conditions one after another in one clock.
+const LONGEST: usize = 32usize;
+const BRANCHES: u32 = 3u32;
+// The most dividers in a module. One gives the quotient and the rest at once.
+const DIVIDERS: u32 = 4u32;
+
+// Node operations: a number, a register, !, then the binary ones by strength.
+const NUMBER: u32 = 0u32;
+const REGISTER: u32 = 1u32;
+const NOT: u32 = 2u32;
+
+struct Tree {
+    op: [u32; 4096],
+    a: [usize; 4096],
+    b: [usize; 4096],
+    value: [u32; 4096],
+    fails: [bool; 4096],
+    // Whether the node itself can fail, not only a part of it; the most its value can be; for a
+    // division done by the divider, the register of its result plus one.
+    own: [bool; 4096],
+    most: [u32; 4096],
+    held: [u32; 4096],
+    count: usize,
+}
+
+struct Program {
+    // Names in sight: the token of each and its register or, for a constant, its value.
+    name: [usize; 256],
+    meaning: [u32; 256],
+    constant: [bool; 256],
+    limit: [u32; 256],
+    seen: usize,
+    // The first name in sight: a function does not see the names of its caller.
+    from: usize,
+    constants: usize,
+    registers: u32,
+    // Results of divisions held for the statement, and the most of them at once.
+    held: u32,
+    holds: u32,
+    // How deep in calls, whether to the right of && or ||, the last return of the function being
+    // written out, and the register of its value.
+    depth: u32,
+    lazy: u32,
+    returned: usize,
+    result: u32,
+    kind: [u32; 1024],
+    register: [u32; 1024],
+    expression: [usize; 1024],
+    yes: [usize; 1024],
+    no: [usize; 1024],
+    // The next division done together with this one, and which divider does this one.
+    with: [usize; 1024],
+    divider: [u32; 1024],
+    dividers: u32,
+    states: usize,
+}
+
+struct Out {
+    text: [u8; 262144],
+    count: usize,
+    // States that some clock leaves for the next one.
+    needed: [bool; 1024],
+}
+
+// The assignments already made in this clock, and the number of conditions.
+struct Way {
+    at: [usize; 32],
+    count: usize,
+    branches: u32,
+}
+
+// The value of a number token: digits and the suffix u32.
+fn number(s: &Source, t: usize) -> u32 {
+    let start: usize = s.start[t];
+    let long: usize = s.long[t];
+    if long < 4usize || s.text[start + long - 3usize] != b'u' || s.text[start + long - 2usize] != b'3' || s.text[start + long - 1usize] != b'2' {
+        refuse(s, t);
+    }
+    let mut value: u32 = 0u32;
+    let mut i: usize = 0usize;
+    while i < long - 3usize {
+        let c: u8 = s.text[start + i];
+        if c != b'_' {
+            if c < b'0' || c > b'9' {
+                refuse(s, t);
+            }
+            value = value * 10u32 + u32::from(c - b'0');
+        }
+        i += 1usize;
+    }
+    return value;
+}
+
+fn power_of_two(v: u32) -> bool {
+    let mut p: u32 = 1u32;
+    while p < v && p < 2147483648u32 {
+        p += p;
+    }
+    return p == v;
+}
+
+fn node(t: &mut Tree, op: u32, a: usize, b: usize, value: u32) -> usize {
+    let k: usize = t.count;
+    t.op[k] = op;
+    t.a[k] = a;
+    t.b[k] = b;
+    t.value[k] = value;
+    let mut most: u32 = MOST;
+    let mut own: bool = false;
+    if op == NUMBER {
+        most = value;
+    } else if op == NOT || (op >= OR && op <= GE) {
+        most = 1u32;
+    } else if op == ADD {
+        own = t.most[a] > MOST - t.most[b];
+        if !own {
+            most = t.most[a] + t.most[b];
+        }
+    } else if op == SUB {
+        own = true;
+        most = t.most[a];
+    } else if op == MUL {
+        own = t.most[b] > 0u32 && t.most[a] > MOST / t.most[b];
+        if !own {
+            most = t.most[a] * t.most[b];
+        }
+    } else if op == DIV || op == REM {
+        most = t.most[a];
+        if t.op[b] == NUMBER && t.value[b] > 0u32 {
+            if op == DIV {
+                most = most / t.value[b];
+            } else if most >= t.value[b] {
+                most = t.value[b] - 1u32;
+            }
+        } else {
+            own = true;
+        }
+    }
+    let mut fails: bool = own;
+    if op >= NOT {
+        fails = fails || t.fails[a];
+    }
+    if op >= OR {
+        fails = fails || t.fails[b];
+    }
+    t.own[k] = own;
+    t.most[k] = most;
+    t.held[k] = 0u32;
+    t.fails[k] = fails;
+    t.count += 1usize;
+    return k;
+}
+
+fn find(s: &Source, p: &Program, t: usize) -> usize {
+    let mut i: usize = p.seen;
+    while i > 0usize {
+        i -= 1usize;
+        if (i >= p.from || i < p.constants) && same_name(s, p.name[i], t) {
+            return i;
+        }
+    }
+    refuse(s, t);
+    return 0usize;
+}
+
+fn primary(s: &mut Source, p: &mut Program, tree: &mut Tree) -> usize {
+    let t: usize = s.at;
+    s.at += 1usize;
+    if is(s, t, b"!~~~~~~~") {
+        let a: usize = primary(s, p, tree);
+        return node(tree, NOT, a, 0usize, 0u32);
+    }
+    if is(s, t, b"(~~~~~~~") {
+        let inner: usize = expression(s, p, tree, 1u32);
+        take(s, b")~~~~~~~");
+        return inner;
+    }
+    if is(s, t, b"true~~~~") {
+        return node(tree, NUMBER, 0usize, 0usize, 1u32);
+    }
+    if is(s, t, b"false~~~") {
+        return node(tree, NUMBER, 0usize, 0usize, 0u32);
+    }
+    if t >= s.count || !letter(s.text[s.start[t]]) {
+        refuse(s, t);
+    }
+    let first: u8 = s.text[s.start[t]];
+    if first >= b'0' && first <= b'9' {
+        let value: u32 = number(s, t);
+        return node(tree, NUMBER, 0usize, 0usize, value);
+    }
+    if is(s, t + 1usize, b"(~~~~~~~") {
+        return call(s, p, tree, t);
+    }
+    let found: usize = find(s, p, t);
+    if p.constant[found] {
+        return node(tree, NUMBER, 0usize, 0usize, p.meaning[found]);
+    }
+    let read: usize = node(tree, REGISTER, 0usize, 0usize, p.meaning[found]);
+    tree.most[read] = p.limit[found];
+    return read;
+}
+
+// The type of a value here: u32 or bool.
+fn take_type(s: &mut Source) {
+    let t: usize = s.at;
+    if !is(s, t, b"u32~~~~~") && !is(s, t, b"bool~~~~") {
+        refuse(s, t);
+    }
+    s.at += 1usize;
+}
+
+// The token of fn before this name, or the number of tokens.
+fn function(s: &Source, name: usize) -> usize {
+    let mut t: usize = 0usize;
+    while t + 1usize < s.count {
+        if is(s, t, b"fn~~~~~~") && same_name(s, t + 1usize, name) {
+            return t;
+        }
+        t += 1usize;
+    }
+    return s.count;
+}
+
+// Writes the called function out: its parameters get registers, its body its own states, each of
+// its returns puts the value into one register and goes to the end.
+fn call(s: &mut Source, p: &mut Program, tree: &mut Tree, name: usize) -> usize {
+    let its: usize = function(s, name);
+    if its == s.count || p.lazy > 0u32 || p.depth >= DEEPEST {
+        refuse(s, name);
+    }
+    take(s, b"(~~~~~~~");
+    let first: usize = p.seen;
+    let mut parameter: usize = its + 3usize;
+    let mut names = [0usize; 16];
+    let mut registers = [0u32; 16];
+    let mut limits = [0u32; 16];
+    let mut n: usize = 0usize;
+    let mut here: usize = s.at;
+    while !is(s, here, b")~~~~~~~") {
+        if n == 16usize || is(s, parameter, b")~~~~~~~") {
+            refuse(s, name);
+        }
+        let value: usize = expression(s, p, tree, 1u32);
+        let register: u32 = p.registers;
+        p.registers += 1u32;
+        let made: usize = state(p, ASSIGN, register, value);
+        if is(s, parameter, b"mut~~~~~") {
+            refuse(s, parameter);
+        }
+        names[n] = parameter;
+        registers[n] = register;
+        limits[n] = tree.most[value];
+        n += 1usize;
+        // Name, colon, type and perhaps a comma.
+        if !is(s, parameter + 2usize, b"u32~~~~~") && !is(s, parameter + 2usize, b"bool~~~~") {
+            refuse(s, parameter);
+        }
+        parameter += 3usize;
+        if is(s, parameter, b",~~~~~~~") {
+            parameter += 1usize;
+        }
+        here = s.at;
+        if is(s, here, b",~~~~~~~") {
+            s.at += 1usize;
+            here = s.at;
+        } else if !is(s, here, b")~~~~~~~") {
+            refuse(s, here);
+        }
+    }
+    if !is(s, parameter, b")~~~~~~~") {
+        refuse(s, name);
+    }
+    let after: usize = s.at + 1usize;
+    let from: usize = p.from;
+    let returned: usize = p.returned;
+    let result: u32 = p.result;
+    p.from = first;
+    p.returned = 0usize;
+    let answer: u32 = p.registers;
+    p.result = answer;
+    p.registers += 1u32;
+    p.depth += 1u32;
+    let mut i: usize = 0usize;
+    while i < n {
+        declare(p, names[i], registers[i], false, limits[i]);
+        i += 1usize;
+    }
+    s.at = parameter + 1usize;
+    take(s, b"->~~~~~~");
+    take_type(s);
+    block(s, p, tree);
+    // Every return goes on behind the body.
+    let mut one: usize = p.returned;
+    while one != 0usize {
+        let before: usize = p.no[one];
+        p.yes[one] = p.states + 1usize;
+        one = before;
+    }
+    s.at = after;
+    p.seen = first;
+    p.from = from;
+    p.returned = returned;
+    p.result = result;
+    p.depth -= 1u32;
+    return node(tree, REGISTER, 0usize, 0usize, answer);
+}
+
+// Gives a division to the divider, in a state before the one that needs it. It never stops the
+// circuit by itself: whether the right side is zero is asked where the value is used.
+fn divide(p: &mut Program, tree: &mut Tree, n: usize) {
+    let b: usize = tree.b[n];
+    if tree.op[b] == NUMBER && (tree.value[b] == 0u32 || power_of_two(tree.value[b])) {
+        return;
+    }
+    p.held += 1u32;
+    if p.held > p.holds {
+        p.holds = p.held;
+    }
+    tree.held[n] = p.held;
+    let made: usize = state(p, DIVIDE, 0u32, n);
+}
+
+fn expression(s: &mut Source, p: &mut Program, tree: &mut Tree, level: u32) -> usize {
+    let mut left: usize = primary(s, p, tree);
+    let mut more: bool = true;
+    while more {
+        let t: usize = s.at;
+        let op: u32 = binary(s, t);
+        if op != NUMBER && strength(op) >= level {
+            s.at += 1usize;
+            if op == AND || op == OR {
+                p.lazy += 1u32;
+            }
+            let right: usize = expression(s, p, tree, strength(op) + 1u32);
+            if op == AND || op == OR {
+                p.lazy -= 1u32;
+            }
+            left = node(tree, op, left, right, 0u32);
+            if op == DIV || op == REM {
+                divide(p, tree, left);
+            }
+        } else {
+            more = false;
+        }
+    }
+    return left;
+}
+
+fn state(p: &mut Program, kind: u32, register: u32, expression: usize) -> usize {
+    let k: usize = p.states + 1usize;
+    p.kind[k] = kind;
+    p.register[k] = register;
+    p.expression[k] = expression;
+    p.yes[k] = k + 1usize;
+    p.states = k;
+    return k;
+}
+
+fn declare(p: &mut Program, name: usize, meaning: u32, constant: bool, limit: u32) {
+    let k: usize = p.seen;
+    p.name[k] = name;
+    p.meaning[k] = meaning;
+    p.constant[k] = constant;
+    p.limit[k] = limit;
+    p.seen += 1usize;
+}
+
+fn statement(s: &mut Source, p: &mut Program, tree: &mut Tree) {
+    let t: usize = s.at;
+    // The results of divisions are needed only within the statement; of an if or a while, only
+    // until its condition is known.
+    let held: u32 = p.held;
+    if is(s, t, b"let~~~~~") {
+        s.at += 1usize;
+        let here: usize = s.at;
+        let changes: bool = is(s, here, b"mut~~~~~");
+        if changes {
+            s.at += 1usize;
+        }
+        let name: usize = s.at;
+        s.at += 1usize;
+        let after: usize = s.at;
+        if is(s, after, b":~~~~~~~") {
+            s.at += 1usize;
+            take_type(s);
+        }
+        take(s, b"=~~~~~~~");
+        let value: usize = expression(s, p, tree, 1u32);
+        take(s, b";~~~~~~~");
+        let register: u32 = p.registers;
+        p.registers += 1u32;
+        let made: usize = state(p, ASSIGN, register, value);
+        let mut limit: u32 = MOST;
+        if !changes {
+            limit = tree.most[value];
+        }
+        declare(p, name, register, false, limit);
+    } else if is(s, t, b"return~~") {
+        s.at += 1usize;
+        let value: usize = expression(s, p, tree, 1u32);
+        take(s, b";~~~~~~~");
+        if p.depth > 0u32 {
+            let made: usize = state(p, ASSIGN, p.result, value);
+            let over: usize = state(p, JUMP, 0u32, 0usize);
+            p.no[over] = p.returned;
+            p.returned = over;
+        } else {
+            let made: usize = state(p, RETURN, 0u32, value);
+        }
+    } else if is(s, t, b"if~~~~~~") {
+        s.at += 1usize;
+        let condition: usize = expression(s, p, tree, 1u32);
+        let branch: usize = state(p, BRANCH, 0u32, condition);
+        p.held = held;
+        block(s, p, tree);
+        let next: usize = s.at;
+        if is(s, next, b"else~~~~") {
+            s.at += 1usize;
+            let over: usize = state(p, JUMP, 0u32, 0usize);
+            p.no[branch] = p.states + 1usize;
+            let other: usize = s.at;
+            if is(s, other, b"if~~~~~~") {
+                statement(s, p, tree);
+            } else {
+                block(s, p, tree);
+            }
+            p.yes[over] = p.states + 1usize;
+        } else {
+            p.no[branch] = p.states + 1usize;
+        }
+    } else if is(s, t, b"while~~~") {
+        s.at += 1usize;
+        let first: usize = p.states + 1usize;
+        let condition: usize = expression(s, p, tree, 1u32);
+        let branch: usize = state(p, BRANCH, 0u32, condition);
+        p.held = held;
+        block(s, p, tree);
+        let back: usize = state(p, JUMP, 0u32, 0usize);
+        p.yes[back] = first;
+        p.no[branch] = p.states + 1usize;
+    } else {
+        let found: usize = find(s, p, t);
+        if p.constant[found] {
+            refuse(s, t);
+        }
+        let register: u32 = p.meaning[found];
+        s.at += 1usize;
+        let how: usize = s.at;
+        s.at += 1usize;
+        let mut value: usize = expression(s, p, tree, 1u32);
+        if is(s, how, b"+=~~~~~~") || is(s, how, b"-=~~~~~~") {
+            let old: usize = node(tree, REGISTER, 0usize, 0usize, register);
+            let mut op: u32 = ADD;
+            if is(s, how, b"-=~~~~~~") {
+                op = SUB;
+            }
+            value = node(tree, op, old, value, 0u32);
+        } else if !is(s, how, b"=~~~~~~~") {
+            refuse(s, how);
+        }
+        take(s, b";~~~~~~~");
+        let made: usize = state(p, ASSIGN, register, value);
+    }
+    p.held = held;
+}
+
+fn block(s: &mut Source, p: &mut Program, tree: &mut Tree) {
+    take(s, b"{~~~~~~~");
+    let outer: usize = p.seen;
+    let mut more: bool = true;
+    while more {
+        let t: usize = s.at;
+        if is(s, t, b"}~~~~~~~") || t >= s.count {
+            more = false;
+        } else {
+            statement(s, p, tree);
+        }
+    }
+    take(s, b"}~~~~~~~");
+    p.seen = outer;
+}
+
+// Appends a text padded with '~'.
+fn put(o: &mut Out, text: &[u8; 32]) {
+    let mut i: usize = 0usize;
+    while i < 32usize && text[i] != b'~' {
+        let k: usize = o.count;
+        o.text[k] = text[i];
+        o.count += 1usize;
+        i += 1usize;
+    }
+}
+
+fn line(o: &mut Out) {
+    let k: usize = o.count;
+    o.text[k] = b'\n';
+    o.count += 1usize;
+    if o.count > 131072usize {
+        write_stdout(&o.text, o.count);
+        o.count = 0usize;
+    }
+}
+
+fn digits(o: &mut Out, n: u32) {
+    if n >= 10u32 {
+        digits(o, n / 10u32);
+    }
+    let k: usize = o.count;
+    let digit: [u8; 10] = [b'0', b'1', b'2', b'3', b'4', b'5', b'6', b'7', b'8', b'9'];
+    o.text[k] = digit[usize_from_u32(n % 10u32)];
+    o.count += 1usize;
+}
+
+// A multiplier is the scarcest thing on a small chip. By a constant none is needed to see the
+// overflow, and none for the product itself when the constant is a sum or difference of few powers
+// of two: 135 = 128 + 8 - 1. Not 128 + 4 + 2 + 1: the Gowin synthesizer (V1.9.12.04) made wrong
+// circuits of such sums for 64 constants of 96 tried, and of none of these differences.
+fn powers(n: u32) -> u32 {
+    let mut left: u64 = u64::from(n);
+    let mut count: u32 = 0u32;
+    while left > 0u64 {
+        if left % 2u64 == 1u64 {
+            count += 1u32;
+            if left % 4u64 == 3u64 {
+                left += 1u64;
+            } else {
+                left -= 1u64;
+            }
+        }
+        left = left / 2u64;
+    }
+    return count;
+}
+
+// The powers of two of n / 2^shift, the greatest first, each times the node.
+fn shifted(o: &mut Out, tree: &Tree, other: usize, n: u64, shift: u32) {
+    if n == 0u64 {
+        return;
+    }
+    if n % 2u64 == 0u64 {
+        shifted(o, tree, other, n / 2u64, shift + 1u32);
+        return;
+    }
+    let less: bool = n % 4u64 == 3u64;
+    if less {
+        shifted(o, tree, other, (n + 1u64) / 2u64, shift + 1u32);
+        put(o, b" - ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    } else if n > 1u64 {
+        shifted(o, tree, other, (n - 1u64) / 2u64, shift + 1u32);
+        put(o, b" + ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    }
+    put(o, b"(~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    value(o, tree, other);
+    put(o, b" << ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    digits(o, shift);
+    put(o, b")~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+}
+
+// The constant side of a product, or the node itself when neither side is a number.
+fn factor(tree: &Tree, n: usize) -> usize {
+    if tree.op[tree.b[n]] == NUMBER {
+        return tree.b[n];
+    }
+    if tree.op[tree.a[n]] == NUMBER {
+        return tree.a[n];
+    }
+    return n;
+}
+
+// How many binary digits a value up to most takes.
+fn width(most: u32) -> u32 {
+    let mut left: u32 = most / 2u32;
+    let mut count: u32 = 1u32;
+    while left > 0u32 {
+        count += 1u32;
+        left = left / 2u32;
+    }
+    return count;
+}
+
+fn constant(o: &mut Out, n: u32) {
+    put(o, b"32'd~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    digits(o, n);
+}
+
+fn value(o: &mut Out, tree: &Tree, n: usize) {
+    let op: u32 = tree.op[n];
+    let a: usize = tree.a[n];
+    let b: usize = tree.b[n];
+    if op == NUMBER {
+        constant(o, tree.value[n]);
+        return;
+    }
+    if op == REGISTER {
+        let register: u32 = tree.value[n];
+        put(o, b"r~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        digits(o, register);
+        return;
+    }
+    if tree.held[n] > 0u32 {
+        put(o, b"t~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        digits(o, tree.held[n]);
+        return;
+    }
+    if op == NOT {
+        put(o, b"{31'd0, ~~~~~~~~~~~~~~~~~~~~~~~~");
+        value(o, tree, a);
+        put(o, b" == 32'd0}~~~~~~~~~~~~~~~~~~~~~~");
+        return;
+    }
+    if op == OR || op == AND {
+        put(o, b"{31'd0, (~~~~~~~~~~~~~~~~~~~~~~~");
+        value(o, tree, a);
+        if op == OR {
+            put(o, b" != 32'd0) || (~~~~~~~~~~~~~~~~~");
+        } else {
+            put(o, b" != 32'd0) && (~~~~~~~~~~~~~~~~~");
+        }
+        value(o, tree, b);
+        put(o, b" != 32'd0)}~~~~~~~~~~~~~~~~~~~~~");
+        return;
+    }
+    if (op == DIV || op == REM) && tree.op[b] == NUMBER && power_of_two(tree.value[b]) {
+        // A shift or a mask: a divider is the dearest thing on a chip.
+        put(o, b"(~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        value(o, tree, a);
+        if op == REM {
+            put(o, b" & ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            constant(o, tree.value[b] - 1u32);
+        } else {
+            let mut shift: u32 = 0u32;
+            let mut p: u32 = 1u32;
+            while p < tree.value[b] {
+                p += p;
+                shift += 1u32;
+            }
+            put(o, b" >> ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            digits(o, shift);
+        }
+        put(o, b")~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        return;
+    }
+    if op == MUL && factor(tree, n) != n && powers(tree.value[factor(tree, n)]) <= 4u32 {
+        let f: usize = factor(tree, n);
+        let mut other: usize = a;
+        if f == a {
+            other = b;
+        }
+        let times: u32 = tree.value[f];
+        if times == 0u32 {
+            constant(o, times);
+            return;
+        }
+        put(o, b"(~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        shifted(o, tree, other, u64::from(times), 0u32);
+        put(o, b")~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        return;
+    }
+    if op >= EQ && op <= GE {
+        put(o, b"{31'd0, ~~~~~~~~~~~~~~~~~~~~~~~~");
+    } else {
+        put(o, b"(~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    }
+    value(o, tree, a);
+    if op == EQ {
+        put(o, b" == ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    } else if op == NE {
+        put(o, b" != ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    } else if op == LT {
+        put(o, b" < ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    } else if op == GT {
+        put(o, b" > ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    } else if op == LE {
+        put(o, b" <= ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    } else if op == GE {
+        put(o, b" >= ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    } else if op == ADD {
+        put(o, b" + ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    } else if op == SUB {
+        put(o, b" - ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    } else if op == MUL {
+        put(o, b" * ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    } else if op == DIV {
+        put(o, b" / ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    } else {
+        put(o, b" % ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    }
+    value(o, tree, b);
+    if op >= EQ && op <= GE {
+        put(o, b"}~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    } else {
+        put(o, b")~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    }
+}
+
+// True when Anu would stop while computing node n.
+fn stops(o: &mut Out, tree: &Tree, n: usize) {
+    if !tree.fails[n] {
+        put(o, b"1'b0~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        return;
+    }
+    let op: u32 = tree.op[n];
+    let a: usize = tree.a[n];
+    let b: usize = tree.b[n];
+    if op == NOT {
+        stops(o, tree, a);
+        return;
+    }
+    put(o, b"(~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    stops(o, tree, a);
+    put(o, b" | ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    if op == AND || op == OR {
+        // The right side stops the program only when it is computed.
+        put(o, b"((~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        value(o, tree, a);
+        if op == AND {
+            put(o, b" != 32'd0) & ~~~~~~~~~~~~~~~~~~~");
+        } else {
+            put(o, b" == 32'd0) & ~~~~~~~~~~~~~~~~~~~");
+        }
+        stops(o, tree, b);
+        put(o, b"))~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        return;
+    }
+    stops(o, tree, b);
+    if !tree.own[n] {
+        put(o, b")~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        return;
+    }
+    if op == ADD {
+        put(o, b" | (({1'b0, ~~~~~~~~~~~~~~~~~~~~");
+        value(o, tree, a);
+        put(o, b"} + {1'b0, ~~~~~~~~~~~~~~~~~~~~~");
+        value(o, tree, b);
+        put(o, b"}) > 33'h0ffffffff)~~~~~~~~~~~~~");
+    } else if op == MUL && factor(tree, n) != n {
+        // x * c overflows exactly when x > u32::MAX / c.
+        let f: usize = factor(tree, n);
+        let mut other: usize = a;
+        if f == a {
+            other = b;
+        }
+        if tree.value[f] > 0u32 {
+            put(o, b" | (~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            value(o, tree, other);
+            put(o, b" > ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            constant(o, 4294967295u32 / tree.value[f]);
+            put(o, b")~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        }
+    } else if op == MUL {
+        put(o, b" | (({32'd0, ~~~~~~~~~~~~~~~~~~~");
+        value(o, tree, a);
+        put(o, b"} * {32'd0, ~~~~~~~~~~~~~~~~~~~~");
+        value(o, tree, b);
+        put(o, b"}) > 64'h00000000ffffffff)~~~~~~");
+    } else if op == SUB {
+        put(o, b" | (~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        value(o, tree, a);
+        put(o, b" < ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        value(o, tree, b);
+        put(o, b")~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    } else if op == DIV || op == REM {
+        put(o, b" | (~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        value(o, tree, b);
+        put(o, b" == 32'd0)~~~~~~~~~~~~~~~~~~~~~~");
+    }
+    put(o, b")~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+}
+
+// Whether node n reads the register.
+fn reads(tree: &Tree, n: usize, register: u32) -> bool {
+    let op: u32 = tree.op[n];
+    if op == NUMBER {
+        return false;
+    }
+    if op == REGISTER {
+        return tree.value[n] == register;
+    }
+    if reads(tree, tree.a[n], register) {
+        return true;
+    }
+    return op != NOT && reads(tree, tree.b[n], register);
+}
+
+// Whether node m is a part of node n.
+fn inside(tree: &Tree, n: usize, m: usize) -> bool {
+    if n == m {
+        return true;
+    }
+    let op: u32 = tree.op[n];
+    if op == NUMBER || op == REGISTER {
+        return false;
+    }
+    if inside(tree, tree.a[n], m) {
+        return true;
+    }
+    return op != NOT && inside(tree, tree.b[n], m);
+}
+
+// Whether two nodes are written the same.
+fn same(tree: &Tree, n: usize, m: usize) -> bool {
+    let op: u32 = tree.op[n];
+    if op != tree.op[m] {
+        return false;
+    }
+    if op == NUMBER || op == REGISTER {
+        return tree.value[n] == tree.value[m];
+    }
+    if !same(tree, tree.a[n], tree.a[m]) {
+        return false;
+    }
+    return op == NOT || same(tree, tree.b[n], tree.b[m]);
+}
+
+// Whether division k can begin as early as division first: nothing between them, on a way without
+// branches, writes what it reads, and no division still to be done there gives a part of it.
+fn early(p: &Program, tree: &Tree, first: usize, k: usize) -> bool {
+    let n: usize = p.expression[k];
+    let mut i: usize = first;
+    while i < k {
+        if p.kind[i] == ASSIGN && reads(tree, n, p.register[i]) {
+            return false;
+        }
+        if p.kind[i] == DIVIDE && inside(tree, n, p.expression[i]) {
+            return false;
+        }
+        i += 1usize;
+    }
+    i = p.with[first];
+    while i > 0usize {
+        if inside(tree, n, p.expression[i]) {
+            return false;
+        }
+        i = p.with[i];
+    }
+    return true;
+}
+
+// Divisions that do not wait for one another are done together. One that comes later on the same way
+// begins with the first; the state where it stood does nothing.
+fn together(p: &mut Program, tree: &mut Tree) {
+    // Where a jump comes in, what stands after it may not be done before it.
+    let mut comes = [false; 1025];
+    let mut k: usize = 1usize;
+    while k <= p.states {
+        let yes: usize = p.yes[k];
+        let no: usize = p.no[k];
+        if p.kind[k] == JUMP {
+            comes[yes] = true;
+        }
+        if p.kind[k] == BRANCH {
+            comes[no] = true;
+        }
+        k += 1usize;
+    }
+    let mut first: usize = 1usize;
+    while first <= p.states {
+        if p.kind[first] == DIVIDE {
+            let mut last: usize = first;
+            let mut used: u32 = 1u32;
+            let mut crossed: bool = false;
+            k = first + 1usize;
+            while k <= p.states && !comes[k] && (p.kind[k] == DIVIDE || p.kind[k] == ASSIGN || p.kind[k] == JUMP && p.yes[k] == k + 1usize) {
+                if p.kind[k] == ASSIGN {
+                    crossed = true;
+                }
+                if p.kind[k] == DIVIDE && early(p, tree, first, k) {
+                    // The same two sides: the divider that has them gives this answer too.
+                    let n: usize = p.expression[k];
+                    let mut which: u32 = used;
+                    let mut i: usize = first;
+                    while i > 0usize {
+                        let m: usize = p.expression[i];
+                        if same(tree, tree.a[n], tree.a[m]) && same(tree, tree.b[n], tree.b[m]) {
+                            which = p.divider[i];
+                        }
+                        i = p.with[i];
+                    }
+                    if which < DIVIDERS {
+                        if which == used {
+                            used += 1u32;
+                        }
+                        p.divider[k] = which;
+                        p.with[last] = k;
+                        last = k;
+                        p.kind[k] = JUMP;
+                        if crossed {
+                            // Its answer waits through other statements: nobody else may use the place.
+                            p.holds += 1u32;
+                            tree.held[n] = p.holds;
+                        }
+                    }
+                }
+                k += 1usize;
+            }
+            if used > p.dividers {
+                p.dividers = used;
+            }
+        }
+        first += 1usize;
+    }
+}
+
+// The name of a register of a divider: the first one has no number.
+fn part(o: &mut Out, name: &[u8; 32], which: u32) {
+    put(o, name);
+    if which > 0u32 {
+        digits(o, which);
+    }
+}
+
+// Whether state next can be done in one clock with the assignments on the way to it.
+fn apart(p: &Program, tree: &Tree, way: &Way, next: usize) -> bool {
+    if p.kind[next] == DIVIDE || way.count == LONGEST {
+        return false;
+    }
+    if p.kind[next] == BRANCH && way.branches == BRANCHES {
+        return false;
+    }
+    let mut k: usize = 0usize;
+    while k < way.count {
+        let written: u32 = p.register[way.at[k]];
+        if reads(tree, p.expression[next], written) {
+            return false;
+        }
+        if p.kind[next] == ASSIGN && p.register[next] == written {
+            return false;
+        }
+        k += 1usize;
+    }
+    return true;
+}
+
+// Does state aim in this clock if it can be done, else leaves it for the next one.
+fn go(o: &mut Out, p: &Program, tree: &Tree, way: &mut Way, aim: usize) {
+    // A jump to a jump goes to the end of the way.
+    let mut to: usize = aim;
+    while p.kind[to] == JUMP {
+        to = p.yes[to];
+    }
+    if apart(p, tree, way, to) {
+        act(o, p, tree, way, to);
+        return;
+    }
+    o.needed[to] = true;
+    let n: u32 = u32_from_usize(to);
+    put(o, b"at <= 16'd~~~~~~~~~~~~~~~~~~~~~~");
+    digits(o, n);
+    put(o, b";~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+}
+
+// The answer is there, or the program would have stopped.
+fn over(o: &mut Out, stopped: bool) {
+    put(o, b"done <= 1;~~~~~~~~~~~~~~~~~~~~~~");
+    if stopped {
+        put(o, b" bad <= 1;~~~~~~~~~~~~~~~~~~~~~~");
+    }
+}
+
+fn act(o: &mut Out, p: &Program, tree: &Tree, way: &mut Way, k: usize) {
+    let does: usize = p.expression[k];
+    if tree.fails[does] {
+        put(o, b"if (~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        stops(o, tree, does);
+        put(o, b") begin ~~~~~~~~~~~~~~~~~~~~~~~~");
+        over(o, true);
+        put(o, b" end else begin ~~~~~~~~~~~~~~~~");
+    }
+    if p.kind[k] == ASSIGN {
+        let register: usize = usize_from_u32(p.register[k]);
+        put(o, b"r~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        digits(o, p.register[k]);
+        put(o, b" <= ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        value(o, tree, does);
+        put(o, b"; ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        let end: usize = way.count;
+        way.at[end] = k;
+        way.count += 1usize;
+        go(o, p, tree, way, p.yes[k]);
+        way.count = end;
+    } else if p.kind[k] == RETURN {
+        put(o, b"y~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        put(o, b" <= ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        value(o, tree, does);
+        put(o, b"; ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        over(o, false);
+    } else {
+        way.branches += 1u32;
+        put(o, b"if (~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        value(o, tree, does);
+        put(o, b" != 32'd0) begin ~~~~~~~~~~~~~~~");
+        go(o, p, tree, way, p.yes[k]);
+        put(o, b" end else begin ~~~~~~~~~~~~~~~~");
+        go(o, p, tree, way, p.no[k]);
+        put(o, b" end~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        way.branches -= 1u32;
+    }
+    if tree.fails[does] {
+        put(o, b" end~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    }
+}
+
+// Everything of state k and of those that can be done in the same clock.
+fn clock(o: &mut Out, p: &Program, tree: &Tree, way: &mut Way, k: usize) {
+    put(o, b"        16'd~~~~~~~~~~~~~~~~~~~~");
+    let n: u32 = u32_from_usize(k);
+    digits(o, n);
+    put(o, b": begin ~~~~~~~~~~~~~~~~~~~~~~~~");
+    let e: usize = p.expression[k];
+    if p.kind[k] == JUMP {
+        go(o, p, tree, way, p.yes[k]);
+    } else if p.kind[k] == DIVIDE {
+        // Digits that no left side can have are left out.
+        let mut many: u32 = 0u32;
+        let mut used: u32 = 0u32;
+        let mut i: usize = k;
+        while i > 0usize {
+            let left: usize = tree.a[p.expression[i]];
+            let mut most: u32 = tree.most[left];
+            let mut long: u32 = 0u32;
+            while most > 0u32 {
+                long += 1u32;
+                most = most / 2u32;
+            }
+            if long > many {
+                many = long;
+            }
+            i = p.with[i];
+        }
+        put(o, b"if (!dividing) begin ~~~~~~~~~~~");
+        put(o, b"dividing <= 1; ~~~~~~~~~~~~~~~~~");
+        put(o, b"digits <= 6'd~~~~~~~~~~~~~~~~~~~");
+        digits(o, many);
+        put(o, b";~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        i = k;
+        while i > 0usize {
+            if p.divider[i] == used {
+                let n: usize = p.expression[i];
+                part(o, b" rest~~~~~~~~~~~~~~~~~~~~~~~~~~~", used);
+                part(o, b" <= 0; left~~~~~~~~~~~~~~~~~~~~~", used);
+                put(o, b" <= ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                value(o, tree, tree.a[n]);
+                put(o, b" << ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                digits(o, 32u32 - many);
+                part(o, b"; by~~~~~~~~~~~~~~~~~~~~~~~~~~~~", used);
+                put(o, b" <= ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                value(o, tree, tree.b[n]);
+                put(o, b";~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                used += 1u32;
+            }
+            i = p.with[i];
+        }
+        put(o, b" end~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        line(o);
+        put(o, b"            else if (digits != 0");
+        put(o, b") begin ~~~~~~~~~~~~~~~~~~~~~~~~");
+        put(o, b"digits <= digits - 6'd1;~~~~~~~~");
+        let mut d: u32 = 0u32;
+        while d < used {
+            part(o, b" left~~~~~~~~~~~~~~~~~~~~~~~~~~~", d);
+            part(o, b" <= {left~~~~~~~~~~~~~~~~~~~~~~~", d);
+            part(o, b"[30:0], !over~~~~~~~~~~~~~~~~~~~", d);
+            part(o, b"[33]}; rest~~~~~~~~~~~~~~~~~~~~~", d);
+            part(o, b" <= over~~~~~~~~~~~~~~~~~~~~~~~~", d);
+            part(o, b"[33] ? next~~~~~~~~~~~~~~~~~~~~~", d);
+            part(o, b"[31:0] : over~~~~~~~~~~~~~~~~~~~", d);
+            put(o, b"[31:0];~~~~~~~~~~~~~~~~~~~~~~~~~");
+            d += 1u32;
+        }
+        put(o, b" end~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        line(o);
+        put(o, b"            else begin ~~~~~~~~~");
+        put(o, b"dividing <= 0; ~~~~~~~~~~~~~~~~~");
+        i = k;
+        while i > 0usize {
+            let n: usize = p.expression[i];
+            put(o, b"t~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            digits(o, tree.held[n]);
+            if tree.op[n] == DIV {
+                part(o, b" <= left~~~~~~~~~~~~~~~~~~~~~~~~", p.divider[i]);
+            } else {
+                part(o, b" <= rest~~~~~~~~~~~~~~~~~~~~~~~~", p.divider[i]);
+            }
+            put(o, b"; ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            i = p.with[i];
+        }
+        // What was just divided is there from the next clock on.
+        way.count = LONGEST;
+        go(o, p, tree, way, p.yes[k]);
+        way.count = 0usize;
+        put(o, b" end~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    } else {
+        act(o, p, tree, way, k);
+    }
+    put(o, b" end~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    line(o);
+}
+
+fn write(o: &mut Out, p: &Program, tree: &Tree) {
+    put(o, b"// Made by verilog.anu.~~~~~~~~~");
+    line(o);
+    put(o, b"module work(input clk, ~~~~~~~~~");
+    put(o, b"input start, input [31:0] x,~~~~");
+    line(o);
+    put(o, b"    output reg done, ~~~~~~~~~~~");
+    put(o, b"output reg bad, ~~~~~~~~~~~~~~~~");
+    put(o, b"output reg [31:0] y);~~~~~~~~~~~");
+    line(o);
+    let mut r: u32 = 0u32;
+    while r < p.registers {
+        put(o, b"    reg [31:0] r~~~~~~~~~~~~~~~~");
+        digits(o, r);
+        put(o, b";~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        line(o);
+        r += 1u32;
+    }
+    put(o, b"    reg [15:0] at;~~~~~~~~~~~~~~");
+    line(o);
+    r = 1u32;
+    while r <= p.holds {
+        put(o, b"    reg [31:0] t~~~~~~~~~~~~~~~~");
+        digits(o, r);
+        put(o, b";~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        line(o);
+        r += 1u32;
+    }
+    if p.holds > 0u32 {
+        // A binary digit of the answer a clock.
+        put(o, b"    reg dividing;~~~~~~~~~~~~~~~");
+        line(o);
+        put(o, b"    reg [5:0] digits;~~~~~~~~~~~");
+        line(o);
+        let mut d: u32 = 0u32;
+        while d < p.dividers {
+            part(o, b"    reg [31:0] left~~~~~~~~~~~~~", d);
+            part(o, b", by~~~~~~~~~~~~~~~~~~~~~~~~~~~~", d);
+            part(o, b", rest~~~~~~~~~~~~~~~~~~~~~~~~~~", d);
+            put(o, b";~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            line(o);
+            part(o, b"    wire [32:0] next~~~~~~~~~~~~", d);
+            part(o, b" = {rest~~~~~~~~~~~~~~~~~~~~~~~~", d);
+            part(o, b", left~~~~~~~~~~~~~~~~~~~~~~~~~~", d);
+            put(o, b"[31]};~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            line(o);
+            part(o, b"    wire [33:0] over~~~~~~~~~~~~", d);
+            part(o, b" = {1'b0, next~~~~~~~~~~~~~~~~~~", d);
+            part(o, b"} - {2'b00, by~~~~~~~~~~~~~~~~~~", d);
+            put(o, b"};~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            line(o);
+            d += 1u32;
+        }
+    }
+    put(o, b"    always @(posedge clk)~~~~~~~");
+    line(o);
+    put(o, b"    if (start) begin ~~~~~~~~~~~");
+    put(o, b"r0 <= x; at <= 16'd1; ~~~~~~~~~~");
+    put(o, b"done <= 0; bad <= 0;~~~~~~~~~~~~");
+    if p.holds > 0u32 {
+        put(o, b" dividing <= 0;~~~~~~~~~~~~~~~~~");
+    }
+    put(o, b" end~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    line(o);
+    put(o, b"    else if (!done) case (at)~~~");
+    line(o);
+    let mut way = Way { at: [0usize; 32], count: 0usize, branches: 0u32 };
+    let mut made = [false; 1024];
+    let first: usize = 1usize;
+    o.needed[first] = true;
+    let mut k: usize = 1usize;
+    while k <= p.states {
+        while k <= p.states && (!o.needed[k] || made[k]) {
+            k += 1usize;
+        }
+        if k <= p.states {
+            clock(o, p, tree, &mut way, k);
+            made[k] = true;
+            // A state may be left for later by one that stands behind it.
+            k = 1usize;
+        }
+    }
+    put(o, b"        default: begin ~~~~~~~~~");
+    put(o, b"done <= 1; bad <= 1; end~~~~~~~~");
+    line(o);
+    put(o, b"    endcase~~~~~~~~~~~~~~~~~~~~~");
+    line(o);
+    put(o, b"endmodule~~~~~~~~~~~~~~~~~~~~~~~");
+    line(o);
+}
+
+fn main() {
+    let mut s = Source { text: [0u8; 65536], start: [0usize; 8192], long: [0usize; 8192], count: 0usize, at: 0usize };
+    let mut chunk = [0u8; 4096];
+    let mut n: usize = 0usize;
+    let mut got: usize = read_some(&mut chunk);
+    while got > 0usize {
+        let mut i: usize = 0usize;
+        while i < got {
+            s.text[n] = chunk[i];
+            n += 1usize;
+            i += 1usize;
+        }
+        got = read_some(&mut chunk);
+    }
+    cut(&mut s, n);
+    let mut tree = Tree { op: [0u32; 4096], a: [0usize; 4096], b: [0usize; 4096], value: [0u32; 4096], fails: [false; 4096], own: [false; 4096], most: [0u32; 4096], held: [0u32; 4096], count: 0usize };
+    let mut p = Program { name: [0usize; 256], meaning: [0u32; 256], constant: [false; 256], limit: [0u32; 256], seen: 0usize, from: 0usize, constants: 0usize, registers: 0u32, held: 0u32, holds: 0u32, depth: 0u32, lazy: 0u32, returned: 0usize, result: 0u32, kind: [0u32; 1024], register: [0u32; 1024], expression: [0usize; 1024], yes: [0usize; 1024], no: [0usize; 1024], with: [0usize; 1024], divider: [0u32; 1024], dividers: 1u32, states: 0usize };
+
+    // The u32 constants of the program, then fn work.
+    let mut t: usize = 0usize;
+    let mut work: usize = 0usize;
+    while t < s.count {
+        if is(&s, t, b"const~~~") && is(&s, t + 3usize, b"u32~~~~~") {
+            let meaning: u32 = number(&s, t + 5usize);
+            declare(&mut p, t + 1usize, meaning, true, meaning);
+        }
+        if is(&s, t, b"fn~~~~~~") && is(&s, t + 1usize, b"work~~~~") {
+            work = t;
+        }
+        t += 1usize;
+    }
+    s.at = work;
+    take(&mut s, b"fn~~~~~~");
+    take(&mut s, b"work~~~~");
+    take(&mut s, b"(~~~~~~~");
+    let parameter: usize = s.at;
+    s.at += 1usize;
+    take(&mut s, b":~~~~~~~");
+    take(&mut s, b"u32~~~~~");
+    take(&mut s, b")~~~~~~~");
+    take(&mut s, b"->~~~~~~");
+    take(&mut s, b"u32~~~~~");
+    p.registers = 1u32;
+    p.constants = p.seen;
+    p.from = p.seen;
+    declare(&mut p, parameter, 0u32, false, MOST);
+    block(&mut s, &mut p, &mut tree);
+    together(&mut p, &mut tree);
+
+    let mut o = Out { needed: [false; 1024], text: [0u8; 262144], count: 0usize };
+    write(&mut o, &p, &tree);
+    write_stdout(&o.text, o.count);
+}

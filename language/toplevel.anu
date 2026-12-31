@@ -1,0 +1,438 @@
+// What a program declares at its top: constants, structures, signatures.
+use crate::types::SLICE;
+use crate::bytes::low;
+use crate::bytes::patch;
+use crate::bytes::put;
+use crate::diagnostics::refuse;
+use crate::diagnostics::refuse_function_conflict;
+use crate::diagnostics::refuse_struct_capacity;
+use crate::diagnostics::refuse_top_level;
+use crate::diagnostics::refuse_slice_by_value;
+use crate::diagnostics::refuse_untyped_parameter;
+use crate::literals::data;
+use crate::literals::number;
+use crate::literals::suffix;
+use crate::machine::address;
+use crate::names::brought_in;
+use crate::names::expect;
+use crate::names::find_constant;
+use crate::names::find_function;
+use crate::names::find_struct;
+use crate::names::name;
+use crate::scanner::BYTE;
+use crate::scanner::BYTES;
+use crate::scanner::NAME;
+use crate::scanner::NUMBER;
+use crate::scanner::advance;
+use crate::scanner::double;
+use crate::scanner::is;
+use crate::scanner::mark;
+use crate::scanner::sign;
+use crate::state::C;
+use crate::types::ANY;
+use crate::types::STRUCT;
+use crate::types::U8;
+use crate::types::bytes_of;
+use crate::types::is_integer;
+use crate::types::is_signed;
+use crate::types::largest;
+use crate::values::bound;
+use crate::values::copyable;
+use crate::values::is_bound;
+use crate::values::is_struct_kind;
+use crate::values::read_parameter_type;
+use crate::values::read_type;
+use crate::values::room;
+use crate::values::struct_type;
+use crate::values::type_at;
+use crate::system::u32_from_usize;
+use crate::system::usize_from_u32;
+
+
+// Skip a declaration up to ; or } at depth zero.
+pub fn skip(c: &mut C) {
+    let mut depth = 0u32;
+    let mut done = false;
+    while !done && c.at < c.count {
+        if sign(c, b'[') || sign(c, b'{') {
+            depth += 1;
+        } else if sign(c, b']') {
+            depth -= 1;
+        } else if sign(c, b'}') {
+            depth -= 1;
+            done = depth == 0;
+        } else if sign(c, b';') {
+            done = depth == 0;
+        }
+        advance(c);
+    }
+}
+
+pub fn constant_integer_data(c: &mut C, value: usize, size: u32, negative: bool) {
+    let mut rest = value;
+    let mut carry = negative;
+    let mut i = 0u32;
+    while i < size {
+        let digit = u32_from_usize(rest % 256);
+        rest = rest / 256;
+        let mut byte = digit;
+        if negative {
+            if carry {
+                if digit != 0 {
+                    byte = 256 - digit;
+                    carry = false;
+                }
+            } else {
+                byte = 255 - digit;
+            }
+        }
+        put(c, low(byte));
+        i += 1;
+    }
+}
+
+pub fn constant_integer_array(c: &mut C, slot: usize) {
+    let kind = c.type_kind;
+    let length = c.type_length;
+    if !is_integer(kind) {
+        refuse(c);
+        return;
+    }
+    c.values[slot] = usize_from_u32(address(c, c.length));
+    expect(c, b'[');
+    let mut count = 0u32;
+    while count < length && !sign(c, b']') && !c.failed {
+        let negative = sign(c, b'-');
+        if negative {
+            advance(c);
+        }
+        if c.kind[c.at] != NUMBER {
+            refuse(c);
+            return;
+        }
+        let literal_type = suffix(c, c.at);
+        if (literal_type != ANY && literal_type != kind) || (negative && !is_signed(kind)) {
+            refuse(c);
+        }
+        c.negative = negative;
+        let value = number(c);
+        c.negative = false;
+        let mut largest_value = largest(kind);
+        if negative && is_signed(kind) {
+            largest_value += 1;
+        }
+        if value > largest_value {
+            refuse(c);
+        }
+        constant_integer_data(c, value, bytes_of(kind), negative);
+        count += 1;
+        if count < length {
+            expect(c, b',');
+        } else if sign(c, b',') {
+            advance(c);
+        }
+    }
+    if count != length {
+        refuse(c);
+    }
+    expect(c, b']');
+}
+
+pub fn constant(c: &mut C) {
+    advance(c);
+    let k = name(c);
+    expect(c, b':');
+    read_type(c);
+    expect(c, b'=');
+    if find_constant(c, k) < c.constant_count {
+        refuse(c);
+    }
+    assert!(c.constant_count < 264);
+    let i = c.constant_count;
+    c.constants[i] = k;
+    c.constant_types[i] = c.type_kind;
+    c.constant_lengths[i] = c.type_length;
+    if sign(c, b'*') {
+        advance(c);
+    }
+    if c.kind[c.at] == BYTES && c.type_length != 0 {
+        if c.type_kind != U8 {
+            refuse(c);
+        }
+        c.values[i] = usize_from_u32(address(c, c.length));
+        let count = data(c, c.at);
+        if count != c.type_length {
+            refuse(c);
+        }
+        advance(c);
+    } else if c.type_length != 0 && sign(c, b'[') {
+        constant_integer_array(c, i);
+    } else if sign(c, b'-') && c.type_length == 0 && is_signed(c.type_kind) && c.kind[c.at + 1] == NUMBER {
+        advance(c);
+        c.negative = true;
+        let value = number(c);
+        c.negative = false;
+        // Two's-complement: 0 means the value did not overflow.
+        if value > 0 {
+            c.values[i] = 18446744073709551615 - value + 1;
+        }
+    } else if c.kind[c.at] == NAME && c.type_length == 0 && type_at(c, c.at) == c.type_kind && mark(c, c.at + 1, b':') {
+        advance(c);
+        advance(c);
+        expect(c, b':');
+        let which = name(c);
+        if !is_bound(c, which, c.type_kind) {
+            refuse(c);
+        }
+        c.values[i] = bound(c, which, c.type_kind);
+    } else if (c.kind[c.at] == NUMBER || c.kind[c.at] == BYTE) && c.type_length == 0 {
+        c.values[i] = number(c);
+    } else {
+        refuse(c);
+    }
+    expect(c, b';');
+    c.constant_count += 1;
+}
+
+pub fn structure(c: &mut C) {
+    let declaration = c.at;
+    advance(c);
+    let k = name(c);
+    if c.struct_count >= 22 {
+        refuse_struct_capacity(c, declaration);
+        return;
+    }
+    let s = c.struct_count;
+    if find_struct(c, k) < s {
+        refuse(c);
+    }
+    c.structs[s] = k;
+    c.struct_copy[s] = c.copy_next;
+    c.copy_next = false;
+    c.struct_count += 1;
+    let owner = struct_type(c, k);
+    let mut size = 0u32;
+    expect(c, b'{');
+    while !sign(c, b'}') && c.at < c.count {
+        let f = name(c);
+        expect(c, b':');
+        read_type(c);
+        // A field may be a non-recursive struct or an array of Copy structs.
+        let struct_field = is_struct_kind(c, c.type_kind) && c.type_kind != owner;
+        let array_of_copy_structs = c.type_length > 0 && struct_field && copyable(c, c.type_kind);
+        if c.type_kind >= STRUCT && !(c.type_length == 0 && struct_field) && !array_of_copy_structs {
+            refuse(c);
+        }
+        assert!(c.field_count < 192);
+        let i = c.field_count;
+        c.fields[i] = f;
+        c.owners[i] = owner;
+        c.field_types[i] = c.type_kind;
+        c.field_lengths[i] = c.type_length;
+        c.field_offsets[i] = size;
+        size += room(c, c.type_kind, c.type_length);
+        c.field_count += 1;
+        if sign(c, b',') {
+            advance(c);
+        }
+    }
+    expect(c, b'}');
+    c.struct_sizes[s] = size;
+}
+
+pub fn derive(c: &mut C) {
+    expect(c, b'#');
+    expect(c, b'[');
+    if !is(c, b"derive") {
+        refuse(c);
+        return;
+    }
+    advance(c);
+    expect(c, b'(');
+    if !is(c, b"Clone") {
+        refuse(c);
+        return;
+    }
+    advance(c);
+    expect(c, b',');
+    if !is(c, b"Copy") {
+        refuse(c);
+        return;
+    }
+    advance(c);
+    expect(c, b')');
+    expect(c, b']');
+    if c.copy_next {
+        refuse(c);
+    } else {
+        c.copy_next = true;
+    }
+}
+
+// Names of constants, structs, and procedures must be known in advance.
+pub fn declarations(c: &mut C) {
+    while c.at < c.count {
+        if sign(c, b'#') {
+            derive(c);
+        } else if is(c, b"const") {
+            if c.copy_next {
+                refuse(c);
+            } else {
+                constant(c);
+            }
+        } else if is(c, b"struct") {
+            structure(c);
+        } else if is(c, b"fn") {
+            if c.copy_next {
+                refuse(c);
+            } else {
+                assert!(c.function_count < 384);
+                let i = c.function_count;
+                // One name means one thing in a module: not two functions, not one beside an import.
+                let function_name = c.at + 1;
+                let other = find_function(c, function_name);
+                if other < i && c.module[c.functions[other]] == c.module[function_name] {
+                    refuse_function_conflict(c, function_name, false);
+                } else if brought_in(c, function_name) {
+                    refuse_function_conflict(c, function_name, true);
+                }
+                c.functions[i] = c.at + 1;
+                c.arity[i] = 0;
+                c.function_count += 1;
+                // The result type follows "->" and ends before the first "{".
+                while c.at < c.count && !sign(c, b'{') && !c.failed {
+                    if is(c, b"requires") || is(c, b"ensures") {
+                        refuse(c);
+                    } else if double(c, b'-', b'>') {
+                        c.results[i] = type_at(c, c.at + 1);
+                    } else if sign(c, b':') {
+                        c.arity[i] += 1;
+                    }
+                    advance(c);
+                }
+                if !c.failed {
+                    skip(c);
+                }
+            }
+        } else if is(c, b"use") {
+            if c.copy_next {
+                refuse(c);
+            } else {
+                skip(c);
+            }
+        } else {
+            refuse_top_level(c);
+        }
+    }
+    if c.copy_next && !c.failed {
+        refuse(c);
+    }
+    if !c.failed {
+        c.at = 0;
+    }
+}
+
+// Parameters of each procedure are read after all structs and constants are known.
+pub fn signatures(c: &mut C) {
+    let mut f = 0usize;
+    while f < c.function_count && !c.failed {
+        c.at = c.functions[f] + 1;
+        c.first[f] = c.parameter_count;
+        expect(c, b'(');
+        while !sign(c, b')') && c.at < c.count && !c.failed {
+            name(c);
+            if !sign(c, b':') {
+                refuse_untyped_parameter(c);
+            }
+            expect(c, b':');
+            let mut mode = 0u8;
+            if sign(c, b'&') {
+                advance(c);
+                mode = 1;
+                if is(c, b"mut") {
+                    advance(c);
+                    mode = 2;
+                }
+            }
+            read_parameter_type(c);
+            if mode == 0 && c.type_kind >= SLICE {
+                refuse_slice_by_value(c);
+            }
+            assert!(c.parameter_count < 1280);
+            let i = c.parameter_count;
+            c.parameter_kinds[i] = c.type_kind;
+            c.parameter_lengths[i] = c.type_length;
+            c.parameter_modes[i] = mode;
+            c.parameter_count += 1;
+            if sign(c, b',') {
+                advance(c);
+            }
+        }
+        expect(c, b')');
+        if double(c, b'-', b'>') {
+            advance(c);
+            read_type(c);
+            c.results[f] = c.type_kind;
+            c.results_length[f] = c.type_length;
+        }
+        f += 1;
+    }
+    if !c.failed {
+        c.at = 0;
+    }
+}
+
+// Each call gets the address of its procedure.
+pub fn link(c: &mut C) {
+    let mut i = 0usize;
+    while i < c.call_count && !c.failed {
+        let j = find_function(c, c.called[i]);
+        if j < c.function_count {
+            patch(c, c.calls[i], c.addresses[j]);
+        } else {
+            c.at = c.called[i];
+            refuse(c);
+        }
+        i += 1;
+    }
+    i = 0;
+    while i < c.function_value_count && !c.failed {
+        let f = find_function(c, c.function_value_names[i]);
+        if f < c.function_count {
+            patch(c, c.function_values[i], c.addresses[f]);
+        } else {
+            c.at = c.function_value_names[i];
+            refuse(c);
+        }
+        i += 1;
+    }
+}
+
+pub fn check_parallel(c: &mut C) {
+    let mut changed = c.parallel_count != 0;
+    while changed {
+        changed = false;
+        let mut i = 0usize;
+        while i < c.call_count {
+            let callee = find_function(c, c.called[i]);
+            let mut caller = 0usize;
+            while caller < c.function_count && !(c.addresses[caller] <= c.calls[i] && c.calls[i] < c.ends[caller]) {
+                caller += 1;
+            }
+            if callee < c.function_count && caller < c.function_count && c.impure[callee] && !c.impure[caller] {
+                c.impure[caller] = true;
+                changed = true;
+            }
+            i += 1;
+        }
+    }
+    let mut p = 0usize;
+    while p < c.parallel_count && !c.failed {
+        let f = find_function(c, c.parallel_targets[p]);
+        if f < c.function_count && c.impure[f] {
+            c.at = c.parallel_targets[p];
+            refuse(c);
+        }
+        p += 1;
+    }
+}

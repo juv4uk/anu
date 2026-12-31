@@ -1,0 +1,187 @@
+// Multiplies two fractions and gives the answer in lowest terms, without a division: the greatest common
+// divisor by halving and subtracting (Stein), the exact quotient from its lowest binary digit up.
+// a / b and c / d are in lowest terms, each part below 65536. What a and d share, and what c and b share, is
+// taken out before multiplying, so the numbers stay short and the product is in lowest terms by itself.
+//   fraction                      64 answers for the simulator
+//   fraction COUNT                so many products compared with the exact fractions of Anu
+//   fraction WHERE START STEP COUNT      the sums, as gears.anu gives them; always on the processor
+use system::argument_byte;
+
+#[derive(Clone, Copy)]
+struct Pair {
+    top: u32,
+    low: u32,
+}
+
+// n / g, when g is odd and goes into n: a digit of the answer is the lowest digit of what is left.
+fn exact(n: u32, g: u32) -> u32 {
+    let mut left: u32 = n;
+    let mut answer: u32 = 0u32;
+    let mut digit: u32 = 1u32;
+    let mut i: u32 = 0u32;
+    while i < 16u32 {
+        if left % 2u32 == 1u32 {
+            answer += digit;
+            left = (left - g) / 2u32;
+        } else {
+            left = left / 2u32;
+        }
+        digit = digit * 2u32;
+        i += 1u32;
+    }
+    return answer;
+}
+
+// Both numbers without what they share; both from 1 to 65535.
+fn apart(n: u32, m: u32) -> Pair {
+    let mut top: u32 = n;
+    let mut low: u32 = m;
+    let mut a: u32 = n;
+    let mut b: u32 = m;
+    let mut i: u32 = 0u32;
+    // Every turn takes a binary digit from a or from b, and they have 32.
+    while i < 32u32 {
+        if a != 0u32 && b != 0u32 {
+            let even: bool = a % 2u32 == 0u32;
+            let other: bool = b % 2u32 == 0u32;
+            if even && other {
+                top = top / 2u32;
+                low = low / 2u32;
+            }
+            if even || other {
+                if even { a = a / 2u32; }
+                if other { b = b / 2u32; }
+            } else if a >= b {
+                a = (a - b) / 2u32;
+            } else {
+                b = (b - a) / 2u32;
+            }
+        }
+        i += 1u32;
+    }
+    let g: u32 = a + b;
+    return Pair { top: exact(top, g), low: exact(low, g) };
+}
+
+fn times(x: Pair, y: Pair) -> Pair {
+    let one: Pair = apart(x.top, y.low);
+    let two: Pair = apart(y.top, x.low);
+    return Pair { top: one.top * two.top, low: one.low * two.low };
+}
+
+// A fraction in lowest terms, both parts from 1 to 65281: q or p q + 1 + q over p q + 1, which share nothing.
+fn first(x: u32) -> Pair {
+    let q: u32 = x % 256u32 % 255u32 + 1u32;
+    let p: u32 = x / 256u32 % 128u32 * 2u32 + 1u32;
+    let low: u32 = p * q + 1u32;
+    let mut top: u32 = q;
+    if x / 32768u32 % 2u32 == 1u32 {
+        top += low;
+    }
+    return Pair { top: top, low: low };
+}
+
+fn work(x: u32) -> u32 {
+    let one: Pair = first(x);
+    let two: Pair = first(x / 65536u32);
+    let y: Pair = times(one, Pair { top: two.low, low: two.top });
+    // One number of both parts: all their digits have a say in it.
+    return y.top % 65536u32 * 65536u32 + (y.low + y.low / 512u32 + y.top / 256u32) % 65536u32;
+}
+
+// The same products by the exact fractions of Anu itself, which come in lowest terms: so many questions
+// all over the numbers. A difference stops the program.
+fn agree(count: u32) {
+    let mut x: u32 = 1u32;
+    let mut i: u32 = 0u32;
+    while i < count {
+        let one: Pair = first(x);
+        let other: Pair = first(x / 65536u32);
+        let two = Pair { top: other.low, low: other.top };
+        let y: Pair = times(one, two);
+        assert!(whole(one.top) / whole(one.low) * (whole(two.top) / whole(two.low)) == whole(y.top) / whole(y.low));
+        assert!(shared(y.top, y.low) == 1u32);
+        let half: u32 = (x % 65536u32 * 25173u32 + 13849u32) % 65536u32;
+        x = (x / 65536u32 * 20021u32 + half) % 65536u32 * 65536u32 + half;
+        i += 1u32;
+    }
+    println!("{} products, the same as the exact ones and in lowest terms", count);
+}
+
+// The number as an exact one, digit by digit.
+fn whole(n: u32) -> Fraction {
+    if n == 0u32 {
+        return 0;
+    }
+    if n % 2u32 == 1u32 {
+        return whole(n / 2u32) * 2 + 1;
+    }
+    return whole(n / 2u32) * 2;
+}
+
+fn shared(a: u32, b: u32) -> u32 {
+    if b == 0u32 {
+        return a;
+    }
+    return shared(b, a % b);
+}
+
+fn asked(which: usize) -> u32 {
+    let mut n: u32 = 0u32;
+    let mut i: usize = 0usize;
+    let mut c: u8 = argument_byte(which, 0usize);
+    while c != 0u8 {
+        n = n * 10u32 + u32::from(c - b'0');
+        i += 1usize;
+        c = argument_byte(which, i);
+    }
+    return n;
+}
+
+fn main() {
+    if system::argument_count() == 0usize {
+        // What the circuit must say in the simulator, see tb.sv.
+        let mut i: u32 = 0u32;
+        while i < 64u32 {
+            println!("0 {}", work(1u32 + i * 1543u32));
+            i += 1u32;
+        }
+        return;
+    }
+    if system::argument_count() == 1usize {
+        agree(asked(0usize));
+        return;
+    }
+    let start: u32 = asked(1usize);
+    let step: u32 = asked(2usize);
+    let count: u64 = u64::from(asked(3usize));
+    let mut a = [0u32; 1048576];
+    let begun = system::clock();
+    let mut sum: u64 = 0u64;
+    let mut mix: u64 = 0u64;
+    let mut done: u64 = 0u64;
+    let mut x: u32 = start;
+    while done < count {
+        let mut i: usize = 0usize;
+        while i < 1048576usize {
+            a[i] = x;
+            // Past the last number it goes on from zero.
+            if x > 4294967295u32 - step {
+                x = x - (4294967295u32 - step) - 1u32;
+            } else {
+                x += step;
+            }
+            i += 1usize;
+        }
+        let threads: u32 = system::parallel_map(work, &mut a);
+        i = 0usize;
+        while i < 1048576usize && done < count {
+            let y: u64 = u64::from(a[i]);
+            sum += y;
+            mix = (mix + y * ((2u64 * done + 1u64) % 4294967296u64)) % 4294967296u64;
+            done += 1u64;
+            i += 1usize;
+        }
+    }
+    println!("{} {} 0 {}", sum, mix, system::clock() - begun);
+}

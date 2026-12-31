@@ -1,0 +1,89 @@
+// When did the mean Sun and the five planets stand closest together between 3000 BC and AD 3000?
+// Mean longitudes of Table 2a of ssd.jpl.nasa.gov/planets/approx_pos.html, day by day, in
+// billionths of a degree. These are the mean bodies the siddhantas count, not the places seen in
+// the sky, and the extra terms for Jupiter and Saturn, about a degree, are left out.
+// For every gathering inside an arc of 40 degrees prints the year and the narrowest arc.
+
+const CIRCLE: i64 = 360000000000i64;
+// Mean longitude at noon, 1 January 2000, and its change in a day. The first is the Sun.
+const AT_2000: [i64; 6] = [280466915720i64, 252251667240i64, 181979708500i64, 355431868360i64, 34334791520i64, 50075713290i64];
+const A_DAY: [i64; 6] = [985608317i64, 4092338801i64, 1602130228i64, 524032836i64, 83091135i64, 33459683i64];
+// Days from 2000: the years -3000 and 3000.
+const FIRST: i64 = -1826000i64;
+const LAST: i64 = 365250i64;
+
+// The shortest arc that holds all six, in thousandths of a degree.
+fn arc(day: i64) -> i64 {
+    let mut angle: [i64; 6] = [0i64; 6];
+    let mut i: usize = 0usize;
+    while i < 6usize {
+        let mut a: i64 = (AT_2000[i] + A_DAY[i] * day) % CIRCLE;
+        if a < 0i64 {
+            a += CIRCLE;
+        }
+        // Into its place among those before it.
+        let mut k: usize = i;
+        let mut moving: bool = true;
+        while moving {
+            if k > 0usize {
+                let before: i64 = angle[k - 1usize];
+                if before > a {
+                    angle[k] = before;
+                    k = k - 1usize;
+                } else {
+                    moving = false;
+                }
+            } else {
+                moving = false;
+            }
+        }
+        angle[k] = a;
+        i += 1;
+    }
+    let mut gap: i64 = angle[0] + CIRCLE - angle[5];
+    let mut j: usize = 1usize;
+    while j < 6usize {
+        let next: i64 = angle[j] - angle[j - 1usize];
+        if next > gap {
+            gap = next;
+        }
+        j += 1;
+    }
+    return (CIRCLE - gap) / 1000000i64;
+}
+
+// The year of a day, near enough to name it; -3101 is 3102 BC.
+fn year(day: i64) -> i64 {
+    return 2000i64 + day * 10000i64 / 3652425i64;
+}
+
+fn main() {
+    let mut day: i64 = FIRST;
+    let mut best: i64 = 360000i64;
+    let mut best_day: i64 = 0i64;
+    let mut near: i64 = FIRST;
+    let mut least: i64 = 360000i64;
+    let mut least_day: i64 = 0i64;
+    while day <= LAST {
+        let now: i64 = arc(day);
+        if now < least {
+            least = now;
+            least_day = day;
+        }
+        if now < 40000i64 {
+            if now < best {
+                best = now;
+                best_day = day;
+            }
+            near = day;
+        } else if best < 360000i64 {
+            if day - near > 400i64 {
+            println!("year {}, arc {} thousandths of a degree", year(best_day), best);
+            best = 360000i64;
+            }
+        }
+        day += 1i64;
+    }
+    println!("narrowest of all: year {}, arc {}", year(least_day), least);
+    println!("at the start of the Kali yuga: arc {}", arc(-1863080i64));
+}

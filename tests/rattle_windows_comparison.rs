@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+include!("../src/expand.rs");
+
 const PROGRAMS: &[(&str, &str)] = &[
     ("arithmetic", include_str!("rattle/arithmetic.anu")),
     ("loop", include_str!("rattle/loop.anu")),
@@ -1147,8 +1149,9 @@ fn grammar_mutation_matches_checkers_and_compilers(
 }
 
 fn build_self_hosted_generation_seven(directory: &Path) -> PathBuf {
-    let mut source = fs::read_to_string(project_root().join("language").join("compiler.anu"))
-        .expect("read self-hosted compiler source");
+    let mut source = expanded_compiler(&project_root())
+        .expect("read self-hosted compiler source")
+        .0;
     let target_pe = "const TARGET_PE: u32 = 0;";
     assert_eq!(source.matches(target_pe).count(), 1);
     source = source.replacen(target_pe, "const TARGET_PE: u32 = 1;", 1);

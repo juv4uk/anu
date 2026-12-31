@@ -1,0 +1,225 @@
+// Plants a year of known events into a film of the sky that was drawn or taken from one place at the same hour of
+// every night: the great exam of Zdohad, see year.sh. The Moon and the planets are in the film already.
+//
+// Input and output: pictures of 192 x 192 bytes, the projection of sight.anu. Arguments:
+//   POLE SCALE STEP   how the camera looks, see sight.anu
+//   SEED              1 without it
+//   TRUTH             1: instead of the film the truth, lines of sight.anu, "by truth":
+//     flash       a star that shines in one picture only                         x y strength
+//     particle    one or two points, no light came through the lens              x y strength
+//     streak      a satellite, a line across the whole picture                   angle distance strength
+//     cloud       a wide soft light, 24 points from the middle to the edge       x y strength
+//     newstar     a new star: it stays at its place on the sphere, is brightest on the second night, then loses a
+//                 fourteenth of its light each night, for 40 nights              x y strength night
+// From picture 370 on, when the sphere has been walked round once, every fifth picture has a flash, a particle, a streak or a cloud, in turn; a new star comes every
+// 80 pictures. strength is the light at the heart, in steps of a byte. The same arguments plant the same everywhere.
+use system::argument_byte;
+use system::read_some;
+use system::write_stdout;
+mod sight;
+
+const SIDE: i64 = 192i64;
+const FULL: i64 = 1073741824i64;
+
+struct Sky { light: [i64; 36864], bytes: [u8; 36864], dice: i64 }
+
+fn number(which: usize, otherwise: i64) -> i64 {
+    let mut value: i64 = 0i64;
+    let mut i: usize = 0usize;
+    let mut c: u8 = argument_byte(which, i);
+    if c == 0u8 { return otherwise; }
+    while c != 0u8 {
+        assert!(c >= b'0' && c <= b'9');
+        value = value * 10i64 + i64::from(c - b'0');
+        i += 1usize;
+        c = argument_byte(which, i);
+    }
+    return value;
+}
+
+fn index(value: i64) -> usize {
+    let mut left: i64 = value;
+    let mut out: usize = 0usize;
+    let mut power: i64 = 8589934592i64;
+    let mut same: usize = 8589934592usize;
+    while power > 0i64 {
+        if left >= power { left -= power; out += same; }
+        power = power / 2i64;
+        same = same / 2usize;
+    }
+    return out;
+}
+
+fn throw(s: &mut Sky, below: i64) -> i64 {
+    s.dice = (s.dice * 1103515245i64 + 12345i64) % 2147483648i64;
+    return s.dice / 65536i64 * below / 32768i64;
+}
+
+// The light of a star at the squared distance far, in 256ths of a byte; far in thousandths of a point.
+fn moffat(light: i64, far: i64) -> i64 {
+    let q: i64 = 2250000i64 * 1024i64 / (2250000i64 + far);
+    return light * q * q / 4096i64;
+}
+
+// kind 0: a star at x, y; 1: a line, x its cosine, y its sine, both in 2^30, z its distance; 2: a cloud at x, y.
+// Places are in thousandths of a point.
+fn shine(s: &mut Sky, kind: i64, x: i64, y: i64, z: i64, light: i64) {
+    let mut i: usize = 0usize;
+    let mut py: i64 = 0i64;
+    while py < SIDE {
+        let mut px: i64 = 0i64;
+        while px < SIDE {
+            let dx: i64 = px * 1000i64 - x;
+            let dy: i64 = py * 1000i64 - y;
+            if kind == 0i64 {
+                if dx * dx < 64000000i64 && dy * dy < 64000000i64 { s.light[i] += moffat(light, dx * dx + dy * dy); }
+            } else if kind == 1i64 {
+                let off: i64 = (px * 1000i64 * x + py * 1000i64 * y) / FULL - z;
+                if off * off < 64000000i64 { s.light[i] += moffat(light, off * off); }
+            } else {
+                let far: i64 = (dx * dx + dy * dy) / 1000i64;
+                if far < 576000i64 { s.light[i] += light * 256i64 * (576000i64 - far) / 576000i64; }
+            }
+            px += 1i64;
+            i += 1usize;
+        }
+        py += 1i64;
+    }
+}
+
+fn say(kind: &[u8; 8], picture: i64, x: i64, y: i64, light: i64, night: i64) {
+    let mut l: [u8; 1024] = [0u8; 1024];
+    sight::begin(&mut l, kind);
+    sight::add(&mut l, b"picture_", picture);
+    sight::add(&mut l, b"x_______", x);
+    sight::add(&mut l, b"y_______", y);
+    sight::add(&mut l, b"strength", light);
+    if night >= 0i64 { sight::add(&mut l, b"night___", night); }
+    sight::add_name(&mut l, b"by______", b"truth___");
+    sight::write_line(&l);
+}
+
+// A new star stands on the sphere at to[0], to[1], to[2] when the Earth has turned by `turn` since its first night.
+// Gives its point in thousandths; false when it is outside the picture.
+fn appear(to: &[i64; 3], pole: &[i64; 2], scale: i64, turn: i64, point: &mut [i64; 2]) -> bool {
+    let mut w: [i64; 2] = [0i64; 2];
+    sight::circle(turn, &mut w);
+    let south: i64 = (to[0] * w[0] + to[1] * w[1]) / FULL;
+    let east: i64 = (to[1] * w[0] - to[0] * w[1]) / FULL;
+    let up: i64 = (pole[0] * to[2] + pole[1] * south) / FULL;
+    let north: i64 = (pole[1] * to[2] - pole[0] * south) / FULL;
+    if up < FULL / 4i64 { return false; }
+    point[0] = 95500i64 - east * (scale * 100i64) / (FULL + up);
+    point[1] = 95500i64 - north * (scale * 100i64) / (FULL + up);
+    return point[0] > 4000i64 && point[0] < 187000i64 && point[1] > 4000i64 && point[1] < 187000i64;
+}
+
+fn main() {
+    let scale: i64 = number(1usize, 2638i64);
+    let step: i64 = number(2usize, 11759230i64);
+    let truth: bool = number(4usize, 0i64) == 1i64;
+    let mut pole: [i64; 2] = [0i64; 2];
+    sight::circle(number(0usize, 9000i64) * 4294967296i64 / 36000i64, &mut pole);
+    let mut s = Sky { light: [0i64; 36864], bytes: [0u8; 36864], dice: number(3usize, 1i64) };
+    let mut to: [i64; 3] = [0i64; 3];
+    let mut born: i64 = 0i64 - 100i64;
+    let mut peak: i64 = 0i64;
+    let mut read = [0u8; 65536];
+    let mut out = [0u8; 262144];
+    let mut at: usize = 0usize;
+    let mut t: i64 = 0i64;
+    let mut len: usize = read_some(&mut read);
+    while len > 0usize {
+        let mut b: usize = 0usize;
+        while b < len {
+            s.bytes[at] = read[b];
+            at += 1usize;
+            b += 1usize;
+            if at == 36864usize {
+                at = 0usize;
+                let mut i: usize = 0usize;
+                while i < 36864usize { s.light[i] = 0i64; i += 1usize; }
+                if t >= 370i64 && t % 5i64 == 0i64 {
+                    let kind: i64 = t / 5i64 % 4i64;
+                    let x: i64 = 12i64 + throw(&mut s, 168i64);
+                    let y: i64 = 12i64 + throw(&mut s, 168i64);
+                    if kind == 0i64 {
+                        let light: i64 = 30i64 + throw(&mut s, 121i64);
+                        shine(&mut s, 0i64, x * 1000i64, y * 1000i64, 0i64, light);
+                        if truth { say(b"flash___", t, x, y, light, 0i64 - 1i64); }
+                    } else if kind == 1i64 {
+                        let light: i64 = 60i64 + throw(&mut s, 141i64);
+                        let pair: i64 = throw(&mut s, 2i64);
+                        let p: usize = index(y * SIDE + x);
+                        s.light[p] += light * 256i64;
+                        if pair == 1i64 { s.light[p + 1usize] += light * 128i64; }
+                        if truth { say(b"particle", t, x, y, light, 0i64 - 1i64); }
+                    } else if kind == 2i64 {
+                        // A line through the point thrown.
+                        let light: i64 = 20i64 + throw(&mut s, 41i64);
+                        let angle: i64 = throw(&mut s, 180i64);
+                        let mut w: [i64; 2] = [0i64; 2];
+                        sight::circle(angle * 4294967296i64 / 360i64, &mut w);
+                        let far: i64 = (x * 1000i64 * w[0] + y * 1000i64 * w[1]) / FULL;
+                        shine(&mut s, 1i64, w[0], w[1], far, light);
+                        if truth {
+                            let mut l: [u8; 1024] = [0u8; 1024];
+                            sight::begin(&mut l, b"streak__");
+                            sight::add(&mut l, b"picture_", t);
+                            sight::add(&mut l, b"angle___", angle);
+                            sight::add(&mut l, b"distance", far / 1000i64);
+                            sight::add(&mut l, b"strength", light);
+                            sight::add_name(&mut l, b"by______", b"truth___");
+                            sight::write_line(&l);
+                        }
+                    } else {
+                        let light: i64 = 12i64 + throw(&mut s, 19i64);
+                        shine(&mut s, 2i64, x * 1000i64, y * 1000i64, 0i64, light);
+                        if truth { say(b"cloud___", t, x, y, light, 0i64 - 1i64); }
+                    }
+                }
+                if t >= 372i64 && (t - 372i64) % 80i64 == 0i64 {
+                    // It is born on the left, where the sky comes from, so that it can be followed.
+                    born = t;
+                    peak = 60i64 + throw(&mut s, 121i64);
+                    let e: i64 = 95500i64 - 1000i64 * (15i64 + throw(&mut s, 80i64));
+                    let n: i64 = 95500i64 - 1000i64 * (30i64 + throw(&mut s, 130i64));
+                    let k: i64 = scale * 100i64;
+                    let whole: i64 = k * k + e * e + n * n;
+                    let east: i64 = 2i64 * e * k / 1000i64 * 65536i64 / (whole / 1000i64) * 16384i64;
+                    let north: i64 = 2i64 * n * k / 1000i64 * 65536i64 / (whole / 1000i64) * 16384i64;
+                    let up: i64 = (k * k - e * e - n * n) / 1000i64 * 65536i64 / (whole / 1000i64) * 16384i64;
+                    to[0] = (pole[1] * up - pole[0] * north) / FULL;
+                    to[1] = east;
+                    to[2] = (pole[0] * up + pole[1] * north) / FULL;
+                }
+                let night: i64 = t - born;
+                if night < 40i64 {
+                    let mut light: i64 = peak;
+                    if night == 0i64 { light = peak * 6i64 / 10i64; }
+                    let mut k: i64 = 1i64;
+                    while k < night { light = light - light / 14i64; k += 1i64; }
+                    let mut point: [i64; 2] = [0i64; 2];
+                    if appear(&to, &pole, scale, night * step, &mut point) {
+                        shine(&mut s, 0i64, point[0], point[1], 0i64, light);
+                        if truth { say(b"newstar_", t, (point[0] + 500i64) / 1000i64, (point[1] + 500i64) / 1000i64, light, night); }
+                    }
+                }
+                if !truth {
+                    i = 0usize;
+                    while i < 36864usize {
+                        let mut more: i64 = (s.light[i] + 128i64) / 256i64;
+                        let mut v: u8 = s.bytes[i];
+                        while more > 0i64 && v < 255u8 { v += 1u8; more -= 1i64; }
+                        out[i] = v;
+                        i += 1usize;
+                    }
+                    write_stdout(&out, 36864usize);
+                }
+                t += 1i64;
+            }
+        }
+        len = read_some(&mut read);
+    }
+    assert!(at == 0usize);
+}

@@ -1,0 +1,356 @@
+// Bodies in space that pull one another, in integers only. Two things hold to the last bit:
+// the total momentum never changes, and back() undoes step() exactly. Energy is not exact,
+// because a step of time has a finite length. The integer leapfrog is that of D. J. D. Earn
+// and S. Tremaine (1992); the step is the fourth-order one of E. Forest and R. D. Ruth (1990),
+// also found by H. Yoshida (1990).
+//
+// A body is given by its GM, the gravitational constant times its mass: astronomy knows GM far
+// better than either of the two. The caller chooses the unit of length and the step of time;
+// GM is then in length^3 / step^2, a place in millionths of a unit, a speed in millionths of a unit per
+// step. Momentum is GM times speed, and a pair pulls with GM * GM / distance^2, both rounded to
+// the nearest: choose units, or grain(), that make these numbers large. The square of a distance must fit i64,
+// so a distance stays below about 3000000000 units; momentum too. A program that leaves this stops.
+
+// a * b / c with a product of 128 bits, to the nearest, halves away from zero.
+use crate::system::times_over;
+
+pub const CAPACITY: usize = 16;
+// Parts of a unit of length in which a place is kept.
+const PART: i64 = 1000000000i64;
+// Parts in which add() is given a place and a speed.
+const GIVEN: i64 = 1000000i64;
+// The parts of the fourth-order step, in millionths. The two free moves of each kind, and the
+// three pulls, add up to a whole step exactly: 1.351207 is 1 / (2 - the cube root of 2).
+const WHOLE: i64 = 1000000i64;
+const OUTER_MOVE: i64 = 675604i64;
+const INNER_MOVE: i64 = -175604i64;
+const OUTER_PULL: i64 = 1351207i64;
+const INNER_PULL: i64 = -1702414i64;
+// Added to the squared distance, so that two bodies in one place do not divide by zero.
+const SOFT: i64 = 1i64;
+// The sides of a triangle are brought below this before their squares are added.
+const SIDE: i64 = 1000000000i64;
+
+pub struct Sky {
+    x: [i64; CAPACITY],
+    y: [i64; CAPACITY],
+    z: [i64; CAPACITY],
+    px: [i64; CAPACITY],
+    py: [i64; CAPACITY],
+    pz: [i64; CAPACITY],
+    gm: [i64; CAPACITY],
+    count: usize,
+    // One flattened body and the body that feels its shape: see oblate().
+    flat: usize,
+    near: usize,
+    shape: i64,
+    // A pair near a heavy body pulls a little less: see relativity().
+    heavy: usize,
+    first: usize,
+    second: usize,
+    bend: i64,
+    // Momentum is kept this many times finer than GM times speed: see grain().
+    grain: i64,
+}
+
+pub fn empty() -> Sky {
+    return Sky {
+        x: [0i64; CAPACITY],
+        y: [0i64; CAPACITY],
+        z: [0i64; CAPACITY],
+        px: [0i64; CAPACITY],
+        py: [0i64; CAPACITY],
+        pz: [0i64; CAPACITY],
+        gm: [0i64; CAPACITY],
+        count: 0usize,
+        flat: 0usize,
+        near: 0usize,
+        shape: 0i64,
+        heavy: 0usize,
+        first: 0usize,
+        second: 0usize,
+        bend: 0i64,
+        grain: 1i64,
+    };
+}
+
+// Keeps momentum parts times finer, before the first body is added. An impulse is a whole number,
+// so what is cut off adds up over many steps: for the Moon over a century 256 is a good value.
+// GM times parts, and GM times speed times parts, must fit i64.
+pub fn grain(s: &mut Sky, parts: i64) {
+    assert!(s.count == 0usize && parts > 0i64);
+    s.grain = parts;
+}
+
+// The number of the new body.
+pub fn add(s: &mut Sky, gm: i64, x: i64, y: i64, z: i64, vx: i64, vy: i64, vz: i64) -> usize {
+    assert!(gm > 0i64 && s.count < CAPACITY);
+    let i: usize = s.count;
+    s.gm[i] = gm;
+    s.x[i] = x * (PART / GIVEN);
+    s.y[i] = y * (PART / GIVEN);
+    s.z[i] = z * (PART / GIVEN);
+    s.px[i] = times_over(vx, gm * s.grain, GIVEN);
+    s.py[i] = times_over(vy, gm * s.grain, GIVEN);
+    s.pz[i] = times_over(vz, gm * s.grain, GIVEN);
+    s.count += 1;
+    return i;
+}
+// The place in whole units, rounded toward zero.
+pub fn x_of(s: &Sky, i: usize) -> i64 {
+    assert!(i < s.count);
+    return s.x[i] / PART;
+}
+
+pub fn y_of(s: &Sky, i: usize) -> i64 {
+    assert!(i < s.count);
+    return s.y[i] / PART;
+}
+
+pub fn z_of(s: &Sky, i: usize) -> i64 {
+    assert!(i < s.count);
+    return s.z[i] / PART;
+}
+
+// A way from one body to another, in whole units.
+pub struct Way {
+    pub x: i64,
+    pub y: i64,
+    pub z: i64,
+}
+
+// The total momentum, in units of GM times length per step.
+pub fn momentum_x(s: &Sky) -> i64 {
+    let mut sum: i64 = 0i64;
+    let mut i: usize = 0usize;
+    while i < s.count {
+        sum += s.px[i];
+        i += 1;
+    }
+    return times_over(sum, 1i64, s.grain);
+}
+
+pub fn momentum_y(s: &Sky) -> i64 {
+    let mut sum: i64 = 0i64;
+    let mut i: usize = 0usize;
+    while i < s.count {
+        sum += s.py[i];
+        i += 1;
+    }
+    return times_over(sum, 1i64, s.grain);
+}
+
+pub fn momentum_z(s: &Sky) -> i64 {
+    let mut sum: i64 = 0i64;
+    let mut i: usize = 0usize;
+    while i < s.count {
+        sum += s.pz[i];
+        i += 1;
+    }
+    return times_over(sum, 1i64, s.grain);
+}
+
+// Whether two skies are the same to the last bit.
+pub fn same(a: &Sky, b: &Sky) -> bool {
+    let mut equal: bool = a.count == b.count;
+    let mut i: usize = 0usize;
+    while equal && i < a.count {
+        equal = a.x[i] == b.x[i] && a.y[i] == b.y[i] && a.z[i] == b.z[i] && a.px[i] == b.px[i]
+            && a.py[i] == b.py[i] && a.pz[i] == b.pz[i]
+            && a.gm[i] == b.gm[i];
+        i += 1;
+    }
+    return equal;
+}
+
+// The square root, to the nearest; n is positive and above is not below the root.
+fn root(n: i64, above: i64) -> i64 {
+    let mut a: i64 = above;
+    let mut b: i64 = (a + n / a) / 2i64;
+    while b < a {
+        a = b;
+        b = (a + n / a) / 2i64;
+    }
+    if n - a * a > a {
+        a += 1i64;
+    }
+    return a;
+}
+
+fn size(a: i64) -> i64 {
+    if a < 0i64 {
+        return -a;
+    }
+    return a;
+}
+
+// The part of an impulse that falls to a part of the step.
+fn shared(impulse: i64, part: i64) -> i64 {
+    return times_over(impulse, part, WHOLE);
+}
+
+// How far a body of this momentum and GM moves in a part of the step, in parts of a unit:
+// PART parts of length in WHOLE parts of time.
+fn moved(momentum: i64, part: i64, gm: i64) -> i64 {
+    return times_over(momentum, part * (PART / WHOLE), gm);
+}
+
+// The distance between two bodies in whole units.
+fn apart(s: &Sky, i: usize, j: usize) -> i64 {
+    let x: i64 = (s.x[j] - s.x[i]) / PART;
+    let y: i64 = (s.y[j] - s.y[i]) / PART;
+    let z: i64 = (s.z[j] - s.z[i]) / PART;
+    return root(x * x + y * y + z * z + SOFT, size(x) + size(y) + size(z) + SOFT);
+}
+
+// Every pair exchanges momentum: what one gets, the other loses. It depends on places only.
+// part is the share of the step in millionths, negative to go back.
+fn pull(s: &mut Sky, part: i64, way: i64) {
+    let mut i: usize = 0usize;
+    while i < s.count {
+        let mut j: usize = i + 1usize;
+        while j < s.count {
+            let ax: i64 = s.x[j] - s.x[i];
+            let ay: i64 = s.y[j] - s.y[i];
+            let az: i64 = s.z[j] - s.z[i];
+            // The sides are counted in the finest power of ten of the kept place that lets
+            // their squares be added: a near pair loses almost nothing.
+            let mut fine: i64 = 1i64;
+            while size(ax) / fine >= SIDE || size(ay) / fine >= SIDE || size(az) / fine >= SIDE {
+                fine = fine * 10i64;
+            }
+            let dx: i64 = times_over(ax, 1i64, fine);
+            let dy: i64 = times_over(ay, 1i64, fine);
+            let dz: i64 = times_over(az, 1i64, fine);
+            // What the counting cut off goes back in: the square of a side is then right to one
+            // of its own units, not to the eighth figure.
+            let cut: i64 = dx * (ax - dx * fine) + dy * (ay - dy * fine) + dz * (az - dz * fine);
+            let sides: i64 = dx * dx + dy * dy + dz * dz + times_over(cut, 2i64, fine) + SOFT;
+            let distance: i64 = root(sides, size(dx) + size(dy) + size(dz) + SOFT);
+            // The distance in kept parts, with what the whole root leaves over.
+            let long: i64 = distance * fine + times_over(sides - distance * distance, fine, 2i64 * distance);
+            // The square of the distance in whole units, and what that leaves over.
+            let mut square: i64 = sides;
+            let mut over: i64 = 0i64;
+            if fine <= PART {
+                let each: i64 = (PART / fine) * (PART / fine);
+                square = times_over(sides, 1i64, each);
+                over = sides - square * each;
+                square += SOFT;
+            } else {
+                square = sides * (fine / PART) * (fine / PART);
+            }
+            let mut strength: i64 = times_over(s.gm[i] * s.grain, s.gm[j], square);
+            strength -= times_over(strength, over, sides);
+            if s.bend != 0i64 && ((i == s.first && j == s.second) || (i == s.second && j == s.first)) {
+                let far: i64 = apart(s, s.heavy, i);
+                strength -= times_over(strength, s.bend, far * WHOLE);
+            }
+            let mut kx: i64 = times_over(ax, strength, long);
+            let mut ky: i64 = times_over(ay, strength, long);
+            let mut kz: i64 = times_over(az, strength, long);
+            if s.shape != 0i64 && ((i == s.flat && j == s.near) || (i == s.near && j == s.flat)) {
+                let q: i64 = times_over(s.shape, WHOLE * WHOLE, square);
+                let lean: i64 = times_over(dz * dz, 5i64 * WHOLE, sides);
+                kx += bulge(kx, q, 1i64, lean);
+                ky += bulge(ky, q, 1i64, lean);
+                kz += bulge(kz, q, 3i64, lean);
+            }
+            let jx: i64 = shared(kx, part) * way;
+            let jy: i64 = shared(ky, part) * way;
+            let jz: i64 = shared(kz, part) * way;
+            s.px[i] += jx;
+            s.py[i] += jy;
+            s.pz[i] += jz;
+            s.px[j] -= jx;
+            s.py[j] -= jy;
+            s.pz[j] -= jz;
+            j += 1;
+        }
+        i += 1;
+    }
+}
+
+// Every body moves by its own momentum for a part of the step. It depends on momenta only.
+fn drift(s: &mut Sky, part: i64, way: i64) {
+    let mut i: usize = 0usize;
+    while i < s.count {
+        s.x[i] += moved(s.px[i], part, s.gm[i] * s.grain) * way;
+        s.y[i] += moved(s.py[i], part, s.gm[i] * s.grain) * way;
+        s.z[i] += moved(s.pz[i], part, s.gm[i] * s.grain) * way;
+        i += 1;
+    }
+}
+
+// Move, pull, move, pull, move, pull, move. The order reads the same from both ends, so going
+// back is the same list with every part turned round.
+fn turn(s: &mut Sky, way: i64) {
+    drift(s, OUTER_MOVE, way);
+    pull(s, OUTER_PULL, way);
+    drift(s, INNER_MOVE, way);
+    pull(s, INNER_PULL, way);
+    drift(s, INNER_MOVE, way);
+    pull(s, OUTER_PULL, way);
+    drift(s, OUTER_MOVE, way);
+}
+
+// Says that the body `flat` is flattened at its poles, and that the body `near` is close enough
+// to feel it. The axis of the flattened body is the z axis. shape is 1.5 * J2 * radius^2 in whole
+// units squared: for the Earth J2 = 0.0010826 and the radius is 6378.137 km. Only this pair is
+// changed, and both of them by the same impulse, so momentum stays.
+pub fn oblate(s: &mut Sky, flat: usize, near: usize, shape: i64) {
+    assert!(flat < s.count && near < s.count && flat != near && shape >= 0i64);
+    s.flat = flat;
+    s.near = near;
+    s.shape = shape;
+}
+
+// What Einstein adds that a short orbit around a heavy body can feel: the two bodies `first` and
+// `second`, such as the Earth and the Moon, pull one another weaker by 6 * GM / (light^2 * r),
+// GM and r those of the body `heavy`. It is 5 from the depth in its field and 1 from the speed
+// around it, taken as a circle; so it depends on places only, and back() stays exact. light is
+// the speed of light in whole units per step, its square must fit i64. Without it the Moon is
+// 3.5 minutes of arc ahead after a hundred years. It is not the whole theory: Mercury's turning
+// orbit needs the speeds themselves.
+pub fn relativity(s: &mut Sky, heavy: usize, first: usize, second: usize, light: i64) {
+    assert!(heavy < s.count && first < s.count && second < s.count && first != second);
+    assert!(heavy != first && heavy != second && light > 0i64);
+    s.heavy = heavy;
+    s.first = first;
+    s.second = second;
+    // 6 * GM / light^2, a length in millionths of a unit.
+    s.bend = times_over(s.gm[heavy], 6i64 * WHOLE, light * light);
+}
+
+// What the flattening adds to an impulse: impulse * q * (turn - 5 * uz^2), where q is shape /
+// distance^2 in 10^-12, uz^2 the share of the z side in millionths, and turn is 1 for x and y
+// and 3 for z.
+fn bulge(impulse: i64, q: i64, turn: i64, lean: i64) -> i64 {
+    return times_over(impulse, times_over(q, turn * WHOLE - lean, WHOLE), WHOLE * WHOLE);
+}
+
+pub fn step(s: &mut Sky) {
+    turn(s, 1i64);
+}
+
+pub fn back(s: &mut Sky) {
+    turn(s, -1i64);
+}
+
+// Where the body `of` is seen from the body `eye`: light left it some steps ago, and it has
+// moved on since. light is the speed of light in whole units per step. The body is taken to have
+// gone straight while the light flew.
+pub fn seen(s: &Sky, eye: usize, of: usize, light: i64) -> Way {
+    assert!(eye < s.count && of < s.count && light > 0i64);
+    let x: i64 = (s.x[of] - s.x[eye]) / PART;
+    let y: i64 = (s.y[of] - s.y[eye]) / PART;
+    let z: i64 = (s.z[of] - s.z[eye]) / PART;
+    let distance: i64 = root(x * x + y * y + z * z + SOFT, size(x) + size(y) + size(z) + SOFT);
+    // Millionths of a step that the light was on its way.
+    let flight: i64 = times_over(distance, WHOLE, light);
+    return Way {
+        x: (s.x[of] - moved(s.px[of], flight, s.gm[of] * s.grain) - s.x[eye]) / PART,
+        y: (s.y[of] - moved(s.py[of], flight, s.gm[of] * s.grain) - s.y[eye]) / PART,
+        z: (s.z[of] - moved(s.pz[of], flight, s.gm[of] * s.grain) - s.z[eye]) / PART,
+    };
+}

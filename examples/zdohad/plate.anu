@@ -1,0 +1,525 @@
+// Zdohad reads an old photographic plate on which the same sky was taken two or three times, the telescope moved a little
+// between. A star left two or three dots, always the same step apart. A grain of dust left one. So did a flash shorter than
+// one exposure. The plate itself says what is a star, and its stars teach the program what a star looks like there.
+//
+// Usage: plate WIDE X0 X1 Y0 Y1 EXPOSURES < PLATE
+//   PLATE            one byte a point, rows from the top, WIDE points in a row, dark dots on a light ground
+//   X0 X1 Y0 Y1      the part to look at, without the margins and the notes on them; X1 and Y1 are left out
+//   EXPOSURES        2 or 3
+//
+// Output: how many dots, the step, the stars by it and by chance (the same step turned aside), then in the language of sight.anu
+//   sight step x X y Y                         from one exposure to the next, a line for each
+//   sight star x X y Y strength S              the uppermost dot of a star
+//   sight alone x X y Y strength S area N      a lone dot that looks like the stars of its strength
+// X, Y in hundredths of a point, S in scatters of the ground. A lone dot like a star is not yet a flash: a flaw of the emulsion may look
+// so. It is to be held against asteroids and satellites, and sought on another plate of the same sky.
+//
+// How: 1. the ground and its scatter in squares of 50 x 50 points: the median and the quarters;
+// 2. a dot is a patch of points darker than the ground by more than 4 scatters, not too long and not too thin;
+// 3. every two near dots vote for the step between them; the exposures agree on it, dust does not;
+// 4. a lone dot has nothing at the places where the other exposures would be, and all these places are in the part. Its area, width, height and peak are compared
+//    with the 15 stars nearest to it in strength. The same is asked of every star, without its own dots: this is the exam.
+//
+// Whole numbers only.
+use system::read_some;
+use system::argument_byte;
+use system::u32_from_usize;
+use system::usize_from_u32;
+
+// The side of a square of the ground, the most patches and dots, how far apart exposures may be.
+const SIDE: usize = 50usize;
+const PATCHES: usize = 131072usize;
+const DOTS: usize = 20000usize;
+const REACH: i64 = 60i64;
+const LIKE: usize = 15usize;
+// The least a dot can have is 5 points of 4 scatters, 20. A star 4 times as strong and more is not lost in another exposure.
+const STRONG: i64 = 90i64;
+
+// Patches as they grow: to whom each belongs, points, edges, light, light by place, and by its square.
+struct Patches {
+    n: usize, to: [u32; 131072], points: [i64; 131072], left: [i64; 131072], right: [i64; 131072], top: [i64; 131072],
+    low: [i64; 131072], light: [i64; 131072], x: [i64; 131072], y: [i64; 131072], xx: [i64; 131072], yy: [i64; 131072],
+    peak: [i64; 131072]
+}
+
+// Places in hundredths of a point; what[0] area, what[1] width, what[2] height, what[3] peak, each for all dots.
+struct Dots { n: usize, x: [i64; 20000], y: [i64; 20000], light: [i64; 20000], what: [i64; 80000], star: [u32; 20000] }
+
+struct Step { votes: i64, x: i64, y: i64 }
+
+fn told(which: usize) -> usize {
+    let mut value: u32 = 0u32;
+    let mut i: usize = 0usize;
+    let mut c: u8 = argument_byte(which, i);
+    while c >= b'0' && c <= b'9' {
+        value = value * 10u32 + u32::from(c - b'0');
+        i += 1usize;
+        c = argument_byte(which, i);
+    }
+    return usize_from_u32(value);
+}
+
+fn whole(x: usize) -> i64 { return i64::from(u32_from_usize(x)); }
+
+fn size_of(x: i64) -> i64 { if x < 0i64 { return 0i64 - x; } return x; }
+
+// Hundredths to whole points, to the nearest.
+fn nearest(x: i64) -> i64 { if x < 0i64 { return 0i64 - (50i64 - x) / 100i64; } return (x + 50i64) / 100i64; }
+
+fn owner(p: &mut Patches, start: usize) -> usize {
+    let mut a: usize = start;
+    while usize_from_u32(p.to[a]) != a {
+        let up: usize = usize_from_u32(p.to[a]);
+        p.to[a] = p.to[up];
+        a = usize_from_u32(p.to[a]);
+    }
+    return a;
+}
+
+fn join(p: &mut Patches, one: usize, other: usize) -> usize {
+    let a: usize = owner(p, one);
+    let b: usize = owner(p, other);
+    if a == b { return a; }
+    p.to[b] = u32_from_usize(a);
+    p.points[a] += p.points[b];
+    if p.left[b] < p.left[a] { p.left[a] = p.left[b]; }
+    if p.right[b] > p.right[a] { p.right[a] = p.right[b]; }
+    if p.top[b] < p.top[a] { p.top[a] = p.top[b]; }
+    if p.low[b] > p.low[a] { p.low[a] = p.low[b]; }
+    if p.peak[b] > p.peak[a] { p.peak[a] = p.peak[b]; }
+    p.light[a] += p.light[b];
+    p.x[a] += p.x[b];
+    p.y[a] += p.y[b];
+    p.xx[a] += p.xx[b];
+    p.yy[a] += p.yy[b];
+    return a;
+}
+
+// One dark point; f is how dark, in thousandths of a scatter.
+fn add(p: &mut Patches, a: usize, x: i64, y: i64, f: i64) {
+    p.points[a] += 1i64;
+    if x < p.left[a] { p.left[a] = x; }
+    if x > p.right[a] { p.right[a] = x; }
+    if y < p.top[a] { p.top[a] = y; }
+    if y > p.low[a] { p.low[a] = y; }
+    if f > p.peak[a] { p.peak[a] = f; }
+    p.light[a] += f;
+    p.x[a] += f * x;
+    p.y[a] += f * y;
+    p.xx[a] += f * x * x;
+    p.yy[a] += f * y * y;
+}
+
+// The rows of one band of squares: its ground, then its dark points, patch by patch. above holds the patch of every point of
+// the row before, plus 1; 0 is none.
+fn band(rows: &[u8; 1048576], wide: usize, high: usize, first: usize, part: &[usize; 4], above: &mut [u32; 20480], p: &mut Patches) {
+    let mut middle = [0i64; 512];
+    let mut spread = [0i64; 512];
+    let mut square: usize = 0usize;
+    while square * SIDE < wide {
+        let mut count = [0i64; 256];
+        let mut all: i64 = 0i64;
+        let mut y: usize = 0usize;
+        while y < high {
+            let mut x: usize = square * SIDE;
+            while x < wide && x < (square + 1usize) * SIDE {
+                count[usize::from(rows[y * wide + x])] += 1i64;
+                all += 1i64;
+                x += 1usize;
+            }
+            y += 1usize;
+        }
+        let mut sum: i64 = 0i64;
+        let mut low: i64 = 0i64;
+        let mut up: i64 = 0i64;
+        let mut v: usize = 0usize;
+        while v < 256usize {
+            let before: i64 = sum;
+            sum += count[v];
+            if before <= all / 4i64 && sum > all / 4i64 { low = whole(v); }
+            if before <= all / 2i64 && sum > all / 2i64 { middle[square] = whole(v); }
+            if before <= 3i64 * all / 4i64 && sum > 3i64 * all / 4i64 { up = whole(v); }
+            v += 1usize;
+        }
+        spread[square] = up - low;
+        square += 1usize;
+    }
+    let mut row: usize = 0usize;
+    while row < high {
+        let y: usize = first + row;
+        if y >= part[2] && y < part[3] {
+            // The point before in this row, and the one above and to the left, which above no longer holds.
+            let mut before: u32 = 0u32;
+            let mut corner: u32 = 0u32;
+            let mut x: usize = part[0];
+            while x < part[1] {
+                let over: u32 = above[x];
+                let mut mine: u32 = 0u32;
+                let deep: i64 = middle[x / SIDE] - i64::from(rows[row * wide + x]);
+                // The scatter is the distance of the quarters / 1.35, and 1.5 at least.
+                let q: i64 = spread[x / SIDE];
+                let mut f: i64 = deep * 2000i64 / 3i64;
+                let mut dark: bool = deep > 6i64;
+                if q >= 3i64 {
+                    f = deep * 1350i64 / q;
+                    dark = deep * 135i64 > 400i64 * q;
+                }
+                if dark {
+                    let mut a: usize = PATCHES;
+                    let mut i: usize = 0usize;
+                    while i < 4usize {
+                        let mut near: u32 = before;
+                        if i == 1usize { near = corner; }
+                        if i == 2usize { near = over; }
+                        if i == 3usize { near = 0u32; if x + 1usize < part[1] { near = above[x + 1usize]; } }
+                        if near > 0u32 {
+                            let b: usize = usize_from_u32(near) - 1usize;
+                            if a == PATCHES { a = owner(p, b); } else { a = join(p, a, b); }
+                        }
+                        i += 1usize;
+                    }
+                    if a == PATCHES {
+                        a = p.n;
+                        assert!(a < PATCHES);
+                        p.n = a + 1usize;
+                        p.to[a] = u32_from_usize(a);
+                        p.left[a] = whole(x);
+                        p.right[a] = whole(x);
+                        p.top[a] = whole(y);
+                        p.low[a] = whole(y);
+                    }
+                    add(p, a, whole(x), whole(y), f);
+                    mine = u32_from_usize(a) + 1u32;
+                }
+                corner = over;
+                before = mine;
+                above[x] = mine;
+                x += 1usize;
+            }
+        }
+        row += 1usize;
+    }
+}
+
+// Patches of a fit size and shape become dots, in the order of their height on the plate.
+fn choose(p: &Patches, d: &mut Dots) {
+    let mut a: usize = 0usize;
+    while a < p.n {
+        let wide: i64 = p.right[a] - p.left[a] + 1i64;
+        let high: i64 = p.low[a] - p.top[a] + 1i64;
+        let n: i64 = p.points[a];
+        if usize_from_u32(p.to[a]) == a && n >= 5i64 && wide <= 30i64 && high <= 30i64 && wide * 2i64 <= high * 5i64
+            && high * 2i64 <= wide * 5i64 && n * 5i64 >= wide * high * 2i64 {
+            let light: i64 = p.light[a];
+            // From the corner of the patch, so that the squares stay small.
+            let l: i64 = p.left[a];
+            let t: i64 = p.top[a];
+            let x: i64 = (p.x[a] - l * light) * 100i64 / light;
+            let y: i64 = (p.y[a] - t * light) * 100i64 / light;
+            let xx: i64 = (p.xx[a] - 2i64 * l * p.x[a] + l * l * light) * 10000i64 / light - x * x;
+            let yy: i64 = (p.yy[a] - 2i64 * t * p.y[a] + t * t * light) * 10000i64 / light - y * y;
+            let mut at: usize = d.n;
+            assert!(at < DOTS);
+            d.n = at + 1usize;
+            let height: i64 = t * 100i64 + y;
+            while at > 0usize && d.y[at - 1usize] > height {
+                d.x[at] = d.x[at - 1usize];
+                d.y[at] = d.y[at - 1usize];
+                d.light[at] = d.light[at - 1usize];
+                let mut i: usize = 0usize;
+                while i < 4usize {
+                    d.what[at * 4usize + i] = d.what[at * 4usize - 4usize + i];
+                    i += 1usize;
+                }
+                at -= 1usize;
+            }
+            d.x[at] = l * 100i64 + x;
+            d.y[at] = height;
+            d.light[at] = light / 1000i64;
+            d.what[at * 4usize] = n;
+            d.what[at * 4usize + 1usize] = xx;
+            d.what[at * 4usize + 2usize] = yy;
+            d.what[at * 4usize + 3usize] = p.peak[a];
+        }
+        a += 1usize;
+    }
+}
+
+// The six steps with the most votes. A step points down the plate.
+fn vote(d: &Dots, best: &mut [Step; 6]) {
+    let mut votes = [0i64; 14641];
+    let mut i: usize = 0usize;
+    while i < d.n {
+        let mut j: usize = i + 1usize;
+        while j < d.n && d.y[j] - d.y[i] <= REACH * 100i64 {
+            let dx: i64 = d.x[j] - d.x[i];
+            let dy: i64 = d.y[j] - d.y[i];
+            if size_of(dx) <= REACH * 100i64 && size_of(dx) + dy > 400i64 {
+                votes[place(nearest(dx), nearest(dy))] += 1i64;
+            }
+            j += 1usize;
+        }
+        i += 1usize;
+    }
+    let mut rank: usize = 0usize;
+    while rank < 6usize {
+        let mut y: i64 = 0i64;
+        while y < REACH {
+            let mut x: i64 = 1i64 - REACH;
+            while x < REACH {
+                let mut sum: i64 = 0i64;
+                let mut k: i64 = 0i64;
+                while k < 9i64 {
+                    sum += votes[place(x + k % 3i64 - 1i64, y + k / 3i64 - 1i64)];
+                    k += 1i64;
+                }
+                let mut free: bool = sum > best[rank].votes;
+                let mut r: usize = 0usize;
+                while r < rank {
+                    if size_of(best[r].x - x) <= 2i64 && size_of(best[r].y - y) <= 2i64 { free = false; }
+                    r += 1usize;
+                }
+                if free {
+                    best[rank].votes = sum;
+                    best[rank].x = x;
+                    best[rank].y = y;
+                }
+                x += 1i64;
+            }
+            y += 1i64;
+        }
+        rank += 1usize;
+    }
+}
+
+fn place(x: i64, y: i64) -> usize {
+    let mut rest: i64 = (y + REACH) * 121i64 + x + REACH;
+    let mut at: usize = 0usize;
+    let mut bit: u32 = 8192u32;
+    while bit > 0u32 {
+        if rest >= i64::from(bit) { rest -= i64::from(bit); at += usize_from_u32(bit); }
+        bit = bit / 2u32;
+    }
+    return at;
+}
+
+// The dot within 2 points of a place, or the number of dots when there is none.
+fn at_place(d: &Dots, x: i64, y: i64) -> usize {
+    // The first dot that is not too high, by halves.
+    let mut low: usize = 0usize;
+    let mut up: usize = d.n;
+    while low < up {
+        let half: usize = (low + up) / 2usize;
+        if d.y[half] < y - 200i64 { low = half + 1usize; } else { up = half; }
+    }
+    while low < d.n && d.y[low] <= y + 200i64 {
+        if size_of(d.x[low] - x) <= 200i64 { return low; }
+        low += 1usize;
+    }
+    return d.n;
+}
+
+// Counts dots that have the others at the steps; when asked, marks them with the number of the star.
+fn stars(d: &mut Dots, ax: i64, ay: i64, bx: i64, by: i64, three: bool, mark: bool) -> i64 {
+    let mut n: i64 = 0i64;
+    let mut i: usize = 0usize;
+    while i < d.n {
+        let j: usize = at_place(d, d.x[i] + ax, d.y[i] + ay);
+        if j < d.n {
+            let mut k: usize = j;
+            if three { k = at_place(d, d.x[j] + bx, d.y[j] + by); }
+            if k < d.n {
+                n += 1i64;
+                if mark {
+                    let name: u32 = u32_from_usize(i) + 1u32;
+                    d.star[i] = name;
+                    d.star[j] = name;
+                    d.star[k] = name;
+                }
+            }
+        }
+        i += 1usize;
+    }
+    return n;
+}
+
+// How many of the four measures of a dot are as in the 15 stars nearest to it in strength.
+fn like(d: &Dots, a: usize) -> i64 {
+    let mut who = [0usize; 15];
+    let mut far = [0i64; 15];
+    let mut n: usize = 0usize;
+    let mut i: usize = 0usize;
+    while i < d.n {
+        if d.star[i] > 0u32 && d.star[i] != d.star[a] {
+            let off: i64 = size_of(d.light[i] - d.light[a]);
+            let mut at: usize = n;
+            if n < LIKE { n += 1usize; } else { at = LIKE; }
+            while at > 0usize && far[at - 1usize] > off {
+                if at < LIKE { far[at] = far[at - 1usize]; who[at] = who[at - 1usize]; }
+                at -= 1usize;
+            }
+            if at < LIKE { far[at] = off; who[at] = i; }
+        }
+        i += 1usize;
+    }
+    if n < LIKE { return 0i64; }
+    let mut good: i64 = 0i64;
+    let mut m: usize = 0usize;
+    while m < 4usize {
+        let mut v = [0i64; 15];
+        i = 0usize;
+        while i < LIKE { v[i] = d.what[who[i] * 4usize + m]; i += 1usize; }
+        let usual: i64 = median(&mut v);
+        i = 0usize;
+        while i < LIKE { v[i] = size_of(v[i] - usual); i += 1usize; }
+        let off: i64 = median(&mut v);
+        // Four usual distances, and a tenth of the measure itself.
+        if size_of(d.what[a * 4usize + m] - usual) <= 4i64 * off + usual / 10i64 { good += 1i64; }
+        m += 1usize;
+    }
+    return good;
+}
+
+fn median(v: &mut [i64; 15]) -> i64 {
+    let mut i: usize = 1usize;
+    while i < LIKE {
+        let one: i64 = v[i];
+        let mut j: usize = i;
+        while j > 0usize && v[j - 1usize] > one { v[j] = v[j - 1usize]; j -= 1usize; }
+        v[j] = one;
+        i += 1usize;
+    }
+    return v[7];
+}
+
+fn main() {
+    let wide: usize = told(0usize);
+    let part: [usize; 4] = [told(1usize), told(2usize), told(3usize), told(4usize)];
+    let three: bool = told(5usize) == 3usize;
+    assert!(wide >= 1usize && wide <= 20480usize && part[1] <= wide);
+    let mut p = Patches {
+        n: 0usize, to: [0u32; 131072], points: [0i64; 131072], left: [0i64; 131072], right: [0i64; 131072], top: [0i64; 131072],
+        low: [0i64; 131072], light: [0i64; 131072], x: [0i64; 131072], y: [0i64; 131072], xx: [0i64; 131072], yy: [0i64; 131072],
+        peak: [0i64; 131072]
+    };
+    let mut above = [0u32; 20480];
+    let mut rows = [0u8; 1048576];
+    let mut piece: [u8; 65536] = [0u8; 65536];
+    let mut held: usize = 0usize;
+    let mut first: usize = 0usize;
+    let mut n: usize = read_some(&mut piece);
+    while n > 0usize {
+        let mut i: usize = 0usize;
+        while i < n {
+            rows[held] = piece[i];
+            held += 1usize;
+            if held == wide * SIDE {
+                band(&rows, wide, SIDE, first, &part, &mut above, &mut p);
+                first += SIDE;
+                held = 0usize;
+            }
+            i += 1usize;
+        }
+        n = read_some(&mut piece);
+    }
+    assert!(held % wide == 0usize);
+    if held > 0usize { band(&rows, wide, held / wide, first, &part, &mut above, &mut p); }
+    let mut d = Dots { n: 0usize, x: [0i64; 20000], y: [0i64; 20000], light: [0i64; 20000], what: [0i64; 80000], star: [0u32; 20000] };
+    choose(&p, &mut d);
+    println!("dots {} of {} dark patches", whole(d.n), whole(p.n));
+    let mut best: [Step; 6] = [
+        Step { votes: 0i64, x: 0i64, y: 0i64 }, Step { votes: 0i64, x: 0i64, y: 0i64 }, Step { votes: 0i64, x: 0i64, y: 0i64 },
+        Step { votes: 0i64, x: 0i64, y: 0i64 }, Step { votes: 0i64, x: 0i64, y: 0i64 }, Step { votes: 0i64, x: 0i64, y: 0i64 }
+    ];
+    vote(&d, &mut best);
+    // Three exposures: two steps and their sum must all have votes. Two: the step with the most.
+    let mut one: usize = 0usize;
+    let mut two: usize = 0usize;
+    let mut most: i64 = 0i64;
+    if three {
+        let mut c: usize = 0usize;
+        while c < 216usize {
+            let s: usize = c / 36usize;
+            let t: usize = c / 6usize % 6usize;
+            let u: usize = c % 6usize;
+            let mut v: i64 = best[s].votes;
+            if best[t].votes < v { v = best[t].votes; }
+            if best[u].votes < v { v = best[u].votes; }
+            if v > most && size_of(best[s].x + best[t].x - best[u].x) <= 2i64 && size_of(best[s].y + best[t].y - best[u].y) <= 2i64 {
+                most = v;
+                one = s;
+                two = t;
+            }
+            c += 1usize;
+        }
+    } else { most = best[0].votes; }
+    if most == 0i64 {
+        println!("no step");
+    } else {
+        let ax: i64 = best[one].x * 100i64;
+        let ay: i64 = best[one].y * 100i64;
+        let bx: i64 = best[two].x * 100i64;
+        let by: i64 = best[two].y * 100i64;
+        // By chance: the same steps turned by 37, 53, 90, 127 and 143 degrees.
+        let cos: [i64; 5] = [4i64, 3i64, 0i64, 0i64 - 3i64, 0i64 - 4i64];
+        let sin: [i64; 5] = [3i64, 4i64, 5i64, 4i64, 3i64];
+        let mut chance: i64 = 0i64;
+        let mut g: usize = 0usize;
+        while g < 5usize {
+            let c: i64 = cos[g];
+            let s: i64 = sin[g];
+            chance += stars(&mut d, (ax * c - ay * s) / 5i64, (ax * s + ay * c) / 5i64, (bx * c - by * s) / 5i64, (bx * s + by * c) / 5i64, three, false);
+            g += 1usize;
+        }
+        let met: i64 = stars(&mut d, ax, ay, bx, by, three, true);
+        println!("step {} {} and {} {}: stars {}, by chance {} in 5 tries", best[one].x, best[one].y, best[two].x, best[two].y, met, chance);
+        println!("sight step x {} y {}", ax, ay);
+        if three { println!("sight step x {} y {}", bx, by); }
+        // The exam: how many dots of stars are known as such by the others.
+        let mut known: i64 = 0i64;
+        let mut all: i64 = 0i64;
+        let mut i: usize = 0usize;
+        while i < d.n {
+            if d.star[i] > 0u32 {
+                all += 1i64;
+                // The uppermost dot gave the star its number.
+                if d.star[i] == u32_from_usize(i) + 1u32 { println!("sight star x {} y {} strength {}", d.x[i], d.y[i], d.light[i]); }
+                if like(&d, i) == 4i64 { known += 1i64; }
+            }
+            i += 1usize;
+        }
+        println!("dots of stars {}, known by the others {}", all, known);
+        let mut lone: i64 = 0i64;
+        let mut strong: i64 = 0i64;
+        let mut same: i64 = 0i64;
+        i = 0usize;
+        while i < d.n {
+            if d.star[i] == 0u32 {
+                let x: i64 = d.x[i];
+                let y: i64 = d.y[i];
+                let none: usize = d.n;
+                let mx: i64 = size_of(ax) + size_of(bx) + 200i64;
+                let my: i64 = size_of(ay) + size_of(by) + 200i64;
+                let inside: bool = x >= whole(part[0]) * 100i64 + mx && x < whole(part[1]) * 100i64 - mx
+                    && y >= whole(part[2]) * 100i64 + my && y < whole(part[3]) * 100i64 - my;
+                let mut alone: bool = inside && at_place(&d, x + ax, y + ay) == none && at_place(&d, x - ax, y - ay) == none;
+                if three && alone {
+                    alone = at_place(&d, x + bx, y + by) == none && at_place(&d, x - bx, y - by) == none
+                        && at_place(&d, x + ax + bx, y + ay + by) == none && at_place(&d, x - ax - bx, y - ay - by) == none;
+                }
+                if alone {
+                    lone += 1i64;
+                    if d.light[i] >= STRONG {
+                        strong += 1i64;
+                        if like(&d, i) == 4i64 {
+                            same += 1i64;
+                            println!("sight alone x {} y {} strength {} area {}", x, y, d.light[i], d.what[i * 4usize]);
+                        }
+                    }
+                }
+            }
+            i += 1usize;
+        }
+        println!("lone dots {}, strong ones {}, like stars {}", lone, strong, same);
+    }
+}

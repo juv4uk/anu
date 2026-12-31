@@ -1,0 +1,65 @@
+// Calls of other functions, divisions within loops, conditions and calls, and returns from the
+// middle. This program computes the expected lines with the same functions. See README.md.
+const WHEEL: u32 = 360u32;
+
+fn common(a: u32, b: u32) -> u32 {
+    let mut x: u32 = a;
+    let mut y: u32 = b;
+    while y != 0u32 {
+        let rest: u32 = x % y;
+        x = y;
+        y = rest;
+    }
+    return x;
+}
+
+fn even(n: u32) -> bool {
+    return n % 2u32 == 0u32;
+}
+
+fn root(n: u32) -> u32 {
+    if n < 2u32 {
+        return n;
+    }
+    let mut r: u32 = n / 2u32;
+    while r > n / r {
+        r = (r + n / r) / 2u32;
+    }
+    return r;
+}
+
+// The names of a caller are not seen here: x is another x.
+fn turned(x: u32, more: u32) -> u32 {
+    let sum: u32 = (x % WHEEL + more % WHEEL) % WHEEL;
+    if even(sum) {
+        return sum / 7u32;
+    } else {
+        return root(sum) + common(sum, WHEEL);
+    }
+}
+
+fn work(x: u32) -> u32 {
+    let small: u32 = x % 1000u32;
+    let mut s: u32 = root(x) * 10u32 + common(x, small + 1u32);
+    let mut i: u32 = 0u32;
+    while i < 3u32 && x / (i + 1u32) > small {
+        s += turned(x, i * 100u32) + turned(s, x) % (i + 5u32);
+        i += 1u32;
+    }
+    if even(small) && small / 10u32 % 3u32 == 1u32 {
+        s += 1000000u32 / (small + 3u32) / (i + 1u32);
+    } else if common(small, 30u32) > 5u32 {
+        s = s - s / 3u32;
+    }
+    return s;
+}
+
+fn main() {
+    let mut x: u32 = 1u32;
+    let mut i: usize = 0usize;
+    while i < 64usize {
+        println!("0 {}", work(x));
+        x += 1543u32;
+        i += 1usize;
+    }
+}

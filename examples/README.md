@@ -9,3 +9,14 @@ This directory contains small standalone Rattle examples. They are not Anu compi
 - `rattle/trap.rt` — an out-of-bounds access case used to demonstrate runtime checking.
 
 Run the examples with the scripts in `../scripts/`.
+## Anu programs
+
+- `leap_second.anu` — exact time with `mod time;`: the leap second of 2016 and the moment J2000.
+- `physics/orbit.anu` — a sun and two planets with `mod gravity;`: 100000 steps forward and back to the very start. Run it with `anu run`.
+- `physics/earth.anu` — the Sun, the Earth and the Moon with their real GM: how long a month and a year take.
+- `physics/century.anu` — the Sun, the planets and the Moon for a hundred years, within 1.14 minutes of arc of JPL Horizons for the Moon.
+- `physics/sky_now.anu` — where the Sun, the Moon and the planets are at a given UTC moment (`sky_now 2026-12-30 12:00`, or now without arguments; with `50.45 30.52` also where to look from that place); the Moon within 1.5 minutes of arc of JPL Horizons.
+- `together/` — one function on the processor, the graphics card and an FPGA, with the same bits.
+- `siddhanta/check.anu`, `epoch.anu` — the periods of the Surya Siddhanta and of Aryabhata against modern measurements in exact fractions, and where the planets really stood when the Kali yuga began.
+- `siddhanta/parade.anu` — when the mean Sun and five planets stood closest between 3000 BC and AD 3000.
+- `siddhanta/ratios.anu` — the distances of the planets from the Sun that the epicycles of the Surya Siddhanta hold, its sine table, the sizes of the Moon and the Sun, and pi.

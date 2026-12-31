@@ -1,0 +1,103 @@
+// The periods of two Indian siddhantas held against modern measurements, in exact fractions.
+// A siddhanta gives whole numbers of turns in a yuga of 4320000 years, so every period is a
+// fraction: civil days in a yuga over turns in a yuga.
+//
+// Surya Siddhanta, chapter 1, translated by E. Burgess (1860), verses 1.29-1.37:
+// swaveda.com/texts/surya-siddhanta/1/ . Aryabhatiya (499), Dasagitika 1-2, translated by
+// W. E. Clark (1930): en.wikisource.org . Its civil days are the turns of the Earth less the
+// turns of the Sun. For Mercury and Venus, and as the period of the other planets, the number
+// taken is the one the text calls a conjunction or gives as turns: the turns round the Sun.
+//
+// Modern values: the Moon's months from Chapront and others (2002), as given in
+// en.wikipedia.org/wiki/Lunar_month ; the sidereal year from ssd.jpl.nasa.gov/astro_par.html ;
+// the planets from the mean longitude rates of Table 2a, ssd.jpl.nasa.gov/planets/approx_pos.html
+// (3000 BC to 3000 AD). The modern values are for the year 2000, not for the time of the texts.
+
+// The whole part of a value that is not negative.
+fn whole(value: Fraction) -> i64 {
+    let mut bit: i64 = 1i64;
+    let mut power = 1;
+    while power + power <= value {
+        power = power + power;
+        bit = bit * 2i64;
+    }
+    let mut left = value;
+    let mut all: i64 = 0i64;
+    while bit > 0i64 {
+        if left >= power {
+            left = left - power;
+            all += bit;
+        }
+        power = power / 2;
+        bit = bit / 2i64;
+    }
+    return all;
+}
+
+// Prints a value with three decimals and its sign, as parts per million or as minutes of arc.
+fn print(value: Fraction, drift: bool) {
+    let mut size = value;
+    if size < 0 {
+        size = 0 - size;
+    }
+    let all: i64 = whole(size * 1000 + 0.5);
+    let n: i64 = all / 1000i64;
+    let a: i64 = all / 100i64 % 10i64;
+    let b: i64 = all / 10i64 % 10i64;
+    let c: i64 = all % 10i64;
+    if value < 0 && all > 0i64 {
+        if drift {
+            println!("    drift in a century, minutes of arc: -{}.{}{}{}", n, a, b, c);
+        } else {
+            println!("    period off, parts per million: -{}.{}{}{}", n, a, b, c);
+        }
+    } else {
+        if drift {
+            println!("    drift in a century, minutes of arc: +{}.{}{}{}", n, a, b, c);
+        } else {
+            println!("    period off, parts per million: +{}.{}{}{}", n, a, b, c);
+        }
+    }
+}
+
+// A period by a siddhanta and by measurement, in days: the difference in parts per million, and
+// how many minutes of arc the mean body of the text runs ahead of the real one in a century.
+fn compare(text: Fraction, real: Fraction) {
+    print((text - real) / real * 1000000, false);
+    print((36525 / text - 36525 / real) * 360 * 60, true);
+}
+
+fn siddhanta(days: Fraction, mars: Fraction, mercury: Fraction, jupiter: Fraction, venus: Fraction, saturn: Fraction, apsis: Fraction, node: Fraction) {
+    let sun = 4320000;
+    let moon = 57753336;
+    let year = 365.25636;
+    let sidereal = 27.321661554;
+    let turn = 36525 * 360;
+    println!("sidereal year");
+    compare(days / sun, year);
+    println!("sidereal month");
+    compare(days / moon, sidereal);
+    println!("synodic month");
+    compare(days / (moon - sun), 29.530588861);
+    println!("apsis of the Moon");
+    compare(days / apsis, 1 / (1 / sidereal - 1 / 27.554549886));
+    println!("node of the Moon");
+    compare(days / node, 1 / (1 / 27.212220815 - 1 / sidereal));
+    println!("Mercury");
+    compare(days / mercury, turn / 149472.67486623);
+    println!("Venus");
+    compare(days / venus, turn / 58517.81560260);
+    println!("Mars");
+    compare(days / mars, turn / 19140.29934243);
+    println!("Jupiter");
+    compare(days / jupiter, turn / 3034.90371757);
+    println!("Saturn");
+    compare(days / saturn, turn / 1222.11494724);
+}
+
+fn main() {
+    println!("== Surya Siddhanta");
+    siddhanta(1577917828, 2296832, 17937060, 364220, 7022376, 146568, 488203, 232238);
+    println!("== Aryabhata");
+    siddhanta(1582237500 - 4320000, 2296824, 17937020, 364224, 7022388, 146564, 488219, 232226);
+}

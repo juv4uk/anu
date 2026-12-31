@@ -1,0 +1,99 @@
+// Ratios hidden in the Surya Siddhanta, held against modern values, in integers.
+// Source: translation by E. Burgess (1860), swaveda.com/texts/surya-siddhanta/ , chapters 1, 2, 4.
+// Modern values: semi-major axes from Table 1 of ssd.jpl.nasa.gov/planets/approx_pos.html,
+// radii from nssdc.gsfc.nasa.gov/planetary/factsheet/ . Lengths are in thousandths unless said.
+
+const ONE: i64 = 1000000000i64;
+
+// The sines of 3 3/4 degrees to 90 degrees, verses 2.17-2.22; the last is the radius.
+const SINES: [i64; 24] = [225i64, 449i64, 671i64, 890i64, 1105i64, 1315i64, 1520i64, 1719i64, 1910i64, 2093i64, 2267i64, 2431i64, 2585i64, 2728i64, 2859i64, 2978i64, 3084i64, 3177i64, 3256i64, 3321i64, 3372i64, 3409i64, 3431i64, 3438i64];
+
+// The sine of an angle of 0 to a quarter turn, in billionths of a radian, by its series.
+fn sine(x: i64) -> i64 {
+    let square: i64 = x * x / ONE;
+    let mut term: i64 = x;
+    let mut sum: i64 = x;
+    let mut n: i64 = 2i64;
+    while n < 20i64 {
+        term = term * square / ONE / (n * (n + 1i64));
+        if n % 4i64 == 2i64 {
+            sum += -term;
+        } else {
+            sum += term;
+        }
+        n += 2i64;
+    }
+    return sum;
+}
+
+// Prints thousandths with three decimals: what the text has, what is measured, and the
+// difference in tenths of a percent.
+fn show(text: i64, real: i64) {
+    let off: i64 = (text - real) * 1000i64 / real;
+    let mut size: i64 = off;
+    if size < 0i64 {
+        size = -size;
+    }
+    let tenth: i64 = text % 1000i64 / 100i64;
+    let hundredth: i64 = text % 100i64 / 10i64;
+    let real_tenth: i64 = real % 1000i64 / 100i64;
+    let real_hundredth: i64 = real % 100i64 / 10i64;
+    let third: i64 = text % 10i64;
+    let real_third: i64 = real % 10i64;
+    println!("    text {}.{}{}{}, measured {}.{}{}{}", text / 1000i64, tenth, hundredth, third, real / 1000i64, real_tenth, real_hundredth, real_third);
+    if off < 0i64 {
+        println!("      off -{}.{} %", size / 10i64, size % 10i64);
+    } else {
+        println!("      off +{}.{} %", size / 10i64, size % 10i64);
+    }
+}
+
+fn main() {
+    // Verses 2.36 and 2.37 give the second epicycle of each planet in degrees of the orbit, at
+    // two places. For a planet inside the Earth's orbit it is the planet's distance from the Sun
+    // in 360ths of the Earth's; for one outside it is the Earth's distance in 360ths of the
+    // planet's. The mean of the two values is taken.
+    println!("distance from the Sun, the Earth's being 1");
+    println!("  Mercury");
+    show((133i64 + 132i64) * 1000i64 / 720i64, 387i64);
+    println!("  Venus");
+    show((262i64 + 260i64) * 1000i64 / 720i64, 723i64);
+    println!("  Mars");
+    show(720000i64 / (235i64 + 232i64), 1524i64);
+    println!("  Jupiter");
+    show(720000i64 / (70i64 + 72i64), 5203i64);
+    println!("  Saturn");
+    show(720000i64 / (39i64 + 40i64), 9537i64);
+    // Verses 1.59 and 4.1, in yojanas: the diameters of the Earth 1600, Moon 480, Sun 6500.
+    println!("diameters, the Earth's being 1");
+    println!("  Moon");
+    show(480i64 * 1000i64 / 1600i64, 1737400i64 / 6371i64);
+    println!("  Sun");
+    show(6500i64 * 1000i64 / 1600i64, 695700000i64 / 6371i64);
+    println!("pi, taken as the square root of 10 (verse 1.59)");
+    show(3162i64, 3142i64);
+    let mut same: i64 = 0i64;
+    let mut worst: i64 = 0i64;
+    let mut at: usize = 0usize;
+    let mut i: usize = 0usize;
+    let mut step: i64 = 1i64;
+    while i < 24usize {
+        // 3438 * sine in thousandths; a quarter turn is 1.570796327.
+        let real: i64 = sine(1570796327i64 * step / 24i64) * 3438i64 / 1000000i64;
+        let mut off: i64 = SINES[i] * 1000i64 - real;
+        if off < 0i64 {
+            off = -off;
+        }
+        if off <= 500i64 {
+            same += 1i64;
+        }
+        if off > worst {
+            worst = off;
+            at = i;
+        }
+        i += 1;
+        step += 1i64;
+    }
+    println!("sines with radius 3438: {} of 24 are the nearest whole number", same);
+    println!("the farthest is number {}, the text has {}, off {} thousandths", at + 1usize, SINES[at], worst);
+}

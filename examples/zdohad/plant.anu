@@ -1,0 +1,72 @@
+// Plants flashes of known light into a real film of the sky: stars that shine in one picture only.
+// Input and output: pictures of 192 x 192 bytes. Arguments: LIGHT at the heart of a flash, 40 without it;
+//   SEED, 1 without it; TRUTH, 1: instead of the film one line for each flash: flash PICTURE X Y
+// From picture 110 on, counted from 0, every tenth picture gets three flashes.
+use system::argument_byte;
+use system::read_some;
+use system::write_stdout;
+
+fn number(which: usize, otherwise: i64) -> i64 {
+    let mut value: i64 = 0i64;
+    let mut i: usize = 0usize;
+    let mut c: u8 = argument_byte(which, i);
+    if c == 0u8 { return otherwise; }
+    while c != 0u8 {
+        assert!(c >= b'0' && c <= b'9');
+        value = value * 10i64 + i64::from(c - b'0');
+        i += 1usize;
+        c = argument_byte(which, i);
+    }
+    return value;
+}
+
+fn main() {
+    let light: i64 = number(0usize, 40i64);
+    let mut dice: i64 = number(1usize, 1i64);
+    let truth: bool = number(2usize, 0i64) == 1i64;
+    let mut bytes = [0u8; 65536];
+    let mut out = [0u8; 262144];
+    let mut fx = [0i64; 3];
+    let mut fy = [0i64; 3];
+    let mut picture: i64 = 0i64;
+    let mut x: i64 = 0i64;
+    let mut y: i64 = 0i64;
+    let mut len: usize = read_some(&mut bytes);
+    while len > 0usize {
+        let mut i: usize = 0usize;
+        while i < len {
+            let now: bool = picture >= 110i64 && picture % 10i64 == 0i64;
+            if x == 0i64 && y == 0i64 && now {
+                let mut k: usize = 0usize;
+                while k < 3usize {
+                    dice = (dice * 1103515245i64 + 12345i64) % 2147483648i64;
+                    fx[k] = 10i64 + dice / 65536i64 % 172i64;
+                    dice = (dice * 1103515245i64 + 12345i64) % 2147483648i64;
+                    fy[k] = 10i64 + dice / 65536i64 % 172i64;
+                    if truth { println!("flash {} {} {}", picture, fx[k], fy[k]); }
+                    k += 1usize;
+                }
+            }
+            out[i] = bytes[i];
+            if now {
+                let mut more: i64 = 0i64;
+                let mut k: usize = 0usize;
+                while k < 3usize {
+                    let far: i64 = (x - fx[k]) * (x - fx[k]) + (y - fy[k]) * (y - fy[k]);
+                    if far <= 64i64 {
+                        let q: i64 = 1024i64 * 225i64 / (225i64 + 100i64 * far);
+                        more += (light * q * q + 524288i64) / 1048576i64;
+                    }
+                    k += 1usize;
+                }
+                while more > 0i64 && out[i] < 255u8 { out[i] += 1u8; more -= 1i64; }
+            }
+            x += 1i64;
+            if x == 192i64 { x = 0i64; y += 1i64; }
+            if y == 192i64 { y = 0i64; picture += 1i64; }
+            i += 1usize;
+        }
+        if !truth { write_stdout(&out, len); }
+        len = read_some(&mut bytes);
+    }
+}

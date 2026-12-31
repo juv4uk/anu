@@ -1,0 +1,39 @@
+// The Sun, the Earth and the Moon with their real GM (JPL DE440), started on circles. The unit
+// of length is a kilometre, the step of time is 600 seconds, so GM is GM in km^3/s^2 times
+// 360000. The Earth and the Moon start about their common centre. It prints how long the first
+// turns take.
+mod gravity;
+use crate::gravity::Sky;
+use crate::gravity::empty;
+use crate::gravity::add;
+use crate::gravity::step;
+use crate::gravity::x_of;
+use crate::gravity::y_of;
+
+fn main() {
+    let mut s = empty();
+    let sun = add(&mut s, 47776478414860591i64, 0i64, 0i64, 0i64, 0i64, -54354i64, 0i64);
+    let earth = add(&mut s, 143496156783i64, 149593352000000i64, 0i64, 0i64, 0i64, 17863375000i64, 0i64);
+    let moon = add(&mut s, 1765008042i64, 149977752000000i64, 0i64, 0i64, 0i64, 18478103000i64, 0i64);
+    let mut steps: u32 = 0u32;
+    let mut month: u32 = 0u32;
+    let mut year: u32 = 0u32;
+    let mut moon_side: bool = false;
+    let mut earth_side: bool = false;
+    while year == 0u32 && steps < 60000u32 {
+        step(&mut s);
+        steps += 1u32;
+        // A turn ends when a body comes round to the side it started on, from below.
+        let moon_below: bool = y_of(&s, moon) - y_of(&s, earth) < 0i64;
+        if moon_side && !moon_below && x_of(&s, moon) > x_of(&s, earth) && month == 0u32 {
+            month = steps;
+        }
+        moon_side = moon_below;
+        let earth_below: bool = y_of(&s, earth) - y_of(&s, sun) < 0i64;
+        if earth_side && !earth_below && x_of(&s, earth) > x_of(&s, sun) {
+            year = steps;
+        }
+        earth_side = earth_below;
+    }
+    println!("month {} steps, year {} steps of 600 seconds", month, year);
+}

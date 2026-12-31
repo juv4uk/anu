@@ -1,0 +1,357 @@
+// Zdohad guesses one colour of every light in the sky from its other colours, and names the lights whose colour
+// is their own: very red, very blue, or shining in one filter only.
+//
+// Input: pictures of 192 x 192 bytes, for every place of the sky one in each colour, always in the same order (see
+// colours.anu); 3 to 28 colours, from the shortest
+// waves to the longest, and as many places as there are. The bytes are square roots of the light, so that faint and bright fit
+// into one byte. 0 is a point that was not measured, 250 and more one that was blinded; a light is not used in a colour where one of
+// them is near, nor where it is too faint.
+// guess.exe COLOURS [LIMIT [FAINTEST]] < pictures
+//   LIMIT     how strange a light must be, 40 without it: 10 is the usual miss
+//   FAINTEST  how bright the middle of a light must be in the mean of all colours, 40 without it
+// Output:
+//   colour WHICH lights N plain A between B guess C   the miss that half of the lights stay under, in hundredths
+//                                               of a magnitude: with the usual colour for all, half way
+//                                               between the two next colours, and with the guess
+//   strange PLACE WHICH X Y STRENGTH MISS more spot  the light has more of colour WHICH than the others foretell, or
+//                                               less; MISS in hundredths of a magnitude. "line" instead
+//                                               of "spot": it goes on to both sides, as a ray of a blinded
+//                                               star or an arc does. Each light once, in its strangest colour.
+//
+// How: this is the second storey of Zdohad. It does not look at points but at lights: a top of the mean picture, 5 x 5
+// points of it less the glow around. The brightness is taken as a logarithm, so that colour is a difference. The
+// lights are dealt at random to four parts, each with a memory of its own; part k never learns from its quarter
+// and is the one that guesses it, as in learn.anu. So no light is guessed by who has seen its colour. Whole numbers.
+//
+// Measured on six places of the COSMOS field in 16 colours from 0.38 to 7.7 micrometres, from CFHT, Subaru, Hubble, VISTA and Webb,
+// about a thousand lights. Half of the misses, in hundredths of a magnitude, colour after colour:
+//   usual colour  57 46 35 26 30 25 24 36 30 36 28 43 49 32 46 63
+//   half way      24 15 13 17 16 15 16 37 34 41 32 32 39 25 31 44
+//   guess         21 12 11  9 16 10 11 23 26 24 21 30 34 13 19 50
+// So the last colour, light of warm dust, is guessed worse than half way. Of 61 lights in which one colour was changed on
+// purpose by a magnitude, LIMIT 20 named 36 in the right colour; of 64 left as they were it named 18 too. With 4
+// colours of another place it had been 31 of 66. A name alone proves nothing: look at the light.
+use system::argument_byte;
+use system::read_some;
+
+const SIDE: usize = 192usize;
+const POINTS: usize = 36864usize;
+const LIGHTS: usize = 2000usize;
+
+struct Sky { light: [u8; 1032192], colours: usize, dice: i64 }
+// size: logarithm of the light to the base 2 in 1024ths, 28 colours for each light.
+struct Lights { n: usize, place: [usize; 2000], x: [usize; 2000], y: [usize; 2000], part: [usize; 2000], line: [bool; 2000], size: [i64; 56000], miss: [i64; 56000] }
+// For each of the four parts 28 weights in parts of 2^20; the first one is of a constant.
+struct Parts { w: [i64; 112] }
+
+fn number(which: usize, otherwise: i64) -> i64 {
+    let mut value: i64 = 0i64;
+    let mut i: usize = 0usize;
+    let mut c: u8 = argument_byte(which, i);
+    if c == 0u8 { return otherwise; }
+    while c != 0u8 {
+        assert!(c >= b'0' && c <= b'9');
+        value = value * 10i64 + i64::from(c - b'0');
+        i += 1usize;
+        c = argument_byte(which, i);
+    }
+    return value;
+}
+
+fn index(value: i64) -> usize {
+    let mut i: i64 = 0i64;
+    let mut out: usize = 0usize;
+    while i < value { i += 1i64; out += 1usize; }
+    return out;
+}
+
+// The logarithm to the base 2 in 1024ths: whole doublings, then ten binary digits by squaring.
+fn logarithm(of: i64) -> i64 {
+    let mut m: i64 = of * 1048576i64;
+    let mut out: i64 = 0i64;
+    while m >= 2097152i64 { m = m / 2i64; out += 1024i64; }
+    let mut bit: i64 = 512i64;
+    while bit > 0i64 {
+        m = m * m / 1048576i64;
+        if m >= 2097152i64 { m = m / 2i64; out += bit; }
+        bit = bit / 2i64;
+    }
+    return out;
+}
+
+// The light of the spot of 5 x 5 points around i in one picture, less the glow: the middle one of the 32 points
+// of the square ring 4 points off. 0 when something there was not measured or was blinded.
+fn spot(s: &Sky, picture: usize, i: usize) -> i64 {
+    let start: usize = picture * POINTS + i - 772usize;
+    let mut sum: i64 = 0i64;
+    let mut ring: [i64; 32] = [0i64; 32];
+    let mut n: usize = 0usize;
+    let mut k: usize = 0usize;
+    while k < 81usize {
+        let x: usize = k % 9usize;
+        let y: usize = k / 9usize;
+        let a: i64 = i64::from(s.light[start + y * SIDE + x]);
+        if a == 0i64 || a >= 250i64 { return 0i64; }
+        if x > 1usize && x < 7usize && y > 1usize && y < 7usize { sum += a * a; }
+        if x == 0usize || x == 8usize || y == 0usize || y == 8usize {
+            // Put in its order among those before.
+            let mut j: usize = n;
+            while j > 0usize && ring[j - 1usize] > a { ring[j] = ring[j - 1usize]; j -= 1usize; }
+            ring[j] = a;
+            n += 1usize;
+        }
+        k += 1usize;
+    }
+    return sum - 25i64 * ring[16] * ring[16];
+}
+
+// Whether the light goes on through the ring 4 points off on two opposite sides: a ray of a blinded star, a streak, an
+// arc. A light that is a spot has fallen to less than half there, above the glow, which is the darkest of the ring.
+fn line(mean: &[i64; 36864], i: usize) -> bool {
+    let mut glow: i64 = mean[i];
+    let mut k: usize = 0usize;
+    while k < 81usize {
+        let a: i64 = mean[i - 772usize + k / 9usize * SIDE + k % 9usize];
+        if a < glow { glow = a; }
+        k += 1usize;
+    }
+    let least: i64 = glow + (mean[i] - glow) / 2i64;
+    k = 0usize;
+    while k < 40usize {
+        let x: usize = k % 9usize;
+        let y: usize = k / 9usize;
+        if x == 0usize || x == 8usize || y == 0usize {
+            if mean[i - 772usize + y * SIDE + x] >= least && mean[i + 772usize - y * SIDE - x] >= least { return true; }
+        }
+        k += 1usize;
+    }
+    return false;
+}
+
+fn find(s: &mut Sky, l: &mut Lights, faintest: i64, place: usize) {
+    let mut many: i64 = 0i64;
+    let mut c: usize = 0usize;
+    while c < s.colours { many += 1i64; c += 1usize; }
+    let mut mean: [i64; 36864] = [0i64; 36864];
+    c = 0usize;
+    while c < s.colours {
+        let mut i: usize = 0usize;
+        while i < POINTS { mean[i] += i64::from(s.light[c * POINTS + i]); i += 1usize; }
+        c += 1usize;
+    }
+    let mut i: usize = 5usize * SIDE;
+    while i < 187usize * SIDE {
+        let x: usize = i % SIDE;
+        if x >= 5usize && x < 187usize && mean[i] >= faintest * many {
+            let mut top: bool = true;
+            let mut k: usize = 0usize;
+            while k < 9usize {
+                let a: i64 = mean[i - 193usize + k / 3usize * SIDE + k % 3usize];
+                if a > mean[i] || a == mean[i] && k < 4usize { top = false; }
+                k += 1usize;
+            }
+            c = 0usize;
+            let mut seen: usize = 0usize;
+            while top && c < s.colours {
+                // 0 stands for a colour in which it was not seen.
+                let light: i64 = spot(s, c, i);
+                l.size[l.n * 28usize + c] = 0i64;
+                if light >= 256i64 { l.size[l.n * 28usize + c] = logarithm(light); seen += 1usize; }
+                c += 1usize;
+            }
+            if seen < 3usize { top = false; }
+            if top && l.n < LIGHTS - 1usize {
+                s.dice = s.dice * 48271i64 % 2147483647i64;
+                l.place[l.n] = place;
+                l.x[l.n] = x;
+                l.y[l.n] = i / SIDE;
+                l.line[l.n] = line(&mean, i);
+                l.part[l.n] = index(s.dice / 1000i64 % 4i64);
+                l.n += 1usize;
+            }
+        }
+        i += 1usize;
+    }
+}
+
+// What is known of light j when colour `which` is hidden: a constant and the other colours, each less their mean.
+// Gives back that mean. A colour in which it was not seen is taken to lie between the nearest two in which it was.
+fn known(l: &Lights, j: usize, which: usize, colours: usize, v: &mut [i64; 28]) -> i64 {
+    let mut sum: i64 = 0i64;
+    let mut many: i64 = 0i64;
+    let mut c: usize = 0usize;
+    while c < colours {
+        if c != which && l.size[j * 28usize + c] > 0i64 { sum += l.size[j * 28usize + c]; many += 1i64; }
+        c += 1usize;
+    }
+    let mean: i64 = sum / many;
+    v[0] = 512i64;
+    let mut n: usize = 1usize;
+    let mut last: i64 = 0i64;
+    c = 0usize;
+    while c < colours {
+        if c != which {
+            let mut a: i64 = l.size[j * 28usize + c];
+            if a > 0i64 { last = a; } else {
+                let mut next: usize = c + 1usize;
+                while next < colours && (next == which || l.size[j * 28usize + next] == 0i64) { next += 1usize; }
+                if next == colours { a = last; } else {
+                    a = l.size[j * 28usize + next];
+                    if last > 0i64 { a = (a + last) / 2i64; }
+                }
+            }
+            v[n] = a - mean;
+            n += 1usize;
+        }
+        c += 1usize;
+    }
+    return mean;
+}
+
+fn told(p: &Parts, part: usize, v: &[i64; 28], n: usize) -> i64 {
+    let mut sum: i64 = 0i64;
+    let mut k: usize = 0usize;
+    while k < n { sum += p.w[part * 28usize + k] * v[k]; k += 1usize; }
+    return sum / 1048576i64;
+}
+
+fn size(a: i64) -> i64 { if a < 0i64 { return 0i64 - a; } return a; }
+
+// The miss that half of the lights stay under: the first of 4096 steps of 8 by which half are passed.
+fn half(l: &Lights, which: usize) -> i64 {
+    let mut limit: i64 = 0i64;
+    let mut step: i64 = 16384i64;
+    while step > 0i64 {
+        let mut under: usize = 0usize;
+        let mut all: usize = 0usize;
+        let mut j: usize = 0usize;
+        while j < l.n {
+            if l.size[j * 28usize + which] > 0i64 { all += 1usize; if size(l.miss[j * 28usize + which]) < limit + step { under += 1usize; } }
+            j += 1usize;
+        }
+        if under * 2usize < all { limit += step; }
+        step = step / 2i64;
+    }
+    return limit + 1i64;
+}
+
+// Hundredths of a magnitude from 1024ths of a doubling: a doubling is 0.7526 of one.
+fn magnitude(a: i64) -> i64 { return a * 7526i64 / 102400i64; }
+
+fn colour(l: &mut Lights, which: usize, colours: usize) {
+    let mut p = Parts { w: [0i64; 112] };
+    let mut v: [i64; 28] = [0i64; 28];
+    let mut plain: i64 = 0i64;
+    let mut between: i64 = 0i64;
+    // Three times over: the usual colour for all, a constant alone; half way between the two next colours and a
+    // constant; and from there on all colours by experience.
+    let mut time: usize = 0usize;
+    while time < 3usize {
+        let mut use_of: usize = 1usize;
+        if time == 2usize { use_of = colours; }
+        if time == 1usize {
+            let mut part: usize = 0usize;
+            while part < 4usize {
+                if which == 0usize { p.w[part * 28usize + 1usize] = 1048576i64; }
+                else if which + 1usize == colours { p.w[part * 28usize + which] = 1048576i64; }
+                else { p.w[part * 28usize + which] = 524288i64; p.w[part * 28usize + which + 1usize] = 524288i64; }
+                part += 1usize;
+            }
+        }
+        let mut rate: i64 = 16i64;
+        let mut round: usize = 0usize;
+        while round < 400usize {
+            if round % 100usize == 99usize { rate = rate * 4i64; }
+            let mut j: usize = 0usize;
+            while j < l.n {
+                if l.size[j * 28usize + which] > 0i64 {
+                    let mean: i64 = known(l, j, which, colours, &mut v);
+                    let mut length: i64 = 0i64;
+                    let mut k: usize = 0usize;
+                    while k < use_of { length += v[k] * v[k]; k += 1usize; }
+                    let mut part: usize = 0usize;
+                    while part < 4usize {
+                        if part != l.part[j] {
+                            let mut e: i64 = l.size[j * 28usize + which] - mean - told(&p, part, &v, colours);
+                            // A strange light teaches no more than one that is off by a quarter of a doubling.
+                            if e > 256i64 { e = 256i64; }
+                            if e < -256i64 { e = -256i64; }
+                            k = 0usize;
+                            while k < use_of { p.w[part * 28usize + k] += e * 1048576i64 / rate * v[k] / length; k += 1usize; }
+                        }
+                        part += 1usize;
+                    }
+                }
+                j += 1usize;
+            }
+            round += 1usize;
+        }
+        let mut j: usize = 0usize;
+        while j < l.n {
+            l.miss[j * 28usize + which] = 0i64;
+            if l.size[j * 28usize + which] > 0i64 {
+                let mean: i64 = known(l, j, which, colours, &mut v);
+                l.miss[j * 28usize + which] = l.size[j * 28usize + which] - mean - told(&p, l.part[j], &v, colours);
+            }
+            j += 1usize;
+        }
+        if time == 0usize { plain = half(l, which); }
+        if time == 1usize { between = half(l, which); }
+        time += 1usize;
+    }
+    let mut seen: usize = 0usize;
+    let mut j: usize = 0usize;
+    while j < l.n { if l.size[j * 28usize + which] > 0i64 { seen += 1usize; } j += 1usize; }
+    println!("colour {} lights {} plain {} between {} guess {}", which + 1usize, seen, magnitude(plain), magnitude(between), magnitude(half(l, which)));
+}
+
+fn main() {
+    let colours: usize = index(number(0usize, 0i64));
+    let limit: i64 = number(1usize, 40i64);
+    assert!(colours >= 3usize && colours <= 28usize);
+    let mut s = Sky { light: [0u8; 1032192], colours: colours, dice: 20261230i64 };
+    let faintest: i64 = number(2usize, 40i64);
+    let mut l = Lights { n: 0usize, place: [0usize; 2000], x: [0usize; 2000], y: [0usize; 2000], part: [0usize; 2000], line: [false; 2000], size: [0i64; 56000], miss: [0i64; 56000] };
+    let mut bytes = [0u8; 65536];
+    let mut at: usize = 0usize;
+    let mut place: usize = 0usize;
+    let mut len: usize = read_some(&mut bytes);
+    while len > 0usize {
+        let mut b: usize = 0usize;
+        while b < len {
+            s.light[at] = bytes[b];
+            at += 1usize;
+            b += 1usize;
+            if at == colours * POINTS { find(&mut s, &mut l, faintest, place); place += 1usize; at = 0usize; }
+        }
+        len = read_some(&mut bytes);
+    }
+    assert!(at == 0usize && place > 0usize);
+    // Fewer lights than this teach nothing.
+    assert!(l.n >= 40usize);
+    let mut usual: [i64; 28] = [0i64; 28];
+    let mut which: usize = 0usize;
+    while which < colours {
+        colour(&mut l, which, colours);
+        // Half of all usual misses are under 0.6745 of the usual one.
+        usual[which] = half(&l, which) * 10000i64 / 6745i64;
+        which += 1usize;
+    }
+    let mut j: usize = 0usize;
+    while j < l.n {
+        let mut best: usize = 0usize;
+        let mut most: i64 = 0i64;
+        which = 0usize;
+        while which < colours {
+            let strength: i64 = size(l.miss[j * 28usize + which]) * 10i64 / usual[which];
+            if strength > most { most = strength; best = which; }
+            which += 1usize;
+        }
+        if most >= limit {
+            let miss: i64 = l.miss[j * 28usize + best];
+            if miss > 0i64 { if l.line[j] { println!("strange {} {} {} {} {} {} more line", l.place[j] + 1usize, best + 1usize, l.x[j], l.y[j], most, magnitude(miss)); } else { println!("strange {} {} {} {} {} {} more spot", l.place[j] + 1usize, best + 1usize, l.x[j], l.y[j], most, magnitude(miss)); } }
+            else { if l.line[j] { println!("strange {} {} {} {} {} {} less line", l.place[j] + 1usize, best + 1usize, l.x[j], l.y[j], most, magnitude(0i64 - miss)); } else { println!("strange {} {} {} {} {} {} less spot", l.place[j] + 1usize, best + 1usize, l.x[j], l.y[j], most, magnitude(0i64 - miss)); } }
+        }
+        j += 1usize;
+    }
+}

@@ -66,6 +66,8 @@ Unsupported features are rejected with `not yet supported`.
 
 **Language reference:** [English description](docs/reference/language.md) · [Ukrainian description](docs/reference/language.uk.md).
 
+**For agents:** [skills/](skills/README.md) - how to write Anu, compute with it and change the compiler; every example there is run by the tests.
+
 **For AI agents:** start with the [concise quickstart](docs/AI-QUICKSTART.md) and its
 [Ukrainian translation](docs/AI-QUICKSTART.uk.md), then use the reference for details.
 
@@ -98,6 +100,22 @@ Linux x86-64 remains a supported release target. The required Anu test and compa
 workflow now runs on Windows; it checks native PE self-hosting and compares shared
 programs with `rustc` and Rattle-Wins-11. Linux release packaging still validates its
 ELF build, and the standalone seed-refresh workflow remains a Linux maintenance task.
+
+## What it can do already
+
+- **Physics in the language.** `lib/gravity.anu` moves bodies by their real GM in integers. A hundred years of the
+  Sun, the planets and the Moon, the Moon is 1.14 minutes of arc from NASA JPL Horizons and the planets 0.23 at most
+  ([century.anu](examples/physics/century.anu)). [sky_now.anu](examples/physics/sky_now.anu) tells where they are
+  now and where to look from your place.
+- **Exact time and a built-in clock.** `system::clock()` and `mod time;`: TAI in seconds and attoseconds, UTC with
+  its leap seconds ([leap_second.anu](examples/leap_second.anu)).
+- **All the cores and the graphics card.** `system::parallel_map` and `system::parallel_each` share work between
+  threads; `system::gpu_map` runs the same function on an NVIDIA card with CUDA on Windows, and the processor does
+  it when the card cannot ([language reference](docs/reference/language.md)).
+- **One function on the processor, the card and an FPGA.** [examples/together](examples/together/README.md) turns
+  a function into a circuit that gives the same bits. It is checked in a simulator and fits the Tang Primer 25K by
+  synthesis; it has not been loaded onto a board.
+- **Zdohad.** A small model of the sky that learns, written in Anu ([examples/zdohad](examples/zdohad)).
 
 ## Cargo CLI and verification package
 
@@ -133,6 +151,11 @@ checked out at `cml/external/sens`; its declaration stays in the repository-root
 root `.github/workflows/`. The root Cargo package and default project are Anu.
 This repository was previously named `juv4uk/cml`.
 
+## License
+
+The author's own work is under [VOLNOSTI](LICENSE) ([explanation, in Ukrainian](LICENSE.uk.md)). Work of other
+people in this repository stays under their own licenses and notices.
+
 ## Repository map
 
 - `src/` — the Rust host for the CLI and the integration-test entry point.
@@ -140,7 +163,7 @@ This repository was previously named `juv4uk/cml`.
 - `experiments/` — research records and preserved studies of agents, small models, exhaustive checking, and SENS workloads; see [experiments/README.md](experiments/README.md).
 - `language/` — the compiler source, built-in system module, and formal grammar.
 - `scripts/` — the standalone self-hosting bootstrap and shell helpers for Rattle experiments.
-- `examples/` — small standalone Rattle examples.
+- `examples/` — programs in Anu and small standalone Rattle examples; see [examples/README.md](examples/README.md).
 - `lib/` — Anu modules used by programs.
 - `docs/` — maintained project documentation, decisions, and language policy.
 - `research/` — [research index](research/README.md), technical studies, evidence, and preserved prototypes.

@@ -1,0 +1,28 @@
+pub fn cut(s: &mut Source, n: usize) {
+    let mut at: usize = 0usize;
+    let mut going: bool = true;
+    while going {
+        let sign: usize = system::usize_from_u32(u32::from(s.text[at]));
+        at += 1usize;
+        if sign < NAME {
+            add(s, sign, 0i64);
+            if sign == PATH { s.sign[s.count - 1usize] = COLON; add(s, COLON, 0i64); }
+        } else if sign == END {
+            going = false;
+        } else if sign == ODD {
+            add(s, sign, 0i64);
+            at += 1usize + system::usize_from_u32(u32::from(s.text[at]));
+        } else {
+            let mut v: i64 = i64::from(s.text[at] % 128u8);
+            let mut one: i64 = 128i64;
+            while s.text[at] > 127u8 {
+                at += 1usize;
+                v += i64::from(s.text[at] % 128u8) * one;
+                if s.text[at] > 127u8 { one = one * 128i64; }
+            }
+            at += 1usize;
+            add(s, sign, v);
+        }
+    }
+    assert!(at <= n);
+}

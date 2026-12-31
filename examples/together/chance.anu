@@ -1,0 +1,330 @@
+// Writes an Anu program by chance, to try pipe.anu on: the number given as the argument decides which. Its
+// `work` has numbers with a sign, a memory with registers and arrays, loops, early returns, calls and now and then
+// an assertion that fails or a division by zero. Its main asks 200 questions and prints the answers until it stops.
+use system::argument_byte;
+use system::write_stdout;
+
+struct Text {
+    text: [u8; 262144],
+    count: usize,
+    chance: u64,
+    // How many loops are written: each has its own counter.
+    loops: u64,
+}
+
+fn put(o: &mut Text, text: &[u8; 32]) {
+    let mut i: usize = 0usize;
+    while i < 32usize && text[i] != b'~' {
+        let k: usize = o.count;
+        o.text[k] = text[i];
+        o.count += 1usize;
+        i += 1usize;
+    }
+}
+
+fn digits(o: &mut Text, n: u64) {
+    if n >= 10u64 {
+        digits(o, n / 10u64);
+    }
+    let digit: [u8; 10] = [b'0', b'1', b'2', b'3', b'4', b'5', b'6', b'7', b'8', b'9'];
+    let k: usize = o.count;
+    let mut d: usize = 0usize;
+    let mut left: u64 = n % 10u64;
+    while left > 0u64 {
+        left -= 1u64;
+        d += 1usize;
+    }
+    o.text[k] = digit[d];
+    o.count += 1usize;
+}
+
+fn line(o: &mut Text) {
+    let k: usize = o.count;
+    o.text[k] = b'\n';
+    o.count += 1usize;
+}
+
+// A number from 0 to below - 1.
+fn by_chance(o: &mut Text, below: u64) -> u64 {
+    o.chance = (o.chance * 48271u64) % 2147483647u64;
+    return o.chance / 64u64 % below;
+}
+
+// A number from 1 to most.
+fn some(o: &mut Text, most: u64) {
+    let n: u64 = 1u64 + by_chance(o, most);
+    digits(o, n);
+}
+
+fn number(o: &mut Text) {
+    let which: u64 = by_chance(o, 6u64);
+    if which == 0u64 {
+        put(o, b"-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    }
+    let mut n: u64 = by_chance(o, 100u64);
+    if which == 1u64 {
+        n = by_chance(o, 1000000u64);
+    } else if which == 2u64 {
+        n = 1024u64;
+    }
+    digits(o, n);
+    put(o, b"i64~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+}
+
+fn leaf(o: &mut Text, calls: bool) {
+    let which: u64 = by_chance(o, 9u64);
+    if which < 2u64 {
+        put(o, b"a~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    } else if which == 2u64 {
+        put(o, b"b~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    } else if which == 3u64 {
+        put(o, b"c~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    } else if which == 4u64 {
+        number(o);
+    } else if !calls {
+        put(o, b"b~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    } else if which == 5u64 {
+        put(o, b"m.one~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    } else if which == 6u64 {
+        put(o, b"m.many[at]~~~~~~~~~~~~~~~~~~~~~~");
+    } else if which == 7u64 {
+        put(o, b"m.pair[1usize].few[at % 4usize]~");
+    } else {
+        put(o, b"local[at % 5usize]~~~~~~~~~~~~~~");
+    }
+}
+
+fn value(o: &mut Text, deep: u64, calls: bool) {
+    if deep == 0u64 {
+        leaf(o, calls);
+        return;
+    }
+    let which: u64 = by_chance(o, 12u64);
+    if which == 0u64 {
+        leaf(o, calls);
+        return;
+    }
+    if which == 1u64 && calls {
+        put(o, b"other(~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        value(o, deep - 1u64, calls);
+        put(o, b", ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        value(o, deep - 1u64, calls);
+        put(o, b")~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        return;
+    }
+    put(o, b"(~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    value(o, deep - 1u64, calls);
+    if which < 4u64 {
+        put(o, b" + ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        value(o, deep - 1u64, calls);
+    } else if which < 6u64 {
+        put(o, b" - ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        value(o, deep - 1u64, calls);
+    } else if which < 8u64 {
+        put(o, b" % 5000i64 * (~~~~~~~~~~~~~~~~~~");
+        value(o, deep - 1u64, calls);
+        put(o, b" % 3000i64)~~~~~~~~~~~~~~~~~~~~~");
+    } else if which == 8u64 {
+        put(o, b" / ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        some(o, 300u64);
+        put(o, b"i64~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    } else if which == 9u64 {
+        put(o, b" % 64i64~~~~~~~~~~~~~~~~~~~~~~~~");
+    } else {
+        if which == 10u64 {
+            put(o, b" / (~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        } else {
+            put(o, b" % (~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        }
+        value(o, deep - 1u64, calls);
+        // Seldom it can be zero.
+        if by_chance(o, 40u64) == 0u64 {
+            put(o, b" % 400i64)~~~~~~~~~~~~~~~~~~~~~~");
+        } else {
+            put(o, b" % 50i64 - 51i64)~~~~~~~~~~~~~~~");
+        }
+    }
+    put(o, b")~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+}
+
+fn condition(o: &mut Text, calls: bool) {
+    let mut many: u64 = 1u64 + by_chance(o, 4u64) / 3u64;
+    while many > 0u64 {
+        many -= 1u64;
+        value(o, 1u64, calls);
+        let which: u64 = by_chance(o, 6u64);
+        if which == 0u64 {
+            put(o, b" == ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        } else if which == 1u64 {
+            put(o, b" != ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        } else if which == 2u64 {
+            put(o, b" < ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        } else if which == 3u64 {
+            put(o, b" > ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        } else if which == 4u64 {
+            put(o, b" <= ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        } else {
+            put(o, b" >= ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        }
+        value(o, 1u64, calls);
+        if many > 0u64 {
+            if by_chance(o, 2u64) == 0u64 {
+                put(o, b" && ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            } else {
+                put(o, b" || ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            }
+        }
+    }
+}
+
+fn target(o: &mut Text, calls: bool) {
+    let mut which: u64 = by_chance(o, 8u64);
+    if !calls {
+        which = which % 4u64;
+    }
+    if which < 2u64 {
+        put(o, b"a~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    } else if which == 2u64 {
+        put(o, b"b~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    } else if which == 3u64 {
+        put(o, b"c~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    } else if which == 4u64 {
+        put(o, b"m.one~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    } else if which == 5u64 {
+        put(o, b"m.many[at]~~~~~~~~~~~~~~~~~~~~~~");
+    } else if which == 6u64 {
+        put(o, b"m.pair[1usize].few[at % 4usize]~");
+    } else {
+        put(o, b"local[at % 5usize]~~~~~~~~~~~~~~");
+    }
+}
+
+fn statements(o: &mut Text, deep: u64, calls: bool) {
+    let mut many: u64 = 1u64 + by_chance(o, 4u64);
+    while many > 0u64 {
+        many -= 1u64;
+        let which: u64 = by_chance(o, 20u64);
+        if which < 10u64 || deep == 0u64 {
+            target(o, calls);
+            put(o, b" = ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            value(o, 2u64, calls);
+            put(o, b" % 1000003i64;~~~~~~~~~~~~~~~~~~");
+            line(o);
+        } else if which < 15u64 {
+            put(o, b"if ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            condition(o, calls);
+            put(o, b" {~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            line(o);
+            statements(o, deep - 1u64, calls);
+            if by_chance(o, 8u64) == 0u64 {
+                put(o, b"return ~~~~~~~~~~~~~~~~~~~~~~~~~");
+                value(o, 1u64, calls);
+                put(o, b" % 1000003i64;~~~~~~~~~~~~~~~~~~");
+                line(o);
+            }
+            if by_chance(o, 2u64) == 0u64 {
+                put(o, b"} else {~~~~~~~~~~~~~~~~~~~~~~~~");
+                line(o);
+                statements(o, deep - 1u64, calls);
+            }
+            put(o, b"}~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            line(o);
+        } else if which < 19u64 {
+            o.loops += 1u64;
+            let mine: u64 = o.loops;
+            put(o, b"let mut turn~~~~~~~~~~~~~~~~~~~~");
+            digits(o, mine);
+            put(o, b": u32 = 0u32;~~~~~~~~~~~~~~~~~~~");
+            line(o);
+            put(o, b"while turn~~~~~~~~~~~~~~~~~~~~~~");
+            digits(o, mine);
+            put(o, b" < ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            some(o, 3u64);
+            put(o, b"u32 {~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            line(o);
+            statements(o, deep - 1u64, calls);
+            put(o, b"turn~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            digits(o, mine);
+            put(o, b" += 1u32;~~~~~~~~~~~~~~~~~~~~~~~");
+            line(o);
+            put(o, b"}~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            line(o);
+        } else {
+            put(o, b"assert!(a > -999000i64);~~~~~~~~");
+            line(o);
+        }
+    }
+}
+
+fn main() {
+    let mut o = Text { text: [0u8; 262144], count: 0usize, chance: 0u64, loops: 0u64 };
+    let mut i: usize = 0usize;
+    let mut c: u8 = argument_byte(0usize, 0usize);
+    while c != 0u8 {
+        o.chance = o.chance * 10u64 + u64::from(c - b'0');
+        i += 1usize;
+        c = argument_byte(0usize, i);
+    }
+    o.chance = o.chance * 7919u64 + 12345u64;
+    put(&mut o, b"use system::usize_from_u32;~~~~~");
+    line(&mut o);
+    put(&mut o, b"#[derive(Clone, Copy)]~~~~~~~~~~");
+    line(&mut o);
+    put(&mut o, b"struct Pair { few: [i64; 4] }~~~");
+    line(&mut o);
+    put(&mut o, b"struct Memory { one: i64, many: ");
+    put(&mut o, b"[i64; 40], pair: [Pair; 2] }~~~~");
+    line(&mut o);
+    put(&mut o, b"fn other(x: i64, y: i64) -> i64 ");
+    put(&mut o, b"{~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    line(&mut o);
+    put(&mut o, b"let mut a: i64 = x; let mut b: i");
+    put(&mut o, b"64 = y; let mut c: i64 = 1i64;~~");
+    line(&mut o);
+    statements(&mut o, 1u64, false);
+    put(&mut o, b"return (a + b + c) % 1000003i64;");
+    line(&mut o);
+    put(&mut o, b"}~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    line(&mut o);
+    put(&mut o, b"fn work(x: u32, m: &mut Memory) ");
+    put(&mut o, b"-> i64 {~~~~~~~~~~~~~~~~~~~~~~~~");
+    line(&mut o);
+    put(&mut o, b"let at: usize = usize_from_u32(x");
+    put(&mut o, b" / 7u32 % ~~~~~~~~~~~~~~~~~~~~~~");
+    some(&mut o, 40u64);
+    put(&mut o, b"u32);~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    line(&mut o);
+    put(&mut o, b"let mut a: i64 = i64::from(x % 6");
+    put(&mut o, b"5536u32) - 30000i64; let mut b: ");
+    put(&mut o, b"i64 = i64::from(x / 65536u32); l");
+    put(&mut o, b"et mut c: i64 = 7i64;~~~~~~~~~~~");
+    line(&mut o);
+    put(&mut o, b"let mut local = [3i64, 1i64, 4i6");
+    put(&mut o, b"4, 1i64, 5i64];~~~~~~~~~~~~~~~~~");
+    line(&mut o);
+    statements(&mut o, 2u64, true);
+    statements(&mut o, 1u64, true);
+    put(&mut o, b"return (a + b * 3i64 + c * 5i64 ");
+    put(&mut o, b"+ local[2usize] + m.one) % 10000");
+    put(&mut o, b"03i64;~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    line(&mut o);
+    put(&mut o, b"}~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    line(&mut o);
+    put(&mut o, b"fn main() {~~~~~~~~~~~~~~~~~~~~~");
+    line(&mut o);
+    put(&mut o, b"let mut m = Memory { one: 0i64, ");
+    put(&mut o, b"many: [0i64; 40], pair: [Pair { ");
+    put(&mut o, b"few: [0i64; 4] }; 2] };~~~~~~~~~");
+    line(&mut o);
+    put(&mut o, b"let mut x: u32 = 1u32; let mut i");
+    put(&mut o, b": u32 = 0u32;~~~~~~~~~~~~~~~~~~~");
+    line(&mut o);
+    put(&mut o, b"while i < 200u32 { println!(\"0 {");
+    put(&mut o, b"}\", work(x, &mut m)); x = (x * 5");
+    put(&mut o, b"u32 + 12347u32) % 800000003u32; ");
+    put(&mut o, b"i += 1u32; }~~~~~~~~~~~~~~~~~~~~");
+    line(&mut o);
+    put(&mut o, b"}~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    line(&mut o);
+    write_stdout(&o.text, o.count);
+}

@@ -24,6 +24,20 @@
 // Arguments: seed, photographs of each kind to learn from, the same for the examination, error
 // of the camera in tenths of a pixel (used only to make the photographs).
 mod random;
+mod compare;
+use crate::compare::R;
+use crate::compare::FEW;
+use crate::compare::Catalogue;
+use crate::compare::Near;
+use crate::compare::Photo;
+use crate::compare::Answer;
+use crate::compare::absolute;
+use crate::compare::root;
+use crate::compare::load;
+use crate::compare::keep;
+use crate::compare::square;
+use crate::compare::neighbours;
+use crate::compare::recognise;
 use crate::random::Random;
 use crate::random::seeded;
 use crate::random::below;
@@ -31,31 +45,16 @@ use system::read_stdin;
 use system::usize_from_u32;
 use system::argument_byte;
 
-const R: i64 = 1048576i64;
 // 70 mm in tenths of a pixel.
 const FOCUS: i64 = 109034i64;
-// Stars used from one photograph. Fewer than FEW agreeing stars are not worth counting.
-const SEEN: usize = 10;
-const FEW: u32 = 4u32;
 // The tolerances tried: 40 seconds of arc, and each next one twice as wide.
 const TRIED: usize = 5;
-
-struct Catalogue { n: usize, x: [i64; 5200], y: [i64; 5200], z: [i64; 5200], light: [i64; 5200], hip: [i64; 5200] }
-
-// For every star the stars within 23 degrees and the squares of the distances: those of star i
-// stand from start[i] to start[i + 1], the nearest first. The whole photograph is 21 degrees
-// from corner to corner.
-struct Near { start: [usize; 5201], star: [usize; 400000], far: [i64; 400000] }
 
 // How often it was right and wrong: 11 numbers of agreeing stars for each tolerance.
 struct Experience { right: [u32; 55], wrong: [u32; 55] }
 
-struct Photo { n: usize, x: [i64; 12], y: [i64; 12], z: [i64; 12], light: [i64; 12] }
-
 // The turn of the camera: nine whole numbers over one, exactly a rotation.
 struct Turn { m: [i64; 9], under: i64 }
-
-struct Answer { agree: u32, rivals: u32, x: i64, y: i64, z: i64 }
 
 fn number(which: usize) -> u32 {
     let mut value: u32 = 0u32;
@@ -67,66 +66,6 @@ fn number(which: usize) -> u32 {
         c = argument_byte(which, i);
     }
     return value;
-}
-
-fn absolute(a: i64) -> i64 {
-    if a < 0i64 { return -a; }
-    return a;
-}
-
-// The whole square root, rounded down.
-fn root(a: i64) -> i64 {
-    if a < 2i64 { return a; }
-    // Newton's steps go down to the root from any number above it; most numbers here are small.
-    let mut x: i64 = a;
-    if a < 4i64 * R * R { x = 2i64 * R; }
-    let mut next: i64 = (x + a / x) / 2i64;
-    while next < x {
-        x = next;
-        next = (x + a / x) / 2i64;
-    }
-    return x;
-}
-
-fn little(file: &[u8; 524288], at: usize, bytes: usize) -> i64 {
-    let mut value: i64 = 0i64;
-    let mut i: usize = bytes;
-    while i > 0usize {
-        i -= 1usize;
-        value = value * 256i64 + i64::from(file[at + i]);
-    }
-    return value;
-}
-
-fn signed(file: &[u8; 524288], at: usize) -> i64 {
-    let value: i64 = little(file, at, 4usize);
-    if value >= 2147483648i64 { return value - 4294967296i64; }
-    return value;
-}
-
-// Seven header numbers, 21 zone sizes, then 48 bytes a star.
-fn load(file: &[u8; 524288], len: usize, faintest: i64, c: &mut Catalogue) {
-    assert!(little(file, 0usize, 4usize) == 2204042250i64);
-    assert!(little(file, 4usize, 4usize) == 0i64);
-    let mut at: usize = 112usize;
-    while at < len {
-        let mut light: i64 = little(file, at + 34usize, 2usize);
-        if light >= 32768i64 { light -= 65536i64; }
-        if light <= faintest {
-            let n: usize = c.n;
-            c.x[n] = signed(file, at + 8usize) * R / 2000000000i64;
-            c.y[n] = signed(file, at + 12usize) * R / 2000000000i64;
-            c.z[n] = signed(file, at + 16usize) * R / 2000000000i64;
-            c.light[n] = light;
-            c.hip[n] = little(file, at + 45usize, 3usize) / 32i64;
-            // Every star must lie on the sphere.
-            let off: i64 = c.x[n] * c.x[n] + c.y[n] * c.y[n] + c.z[n] * c.z[n] - R * R;
-            assert!(absolute(off) < 16i64 * R);
-            c.n = n + 1usize;
-        }
-        at += 48usize;
-    }
-    assert!(at == len);
 }
 
 fn draw(r: &mut Random, size: u32) -> i64 {
@@ -159,29 +98,6 @@ fn turn(r: &mut Random, t: &mut Turn) {
     t.under = size;
 }
 
-// Keep the brightest points, brightest first. The direction of a point follows from its place.
-fn keep(p: &mut Photo, px: i64, py: i64, light: i64) {
-    let mut at: usize = p.n;
-    if at == SEEN {
-        if light >= p.light[SEEN - 1usize] { return; }
-        at = SEEN - 1usize;
-    } else {
-        p.n = at + 1usize;
-    }
-    while at > 0usize && p.light[at - 1usize] > light {
-        p.x[at] = p.x[at - 1usize];
-        p.y[at] = p.y[at - 1usize];
-        p.z[at] = p.z[at - 1usize];
-        p.light[at] = p.light[at - 1usize];
-        at -= 1usize;
-    }
-    let far: i64 = root((px * px + py * py + FOCUS * FOCUS) * 256i64);
-    p.x[at] = px * R * 16i64 / far;
-    p.y[at] = py * R * 16i64 / far;
-    p.z[at] = FOCUS * R * 16i64 / far;
-    p.light[at] = light;
-}
-
 // Kind 0: the real sky. Kind 1: points in no order at all. Kind 2: the sky in a mirror.
 fn photograph(r: &mut Random, c: &Catalogue, t: &Turn, kind: u32, error: u32, p: &mut Photo) {
     p.n = 0usize;
@@ -201,7 +117,7 @@ fn photograph(r: &mut Random, c: &Catalogue, t: &Turn, kind: u32, error: u32, p:
                 let ex: i64 = draw(r, error);
                 let ey: i64 = draw(r, error);
                 let blink: i64 = draw(r, 300u32);
-                keep(p, px + ex, py + ey, c.light[i] + blink);
+                keep(p, FOCUS, px + ex, py + ey, c.light[i] + blink);
             }
         }
         i += 1usize;
@@ -212,176 +128,7 @@ fn photograph(r: &mut Random, c: &Catalogue, t: &Turn, kind: u32, error: u32, p:
         let fx: i64 = draw(r, 17279u32);
         let fy: i64 = draw(r, 11519u32);
         let bright: i64 = 2000i64 + i64::from(below(r, 3000u32));
-        keep(p, fx, fy, bright);
-        i += 1usize;
-    }
-}
-
-fn square(x: i64, y: i64, z: i64) -> i64 {
-    return x * x + y * y + z * z;
-}
-
-fn between(c: &Catalogue, i: usize, j: usize) -> i64 {
-    return square(c.x[i] - c.x[j], c.y[i] - c.y[j], c.z[i] - c.z[j]);
-}
-
-fn apart(p: &Photo, a: usize, b: usize) -> i64 {
-    return square(p.x[a] - p.x[b], p.y[a] - p.y[b], p.z[a] - p.z[b]);
-}
-
-// How far the squares of two distances may differ when the distances differ by the tolerance.
-fn slack(squared: i64, tolerance: i64) -> i64 {
-    return 2i64 * root(squared) * tolerance + tolerance * tolerance;
-}
-
-// Six times the space held by three directions. Its sign tells the sky from its mirror.
-fn space(v: &[i64; 9]) -> i64 {
-    return (v[1] * v[5] - v[2] * v[4]) / R * v[6] + (v[2] * v[3] - v[0] * v[5]) / R * v[7] + (v[0] * v[4] - v[1] * v[3]) / R * v[8];
-}
-
-// The first star beside star i that is at least so far from it.
-fn ring(near: &Near, i: usize, far: i64) -> usize {
-    let mut low: usize = near.start[i];
-    let mut high: usize = near.start[i + 1usize];
-    while low < high {
-        let half: usize = (low + high) / 2usize;
-        if near.far[half] < far { low = half + 1usize; } else { high = half; }
-    }
-    return low;
-}
-
-// Distances between the points of one photograph, squared, and how far each may be off.
-fn measure(p: &Photo, tolerance: i64, far: &mut [i64; 144], loose: &mut [i64; 144]) {
-    let mut a: usize = 0usize;
-    while a < p.n {
-        let mut b: usize = 0usize;
-        while b < p.n {
-            let d: i64 = apart(p, a, b);
-            far[a * 12usize + b] = d;
-            loose[a * 12usize + b] = slack(d, tolerance);
-            b += 1usize;
-        }
-        a += 1usize;
-    }
-}
-
-// Points a and b of the photograph are taken for the stars i and j: how many points agree?
-fn agree(c: &Catalogue, near: &Near, p: &Photo, far: &[i64; 144], loose: &[i64; 144], a: usize, b: usize, i: usize, j: usize, tolerance: i64) -> u32 {
-    let mut count: u32 = 2u32;
-    let mut s: usize = 0usize;
-    while s < p.n {
-        if s != a && s != b {
-            let da: i64 = far[a * 12usize + s];
-            let db: i64 = far[b * 12usize + s];
-            let sa: i64 = loose[a * 12usize + s];
-            let sb: i64 = loose[b * 12usize + s];
-            let points = [p.x[a], p.y[a], p.z[a], p.x[b], p.y[b], p.z[b], p.x[s], p.y[s], p.z[s]];
-            let own: i64 = space(&points);
-            let mut found: bool = false;
-            let end: usize = near.start[i + 1usize];
-            let mut at: usize = ring(near, i, da - sa);
-            while at < end && !found && near.far[at] <= da + sa {
-                let k: usize = near.star[at];
-                if absolute(between(c, j, k) - db) <= sb {
-                    let stars = [c.x[i], c.y[i], c.z[i], c.x[j], c.y[j], c.z[j], c.x[k], c.y[k], c.z[k]];
-                    let there: i64 = space(&stars);
-                    found = absolute(there - own) <= 3i64 * tolerance * R;
-                }
-                at += 1usize;
-            }
-            if found { count += 1u32; }
-        }
-        s += 1usize;
-    }
-    return count;
-}
-
-// The middle of the photograph on the sky. In the camera it is made of a, b and a x b; the same
-// parts of the stars i, j and i x j give it on the sky.
-fn middle(c: &Catalogue, p: &Photo, a: usize, b: usize, i: usize, j: usize, out: &mut [i64; 3]) {
-    let ab: i64 = (p.x[a] * p.x[b] + p.y[a] * p.y[b] + p.z[a] * p.z[b]) / R;
-    let under: i64 = (R * R - ab * ab) / R;
-    let of_a: i64 = (p.z[a] * R - p.z[b] * ab) / under;
-    let of_b: i64 = (p.z[b] * R - p.z[a] * ab) / under;
-    let of_n: i64 = (p.x[a] * p.y[b] - p.y[a] * p.x[b]) / under;
-    let nx: i64 = (c.y[i] * c.z[j] - c.z[i] * c.y[j]) / R;
-    let ny: i64 = (c.z[i] * c.x[j] - c.x[i] * c.z[j]) / R;
-    let nz: i64 = (c.x[i] * c.y[j] - c.y[i] * c.x[j]) / R;
-    out[0] = (of_a * c.x[i] + of_b * c.x[j] + of_n * nx) / R;
-    out[1] = (of_a * c.y[i] + of_b * c.y[j] + of_n * ny) / R;
-    out[2] = (of_a * c.z[i] + of_b * c.z[j] + of_n * nz) / R;
-}
-
-fn neighbours(c: &Catalogue, near: &mut Near) {
-    let mut n: usize = 0usize;
-    let mut i: usize = 0usize;
-    while i < c.n {
-        near.start[i] = n;
-        let mut j: usize = 0usize;
-        while j < c.n {
-            let far: i64 = between(c, i, j);
-            if far < R * R / 6i64 {
-                // Put it in its place among the nearer ones.
-                let mut at: usize = n;
-                while at > near.start[i] && near.far[at - 1usize] > far {
-                    near.star[at] = near.star[at - 1usize];
-                    near.far[at] = near.far[at - 1usize];
-                    at -= 1usize;
-                }
-                near.star[at] = j;
-                near.far[at] = far;
-                n += 1usize;
-            }
-            j += 1usize;
-        }
-        i += 1usize;
-    }
-    near.start[i] = n;
-}
-
-// Every star of the catalogue is tried for every bright point, so every rival is met.
-fn recognise(c: &Catalogue, p: &Photo, tolerance: i64, near: &Near, best: &mut Answer) {
-    best.agree = 0u32;
-    best.rivals = 0u32;
-    let mut out = [0i64; 3];
-    let mut far = [0i64; 144];
-    let mut loose = [0i64; 144];
-    measure(p, tolerance, &mut far, &mut loose);
-    let mut i: usize = 0usize;
-    while i < c.n {
-        let mut a: usize = 0usize;
-        while a + 1usize < p.n && a < 5usize {
-            let mut b: usize = a + 1usize;
-            while b < p.n && b < 6usize {
-                let d: i64 = far[a * 12usize + b];
-                let s: i64 = loose[a * 12usize + b];
-                // Two points nearer than 3 degrees do not hold the direction well.
-                let end: usize = near.start[i + 1usize];
-                let mut at: usize = ring(near, i, d - s);
-                if d < 3000000000i64 { at = end; }
-                while at < end && near.far[at] <= d + s {
-                    let j: usize = near.star[at];
-                    let count: u32 = agree(c, near, p, &far, &loose, a, b, i, j, tolerance);
-                    if count >= FEW && count >= best.agree {
-                        middle(c, p, a, b, i, j, &mut out);
-                        let away: i64 = square(out[0] - best.x, out[1] - best.y, out[2] - best.z);
-                        // The same place found by another pair is no rival.
-                        if count > best.agree {
-                            best.rivals = 0u32;
-                            best.agree = count;
-                            best.x = out[0];
-                            best.y = out[1];
-                            best.z = out[2];
-                        } else if away > 400i64 * tolerance * tolerance {
-                            best.rivals += 1u32;
-                        }
-                    }
-                    at += 1usize;
-                }
-                b += 1usize;
-            }
-            a += 1usize;
-        }
+        keep(p, FOCUS, fx, fy, bright);
         i += 1usize;
     }
 }
@@ -410,7 +157,7 @@ fn missed(best: &Answer, t: &Turn) -> i64 {
 fn live(c: &Catalogue, near: &Near, r: &mut Random, views: u32, error: u32, from: usize, to: usize, e: &mut Experience) {
     let mut t = Turn { m: [0i64; 9], under: 1i64 };
     let mut p = Photo { n: 0usize, x: [0i64; 12], y: [0i64; 12], z: [0i64; 12], light: [0i64; 12] };
-    let mut best = Answer { agree: 0u32, rivals: 0u32, x: 0i64, y: 0i64, z: 0i64 };
+    let mut best = Answer { agree: 0u32, rivals: 0u32, x: 0i64, y: 0i64, z: 0i64, a: 0usize, b: 0usize, i: 0usize, j: 0usize };
     let mut view: u32 = 0u32;
     while view < views * 3u32 {
         let kind: u32 = view % 3u32;

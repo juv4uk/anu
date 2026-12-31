@@ -1,0 +1,484 @@
+// Zdohad says which part of the sky an old plate shows, and where on the sphere its lone dots are.
+//
+// Usage: cat CATALOGUE PLATE_LINES | solve WIDE X0 X1 Y0 Y1 RA DEC FOCUS
+//   CATALOGUE     lines: sight known ra RA dec DEC mag M     places of 2000 at the time of the plate, in millionths of a degree,
+//                 M in thousandths. It must cover the plate and a degree and a half around it
+//   PLATE_LINES   what plate.anu said about the plate; its first five arguments are WIDE X0 X1 Y0 Y1 here too
+//   RA DEC        where the log book of the observatory says it looked, in millionths of a degree; it may be off by a degree
+//   FOCUS         the focus of the telescope in points of the picture; it may be off by a hundredth
+//
+// Output: view focus F focusw G ra RA dec DEC roll ROLL midx X midy Y mirror M stars N of ALL rest R
+//   the sheet of sight.anu, the lengths in tenths of a point. mirror 1: the plate was laid with its other side, x is counted
+//   from the right edge. F is the focus by the height of the plate, G by its width. N of the ALL brightest dots have a star of the catalogue, R from it in the mean, hundredths of a point.
+// Then every line about a lone dot with its place in the sky, once for each exposure it may belong to:
+//   ra RA dec DEC exposed E known D mag M       D is how far the nearest star of the catalogue is, in tenths of a second of arc
+// When the sky is not recognised: nowhere, and no places.
+//
+// How: 1. the brightest dots and stars vote for the shift between the catalogue as the log book would lay it and the plate, for
+// the four sides that may be up, a little lean, and the mirror; 2. the dots are moved onto the stars by least squares, and again, ever stricter: shifted, turned,
+// stretched and slanted; 3. it holds only if most of the bright dots have their star.
+//
+// Tried 2026-12-30 on four plates of the Mykolaiv observatory, 1972 to 1984: of the 150 brightest stars 145, 146, 111 of 114 and 100 of
+// 101 had their star of Tycho-2, 0.4 of a point from it in the mean, 1.7 seconds of arc. With the catalogue of another sky: nowhere.
+//
+// Whole numbers only. Left out: the bending of the lens.
+mod sight;
+use system::argument_byte;
+use system::u32_from_usize;
+use system::usize_from_u32;
+
+const STARS: usize = 20000usize;
+const DOTS: usize = 6000usize;
+// How many of the brightest vote, and the grid of the votes: 128 x 128 cells of 24 points.
+const VOTERS: usize = 150usize;
+const BRIGHT: usize = 400usize;
+const CELL: i64 = 2400i64;
+
+struct Known { n: usize, x: [i64; 20000], y: [i64; 20000], z: [i64; 20000], mag: [i64; 20000] }
+struct Seen { n: usize, x: [i64; 6000], y: [i64; 6000], light: [i64; 6000] }
+struct Fit { met: i64, off: i64 }
+
+fn told(which: usize) -> i64 {
+    let mut value: i64 = 0i64;
+    let mut i: usize = 0usize;
+    let minus: bool = argument_byte(which, 0usize) == b'-';
+    if minus { i = 1usize; }
+    let mut c: u8 = argument_byte(which, i);
+    while c >= b'0' && c <= b'9' {
+        value = value * 10i64 + i64::from(c - b'0');
+        i += 1usize;
+        c = argument_byte(which, i);
+    }
+    if minus { return 0i64 - value; }
+    return value;
+}
+
+fn whole(x: usize) -> i64 { return i64::from(u32_from_usize(x)); }
+
+fn root_of(a: i64) -> i64 {
+    let mut r: i64 = 0i64;
+    let mut step: i64 = 2147483648i64;
+    while step > 0i64 {
+        if r + step <= 3037000499i64 && (r + step) * (r + step) <= a { r += step; }
+        step = step / 2i64;
+    }
+    return r;
+}
+
+// Sets the sheet so that it touches the sphere at the end of the arrow d and the arrow e goes straight up from there. As in
+// gaze.anu, no angle is needed.
+fn aim(v: &mut [i64; 16], d: &[i64; 3], e: &[i64; 3]) {
+    let long: i64 = root_of(d[0] / 2i64 * (d[0] / 2i64) + d[1] / 2i64 * (d[1] / 2i64) + d[2] / 2i64 * (d[2] / 2i64));
+    let x: i64 = d[0] * 536870912i64 / long;
+    let y: i64 = d[1] * 536870912i64 / long;
+    let out: i64 = root_of(x * x + y * y);
+    v[11] = d[2] * 536870912i64 / long;
+    v[10] = out;
+    if out > 0i64 {
+        v[8] = x * 1073741824i64 / out;
+        v[9] = y * 1073741824i64 / out;
+    }
+    v[12] = 1073741824i64;
+    v[13] = 0i64;
+    let mut at: [i64; 2] = [0i64; 2];
+    if !sight::point_of(v, 0i64, e, &mut at) { return; }
+    let east: i64 = v[14] - at[0];
+    let north: i64 = v[15] - at[1];
+    let far: i64 = root_of(east * east + north * north) + 1i64;
+    v[12] = north * 1073741824i64 / far;
+    v[13] = east * 1073741824i64 / far;
+}
+
+// The nearest star of the catalogue, laid on the sheet beforehand, within reach of a place; or the number of stars.
+fn own_star(c: &Known, lx: &[i64; 20000], ly: &[i64; 20000], x: i64, y: i64, reach: i64, mag: i64, far: &mut i64) -> usize {
+    let mut own: usize = c.n;
+    let mut near: i64 = reach * reach + 1i64;
+    let mut i: usize = 0usize;
+    while i < c.n {
+        let dx: i64 = lx[i] - x;
+        if dx <= reach && dx >= 0i64 - reach && c.mag[i] <= mag {
+            let dy: i64 = ly[i] - y;
+            if dx * dx + dy * dy < near { near = dx * dx + dy * dy; own = i; }
+        }
+        i += 1usize;
+    }
+    *far = root_of(near);
+    return own;
+}
+
+fn spread(c: &Known, v: &[i64; 16], lx: &mut [i64; 20000], ly: &mut [i64; 20000]) {
+    let mut i: usize = 0usize;
+    while i < c.n {
+        let to: [i64; 3] = [c.x[i], c.y[i], c.z[i]];
+        let mut at: [i64; 2] = [0i64; 2];
+        if !sight::point_of(v, 0i64, &to, &mut at) { at[0] = 0i64 - 100000000i64; }
+        lx[i] = at[0];
+        ly[i] = at[1];
+        i += 1usize;
+    }
+}
+
+// Moves points as a sheet that was shifted, turned, stretched in width and height each by its own, and slanted: from the middle
+// m[0], m[1] to m[2], m[3], with the four parts in 2^20.
+fn move_all(d: &mut Seen, m: &[i64; 8]) {
+    let mut i: usize = 0usize;
+    while i < d.n {
+        let x: i64 = d.x[i] - m[0];
+        let y: i64 = d.y[i] - m[1];
+        d.x[i] = m[2] + (m[4] * x + m[5] * y) / 1048576i64;
+        d.y[i] = m[3] + (m[6] * x + m[7] * y) / 1048576i64;
+        i += 1usize;
+    }
+}
+
+// Pairs the first `many` dots with the stars laid on the sheet, and by least squares says how to move the dots onto them. The
+// scanner drew width and height not quite alike, up to a hundredth, so one stretch for both is not enough.
+fn mend(c: &Known, d: &Seen, many: usize, lx: &[i64; 20000], ly: &[i64; 20000], reach: i64, mag: i64, m: &mut [i64; 8], fit: &mut Fit) {
+    let mut own = [0usize; 6000];
+    let mut s: [i64; 4] = [0i64; 4];
+    fit.met = 0i64;
+    fit.off = 0i64;
+    let mut k: usize = 0usize;
+    while k < many && k < d.n {
+        let mut far: i64 = 0i64;
+        let i: usize = own_star(c, lx, ly, d.x[k], d.y[k], reach, mag, &mut far);
+        own[k] = i;
+        if i < c.n {
+            fit.met += 1i64;
+            fit.off += far;
+            s[0] += d.x[k];
+            s[1] += d.y[k];
+            s[2] += lx[i];
+            s[3] += ly[i];
+        }
+        k += 1usize;
+    }
+    k = 0usize;
+    while k < 8usize { m[k] = 0i64; k += 1usize; }
+    m[4] = 1048576i64;
+    m[7] = 1048576i64;
+    if fit.met < 8i64 { return; }
+    k = 0usize;
+    while k < 4usize { m[k] = s[k] / fit.met; k += 1usize; }
+    // Products of the distances from the middle: xx xy yy, and those with the place on the sheet.
+    let mut p: [i64; 7] = [0i64; 7];
+    k = 0usize;
+    while k < many && k < d.n {
+        if own[k] < c.n {
+            let x: i64 = d.x[k] - m[0];
+            let y: i64 = d.y[k] - m[1];
+            let u: i64 = lx[own[k]] - m[2];
+            let w: i64 = ly[own[k]] - m[3];
+            p[0] += x * x;
+            p[1] += x * y;
+            p[2] += y * y;
+            p[3] += x * u;
+            p[4] += y * u;
+            p[5] += x * w;
+            p[6] += y * w;
+        }
+        k += 1usize;
+    }
+    // Small enough that a product of two times 2^20 fits.
+    let mut part: i64 = 1i64;
+    while p[0] / part > 2000000i64 || p[2] / part > 2000000i64 { part = part * 2i64; }
+    k = 0usize;
+    while k < 7usize { p[k] = p[k] / part; k += 1usize; }
+    let whole_part: i64 = p[0] * p[2] - p[1] * p[1];
+    if whole_part <= 0i64 { return; }
+    m[4] = (p[3] * p[2] - p[4] * p[1]) * 1048576i64 / whole_part;
+    m[5] = (p[4] * p[0] - p[3] * p[1]) * 1048576i64 / whole_part;
+    m[6] = (p[5] * p[2] - p[6] * p[1]) * 1048576i64 / whole_part;
+    m[7] = (p[6] * p[0] - p[5] * p[1]) * 1048576i64 / whole_part;
+}
+
+// The brightest first.
+fn sort_dots(d: &mut Seen) {
+    let mut i: usize = 1usize;
+    while i < d.n {
+        let x: i64 = d.x[i];
+        let y: i64 = d.y[i];
+        let light: i64 = d.light[i];
+        let mut j: usize = i;
+        while j > 0usize && d.light[j - 1usize] < light {
+            d.x[j] = d.x[j - 1usize];
+            d.y[j] = d.y[j - 1usize];
+            d.light[j] = d.light[j - 1usize];
+            j -= 1usize;
+        }
+        d.x[j] = x;
+        d.y[j] = y;
+        d.light[j] = light;
+        i += 1usize;
+    }
+}
+
+// The magnitude to which there are about `many` stars within the corners of the plate.
+fn limit(c: &Known, lx: &[i64; 20000], ly: &[i64; 20000], low: &[i64; 2], high: &[i64; 2], many: usize) -> i64 {
+    let mut mag: i64 = 4000i64;
+    let mut n: usize = 0usize;
+    while n < many && mag < 20000i64 {
+        mag += 100i64;
+        n = 0usize;
+        let mut i: usize = 0usize;
+        while i < c.n {
+            if c.mag[i] <= mag && lx[i] >= low[0] && lx[i] < high[0] && ly[i] >= low[1] && ly[i] < high[1] { n += 1usize; }
+            i += 1usize;
+        }
+    }
+    return mag;
+}
+
+// The most votes of a square of 2 x 2 cells for a shift, and the shift itself in out[1], out[2].
+fn shift_votes(c: &Known, d: &Seen, lx: &[i64; 20000], ly: &[i64; 20000], mag: i64, out: &mut [i64; 3]) {
+    let mut votes = [0i64; 16384];
+    let mut i: usize = 0usize;
+    while i < c.n {
+        if c.mag[i] <= mag {
+            let mut k: usize = 0usize;
+            while k < VOTERS && k < d.n {
+                let dx: i64 = d.x[k] - lx[i] + 64i64 * CELL;
+                let dy: i64 = d.y[k] - ly[i] + 64i64 * CELL;
+                if dx >= 0i64 && dy >= 0i64 && dx < 128i64 * CELL && dy < 128i64 * CELL {
+                    votes[small(dy / CELL) * 128usize + small(dx / CELL)] += 1i64;
+                }
+                k += 1usize;
+            }
+        }
+        i += 1usize;
+    }
+    out[0] = 0i64;
+    i = 0usize;
+    while i < 127usize * 128usize {
+        if i % 128usize < 127usize {
+            let sum: i64 = votes[i] + votes[i + 1usize] + votes[i + 128usize] + votes[i + 129usize];
+            if sum > out[0] {
+                out[0] = sum;
+                out[1] = (whole(i % 128usize) - 63i64) * CELL;
+                out[2] = (whole(i / 128usize) - 63i64) * CELL;
+            }
+        }
+        i += 1usize;
+    }
+}
+
+// A number from 0 to 127 as an index.
+fn small(x: i64) -> usize {
+    let mut rest: i64 = x;
+    let mut at: usize = 0usize;
+    let mut bit: u32 = 64u32;
+    while bit > 0u32 {
+        if rest >= i64::from(bit) { rest -= i64::from(bit); at += usize_from_u32(bit); }
+        bit = bit / 2u32;
+    }
+    return at;
+}
+
+fn main() {
+    let wide: i64 = told(0usize);
+    let low: [i64; 2] = [told(1usize) * 100i64, told(3usize) * 100i64];
+    let high: [i64; 2] = [told(2usize) * 100i64, told(4usize) * 100i64];
+    let mut c = Known { n: 0usize, x: [0i64; 20000], y: [0i64; 20000], z: [0i64; 20000], mag: [0i64; 20000] };
+    let mut d = Seen { n: 0usize, x: [0i64; 6000], y: [0i64; 6000], light: [0i64; 6000] };
+    let mut lone = Seen { n: 0usize, x: [0i64; 6000], y: [0i64; 6000], light: [0i64; 6000] };
+    let mut steps: [i64; 8] = [0i64; 8];
+    let mut exposures: usize = 1usize;
+    let mut bytes = [0u8; 65536];
+    let mut at: [usize; 2] = [0usize; 2];
+    let mut l: [u8; 1024] = [0u8; 1024];
+    while sight::read_line(&mut bytes, &mut at, &mut l) {
+        if sight::is_kind(&l, b"known___") {
+            let n: usize = c.n;
+            assert!(n < STARS);
+            let mut to: [i64; 3] = [0i64; 3];
+            sight::arrow_to(sight::value_of(&l, b"ra______"), sight::value_of(&l, b"dec_____"), &mut to);
+            c.x[n] = to[0];
+            c.y[n] = to[1];
+            c.z[n] = to[2];
+            c.mag[n] = sight::value_of(&l, b"mag_____");
+            c.n = n + 1usize;
+        }
+        if sight::is_kind(&l, b"star____") && d.n < DOTS {
+            let n: usize = d.n;
+            d.x[n] = sight::value_of(&l, b"x_______");
+            d.y[n] = sight::value_of(&l, b"y_______");
+            d.light[n] = sight::value_of(&l, b"strength");
+            d.n = n + 1usize;
+        }
+        if sight::is_kind(&l, b"alone___") && lone.n < DOTS {
+            let n: usize = lone.n;
+            lone.x[n] = sight::value_of(&l, b"x_______");
+            lone.y[n] = sight::value_of(&l, b"y_______");
+            lone.light[n] = sight::value_of(&l, b"strength");
+            lone.n = n + 1usize;
+        }
+        if sight::is_kind(&l, b"step____") && exposures < 4usize {
+            steps[exposures * 2usize] = steps[exposures * 2usize - 2usize] + sight::value_of(&l, b"x_______");
+            steps[exposures * 2usize + 1usize] = steps[exposures * 2usize - 1usize] + sight::value_of(&l, b"y_______");
+            exposures += 1usize;
+        }
+    }
+    sort_dots(&mut d);
+    let mut lx = [0i64; 20000];
+    let mut ly = [0i64; 20000];
+    let mut v: [i64; 16] = [0i64; 16];
+    let mut to: [i64; 3] = [0i64; 3];
+    let mut north: [i64; 3] = [0i64; 3];
+    v[0] = 2i64;
+    sight::arrow_to(told(5usize), told(6usize), &mut to);
+    sight::arrow_to(told(5usize), told(6usize) + 1000000i64, &mut north);
+    // The best and the second best of the eight ways to lay the plate.
+    let mut best: [i64; 3] = [0i64; 3];
+    let mut second: i64 = 0i64;
+    let mut way: usize = 0usize;
+    let mut turned: usize = 0usize;
+    let mut top: i64 = 0i64;
+    let mut start: [i64; 16] = [0i64; 16];
+    while turned < 104usize {
+        v[3] = told(7usize) * 100i64;
+        v[14] = (low[0] + high[0]) / 2i64;
+        if turned >= 52usize { v[14] = wide * 100i64 - v[14]; }
+        v[15] = (low[1] + high[1]) / 2i64;
+        aim(&mut v, &to, &north);
+        let part: usize = turned % 4usize;
+        // Up to 4.5 degrees to each side, in steps of 0.75.
+        let mut w: [i64; 2] = [0i64; 2];
+        sight::circle((4294967296i64 + (whole(turned / 4usize % 13usize) - 6i64) * 8947849i64) % 4294967296i64, &mut w);
+        let cos: i64 = (v[12] * w[0] - v[13] * w[1]) / 1073741824i64;
+        let sin: i64 = (v[13] * w[0] + v[12] * w[1]) / 1073741824i64;
+        v[12] = cos;
+        v[13] = sin;
+        if part == 1usize { v[12] = 0i64 - sin; v[13] = cos; }
+        if part == 2usize { v[12] = 0i64 - cos; v[13] = 0i64 - sin; }
+        if part == 3usize { v[12] = sin; v[13] = 0i64 - cos; }
+        if turned == 52usize { flip(&mut d, wide); flip(&mut lone, wide); }
+        spread(&c, &v, &mut lx, &mut ly);
+        let corner: [i64; 2] = [0i64, low[1]];
+        let other: [i64; 2] = [wide * 100i64, high[1]];
+        let mag: i64 = limit(&c, &lx, &ly, &corner, &other, VOTERS);
+        let mut found: [i64; 3] = [0i64; 3];
+        shift_votes(&c, &d, &lx, &ly, mag, &mut found);
+        if found[0] > best[0] {
+            if way % 4usize != turned % 4usize || way / 52usize != turned / 52usize { second = best[0]; }
+            best = found;
+            way = turned;
+            top = mag;
+            start = v;
+        } else { if found[0] > second && (way % 4usize != turned % 4usize || way / 52usize != turned / 52usize) { second = found[0]; } }
+        turned += 1usize;
+    }
+    if way < 52usize { flip(&mut d, wide); flip(&mut lone, wide); }
+    // The middle of the plate looks at what stands the shift back.
+    let midx: i64 = start[14];
+    let midy: i64 = start[15];
+    sight::arrow_of(&start, 0i64, midx - best[1], midy - best[2], &mut to);
+    sight::arrow_of(&start, 0i64, midx - best[1], midy - best[2] - 200000i64, &mut north);
+    v = start;
+    aim(&mut v, &to, &north);
+    let mut fit = Fit { met: 0i64, off: 0i64 };
+    let mut m: [i64; 8] = [0i64; 8];
+    // Every place where a lone dot may belong: where it would stand among the uppermost dots.
+    let mut places = Seen { n: 0usize, x: [0i64; 6000], y: [0i64; 6000], light: [0i64; 6000] };
+    let mut i: usize = 0usize;
+    while i < lone.n * exposures {
+        let e: usize = i % exposures;
+        let mut aside: i64 = steps[e * 2usize];
+        if way >= 52usize { aside = 0i64 - aside; }
+        places.x[i] = lone.x[i / exposures] - aside;
+        places.y[i] = lone.y[i / exposures] - steps[e * 2usize + 1usize];
+        i += 1usize;
+    }
+    places.n = lone.n * exposures;
+    // The middle, 1000 points above it and 1000 to the left.
+    let mut frame = Seen { n: 3usize, x: [0i64; 6000], y: [0i64; 6000], light: [0i64; 6000] };
+    frame.x[0] = midx;
+    frame.y[0] = midy;
+    frame.x[1] = midx;
+    frame.y[1] = midy - 100000i64;
+    frame.x[2] = midx - 100000i64;
+    frame.y[2] = midy;
+    spread(&c, &v, &mut lx, &mut ly);
+    let mut reach: i64 = 4000i64;
+    let mut round: usize = 0usize;
+    while round < 14usize {
+        let mut many: usize = VOTERS;
+        let mut mag: i64 = top;
+        if round > 6usize { many = d.n; mag = 99000i64; }
+        mend(&c, &d, many, &lx, &ly, reach, mag, &mut m, &mut fit);
+        move_all(&mut d, &m);
+        move_all(&mut places, &m);
+        move_all(&mut frame, &m);
+        reach = reach * 3i64 / 4i64;
+        if reach < 200i64 { reach = 200i64; }
+        round += 1usize;
+    }
+    mend(&c, &d, VOTERS, &lx, &ly, 200i64, 99000i64, &mut m, &mut fit);
+    let mut all: i64 = whole(VOTERS);
+    if d.n < VOTERS { all = whole(d.n); }
+    l[0] = 0u8;
+    if fit.met < 12i64 || fit.met * 2i64 < all {
+        sight::put_word(&mut l, b"nowhere_");
+        sight::add(&mut l, b"votes___", best[0]);
+        sight::add(&mut l, b"second__", second);
+        sight::add(&mut l, b"stars___", fit.met);
+        sight::add(&mut l, b"of______", all);
+        sight::write_line(&l);
+        return;
+    }
+    // The sheet as it lies under the plate itself.
+    let mut under: [i64; 16] = v;
+    sight::arrow_of(&v, 0i64, frame.x[0], frame.y[0], &mut to);
+    sight::arrow_of(&v, 0i64, frame.x[1], frame.y[1], &mut north);
+    aim(&mut under, &to, &north);
+    let up: i64 = root_of((frame.x[1] - frame.x[0]) * (frame.x[1] - frame.x[0]) + (frame.y[1] - frame.y[0]) * (frame.y[1] - frame.y[0]));
+    let left: i64 = root_of((frame.x[2] - frame.x[0]) * (frame.x[2] - frame.x[0]) + (frame.y[2] - frame.y[0]) * (frame.y[2] - frame.y[0]));
+    sight::put_word(&mut l, b"view____");
+    sight::add(&mut l, b"focus___", v[3] * 10000i64 / up);
+    sight::add(&mut l, b"focusw__", v[3] * 10000i64 / left);
+    sight::add_view(&mut l, &under);
+    sight::add(&mut l, b"midx____", midx / 10i64);
+    sight::add(&mut l, b"midy____", midy / 10i64);
+    let mut mirror: i64 = 0i64;
+    if way >= 52usize { mirror = 1i64; }
+    sight::add(&mut l, b"mirror__", mirror);
+    sight::add(&mut l, b"stars___", fit.met);
+    sight::add(&mut l, b"of______", all);
+    sight::add(&mut l, b"rest____", fit.off / fit.met);
+    sight::add(&mut l, b"votes___", best[0]);
+    sight::add(&mut l, b"second__", second);
+    sight::write_line(&l);
+    i = 0usize;
+    while i < lone.n {
+        let mut e: usize = 0usize;
+        while e < exposures {
+            let x: i64 = places.x[i * exposures + e];
+            let y: i64 = places.y[i * exposures + e];
+            sight::arrow_of(&v, 0i64, x, y, &mut to);
+            let mut far: i64 = 0i64;
+            let own: usize = own_star(&c, &lx, &ly, x, y, 20000i64, 99000i64, &mut far);
+            sight::begin(&mut l, b"alone___");
+            let mut seen: i64 = lone.x[i];
+            if way >= 52usize { seen = wide * 100i64 - seen; }
+            sight::add(&mut l, b"x_______", seen);
+            sight::add(&mut l, b"y_______", lone.y[i]);
+            sight::add(&mut l, b"strength", lone.light[i]);
+            sight::add_direction(&mut l, &to);
+            sight::add(&mut l, b"exposed_", whole(e) + 1i64);
+            if own < c.n {
+                sight::add(&mut l, b"known___", far * 2062648i64 / v[3]);
+                sight::add(&mut l, b"mag_____", c.mag[own]);
+            }
+            sight::write_line(&l);
+            e += 1usize;
+        }
+        i += 1usize;
+    }
+}
+
+fn flip(d: &mut Seen, wide: i64) {
+    let mut i: usize = 0usize;
+    while i < d.n {
+        d.x[i] = wide * 100i64 - d.x[i];
+        i += 1usize;
+    }
+}

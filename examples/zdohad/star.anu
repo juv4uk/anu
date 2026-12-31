@@ -1,0 +1,103 @@
+// The expert part of Zdohad that knows the stars by name. A star that has moved by a point between two nights looks to the net like a
+// new light; here somebody says: that is Sirius, no news.
+//
+// Input: the lines of names.anu first, then lines of sight.anu. The lines of the stars are kept to itself, every other is given back.
+// A flash, and a light that stays, gets the words "asked star" and, when a star explains it, "cause star hip H". Of several
+// the brightest is meant. A star explains a light
+//   when it is near: within FAR for a star brighter than magnitude 3, whose wide light slides over the points; within a third of FAR for a fainter one;
+//   and when it has so much light to give: "strength" up to STRONG for magnitude 3 and fainter, twice as much for every 3/4 of a magnitude brighter. A line that already has a cause or has no place is not asked.
+// Measured 30.12.2026 on the midnights of 2026 from a balcony, as Stellarium draws them, nothing planted: 47 false alarms without these names, 2
+// with them. See year.sh for what it costs.
+// Arguments: FAR in hundredths of a degree, 70 without it, two points of a picture of 80 degrees; STRONG, 300 without it. Both belong to
+// a camera and its picture and were found on drawn nights.
+//
+// It goes before why.anu and wander.anu, or the sharp light of a star is taken for a particle. What it costs:
+// a weak event right on a star is given to the star. No line is thrown away.
+use system::argument_byte;
+mod sight;
+
+const MOST: usize = 5200usize;
+
+struct Known { n: usize, x: [i64; 5200], y: [i64; 5200], z: [i64; 5200], light: [i64; 5200], hip: [i64; 5200] }
+
+fn number(which: usize, otherwise: i64) -> i64 {
+    let mut value: i64 = 0i64;
+    let mut i: usize = 0usize;
+    let mut c: u8 = argument_byte(which, i);
+    if c == 0u8 { return otherwise; }
+    while c >= b'0' && c <= b'9' {
+        value = value * 10i64 + i64::from(c - b'0');
+        i += 1usize;
+        c = argument_byte(which, i);
+    }
+    return value;
+}
+
+// The strongest surprise a star of this magnitude gives.
+fn most_of(light: i64, strong: i64) -> i64 {
+    let mut value: i64 = strong;
+    let mut m: i64 = light;
+    while m <= 2250i64 { value = value * 2i64; m += 750i64; }
+    return value;
+}
+
+// The arrow to the place of the line, in parts of 2^20.
+fn arrow_in(l: &[u8; 1024], d: &mut [i64; 3]) {
+    sight::arrow_to(sight::value_of(l, b"ra______"), sight::value_of(l, b"dec_____"), d);
+    d[0] = d[0] / 1024i64;
+    d[1] = d[1] / 1024i64;
+    d[2] = d[2] / 1024i64;
+}
+
+fn main() {
+    let reach: i64 = number(0usize, 70i64);
+    let strong: i64 = number(1usize, 300i64);
+    assert!(reach < 1000i64);
+    // A hundredth of a degree is 183 parts of 2^20.
+    let within: i64 = reach * 183i64 * (reach * 183i64);
+    let mut k = Known { n: 0usize, x: [0i64; 5200], y: [0i64; 5200], z: [0i64; 5200], light: [0i64; 5200], hip: [0i64; 5200] };
+    let mut d: [i64; 3] = [0i64; 3];
+    let mut bytes: [u8; 65536] = [0u8; 65536];
+    let mut at: [usize; 2] = [0usize; 2];
+    let mut l: [u8; 1024] = [0u8; 1024];
+    while sight::read_line(&mut bytes, &mut at, &mut l) {
+        if sight::is_star(&l) {
+            assert!(k.n < MOST);
+            arrow_in(&l, &mut d);
+            let n: usize = k.n;
+            k.x[n] = d[0];
+            k.y[n] = d[1];
+            k.z[n] = d[2];
+            k.light[n] = sight::value_of(&l, b"light___");
+            k.hip[n] = sight::value_of(&l, b"hip_____");
+            k.n = n + 1usize;
+        } else {
+            let asked: bool = sight::is_kind(&l, b"flash___") || sight::is_kind(&l, b"stays___");
+            if asked && sight::has(&l, b"ra______") && !sight::has(&l, b"cause___") {
+                arrow_in(&l, &mut d);
+                let mut own: usize = MOST;
+                // A light that stays was measured by its flash the picture before; its line has no strength.
+                let mut strength: i64 = 0i64;
+                if sight::has(&l, b"strength") { strength = sight::value_of(&l, b"strength"); }
+                let mut i: usize = 0usize;
+                while i < k.n {
+                    let x: i64 = k.x[i] - d[0];
+                    let y: i64 = k.y[i] - d[1];
+                    let z: i64 = k.z[i] - d[2];
+                    let mut allowed: i64 = within;
+                    if k.light[i] > 3000i64 { allowed = within / 9i64; }
+                    if x * x + y * y + z * z <= allowed && strength <= most_of(k.light[i], strong) {
+                        if own == MOST { own = i; } else if k.light[i] < k.light[own] { own = i; }
+                    }
+                    i += 1usize;
+                }
+                sight::add_name(&mut l, b"asked___", b"star____");
+                if own < MOST {
+                    sight::add_name(&mut l, b"cause___", b"star____");
+                    sight::add(&mut l, b"hip_____", k.hip[own]);
+                }
+            }
+            sight::write_line(&l);
+        }
+    }
+}

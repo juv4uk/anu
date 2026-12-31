@@ -1,0 +1,28 @@
+// The characters of a program: what each byte is. The lowest part of the compiler: it uses nothing.
+
+pub fn is_letter(c: u8) -> bool {
+    return (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') || c == b'_';
+}
+
+pub fn is_digit(c: u8) -> bool {
+    return c >= b'0' && c <= b'9';
+}
+
+pub fn is_blank(c: u8) -> bool {
+    return c == b' ' || c == b'\n' || c == b'\r' || c == b'\t';
+}
+
+// Two-byte operators: == != <= >= && || += -= ->
+pub fn is_pair(a: u8, b: u8) -> bool {
+    return (b == b'=' && (a == b'=' || a == b'!' || a == b'<' || a == b'>' || a == b'+' || a == b'-'))
+        || (a == b'&' && b == b'&') || (a == b'|' && b == b'|') || (a == b'-' && b == b'>');
+}
+
+pub fn hex(c: u8) -> u32 {
+    if is_digit(c) {
+        return u32::from(c - b'0');
+    } else if c >= b'a' && c <= b'f' {
+        return u32::from(c - b'a') + 10;
+    }
+    return u32::from(c - b'A') + 10;
+}

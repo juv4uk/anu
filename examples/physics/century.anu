@@ -1,0 +1,54 @@
+// A hundred years of the Sun, the planets and the Moon by lib/gravity.anu, held against NASA JPL
+// Horizons (DE441): the places on 1.1.1900 are the start, and the output is the places on
+// 1.1.1950 and 1.1.2000. Unit: 1/15000000 of the distance from the Earth to the Sun. Step: 1/16
+// of a day. It runs for about a minute.
+//
+//     anu build examples/physics/century.anu century.exe
+//     sh examples/zdohad/wander-check.sh century.exe
+//
+// Each line: days since the start, the body (0 Sun .. 9 Neptune), its place from the Sun in 10^-9 of
+// the distance from the Earth to the Sun, axes of the equator of 2000. The Moon is off by 1.14
+// minutes of arc after the hundred years, as seen from the Earth; the planets by 0.23 at most.
+mod gravity;
+use crate::gravity::Sky;
+use crate::gravity::empty;
+use crate::gravity::add;
+use crate::gravity::step;
+use crate::gravity::grain;
+use crate::gravity::oblate;
+use crate::gravity::relativity;
+use crate::gravity::x_of;
+use crate::gravity::y_of;
+use crate::gravity::z_of;
+
+const GM: [i64; 10] = [3901186341970231i64, 647644069i64, 9549473288i64, 11717172661i64, 144121658i64, 1258973722i64, 3724821154641i64, 1115293270335i64, 170335533459i64, 200965080148i64];
+const PLACE: [i64; 30] = [47747643554i64, 88230585206i64, 36565177817i64, -5762931486314i64, -2283854689293i64, -625800755349i64, 10545561072122i64, -2320398284884i64, -1711483645134i64, -2905565371539i64, 13344831633794i64, 5787502896143i64, -2903112302025i64, 13310741818835i64, 5773492812689i64, 6578256600038i64, -18292171498105i64, -8571232491526i64, -45192858517595i64, -61805950719360i64, -25395021997224i64, -5456747133852i64, -139480268802208i64, -57341548760645i64, -97141102714470i64, -245720983003864i64, -106244345016369i64, 22770899791782i64, 414427666622900i64, 169062266403553i64];
+const PACE: [i64; 30] = [-6892321i64, 3188838i64, 1561207i64, 4755690716i64, -20318980833i64, -11345640423i64, 4951232833i64, 16710266542i64, 7198052204i64, -16080382427i64, -3014115707i64, -1308455209i64, -15506353950i64, -2976045235i64, -1235941318i64, 12984942197i64, 4804498999i64, 1849240468i64, 5775859955i64, -3284281098i64, -1549037006i64, 4937406897i64, -116189212i64, -259728486i64, 3437787114i64, -1291547321i64, -614459595i64, -2956117850i64, 129046221i64, 126385004i64];
+
+fn tell(s: &Sky, day: u32) {
+    let mut i: usize = 0usize;
+    while i < 10usize {
+        println!("{} {} {} {} {}", day, i, (x_of(s, i) - x_of(s, 0usize)) * 200i64 / 3i64, (y_of(s, i) - y_of(s, 0usize)) * 200i64 / 3i64, (z_of(s, i) - z_of(s, 0usize)) * 200i64 / 3i64);
+        i += 1usize;
+    }
+}
+
+fn main() {
+    let mut s = empty();
+    grain(&mut s, 256i64);
+    let mut i: usize = 0usize;
+    while i < 10usize {
+        let body = add(&mut s, GM[i], PLACE[3usize * i], PLACE[3usize * i + 1usize], PLACE[3usize * i + 2usize], PACE[3usize * i], PACE[3usize * i + 1usize], PACE[3usize * i + 2usize]);
+        i += 1usize;
+    }
+    oblate(&mut s, 3usize, 4usize, 664i64);
+    relativity(&mut s, 0usize, 3usize, 4usize, 162322000i64); // the speed of light in units per step
+    let mut done: u32 = 0u32;
+    while done < 584384u32 {
+        step(&mut s);
+        done += 1u32;
+        if done == 292192u32 || done == 584384u32 {
+            tell(&s, done / 16u32);
+        }
+    }
+}

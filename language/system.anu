@@ -27,11 +27,84 @@ mod system {
         n
     }
 
+    // The Anu compiler runs this on four threads; every part is written once, so the result is the same here.
+    #[allow(dead_code)] // only for Anu programs built by rustc or Rattle
+    pub fn parallel_each<S, T, const N: usize>(f: fn(u32, &S, &mut T), input: &S, parts: &mut [T; N]) -> u32 {
+        let mut i: usize = 0usize;
+        while i < N {
+            f(u32_from_usize(i), input, &mut parts[i]);
+            i += 1usize;
+        }
+        return 1u32;
+    }
+
     /// Read one chunk from standard input; repeat calls until this returns zero.
     #[allow(dead_code)] // called by generated Anu programs, not by the compiler host
     pub fn read_some<const N: usize>(buf: &mut [u8; N]) -> usize {
         let mut input = std::io::stdin();
         input.read(buf).expect("failed to read standard input")
+    }
+
+    /// The greatest common divisor of `a` and `b`, never negative; `gcd(0, 0)` is 0. Stop the program
+    /// when the divisor does not fit: `gcd(i64::MIN, 0)`.
+    #[allow(dead_code)] // for Anu programs; the compiler itself does not call it
+    pub fn gcd(a: i64, b: i64) -> i64 {
+        let mut x: i64 = a;
+        let mut y: i64 = b;
+        while y != 0i64 {
+            // Every number divides by -1, and i64::MIN % -1 would overflow.
+            let mut rest: i64 = 0i64;
+            if y != -1i64 {
+                rest = x % y;
+            }
+            x = y;
+            y = rest;
+        }
+        if x < 0i64 {
+            return 0i64 - x;
+        }
+        return x;
+    }
+
+    /// Nanoseconds of UTC since 1.1.1970, as the operating system tells them.
+    #[allow(dead_code)] // for Anu programs; the compiler itself does not call it
+    pub fn clock() -> i64 {
+        let since = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("the clock is before 1970");
+        i64::try_from(since.as_nanos()).expect("the clock is too far ahead")
+    }
+
+    /// `a * b / c` with a product of 128 bits, to the nearest, halves away from zero. Stop the
+    /// program when `c` is 0 or the result does not fit.
+    #[allow(dead_code)] // for Anu programs; the compiler itself does not call it
+    pub fn times_over(a: i64, b: i64, c: i64) -> i64 {
+        assert!(c != 0i64); // divide by zero
+        let product: i128 = i128::from(a) * i128::from(b);
+        let divisor: i128 = i128::from(c);
+        let mut quotient: i128 = product / divisor;
+        let mut rest: i128 = product % divisor;
+        if rest < 0i128 {
+            rest = -rest;
+        }
+        let mut size: i128 = divisor;
+        if size < 0i128 {
+            size = -size;
+        }
+        if rest >= size - rest {
+            if (product < 0i128) == (divisor < 0i128) {
+                quotient += 1i128;
+            } else {
+                quotient -= 1i128;
+            }
+        }
+        i64::try_from(quotient).expect("mul overflow")
+    }
+
+    /// The length of a borrowed array: `len(&a)`, or `len(t)` for a parameter `t: &[T]`.
+    #[allow(dead_code)] // for Anu programs; the compiler itself does not call it
+    pub fn len<T>(a: &[T]) -> usize {
+        a.len()
     }
 
     /// Convert `usize` to `u32`; stop if the value does not fit.

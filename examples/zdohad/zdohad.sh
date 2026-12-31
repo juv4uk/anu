@@ -67,4 +67,4 @@ done
 echo "worth a look:"
 awk -F '\t' '$3 != "known" { print "  " $1 " " $2 ", " $3 }' "$work/report"
 echo "streaks, $(count "$work/streaks"): picture, angle, distance, strength (see streak.anu)"
-awk '{ print "  " $2 " " $3 " " $4 " " $5 ($6 ? ", most likely the ray of a star" : "") }' "$work/streaks"
+awk '{ print "  " $4 " " $6 " " $8 " " $10 ($12 ? ", most likely the ray of a star" : "") }' "$work/streaks"

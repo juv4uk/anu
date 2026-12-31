@@ -1,0 +1,286 @@
+// Writes an Anu program by chance, to try verilog.anu on: the number given as the argument decides which. Its
+// `work` has many divisions, some of them of the same two sides, some waiting for one another, some by zero,
+// with branches, loops, returns and calls around them. Its main takes the number of the input to begin with and
+// prints the answers until it stops.
+use system::argument_byte;
+use system::write_stdout;
+
+struct Text {
+    text: [u8; 262144],
+    count: usize,
+    chance: u32,
+    // How many names have been given.
+    names: u32,
+}
+
+fn put(o: &mut Text, text: &[u8; 32]) {
+    let mut i: usize = 0usize;
+    while i < 32usize && text[i] != b'~' {
+        let k: usize = o.count;
+        o.text[k] = text[i];
+        o.count += 1usize;
+        i += 1usize;
+    }
+}
+
+fn line(o: &mut Text) {
+    let k: usize = o.count;
+    o.text[k] = b'\n';
+    o.count += 1usize;
+}
+
+fn digits(o: &mut Text, n: u32) {
+    if n >= 10u32 {
+        digits(o, n / 10u32);
+    }
+    let digit: [u8; 10] = [b'0', b'1', b'2', b'3', b'4', b'5', b'6', b'7', b'8', b'9'];
+    let k: usize = o.count;
+    let d: usize = system::usize_from_u32(n % 10u32);
+    o.text[k] = digit[d];
+    o.count += 1usize;
+}
+
+// A number from 0 to below - 1.
+fn by_chance(o: &mut Text, below: u32) -> u32 {
+    o.chance = (o.chance * 16807u32) % 65521u32;
+    return o.chance / 7u32 % below;
+}
+
+fn name(o: &mut Text) {
+    let which: u32 = by_chance(o, 4u32);
+    if which == 0u32 {
+        put(o, b"a~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    } else if which == 1u32 {
+        put(o, b"b~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    } else if which == 2u32 {
+        put(o, b"c~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    } else {
+        put(o, b"x~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    }
+}
+
+fn number(o: &mut Text, most: u32) {
+    let n: u32 = 1u32 + by_chance(o, most);
+    digits(o, n);
+    put(o, b"u32~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+}
+
+// What stands to the right of / or %: seldom zero.
+fn by(o: &mut Text, deep: u32) {
+    let which: u32 = by_chance(o, 12u32);
+    if which < 5u32 {
+        number(o, 40u32);
+    } else if which == 5u32 {
+        put(o, b"16u32~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    } else if which == 6u32 {
+        put(o, b"(~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        name(o);
+        put(o, b" % ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        number(o, 300u32);
+        put(o, b")~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    } else if which < 10u32 {
+        put(o, b"(~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        name(o);
+        put(o, b" % 9000u32 + 1u32)~~~~~~~~~~~~~~");
+    } else {
+        put(o, b"(~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        value(o, deep);
+        put(o, b" % 50u32 + 3u32)~~~~~~~~~~~~~~~~");
+    }
+}
+
+fn value(o: &mut Text, deep: u32) {
+    let which: u32 = by_chance(o, 12u32);
+    if deep == 0u32 || which < 2u32 {
+        name(o);
+    } else if which == 2u32 {
+        number(o, 5000u32);
+    } else if which < 8u32 {
+        put(o, b"(~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        value(o, deep - 1u32);
+        if by_chance(o, 2u32) == 0u32 {
+            put(o, b" / ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        } else {
+            put(o, b" % ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        }
+        by(o, deep - 1u32);
+        put(o, b")~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    } else if which == 8u32 {
+        put(o, b"other(~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        value(o, deep - 1u32);
+        put(o, b", ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        name(o);
+        put(o, b")~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    } else if which < 11u32 {
+        put(o, b"(~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        value(o, deep - 1u32);
+        put(o, b" % 60000u32 + ~~~~~~~~~~~~~~~~~~");
+        value(o, deep - 1u32);
+        put(o, b" % 60000u32)~~~~~~~~~~~~~~~~~~~~");
+    } else {
+        put(o, b"(~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+        value(o, deep - 1u32);
+        put(o, b" % 3000u32 * ~~~~~~~~~~~~~~~~~~~");
+        number(o, 900u32);
+        put(o, b")~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    }
+}
+
+// The quotient and the rest of the same two sides, with something between them or not.
+fn pair(o: &mut Text) {
+    o.names += 1u32;
+    let mine: u32 = o.names;
+    let ten: u32 = 2u32 + by_chance(o, 90u32);
+    put(o, b"let q~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    digits(o, mine);
+    put(o, b": u32 = a / ~~~~~~~~~~~~~~~~~~~~");
+    digits(o, ten);
+    put(o, b"u32;~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    line(o);
+    let between: u32 = by_chance(o, 3u32);
+    if between == 0u32 {
+        put(o, b"b = b % 777u32 + 5u32;~~~~~~~~~~");
+        line(o);
+    } else if between == 1u32 {
+        put(o, b"a = c / 3u32;~~~~~~~~~~~~~~~~~~~");
+        line(o);
+    }
+    put(o, b"let r~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    digits(o, mine);
+    put(o, b": u32 = a % ~~~~~~~~~~~~~~~~~~~~");
+    digits(o, ten);
+    put(o, b"u32;~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    line(o);
+    put(o, b"c = q~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    digits(o, mine);
+    put(o, b" / 2u32 + r~~~~~~~~~~~~~~~~~~~~~");
+    digits(o, mine);
+    put(o, b";~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    line(o);
+}
+
+fn statements(o: &mut Text, deep: u32) {
+    let mut many: u32 = 2u32 + by_chance(o, 4u32);
+    while many > 0u32 {
+        many -= 1u32;
+        let which: u32 = by_chance(o, 14u32);
+        if which < 8u32 || deep == 0u32 {
+            let target: u32 = by_chance(o, 3u32);
+            if target == 0u32 {
+                put(o, b"a = ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            } else if target == 1u32 {
+                put(o, b"b = ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            } else {
+                put(o, b"c = ~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            }
+            value(o, 3u32);
+            put(o, b";~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            line(o);
+        } else if which < 10u32 {
+            pair(o);
+        } else if which < 12u32 {
+            put(o, b"if ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            value(o, 2u32);
+            put(o, b" % 3u32 < ~~~~~~~~~~~~~~~~~~~~~~");
+            value(o, 1u32);
+            put(o, b" % 4u32 {~~~~~~~~~~~~~~~~~~~~~~~");
+            line(o);
+            statements(o, deep - 1u32);
+            if by_chance(o, 6u32) == 0u32 {
+                put(o, b"return ~~~~~~~~~~~~~~~~~~~~~~~~~");
+                value(o, 2u32);
+                put(o, b";~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+                line(o);
+            }
+            if by_chance(o, 2u32) == 0u32 {
+                put(o, b"} else {~~~~~~~~~~~~~~~~~~~~~~~~");
+                line(o);
+                statements(o, deep - 1u32);
+            }
+            put(o, b"}~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            line(o);
+        } else {
+            o.names += 1u32;
+            let mine: u32 = o.names;
+            put(o, b"let mut n~~~~~~~~~~~~~~~~~~~~~~~");
+            digits(o, mine);
+            put(o, b": u32 = ~~~~~~~~~~~~~~~~~~~~~~~~");
+            value(o, 1u32);
+            put(o, b" % 200u32;~~~~~~~~~~~~~~~~~~~~~~");
+            line(o);
+            put(o, b"while n~~~~~~~~~~~~~~~~~~~~~~~~~");
+            digits(o, mine);
+            put(o, b" / 3u32 > 0u32 {~~~~~~~~~~~~~~~~");
+            line(o);
+            statements(o, deep - 1u32);
+            put(o, b"n~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            digits(o, mine);
+            put(o, b" = n~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            digits(o, mine);
+            put(o, b" / 3u32;~~~~~~~~~~~~~~~~~~~~~~~~");
+            line(o);
+            put(o, b"}~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+            line(o);
+        }
+    }
+}
+
+// The number given as the argument of this program.
+fn asked() -> u32 {
+    let mut n: u32 = 0u32;
+    let mut i: usize = 0usize;
+    let mut c: u8 = argument_byte(0usize, 0usize);
+    while c != 0u8 {
+        n = n * 10u32 + u32::from(c - b'0');
+        i += 1usize;
+        c = argument_byte(0usize, i);
+    }
+    return n;
+}
+
+fn main() {
+    let first: u32 = asked();
+    let mut o = Text { text: [0u8; 262144], count: 0usize, chance: first * 101u32 % 65500u32 + 11u32, names: 0u32 };
+    put(&mut o, b"use system::argument_byte;~~~~~~");
+    line(&mut o);
+    put(&mut o, b"fn other(x: u32, y: u32) -> u32 ");
+    put(&mut o, b"{~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    line(&mut o);
+    put(&mut o, b"if x % 5u32 == 0u32 { return y /");
+    put(&mut o, b" 6u32; }~~~~~~~~~~~~~~~~~~~~~~~~");
+    line(&mut o);
+    put(&mut o, b"return x / 7u32 + y % 11u32;~~~~");
+    line(&mut o);
+    put(&mut o, b"}~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    line(&mut o);
+    put(&mut o, b"fn work(x: u32) -> u32 {~~~~~~~~");
+    line(&mut o);
+    put(&mut o, b"let mut a: u32 = x * 2671u32; le");
+    put(&mut o, b"t mut b: u32 = x / 13u32; let mu");
+    put(&mut o, b"t c: u32 = x % 101u32;~~~~~~~~~~");
+    line(&mut o);
+    statements(&mut o, 2u32);
+    put(&mut o, b"return a % 1000003u32 + b % 1000");
+    put(&mut o, b"003u32 + c % 1000003u32;~~~~~~~~");
+    line(&mut o);
+    put(&mut o, b"}~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    line(&mut o);
+    put(&mut o, b"fn main() {~~~~~~~~~~~~~~~~~~~~~");
+    line(&mut o);
+    put(&mut o, b"let mut i: u32 = 0u32; let mut k");
+    put(&mut o, b": usize = 0usize; let mut d: u8 ");
+    put(&mut o, b"= argument_byte(0usize, 0usize);");
+    line(&mut o);
+    put(&mut o, b"while d != 0u8 { i = i * 10u32 +");
+    put(&mut o, b" u32::from(d - b'0'); k += 1usiz");
+    put(&mut o, b"e; d = argument_byte(0usize, k);");
+    put(&mut o, b" }~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    line(&mut o);
+    put(&mut o, b"while i < 64u32 { println!(\"0 {}");
+    put(&mut o, b"\", work(1u32 + i * 1543u32)); i ");
+    put(&mut o, b"+= 1u32; }~~~~~~~~~~~~~~~~~~~~~~");
+    line(&mut o);
+    put(&mut o, b"}~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~");
+    line(&mut o);
+    write_stdout(&o.text, o.count);
+}

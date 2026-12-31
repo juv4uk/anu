@@ -80,7 +80,7 @@ jobs:
         run: pwsh -NoProfile -File .github/scripts/publish-self-hosted-generation-benchmark.ps1 -CsvPath target/self-hosted-generations-windows.csv
       - name: Upload Windows self-hosted generation benchmark
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: self-hosted-generations-windows-${{ github.sha }}
           path: target/self-hosted-generations-windows.csv
@@ -92,7 +92,7 @@ jobs:
         run: cargo bench --locked --bench avx2_fill_crossover -- --samples 3 --warmups 1 --output target/avx2-fill-crossover-windows.csv
       - name: Upload Windows AVX2 fill results
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: avx2-fill-crossover-windows-${{ github.sha }}
           path: target/avx2-fill-crossover-windows.csv
@@ -120,7 +120,7 @@ jobs:
           Write-Output "::notice title=Anu AVX2 array-copy summary::$avx2Wins/3 sizes favored AVX2; Anu measured 5 samples after 2 warmups; diagnostic only"
       - name: Upload Windows AVX2 array-copy results
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: avx2-array-copy-crossover-windows-${{ github.sha }}
           path: target/avx2-array-copy-crossover-windows.csv

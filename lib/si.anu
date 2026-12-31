@@ -1,0 +1,81 @@
+// The seven defining constants of the SI, exact by definition (BIPM, SI Brochure, 9th edition,
+// 2019), and what light does with them. A constant that does not fit i64 is a whole number
+// times a power of ten: the value of PLANCK is PLANCK * 10^PLANCK_TEN joule seconds.
+
+pub const CESIUM: i64 = 9192631770i64; // hertz
+pub const SPEED_OF_LIGHT: i64 = 299792458i64; // metres per second
+pub const PLANCK: i64 = 662607015i64; // joule seconds
+pub const PLANCK_TEN: i32 = -42i32;
+pub const CHARGE: i64 = 1602176634i64; // coulombs
+pub const CHARGE_TEN: i32 = -28i32;
+pub const BOLTZMANN: i64 = 1380649i64; // joules per kelvin
+pub const BOLTZMANN_TEN: i32 = -29i32;
+pub const AVOGADRO: i64 = 602214076i64; // per mole
+pub const AVOGADRO_TEN: i32 = 15i32;
+pub const LUMINOUS: i64 = 683i64; // lumens per watt at 540 THz
+
+// c in metres per second, times 1000: gigahertz times picometres.
+const WAVES: i64 = 299792458000i64;
+
+// The frequency in gigahertz of light of this wavelength in picometres, rounded down.
+// Green light of 500 nm is 500000 pm.
+pub fn gigahertz(picometres: i64) -> i64 {
+    assert!(picometres > 0i64);
+    return WAVES / picometres;
+}
+
+// The wavelength in picometres of light of this frequency in gigahertz, rounded down.
+pub fn picometres(gigahertz: i64) -> i64 {
+    assert!(gigahertz > 0i64);
+    return WAVES / gigahertz;
+}
+
+// How many milliseconds light takes over this many kilometres, rounded down.
+pub fn light_milliseconds(kilometres: i64) -> i64 {
+    assert!(kilometres >= 0i64);
+    return kilometres * 1000000i64 / SPEED_OF_LIGHT;
+}
+
+// The wavelength, in picometres, that light sent with this one arrives with after a redshift of
+// z_millionths / 1000000: the expansion of space stretches it by 1 + z.
+pub fn redshifted(picometres: i64, z_millionths: i64) -> i64 {
+    assert!(picometres >= 0i64 && z_millionths >= 0i64);
+    return picometres / 1000000i64 * (1000000i64 + z_millionths)
+        + picometres % 1000000i64 * (1000000i64 + z_millionths) / 1000000i64;
+}
+
+// The constants that follow exactly from the seven but are irrational: pi is in them, or the root
+// of an equation with e. low * 10^ten is below the value and (low + 1) * 10^ten above it: nineteen
+// true digits. tests/anu.rs computes them again to more places and checks both sides.
+#[derive(Clone, Copy)]
+pub struct Bounds {
+    pub low: i64,
+    pub ten: i32,
+}
+
+// h / (2 pi), joule seconds.
+pub fn reduced_planck() -> Bounds {
+    return Bounds { low: 1054571817646156391i64, ten: -52i32 };
+}
+
+// 2 pi^5 k^4 / (15 h^3 c^2), watts per square metre per kelvin^4.
+pub fn stefan_boltzmann() -> Bounds {
+    return Bounds { low: 5670374419184429453i64, ten: -26i32 };
+}
+
+// 2 pi h c^2, watts square metre.
+pub fn first_radiation() -> Bounds {
+    return Bounds { low: 3741771852192758011i64, ten: -34i32 };
+}
+
+// Wien: the wavelength of the brightest light of a hot body times its temperature, metre kelvins.
+// h c / (k x), where x = 5 (1 - e^-x).
+pub fn wien_wavelength() -> Bounds {
+    return Bounds { low: 2897771955185172661i64, ten: -21i32 };
+}
+
+// Wien by frequency: the brightest frequency over the temperature, hertz per kelvin.
+// x k / h, where x = 3 (1 - e^-x).
+pub fn wien_frequency() -> Bounds {
+    return Bounds { low: 5878925757646824946i64, ten: -8i32 };
+}

@@ -1,0 +1,312 @@
+// The words of an Anu program for the translators into circuits, taken from its bits: this module stands in the
+// place of source.anu. A token is a number here; no letter of the program is read. Only the ports of the circuit
+// need to be called something: when the names of the program follow its bits they are used, else n0, n1, n2.
+use crate::signs::Bits;
+use crate::signs::new_bits;
+use crate::signs::get_sign;
+use crate::signs::get_number;
+use crate::signs::get_digits;
+use crate::signs::digits_for;
+use crate::signs::PATH;
+use crate::signs::COLON;
+use crate::signs::COUNT_FROM_U32;
+use crate::signs::U32_FROM_COUNT;
+use crate::signs::NAME;
+use crate::signs::N_I64;
+use crate::signs::N_USIZE;
+use crate::signs::N_U32;
+use crate::signs::N_U8;
+use crate::signs::ODD;
+use crate::signs::END;
+
+// The words of the language as this translator writes them in its own text, eight letters each; the long ones are left out.
+const LETTERS: [u8; 520] = [102u8, 110u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 108u8, 101u8, 116u8, 126u8, 126u8, 126u8, 126u8, 126u8, 109u8, 117u8, 116u8, 126u8, 126u8, 126u8, 126u8, 126u8, 105u8, 102u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 101u8, 108u8, 115u8, 101u8, 126u8, 126u8, 126u8, 126u8, 119u8, 104u8, 105u8, 108u8, 101u8, 126u8, 126u8, 126u8, 114u8, 101u8, 116u8, 117u8, 114u8, 110u8, 126u8, 126u8, 112u8, 117u8, 98u8, 126u8, 126u8, 126u8, 126u8, 126u8, 99u8, 111u8, 110u8, 115u8, 116u8, 126u8, 126u8, 126u8, 115u8, 116u8, 114u8, 117u8, 99u8, 116u8, 126u8, 126u8, 117u8, 115u8, 101u8, 126u8, 126u8, 126u8, 126u8, 126u8, 109u8, 111u8, 100u8, 126u8, 126u8, 126u8, 126u8, 126u8, 116u8, 114u8, 117u8, 101u8, 126u8, 126u8, 126u8, 126u8, 102u8, 97u8, 108u8, 115u8, 101u8, 126u8, 126u8, 126u8, 98u8, 111u8, 111u8, 108u8, 126u8, 126u8, 126u8, 126u8, 117u8, 56u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 117u8, 49u8, 54u8, 126u8, 126u8, 126u8, 126u8, 126u8, 117u8, 51u8, 50u8, 126u8, 126u8, 126u8, 126u8, 126u8, 117u8, 54u8, 52u8, 126u8, 126u8, 126u8, 126u8, 126u8, 117u8, 115u8, 105u8, 122u8, 101u8, 126u8, 126u8, 126u8, 105u8, 51u8, 50u8, 126u8, 126u8, 126u8, 126u8, 126u8, 105u8, 54u8, 52u8, 126u8, 126u8, 126u8, 126u8, 126u8, 115u8, 121u8, 115u8, 116u8, 101u8, 109u8, 126u8, 126u8, 99u8, 114u8, 97u8, 116u8, 101u8, 126u8, 126u8, 126u8, 97u8, 115u8, 115u8, 101u8, 114u8, 116u8, 126u8, 126u8, 112u8, 114u8, 105u8, 110u8, 116u8, 108u8, 110u8, 126u8, 102u8, 114u8, 111u8, 109u8, 126u8, 126u8, 126u8, 126u8, 109u8, 97u8, 105u8, 110u8, 126u8, 126u8, 126u8, 126u8, 119u8, 111u8, 114u8, 107u8, 126u8, 126u8, 126u8, 126u8, 100u8, 101u8, 114u8, 105u8, 118u8, 101u8, 126u8, 126u8, 67u8, 111u8, 112u8, 121u8, 126u8, 126u8, 126u8, 126u8, 67u8, 108u8, 111u8, 110u8, 101u8, 126u8, 126u8, 126u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 40u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 41u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 123u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 125u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 91u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 93u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 59u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 58u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 44u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 46u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 61u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 43u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 45u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 42u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 47u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 37u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 60u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 62u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 33u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 38u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 35u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 58u8, 58u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 45u8, 62u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 61u8, 61u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 33u8, 61u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 60u8, 61u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 62u8, 61u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 43u8, 61u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 45u8, 61u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 38u8, 38u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8, 124u8, 124u8, 126u8, 126u8, 126u8, 126u8, 126u8, 126u8];
+
+pub struct Source {
+    pub text: [u8; 65536],
+    sign: [usize; 8192],
+    value: [i64; 8192],
+    // Where the spelling of each name begins; without spellings `named` is false.
+    name: [usize; 1024],
+    names: usize,
+    named: bool,
+    pub count: usize,
+    // The token to be read next.
+    pub at: usize,
+}
+
+// Binary operations by strength.
+pub const OR: u32 = 10u32;
+pub const AND: u32 = 11u32;
+pub const EQ: u32 = 12u32;
+pub const NE: u32 = 13u32;
+pub const LT: u32 = 14u32;
+pub const GT: u32 = 15u32;
+pub const LE: u32 = 16u32;
+pub const GE: u32 = 17u32;
+pub const ADD: u32 = 18u32;
+pub const SUB: u32 = 19u32;
+pub const MUL: u32 = 20u32;
+pub const DIV: u32 = 21u32;
+pub const REM: u32 = 22u32;
+
+
+// ---- what pipe.anu asks of a token: the same questions are answered by bitsource.anu ----
+
+pub const AS_I64: u32 = 1u32;
+pub const AS_USIZE: u32 = 2u32;
+pub const AS_U32: u32 = 3u32;
+pub const AS_U8: u32 = 4u32;
+
+// The same number as a count of things.
+pub fn counted(value: i64) -> usize {
+    let mut n: usize = 0usize;
+    let mut one: usize = 1usize;
+    let mut left: i64 = value;
+    while left > 0i64 {
+        if left % 2i64 == 1i64 {
+            n += one;
+        }
+        left = left / 2i64;
+        if left > 0i64 {
+            one = one * 2usize;
+        }
+    }
+    return n;
+}
+
+pub fn new_source() -> Source {
+    return Source { text: [0u8; 65536], sign: [0usize; 8192], value: [0i64; 8192], name: [0usize; 1024], names: 0usize, named: false, count: 0usize, at: 0usize };
+}
+
+fn add(s: &mut Source, sign: usize, value: i64) {
+    let k: usize = s.count;
+    s.sign[k] = sign;
+    s.value[k] = value;
+    s.count += 1usize;
+}
+
+pub fn cut(s: &mut Source, n: usize) {
+    let mut b: Bits = new_bits();
+    b.end = n;
+    let mut going: bool = true;
+    while going {
+        let sign: usize = get_sign(&mut b, &s.text);
+        if sign == END {
+            going = false;
+        } else if sign == NAME {
+            let v: usize = get_digits(&mut b, &s.text, digits_for(s.names + 1usize));
+            assert!(v <= s.names);
+            if v == s.names {
+                s.names += 1usize;
+            }
+            add(s, sign, i64::from(system::u32_from_usize(v)));
+        } else if sign == ODD {
+            let mut long: usize = get_number(&mut b, &s.text);
+            while long > 0usize {
+                let _c: usize = get_digits(&mut b, &s.text, 8usize);
+                long -= 1usize;
+            }
+            add(s, sign, 0i64);
+        } else if sign > NAME {
+            let v: i64 = long_number(&mut b, &s.text);
+            add(s, sign, v);
+        } else if sign == PATH {
+            add(s, COLON, 0i64);
+            add(s, COLON, 0i64);
+        } else {
+            add(s, sign, 0i64);
+        }
+    }
+    let mut at: usize = (b.at + 7usize) / 8usize;
+    s.named = at < n;
+    let mut i: usize = 0usize;
+    while s.named && i < s.names {
+        s.name[i] = at;
+        while s.text[at] != b'\n' {
+            at += 1usize;
+        }
+        at += 1usize;
+        i += 1usize;
+    }
+}
+
+fn long_number(b: &mut Bits, byte: &[u8; 65536]) -> i64 {
+    let mut value: i64 = 0i64;
+    let mut one: i64 = 1i64;
+    let mut more: bool = true;
+    while more {
+        let group: usize = get_digits(b, byte, 4usize);
+        value += i64::from(system::u32_from_usize(group / 2usize)) * one;
+        more = group % 2usize == 1usize;
+        if more {
+            one = one * 8i64;
+        }
+    }
+    return value;
+}
+
+// Is token t this word? The word is padded with '~'.
+pub fn is(s: &Source, t: usize, word: &[u8; 8]) -> bool {
+    if t >= s.count || s.sign[t] >= NAME {
+        return false;
+    }
+    let from: usize = s.sign[t] * 8usize;
+    let mut i: usize = 0usize;
+    while i < 8usize {
+        if LETTERS[from + i] != word[i] {
+            return false;
+        }
+        i += 1usize;
+    }
+    return true;
+}
+
+pub fn same_name(s: &Source, t: usize, u: usize) -> bool {
+    return t < s.count && u < s.count && s.sign[t] == s.sign[u] && s.value[t] == s.value[u];
+}
+
+// Bits have no lines: the number of the token.
+pub fn line_of(s: &Source, t: usize) -> u32 {
+    assert!(s.count > 0usize);
+    return system::u32_from_usize(t);
+}
+
+pub fn refuse(s: &Source, t: usize) {
+    println!("cannot be put into hardware, line {}", line_of(s, t));
+    assert!(false);
+}
+
+pub fn take(s: &mut Source, word: &[u8; 8]) {
+    let t: usize = s.at;
+    if !is(s, t, word) {
+        refuse(s, t);
+    }
+    s.at += 1usize;
+}
+
+// The operation of this token, or 0.
+pub fn binary(s: &Source, t: usize) -> u32 {
+    if is(s, t, b"||~~~~~~") {
+        return OR;
+    } else if is(s, t, b"&&~~~~~~") {
+        return AND;
+    } else if is(s, t, b"==~~~~~~") {
+        return EQ;
+    } else if is(s, t, b"!=~~~~~~") {
+        return NE;
+    } else if is(s, t, b"<~~~~~~~") {
+        return LT;
+    } else if is(s, t, b">~~~~~~~") {
+        return GT;
+    } else if is(s, t, b"<=~~~~~~") {
+        return LE;
+    } else if is(s, t, b">=~~~~~~") {
+        return GE;
+    } else if is(s, t, b"+~~~~~~~") {
+        return ADD;
+    } else if is(s, t, b"-~~~~~~~") {
+        return SUB;
+    } else if is(s, t, b"*~~~~~~~") {
+        return MUL;
+    } else if is(s, t, b"/~~~~~~~") {
+        return DIV;
+    } else if is(s, t, b"%~~~~~~~") {
+        return REM;
+    }
+    return 0u32;
+}
+
+pub fn strength(op: u32) -> u32 {
+    if op == OR {
+        return 1u32;
+    } else if op == AND {
+        return 2u32;
+    } else if op >= EQ && op <= GE {
+        return 3u32;
+    } else if op == ADD || op == SUB {
+        return 4u32;
+    } else if op >= MUL {
+        return 5u32;
+    }
+    return 0u32;
+}
+
+// A name or a number, and not a mark.
+pub fn worded(s: &Source, t: usize) -> bool {
+    return s.sign[t] >= NAME && s.sign[t] != ODD || s.sign[t] <= U32_FROM_COUNT;
+}
+
+pub fn numeric(s: &Source, t: usize) -> bool {
+    return s.sign[t] > NAME && s.sign[t] < ODD;
+}
+
+pub fn amount(s: &Source, t: usize) -> i64 {
+    return s.value[t];
+}
+
+// The kind written behind the number t, or 0.
+pub fn suffix(s: &Source, t: usize) -> u32 {
+    let sign: usize = s.sign[t];
+    if sign == N_I64 {
+        return AS_I64;
+    } else if sign == N_USIZE {
+        return AS_USIZE;
+    } else if sign == N_U32 {
+        return AS_U32;
+    } else if sign == N_U8 {
+        return AS_U8;
+    }
+    return 0u32;
+}
+
+fn number_of(s: &Source, t: usize) -> usize {
+    return counted(s.value[t]);
+}
+
+pub fn spelled(s: &Source, t: usize) -> usize {
+    let v: usize = number_of(s, t);
+    if s.sign[t] != NAME {
+        refuse(s, t);
+    }
+    let mut long: usize = 1usize;
+    if s.named {
+        while s.text[s.name[v] + long] != b'\n' {
+            long += 1usize;
+        }
+        return long;
+    }
+    let mut left: usize = v;
+    long = 2usize;
+    while left >= 10usize {
+        left = left / 10usize;
+        long += 1usize;
+    }
+    return long;
+}
+
+pub fn spelling(s: &Source, t: usize, i: usize) -> u8 {
+    let v: usize = number_of(s, t);
+    if s.named {
+        return s.text[s.name[v] + i];
+    }
+    if i == 0usize {
+        return b'n';
+    }
+    let digits: [u8; 10] = [b'0', b'1', b'2', b'3', b'4', b'5', b'6', b'7', b'8', b'9'];
+    let mut left: usize = v;
+    let mut k: usize = spelled(s, t) - 1usize;
+    while k > i {
+        left = left / 10usize;
+        k -= 1usize;
+    }
+    return digits[left % 10usize];
+}
+
+pub fn is_count_from_u32(s: &Source, t: usize) -> bool {
+    return s.sign[t] == COUNT_FROM_U32;
+}
+
+pub fn is_u32_from_count(s: &Source, t: usize) -> bool {
+    return s.sign[t] == U32_FROM_COUNT;
+}

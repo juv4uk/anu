@@ -1,0 +1,156 @@
+// The scanner: the text of a program split into tokens, and the questions asked of them.
+use crate::system::len;
+use crate::state::C;
+use crate::characters::is_letter;
+use crate::characters::is_digit;
+use crate::characters::is_blank;
+use crate::characters::is_pair;
+
+pub const END: u8 = 0;
+pub const NAME: u8 = 1;
+pub const NUMBER: u8 = 2;
+pub const STRING: u8 = 3;
+pub const SIGN: u8 = 4;
+pub const BYTE: u8 = 5;
+pub const BYTES: u8 = 6;
+
+pub fn tokenize(c: &mut C) {
+    let mut i = 0usize;
+    let mut line = 1u32;
+    while i < c.n {
+        let b = c.t[i];
+        let mut next = 0u8;
+        if i + 1 < c.n {
+            next = c.t[i + 1];
+        }
+        let first = i;
+        let mut kind = SIGN;
+        if b == b'\n' {
+            line += 1;
+            i += 1;
+        } else if is_blank(b) {
+            i += 1;
+        } else if b == b'/' && next == b'/' {
+            while i < c.n && c.t[i] != b'\n' {
+                i += 1;
+            }
+        } else {
+            if b == b'b' && next == b'\'' {
+                kind = BYTE;
+                i += 2;
+                if i < c.n && c.t[i] == b'\\' {
+                    i += 1;
+                    if i < c.n && c.t[i] == b'x' {
+                        i += 2;
+                    }
+                }
+                i += 2;
+            } else if b == b'"' || (b == b'b' && next == b'"') {
+                kind = STRING;
+                if b == b'b' {
+                    kind = BYTES;
+                    i += 1;
+                }
+                i += 1;
+                while i < c.n && c.t[i] != b'"' {
+                    if c.t[i] == b'\\' {
+                        i += 1;
+                    }
+                    i += 1;
+                }
+                i += 1;
+            } else if is_digit(b) {
+                kind = NUMBER;
+                let mut decimal = false;
+                let mut scanning = true;
+                i += 1;
+                while i < c.n && scanning {
+                    if is_letter(c.t[i]) || is_digit(c.t[i]) || c.t[i] == b'_' {
+                        i += 1;
+                    } else if c.t[i] == b'.' && !decimal && i + 1 < c.n && is_digit(c.t[i + 1]) {
+                        decimal = true;
+                        i += 1;
+                    } else {
+                        scanning = false;
+                    }
+                }
+            } else if is_letter(b) {
+                kind = NAME;
+                i += 1;
+                while i < c.n && (is_letter(c.t[i]) || is_digit(c.t[i])) {
+                    i += 1;
+                }
+            } else if is_pair(b, next) {
+                i += 2;
+            } else {
+                i += 1;
+            }
+            let k = c.count;
+            assert!(k < 131071);
+            c.kind[k] = kind;
+            c.start[k] = first;
+            c.span[k] = i - first;
+            c.line[k] = line;
+            c.count += 1;
+        }
+    }
+    let k = c.count;
+    c.kind[k] = END;
+    c.start[k] = c.n;
+    c.span[k] = 0;
+    c.line[k] = line;
+}
+
+pub fn source_byte_column(c: &C, k: usize) -> usize {
+    let mut start = c.start[k];
+    while start > 0 && c.t[start - 1] != b'\n' {
+        start -= 1;
+    }
+    return c.start[k] - start + 1;
+}
+
+// Are the tokens at a and b the same text?
+pub fn same_token(c: &C, a: usize, b: usize) -> bool {
+    if c.span[a] != c.span[b] { return false; }
+    let mut i = 0usize;
+    while i < c.span[a] {
+        if c.t[c.start[a] + i] != c.t[c.start[b] + i] { return false; }
+        i += 1;
+    }
+    return true;
+}
+
+pub fn is(c: &C, word: &[u8]) -> bool {
+    return name_is(c, c.at, word);
+}
+
+pub fn sign(c: &C, a: u8) -> bool {
+    return c.kind[c.at] == SIGN && c.span[c.at] == 1 && c.t[c.start[c.at]] == a;
+}
+
+pub fn double(c: &C, a: u8, b: u8) -> bool {
+    return c.kind[c.at] == SIGN && c.span[c.at] == 2 && c.t[c.start[c.at]] == a && c.t[c.start[c.at] + 1] == b;
+}
+
+// Whether token k is symbol a.
+pub fn mark(c: &C, k: usize, a: u8) -> bool {
+    return c.kind[k] == SIGN && c.span[k] == 1 && c.t[c.start[k]] == a;
+}
+
+pub fn advance(c: &mut C) {
+    if c.at < c.count {
+        c.at += 1;
+    }
+}
+
+// Is the token at k exactly this name, written up to '~'?
+pub fn name_is(c: &C, k: usize, word: &[u8]) -> bool {
+    if c.span[k] != len(word) {
+        return false;
+    }
+    let mut i = 0usize;
+    while i < len(word) && c.t[c.start[k] + i] == word[i] {
+        i += 1;
+    }
+    return i == len(word);
+}

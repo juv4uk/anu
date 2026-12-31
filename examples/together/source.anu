@@ -1,0 +1,279 @@
+// The words of an Anu program for the translators into circuits: a module, for `mod source;`.
+//
+// A program is cut into tokens: names and numbers, signs of one or two characters. Comments and spaces are left out.
+pub struct Source {
+    pub text: [u8; 65536],
+    pub start: [usize; 8192],
+    pub long: [usize; 8192],
+    pub count: usize,
+    // The token to be read next.
+    pub at: usize,
+}
+
+// Binary operations by strength.
+pub const OR: u32 = 10u32;
+pub const AND: u32 = 11u32;
+pub const EQ: u32 = 12u32;
+pub const NE: u32 = 13u32;
+pub const LT: u32 = 14u32;
+pub const GT: u32 = 15u32;
+pub const LE: u32 = 16u32;
+pub const GE: u32 = 17u32;
+pub const ADD: u32 = 18u32;
+pub const SUB: u32 = 19u32;
+pub const MUL: u32 = 20u32;
+pub const DIV: u32 = 21u32;
+pub const REM: u32 = 22u32;
+
+pub fn letter(c: u8) -> bool {
+    return (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') || (c >= b'0' && c <= b'9') || c == b'_';
+}
+
+fn pair(a: u8, b: u8) -> bool {
+    return (b == b'=' && (a == b'=' || a == b'!' || a == b'<' || a == b'>' || a == b'+' || a == b'-'))
+        || (a == b'&' && b == b'&') || (a == b'|' && b == b'|') || (a == b'-' && b == b'>');
+}
+
+pub fn cut(s: &mut Source, n: usize) {
+    let mut i: usize = 0usize;
+    while i < n {
+        let c: u8 = s.text[i];
+        let mut d: u8 = 0u8;
+        if i + 1usize < n {
+            d = s.text[i + 1usize];
+        }
+        let mut long: usize = 1usize;
+        let mut kept: bool = true;
+        if c == b' ' || c == b'\n' || c == b'\t' || c == b'\r' {
+            kept = false;
+        } else if c == b'/' && d == b'/' {
+            kept = false;
+            while i + long < n && s.text[i + long] != b'\n' {
+                long += 1usize;
+            }
+        } else if letter(c) {
+            while i + long < n && letter(s.text[i + long]) {
+                long += 1usize;
+            }
+        } else if pair(c, d) {
+            long = 2usize;
+        }
+        if kept {
+            let k: usize = s.count;
+            s.start[k] = i;
+            s.long[k] = long;
+            s.count += 1usize;
+        }
+        i += long;
+    }
+}
+
+// Is token t this word? The word is padded with '~'.
+pub fn is(s: &Source, t: usize, word: &[u8; 8]) -> bool {
+    if t >= s.count {
+        return false;
+    }
+    let mut i: usize = 0usize;
+    while i < 8usize && word[i] != b'~' {
+        if i >= s.long[t] || s.text[s.start[t] + i] != word[i] {
+            return false;
+        }
+        i += 1usize;
+    }
+    return i == s.long[t];
+}
+
+pub fn same_name(s: &Source, t: usize, u: usize) -> bool {
+    if t >= s.count || u >= s.count || s.long[t] != s.long[u] {
+        return false;
+    }
+    let mut i: usize = 0usize;
+    while i < s.long[t] {
+        if s.text[s.start[t] + i] != s.text[s.start[u] + i] {
+            return false;
+        }
+        i += 1usize;
+    }
+    return true;
+}
+
+pub fn line_of(s: &Source, t: usize) -> u32 {
+    let mut line: u32 = 1u32;
+    let mut i: usize = 0usize;
+    while t < s.count && i < s.start[t] {
+        if s.text[i] == b'\n' {
+            line += 1u32;
+        }
+        i += 1usize;
+    }
+    return line;
+}
+
+pub fn refuse(s: &Source, t: usize) {
+    println!("cannot be put into hardware, line {}", line_of(s, t));
+    assert!(false);
+}
+
+pub fn take(s: &mut Source, word: &[u8; 8]) {
+    let t: usize = s.at;
+    if !is(s, t, word) {
+        refuse(s, t);
+    }
+    s.at += 1usize;
+}
+
+// The operation of this token, or 0.
+pub fn binary(s: &Source, t: usize) -> u32 {
+    if is(s, t, b"||~~~~~~") {
+        return OR;
+    } else if is(s, t, b"&&~~~~~~") {
+        return AND;
+    } else if is(s, t, b"==~~~~~~") {
+        return EQ;
+    } else if is(s, t, b"!=~~~~~~") {
+        return NE;
+    } else if is(s, t, b"<~~~~~~~") {
+        return LT;
+    } else if is(s, t, b">~~~~~~~") {
+        return GT;
+    } else if is(s, t, b"<=~~~~~~") {
+        return LE;
+    } else if is(s, t, b">=~~~~~~") {
+        return GE;
+    } else if is(s, t, b"+~~~~~~~") {
+        return ADD;
+    } else if is(s, t, b"-~~~~~~~") {
+        return SUB;
+    } else if is(s, t, b"*~~~~~~~") {
+        return MUL;
+    } else if is(s, t, b"/~~~~~~~") {
+        return DIV;
+    } else if is(s, t, b"%~~~~~~~") {
+        return REM;
+    }
+    return 0u32;
+}
+
+pub fn strength(op: u32) -> u32 {
+    if op == OR {
+        return 1u32;
+    } else if op == AND {
+        return 2u32;
+    } else if op >= EQ && op <= GE {
+        return 3u32;
+    } else if op == ADD || op == SUB {
+        return 4u32;
+    } else if op >= MUL {
+        return 5u32;
+    }
+    return 0u32;
+}
+
+// ---- what pipe.anu asks of a token: the same questions are answered by bitsource.anu ----
+
+pub const AS_I64: u32 = 1u32;
+pub const AS_USIZE: u32 = 2u32;
+pub const AS_U32: u32 = 3u32;
+pub const AS_U8: u32 = 4u32;
+
+// The same number as a count of things.
+pub fn counted(value: i64) -> usize {
+    let mut n: usize = 0usize;
+    let mut one: usize = 1usize;
+    let mut left: i64 = value;
+    while left > 0i64 {
+        if left % 2i64 == 1i64 {
+            n += one;
+        }
+        left = left / 2i64;
+        if left > 0i64 {
+            one = one * 2usize;
+        }
+    }
+    return n;
+}
+
+pub fn new_source() -> Source {
+    return Source { text: [0u8; 65536], start: [0usize; 8192], long: [0usize; 8192], count: 0usize, at: 0usize };
+}
+
+// A name or a number, and not a mark.
+pub fn worded(s: &Source, t: usize) -> bool {
+    return letter(s.text[s.start[t]]);
+}
+
+pub fn numeric(s: &Source, t: usize) -> bool {
+    let first: u8 = s.text[s.start[t]];
+    return first >= b'0' && first <= b'9';
+}
+
+// How many of the letters of the number t are its digits.
+fn figures_of(s: &Source, t: usize) -> usize {
+    let mut i: usize = 0usize;
+    while i < s.long[t] && ((s.text[s.start[t] + i] >= b'0' && s.text[s.start[t] + i] <= b'9') || s.text[s.start[t] + i] == b'_') {
+        i += 1usize;
+    }
+    return i;
+}
+
+pub fn amount(s: &Source, t: usize) -> i64 {
+    let many: usize = figures_of(s, t);
+    let mut value: i64 = 0i64;
+    let mut i: usize = 0usize;
+    while i < many {
+        if s.text[s.start[t] + i] != b'_' {
+            value = value * 10i64 + i64::from(s.text[s.start[t] + i] - b'0');
+        }
+        i += 1usize;
+    }
+    return value;
+}
+
+// The kind written behind the number t, or 0.
+pub fn suffix(s: &Source, t: usize) -> u32 {
+    let many: usize = figures_of(s, t);
+    let after: usize = s.start[t] + many;
+    let left: usize = s.long[t] - many;
+    if left == 5usize && s.text[after] == b'u' && s.text[after + 1usize] == b's' {
+        return AS_USIZE;
+    } else if left == 3usize && s.text[after] == b'i' && s.text[after + 1usize] == b'6' {
+        return AS_I64;
+    } else if left == 3usize && s.text[after] == b'u' && s.text[after + 1usize] == b'3' {
+        return AS_U32;
+    } else if left == 2usize && s.text[after] == b'u' && s.text[after + 1usize] == b'8' {
+        return AS_U8;
+    }
+    return 0u32;
+}
+
+pub fn spelled(s: &Source, t: usize) -> usize {
+    return s.long[t];
+}
+
+pub fn spelling(s: &Source, t: usize, i: usize) -> u8 {
+    return s.text[s.start[t] + i];
+}
+
+pub fn is_count_from_u32(s: &Source, t: usize) -> bool {
+    let name: [u8; 14] = [b'u', b's', b'i', b'z', b'e', b'_', b'f', b'r', b'o', b'm', b'_', b'u', b'3', b'2'];
+    return is_long(s, t, &name);
+}
+
+pub fn is_u32_from_count(s: &Source, t: usize) -> bool {
+    let name: [u8; 14] = [b'u', b'3', b'2', b'_', b'f', b'r', b'o', b'm', b'_', b'u', b's', b'i', b'z', b'e'];
+    return is_long(s, t, &name);
+}
+
+fn is_long(s: &Source, t: usize, name: &[u8; 14]) -> bool {
+    if s.long[t] != 14usize {
+        return false;
+    }
+    let mut i: usize = 0usize;
+    while i < 14usize {
+        if s.text[s.start[t] + i] != name[i] {
+            return false;
+        }
+        i += 1usize;
+    }
+    return true;
+}

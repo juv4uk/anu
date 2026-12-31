@@ -1,0 +1,49 @@
+// A function that Anu stops on for some inputs: the circuit must say bad for exactly those. This
+// program computes the expected lines in u64, where nothing overflows. See README.md.
+const FAR: u32 = 100000000u32;
+
+fn work(x: u32) -> u32 {
+    let mut s = 0u32;
+    if x % 7u32 != 0u32 && 1000u32 / (x % 7u32) > 300u32 {
+        s += 1u32;
+    }
+    if x > 90000u32 || !(x < 50000u32) {
+        s += x / (x % 5u32);
+    } else {
+        s += x * FAR - 5u32 * FAR;
+    }
+    s += (x % 100000u32) * (x % 70000u32) + 5u32 * (x % 9u32) + (x % 11u32) * 0u32;
+    return s;
+}
+
+fn main() {
+    let mut x: u32 = 1u32;
+    let mut i: usize = 0usize;
+    while i < 64usize {
+        let wide: u64 = u64::from(x);
+        let mut s: u64 = 0u64;
+        let mut stop: bool = false;
+        if wide % 7u64 != 0u64 && 1000u64 / (wide % 7u64) > 300u64 {
+            s += 1u64;
+        }
+        if wide > 90000u64 || !(wide < 50000u64) {
+            if wide % 5u64 == 0u64 {
+                stop = true;
+            } else {
+                s += wide / (wide % 5u64);
+            }
+        } else if wide * 100000000u64 > 4294967295u64 || wide < 5u64 {
+            stop = true;
+        } else {
+            s += wide * 100000000u64 - 500000000u64;
+        }
+        s += (wide % 100000u64) * (wide % 70000u64) + 5u64 * (wide % 9u64);
+        if stop || s > 4294967295u64 {
+            println!("1 0");
+        } else {
+            println!("0 {}", s);
+        }
+        x += 1543u32;
+        i += 1usize;
+    }
+}

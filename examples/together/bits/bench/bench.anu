@@ -1,0 +1,99 @@
+// How long a program is read, as text or as bits: the module `source` is source.anu or bitsource.anu.
+// The input is the program. Each line: what was done, the median, the least and the most of 101 times in
+// nanoseconds, and an answer that must not depend on the form.
+use system::read_some;
+use system::clock;
+mod source;
+use crate::source::Source;
+use crate::source::cut;
+use crate::source::is;
+use crate::source::binary;
+use crate::source::new_source;
+use crate::source::worded;
+use crate::source::numeric;
+use crate::source::same_name;
+use crate::source::amount;
+
+fn middle(took: &mut [i64; 101], answer: usize) {
+    let mut i: usize = 1usize;
+    while i < 101usize {
+        let mut k: usize = i;
+        while k > 0usize && took[k - 1usize] > took[k] {
+            let swap: i64 = took[k];
+            took[k] = took[k - 1usize];
+            took[k - 1usize] = swap;
+            k -= 1usize;
+        }
+        i += 1usize;
+    }
+    println!("{} {} {} {}", took[50], took[0], took[100], answer);
+}
+
+fn main() {
+    let mut first: Source = new_source();
+    let mut chunk = [0u8; 4096];
+    let mut n: usize = 0usize;
+    let mut got: usize = read_some(&mut chunk);
+    while got > 0usize {
+        let mut i: usize = 0usize;
+        while i < got { first.text[n] = chunk[i]; n += 1usize; i += 1usize; }
+        got = read_some(&mut chunk);
+    }
+    let mut s: Source = new_source();
+    let mut took = [0i64; 101];
+    // Read: 1 + 100 times, 10 readings each; the first are for warming up.
+    let mut turn: usize = 0usize;
+    while turn < 121usize {
+        let mut spent: i64 = 0i64;
+        let mut k: usize = 0usize;
+        while k < 10usize {
+            s = new_source();
+            let mut i: usize = 0usize;
+            while i < n { s.text[i] = first.text[i]; i += 1usize; }
+            let begin: i64 = clock();
+            cut(&mut s, n);
+            spent += clock() - begin;
+            k += 1usize;
+        }
+        if turn >= 20usize { took[turn - 20usize] = spent / 10i64; }
+        turn += 1usize;
+    }
+    println!("read");
+    middle(&mut took, s.count);
+    // What a translator asks of each word: which word, which operation, which number.
+    let mut answer: usize = 0usize;
+    turn = 0usize;
+    while turn < 121usize {
+        answer = 0usize;
+        let begin: i64 = clock();
+        let mut t: usize = 0usize;
+        while t < s.count {
+            if is(&s, t, b"fn~~~~~~") || is(&s, t, b"while~~~") || is(&s, t, b"if~~~~~~") || is(&s, t, b"let~~~~~") || is(&s, t, b"return~~") { answer += 1usize; }
+            if binary(&s, t) > 0u32 { answer += 1000usize; }
+            if worded(&s, t) && numeric(&s, t) && amount(&s, t) == 1i64 { answer += 1000000usize; }
+            t += 1usize;
+        }
+        if turn >= 20usize { took[turn - 20usize] = clock() - begin; }
+        turn += 1usize;
+    }
+    println!("ask");
+    middle(&mut took, answer);
+    // All places of each of the first 200 words.
+    turn = 0usize;
+    while turn < 121usize {
+        answer = 0usize;
+        let begin: i64 = clock();
+        let mut t: usize = 0usize;
+        while t < s.count && t < 200usize {
+            if worded(&s, t) && !numeric(&s, t) {
+                let mut u: usize = 0usize;
+                while u < s.count { if same_name(&s, t, u) { answer += 1usize; } u += 1usize; }
+            }
+            t += 1usize;
+        }
+        if turn >= 20usize { took[turn - 20usize] = clock() - begin; }
+        turn += 1usize;
+    }
+    println!("find");
+    middle(&mut took, answer);
+}

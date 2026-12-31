@@ -1,0 +1,44 @@
+// One function for three executors: the processor, the graphics card and an FPGA.
+// verilog.anu turns `work` into a circuit; this program computes it on the other two and prints
+// what the circuit must print too. See README.md.
+const STARTS: u32 = 8u32;
+
+// The number of Collatz steps of STARTS numbers from start on.
+fn work(start: u32) -> u32 {
+    let mut total = 0u32;
+    let mut k = 0u32;
+    while k < STARTS {
+        let mut n = start + k;
+        while n != 1u32 {
+            if n % 2u32 == 0u32 {
+                n = n / 2u32;
+            } else {
+                n = 3u32 * n + 1u32;
+            }
+            total += 1u32;
+        }
+        k += 1u32;
+    }
+    return total;
+}
+
+fn main() {
+    let mut processor = [0u32; 64];
+    let mut card = [0u32; 64];
+    let mut i: usize = 0usize;
+    let mut x: u32 = 1u32;
+    while i < 64usize {
+        processor[i] = x;
+        card[i] = x;
+        x += 1543u32;
+        i += 1usize;
+    }
+    let threads: u32 = system::parallel_map(work, &mut processor);
+    let on_card: bool = system::gpu_map(work, &mut card);
+    i = 0usize;
+    while i < 64usize {
+        assert!(processor[i] == card[i]);
+        println!("0 {}", processor[i]);
+        i += 1usize;
+    }
+}

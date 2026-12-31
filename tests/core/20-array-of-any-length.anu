@@ -1,0 +1,25 @@
+use system::len;
+struct P { a: u32, b: u32 }
+fn sum(t: &[u32]) -> u32 {
+    let mut s = 0u32;
+    let mut i = 0usize;
+    while i < len(t) { s += t[i]; i += 1; }
+    return s;
+}
+fn bump(t: &mut [u32], by: u32) {
+    let mut i = 0usize;
+    while i < len(t) { t[i] += by; i += 1; }
+}
+fn word(w: &[u8], x: u32) -> usize { return len(w) + len(w); }
+fn pass(t: &mut [u32]) -> u32 { bump(t, 1u32); return sum(t); }
+fn second(p: &[P]) -> u32 { return p[1].b; }
+fn main() {
+    let mut a = [1u32, 2u32, 3u32];
+    let mut b = [10u32; 5];
+    println!("{} {}", sum(&a), sum(&b));
+    bump(&mut a, 100u32);
+    println!("{} {}", a[0], pass(&mut b));
+    println!("{} {}", word(b"abc", 1u32), word(b"a much longer word than thirty two bytes", 2u32));
+    let q = [P { a: 1u32, b: 2u32 }, P { a: 3u32, b: 4u32 }];
+    println!("{} {} {}", second(&q), len(&a), sum(&b));
+}

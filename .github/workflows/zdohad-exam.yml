@@ -1,0 +1,149 @@
+name: Zdohad exam
+
+# Examines the programs that foretell the sky (examples/zdohad) on made-up films whose truth is known:
+# ten skies, from one that stands still to one that rushes by, quiet and noisy. Shows where they stop working.
+
+on:
+  push:
+    paths: ['examples/zdohad/film.anu', 'examples/zdohad/sight.anu', 'examples/zdohad/next.anu', 'examples/zdohad/flow.anu', 'examples/zdohad/streak.anu', 'examples/zdohad/exam.sh', 'examples/zdohad/year.anu', 'examples/zdohad/year.sh', 'examples/zdohad/year.awk', 'examples/zdohad/why.anu', 'examples/zdohad/place.anu', 'examples/zdohad/gaze.anu', 'examples/zdohad/compare.anu', 'examples/zdohad/where.anu', 'examples/zdohad/star.anu', 'examples/zdohad/names.anu', 'examples/zdohad/star-check.sh', 'examples/zdohad/place-check.sh', 'examples/zdohad/wander.anu', 'examples/zdohad/wander-check.sh', '.github/workflows/zdohad-exam.yml']
+  schedule:
+    - cron: '7 3 * * 3'
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: Number of the made-up sky; another number is another sky
+        default: '1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zdohad-exam-${{ github.ref }}-${{ inputs.seed || '1' }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build the compiler and the programs
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cargo build --release --locked
+      - shell: bash
+        run: |
+          mkdir programs
+          for p in film next flow streak year why wander place gaze where star names; do
+            target/release/anu.exe build examples/zdohad/$p.anu programs/$p.exe
+          done
+          # The same net, but it never learns.
+          sed "s/RATE: i64 = 64i64/RATE: i64 = 1000000000000000i64/" examples/zdohad/next.anu > examples/zdohad/blind.anu
+          target/release/anu.exe build examples/zdohad/blind.anu programs/blind.exe
+      - name: A hundred years of the planets by Newton's law, against NASA
+        shell: bash
+        run: |
+          sh examples/zdohad/wander-check.sh ./programs/wander.exe
+      - name: A photograph on the sphere, against the textbook
+        shell: bash
+        run: sh examples/zdohad/place-check.sh ./programs/place.exe
+      - name: Known stars and lights that are not theirs
+        shell: bash
+        run: sh examples/zdohad/star-check.sh ./programs/star.exe
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: zdohad-programs
+          path: programs
+          if-no-files-found: error
+          retention-days: 7
+
+  sky:
+    name: Speed ${{ matrix.speed }}, noise ${{ matrix.noise }}
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        speed: [0, 25, 50, 100, 200]
+        noise: [1, 3]
+    env:
+      SEED: ${{ inputs.seed || '1' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: zdohad-programs
+          path: programs
+      - shell: bash
+        run: |
+          case $SEED in ''|*[!0-9]*) echo "seed must be a whole number" >&2; exit 2;; esac
+          mkdir lines
+          sh examples/zdohad/exam.sh programs ${{ matrix.speed }} ${{ matrix.noise }} "$SEED" | tee lines/${{ matrix.speed }}-${{ matrix.noise }}.txt
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: zdohad-sky-${{ matrix.speed }}-${{ matrix.noise }}
+          path: lines
+          if-no-files-found: error
+          retention-days: 30
+
+  whole:
+    name: The whole and the whole without each part
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env:
+      SEED: ${{ inputs.seed || '1' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: zdohad-programs
+          path: programs
+      - name: A year of planted events, the camera follows the sky, see year.sh
+        shell: bash
+        run: |
+          case $SEED in ''|*[!0-9]*) echo "seed must be a whole number" >&2; exit 2;; esac
+          programs/film.exe 0 3 770 "$SEED" 0 > film
+          YEAR_STEP=0 sh examples/zdohad/year.sh programs film 0 "$SEED" > table
+          { echo '## Zdohad, the whole and without each part'; echo
+            awk -F '\t' '{ print "| " $0 " |" } NR == 1 { print "|---|---|---|---|---|---|---|---|---|---|---|" }' OFS=' | ' table | sed 's/\t/ | /g'; } | tee -a "$GITHUB_STEP_SUMMARY"
+          awk -F '\t' '
+            $1 == "whole" { whole = $7 + 0; found = 1; if ($8 > 2) { print "::error::the whole gave " $8 " false names"; bad = 1 } next }
+            found && $7 + 0 > whole { print "::error::the whole is worse than " $1; bad = 1 }
+            END { if (whole < 70 || NR != 8) { print "::error::the whole named only " whole " of 85, lines " NR; bad = 1 } exit bad }' table
+
+  verdict:
+    name: Verdict
+    needs: sky
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: zdohad-sky-*
+          path: lines
+          merge-multiple: true
+      - shell: bash
+        run: |
+          cat lines/*.txt | tr -d '\r' | sort -t "$(printf '\t')" -k2,2n -k1,1n > all.txt
+          {
+            echo '## Zdohad on a made-up sky'
+            echo
+            echo 'Speed in hundredths of a point for a picture. Errors are mean squares in hundredths; no guess can be better than the noise itself.'
+            echo
+            echo '| Speed | Noise itself | As it was | Moved on | **next** | flow: as it was | **flow** | Streaks found | Streaks invented | Flashes found | Flashes invented |'
+            echo '|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|'
+            awk -F '\t' '{ w = 2 * $2 + 1; printf "| %s | %d | %s | %s | **%s** | %s | **%s** | %s | %s | %s | %s |\n", $1, 100 * (w * w - 1) / 3, $4, $5, $6, $7, $8, $9, $10, $11, $12 }' all.txt
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          awk -F '\t' '
+            NF != 12 { print "::error::a line is broken: " $0; bad = 1; next }
+            $6 >= $4 || $6 >= $5 { print "::error::next.anu is no better than a simple guess at speed " $1 ", noise " $2; bad = 1 }
+            # Known and open: on a sky that hardly moves flow.anu learns to smooth the stars away.
+            $8 >= $7 && $1 == 0 { print "::warning::flow.anu is no better than a simple guess on a sky that stands still, noise " $2; next }
+            $8 >= $7 { print "::error::flow.anu is no better than a simple guess at speed " $1 ", noise " $2; bad = 1 }
+            END { if (NR != 10) { print "::error::" NR " skies of 10"; bad = 1 } exit bad }' all.txt

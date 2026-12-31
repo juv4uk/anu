@@ -1,0 +1,29 @@
+// A function without loops, for the pipeline: how dark a point of an old photographic plate is
+// against its ground, from Zdohad's plate.anu. x = depth of the point + 256 * distance of the
+// quarters of the ground; the inputs of tb.sv are first turned into such as give answers.
+fn dark(deep: u32, q: u32) -> u32 {
+    if q >= 3u32 {
+        if deep * 135u32 > 400u32 * q {
+            return deep * 1350u32 / q;
+        }
+        return 0u32;
+    }
+    if deep > 6u32 {
+        return deep * 2000u32 / 3u32;
+    }
+    return 0u32;
+}
+
+fn work(x: u32) -> u32 {
+    return dark(x % 256u32, x / 1543u32 % 40u32);
+}
+
+fn main() {
+    let mut x: u32 = 1u32;
+    let mut i: usize = 0usize;
+    while i < 64usize {
+        println!("0 {}", work(x));
+        x += 1543u32;
+        i += 1usize;
+    }
+}

@@ -1,0 +1,174 @@
+// The grammar's two smallest steps, and finding what a name stands for.
+use crate::diagnostics::refuse;
+use crate::scanner::NAME;
+use crate::scanner::advance;
+use crate::scanner::sign;
+use crate::state::C;
+
+
+pub fn expect(c: &mut C, a: u8) {
+    if sign(c, a) {
+        advance(c);
+    } else {
+        refuse(c);
+    }
+}
+
+pub fn name(c: &mut C) -> usize {
+    let k = c.at;
+    if c.kind[k] == NAME {
+        advance(c);
+    } else {
+        refuse(c);
+    }
+    return k;
+}
+
+pub fn same_bytes(c: &C, k: usize, from_at: usize, length: usize) -> bool {
+    if c.span[k] != length {
+        return false;
+    }
+    let mut i = 0usize;
+    while i < length && c.t[c.start[k] + i] == c.t[from_at + i] {
+        i += 1;
+    }
+    return i == length;
+}
+
+// Whether token k can refer to the declaration at token d; otherwise reject.
+// pub precedes fn, const, or struct, so it is on the token before the name.
+pub fn see(c: &mut C, k: usize, d: usize) {
+    let home = c.module[d];
+    let here = c.module[k];
+    let through = c.qualified[k];
+    if through != 0 && through != home {
+        refuse(c);
+    } else if home != here {
+        let mut known = through == home;
+        let mut i = 0usize;
+        while i < c.import_count {
+            if c.import_in[i] == here
+                && c.import_from[i] == home
+                && same_bytes(c, k, c.import_start[i], c.import_span[i])
+            {
+                known = true;
+            }
+            i += 1;
+        }
+        if home == 0 || !c.exported[d - 1] || !known {
+            refuse(c);
+        }
+    }
+}
+
+// A field without pub is visible only inside its struct's module.
+pub fn see_field(c: &mut C, k: usize, d: usize) {
+    if c.module[k] != c.module[d] && !c.exported[d] {
+        refuse(c);
+    }
+}
+
+pub fn same(c: &C, a: usize, b: usize) -> bool {
+    return same_bytes(c, a, c.start[b], c.span[b]);
+}
+
+// Position of the last visible variable with this name, or 256.
+pub fn find_local(c: &C, from_at: usize, length: usize) -> usize {
+    let mut i = c.local_count;
+    while i > 0 {
+        i -= 1;
+        if same_bytes(c, c.locals[i], from_at, length) {
+            return i;
+        }
+    }
+    return 256;
+}
+
+pub fn find_constant(c: &C, k: usize) -> usize {
+    let mut i = 0usize;
+    while i < c.constant_count && !same(c, c.constants[i], k) {
+        i += 1;
+    }
+    return i;
+}
+
+pub fn find_struct(c: &C, k: usize) -> usize {
+    let mut i = 0usize;
+    while i < c.struct_count && !same(c, c.structs[i], k) {
+        i += 1;
+    }
+    return i;
+}
+
+pub fn find_field(c: &C, owner: u32, k: usize) -> usize {
+    let mut i = 0usize;
+    while i < c.field_count && !(c.owners[i] == owner && same(c, c.fields[i], k)) {
+        i += 1;
+    }
+    return i;
+}
+
+// Whether the module of token k has brought the name of k from module home with use.
+pub fn imported(c: &C, k: usize, home: u8) -> bool {
+    let mut found = false;
+    let mut i = 0usize;
+    while i < c.import_count {
+        if c.import_in[i] == c.module[k]
+            && c.import_from[i] == home
+            && same_bytes(c, k, c.import_start[i], c.import_span[i])
+        {
+            found = true;
+        }
+        i += 1;
+    }
+    return found;
+}
+
+// Whether the module of token k has a use of the name of k.
+pub fn brought_in(c: &C, k: usize) -> bool {
+    let mut found = false;
+    let mut i = 0usize;
+    while i < c.import_count {
+        if c.import_in[i] == c.module[k] && same_bytes(c, k, c.import_start[i], c.import_span[i]) {
+            found = true;
+        }
+        i += 1;
+    }
+    return found;
+}
+
+// The function that the name at k means: the one of the module written before "::", else of this
+// module, else the one brought with use. A pub one of another module is returned last, for see() to
+// refuse. Modules may so have functions of the same name.
+pub fn find_function(c: &C, k: usize) -> usize {
+    let mut home = c.qualified[k];
+    if home == 0u8 {
+        home = c.module[k];
+    }
+    let mut own = c.function_count;
+    let mut brought = c.function_count;
+    let mut any = c.function_count;
+    let mut i = 0usize;
+    while i < c.function_count {
+        if same(c, c.functions[i], k) {
+            let module = c.module[c.functions[i]];
+            if module == home && own == c.function_count {
+                own = i;
+            }
+            if brought == c.function_count && imported(c, k, module) {
+                brought = i;
+            }
+            if any == c.function_count && c.exported[c.functions[i] - 1] {
+                any = i;
+            }
+        }
+        i += 1;
+    }
+    if own < c.function_count {
+        return own;
+    }
+    if c.qualified[k] == 0u8 && brought < c.function_count {
+        return brought;
+    }
+    return any;
+}

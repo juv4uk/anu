@@ -17,3 +17,4 @@
 - `dialect-checked.patch` — невелика явно позначена латка для початкової збірки діалекту Checked.
 
 Додаткові скрипти Rattle використовують `rattle-toolchain.sh`: він завантажує pinned-компілятор із `juv4uk/anu-rattle`, перевіряє SHA-256 і дістає бібліотеку з checkout `rattle-source` на закріпленій ревізії. Потрібні `curl`, `git`, `sha256sum` і `tar`.
+- `opencode.ps1` дає OpenCode свіжий комплект і завдання та запускає кожну програму, про яку той щось стверджує; правила — `opencode-rules.md`. Windows.

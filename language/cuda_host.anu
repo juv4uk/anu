@@ -1,0 +1,635 @@
+// The processor's side of the graphics card: finding the driver, giving it the program, running it.
+use crate::bytes::here;
+use crate::bytes::hole;
+use crate::bytes::low;
+use crate::bytes::patch;
+use crate::bytes::put;
+use crate::bytes::put2;
+use crate::bytes::put3;
+use crate::bytes::put4;
+use crate::bytes::put_number;
+use crate::bytes::zeros;
+use crate::cuda::CUDA_DATA_COUNT;
+use crate::cuda::CUDA_DATA_CU_INIT;
+use crate::cuda::CUDA_DATA_DLL;
+use crate::cuda::CUDA_DATA_FORCE_CPU;
+use crate::cuda::CUDA_DATA_KERNEL_NAME;
+use crate::cuda::CUDA_DATA_PTX;
+use crate::cuda::CUDA_FRAME_SIZE;
+use crate::cuda::CUDA_FUNCTION_COUNT;
+use crate::cuda::CUDA_FUNCTION_TABLE;
+use crate::machine::call_import;
+use crate::machine::set_eax;
+use crate::state::C;
+use crate::windows::API_FREE_LIBRARY;
+use crate::windows::API_GET_ENVIRONMENT_VARIABLE_A;
+use crate::windows::API_GET_PROC_ADDRESS;
+use crate::windows::API_LOAD_LIBRARY_A;
+use crate::windows::API_LOCAL_ALLOC;
+use crate::windows::API_LOCAL_FREE;
+use crate::system::u32_from_usize;
+
+
+pub fn cuda_modrm_register(register: u32) -> u8 {
+    return low(132 + (register % 8) * 8);
+}
+
+pub fn cuda_load_rsp(c: &mut C, register: u32, offset: u32) {
+    if register >= 8 {
+        put(c, b'\x4C');
+    } else {
+        put(c, b'\x48');
+    }
+    put(c, b'\x8B');
+    put(c, cuda_modrm_register(register));
+    put(c, b'\x24');
+    put_number(c, offset, 4);
+}
+
+pub fn cuda_load32_rsp(c: &mut C, register: u32, offset: u32) {
+    if register >= 8 {
+        put(c, b'\x44');
+    } else {
+        put(c, b'\x40');
+    }
+    put(c, b'\x8B');
+    put(c, cuda_modrm_register(register));
+    put(c, b'\x24');
+    put_number(c, offset, 4);
+}
+
+pub fn cuda_store_rsp(c: &mut C, register: u32, offset: u32) {
+    if register >= 8 {
+        put(c, b'\x4C');
+    } else {
+        put(c, b'\x48');
+    }
+    put(c, b'\x89');
+    put(c, cuda_modrm_register(register));
+    put(c, b'\x24');
+    put_number(c, offset, 4);
+}
+
+pub fn cuda_store32_rsp(c: &mut C, register: u32, offset: u32) {
+    if register >= 8 {
+        put(c, b'\x44');
+    } else {
+        put(c, b'\x40');
+    }
+    put(c, b'\x89');
+    put(c, cuda_modrm_register(register));
+    put(c, b'\x24');
+    put_number(c, offset, 4);
+}
+
+pub fn cuda_lea_rsp(c: &mut C, register: u32, offset: u32) {
+    if register >= 8 {
+        put(c, b'\x4C');
+    } else {
+        put(c, b'\x48');
+    }
+    put(c, b'\x8D');
+    put(c, cuda_modrm_register(register));
+    put(c, b'\x24');
+    put_number(c, offset, 4);
+}
+
+pub fn cuda_store_immediate(c: &mut C, offset: u32, value: u32) {
+    put4(c, b'\x48', b'\xC7', b'\x84', b'\x24');
+    put_number(c, offset, 4);
+    put_number(c, value, 4);
+}
+
+pub fn cuda_store32_immediate(c: &mut C, offset: u32, value: u32) {
+    put3(c, b'\xC7', b'\x84', b'\x24');
+    put_number(c, offset, 4);
+    put_number(c, value, 4);
+}
+
+pub fn cuda_call_slot(c: &mut C, slot: u32) {
+    cuda_load_rsp(c, 0, slot);
+    put2(c, b'\xFF', b'\xD0'); // call rax
+}
+
+pub fn cuda_jump_hole(c: &mut C, condition: u8) -> usize {
+    put2(c, b'\x0F', condition);
+    return hole(c);
+}
+
+pub fn cuda_lea_data(c: &mut C, register: u32, data: usize) {
+    if register >= 8 {
+        put(c, b'\x4C');
+    } else {
+        put(c, b'\x48');
+    }
+    put(c, b'\x8D');
+    put(c, low(5 + (register % 8) * 8));
+    assert!(c.pe_data_ref_count < 512);
+    c.pe_data_refs[c.pe_data_ref_count] = hole(c);
+    c.pe_data_ref_ids[c.pe_data_ref_count] = data;
+    c.pe_data_ref_count += 1;
+}
+
+// The places that jump to the cleanup when a step fails.
+pub struct Failures {
+    pub sites: [usize; 64],
+    pub count: usize,
+}
+
+pub fn fail_if(c: &mut C, condition: u8, failures: &mut Failures) {
+    failures.sites[failures.count] = cuda_jump_hole(c, condition);
+    failures.count += 1;
+}
+
+// Call function number `function` of the driver; it answers 0 when it did what was asked.
+pub fn driver(c: &mut C, function: u32, failures: &mut Failures) {
+    cuda_call_slot(c, CUDA_FUNCTION_TABLE + function * 8);
+    put2(c, b'\x85', b'\xC0');
+    fail_if(c, b'\x85', failures);
+}
+
+pub fn cuda_resolve_function(c: &mut C, name_data: usize, function_index: u32, failures: &mut Failures) {
+    cuda_load_rsp(c, 1, 136); // rcx = nvcuda.dll handle
+    cuda_lea_data(c, 2, name_data); // rdx = function name
+    call_import(c, API_GET_PROC_ADDRESS);
+    put3(c, b'\x48', b'\x85', b'\xC0');
+    fail_if(c, b'\x84', failures);
+    cuda_store_rsp(c, 0, CUDA_FUNCTION_TABLE + function_index * 8);
+}
+
+pub fn cuda_cleanup_resource(c: &mut C, resource_offset: u32, function_index: u32) {
+    cuda_load_rsp(c, 0, resource_offset);
+    put3(c, b'\x48', b'\x85', b'\xC0');
+    let skip = cuda_jump_hole(c, b'\x84');
+    put2(c, b'\x48', b'\x89');
+    put(c, b'\xC1'); // mov rcx, rax
+    cuda_call_slot(c, CUDA_FUNCTION_TABLE + function_index * 8);
+    put2(c, b'\x85', b'\xC0');
+    let okay = cuda_jump_hole(c, b'\x84');
+    cuda_store32_immediate(c, 240, 1);
+    patch(c, skip, c.length);
+    patch(c, okay, c.length);
+}
+
+// The address of the error flag (after the output array) and its size, as call arguments.
+pub fn cuda_flag_address(c: &mut C, register: u32) {
+    cuda_load_rsp(c, register, 184);
+    put2(c, b'\x48', b'\x03'); // add register, [rsp + byte length]
+    put(c, cuda_modrm_register(register));
+    put(c, b'\x24');
+    put_number(c, 128, 4);
+}
+
+pub fn cuda_flag_size(c: &mut C) {
+    put2(c, b'\x41', b'\xB8'); // mov r8d, 4
+    put_number(c, 4, 4);
+}
+
+// Send the input to the card. A gpu_map call site remembers what it sent in host memory
+// ([rsp+432]) and afterwards sends only the 64 KiB pieces that differ, so data that stays the same
+// stays on the card. The card always holds exactly what the processor would read.
+pub fn cuda_upload(c: &mut C, map: bool, failures: &mut Failures) {
+    if map {
+        put4(c, b'\x48', b'\x83', b'\xBC', b'\x24'); // cmp qword [shadow], 0
+        put_number(c, 432, 4);
+        put(c, 0);
+        let have_shadow = cuda_jump_hole(c, b'\x85');
+        put2(c, b'\x31', b'\xC9'); // LocalAlloc(LMEM_FIXED, byte_length)
+        cuda_load_rsp(c, 2, 128);
+        call_import(c, API_LOCAL_ALLOC);
+        put3(c, b'\x48', b'\x85', b'\xC0');
+        fail_if(c, b'\x84', failures);
+        cuda_store_rsp(c, 0, 432);
+        cuda_load_rsp(c, 6, 112); // rsi = input
+        cuda_load_rsp(c, 7, 432); // rdi = shadow
+        cuda_load32_rsp(c, 1, 124);
+        put2(c, b'\xF3', b'\xA5'); // rep movsd
+        put(c, b'\xE9');
+        let whole = hole(c);
+        patch(c, have_shadow, c.length);
+        cuda_store_immediate(c, 440, 0); // offset
+        let top = c.length;
+        cuda_load_rsp(c, 0, 440);
+        put4(c, b'\x48', b'\x3B', b'\x84', b'\x24'); // cmp rax, [byte length]
+        put_number(c, 128, 4);
+        put2(c, b'\x0F', b'\x83'); // jae: all pieces seen
+        let seen = hole(c);
+        cuda_load_rsp(c, 1, 128);
+        put3(c, b'\x48', b'\x29', b'\xC1'); // sub rcx, rax: what is left
+        put3(c, b'\x48', b'\x81', b'\xF9'); // cmp rcx, 65536
+        put_number(c, 65536, 4);
+        put2(c, b'\x0F', b'\x86'); // jbe
+        let small = hole(c);
+        put(c, b'\xB9'); // mov ecx, 65536
+        put_number(c, 65536, 4);
+        here(c, small);
+        cuda_store_rsp(c, 1, 464); // bytes of this piece
+        cuda_load_rsp(c, 6, 112);
+        put3(c, b'\x48', b'\x01', b'\xC6'); // add rsi, rax
+        cuda_load_rsp(c, 7, 432);
+        put3(c, b'\x48', b'\x01', b'\xC7'); // add rdi, rax
+        put4(c, b'\x48', b'\xC1', b'\xE9', 2); // shr rcx, 2
+        put2(c, b'\xF3', b'\xA7'); // repe cmpsd
+        put2(c, b'\x0F', b'\x84'); // je: this piece is already on the card
+        let same_piece = hole(c);
+        cuda_load_rsp(c, 0, 440);
+        cuda_load_rsp(c, 6, 112);
+        put3(c, b'\x48', b'\x01', b'\xC6');
+        cuda_load_rsp(c, 7, 432);
+        put3(c, b'\x48', b'\x01', b'\xC7');
+        cuda_load_rsp(c, 1, 464);
+        put4(c, b'\x48', b'\xC1', b'\xE9', 2);
+        put2(c, b'\xF3', b'\xA5'); // rep movsd
+        cuda_load_rsp(c, 1, 176); // cuMemcpyHtoD(card + offset, shadow + offset, bytes)
+        put4(c, b'\x48', b'\x03', b'\x8C', b'\x24');
+        put_number(c, 440, 4);
+        cuda_load_rsp(c, 2, 432);
+        put4(c, b'\x48', b'\x03', b'\x94', b'\x24');
+        put_number(c, 440, 4);
+        cuda_load_rsp(c, 8, 464);
+        driver(c, 6, failures);
+        here(c, same_piece);
+        put4(c, b'\x48', b'\x81', b'\x84', b'\x24'); // add qword [offset], 65536
+        put_number(c, 440, 4);
+        put_number(c, 65536, 4);
+        put(c, b'\xE9');
+        let again = hole(c);
+        patch(c, again, top);
+        here(c, whole);
+        cuda_load_rsp(c, 1, 176); // the first call of the site sends everything
+        cuda_load_rsp(c, 2, 432);
+        cuda_load_rsp(c, 8, 128);
+        driver(c, 6, failures);
+        here(c, seen);
+    } else {
+        cuda_load_rsp(c, 1, 176); // copy original input before any host mutation
+        cuda_load_rsp(c, 2, 112);
+        cuda_load_rsp(c, 8, 128);
+        driver(c, 6, failures);
+    }
+}
+
+// The launcher of a CUDA kernel. For xor_u32 the kernel is the embedded one, edx is the mask,
+// and the processor's loop here is the fallback. For gpu_map (map) rdx points to the kernel
+// text, and a false result leaves the array untouched for the caller to compute.
+pub fn emit_cuda_helper(c: &mut C, map: bool) -> usize {
+    let start = c.length;
+    put3(c, b'\x48', b'\x81', b'\xEC');
+    put_number(c, CUDA_FRAME_SIZE, 4); // aligned frame, Win64 shadow space and launch arguments
+    cuda_store_rsp(c, 0, 424); // the slot of a gpu_map call site
+    cuda_store_rsp(c, 6, 448); // rsi and rdi belong to the caller
+    cuda_store_rsp(c, 7, 456);
+    cuda_store_immediate(c, 432, 0);
+    cuda_store_rsp(c, 1, 112); // array pointer
+    if map {
+        cuda_store_rsp(c, 2, 400); // kernel text
+        cuda_store_rsp(c, 9, 416); // where the results go: the same array for gpu_map
+    } else {
+        cuda_store32_rsp(c, 2, 120); // mask
+    }
+    cuda_store32_rsp(c, 8, 124); // array length
+    if map {
+        cuda_store_rsp(c, 8, 472); // [476]: how many results
+    }
+    cuda_store32_immediate(c, 240, 0); // environment buffer and cleanup status
+    cuda_store32_immediate(c, 244, 0); // completed GPU result
+    cuda_store32_immediate(c, 248, 0); // cleanup failure
+    cuda_store_immediate(c, 136, 0); // driver library
+    cuda_store_immediate(c, 144, 0); // device
+    cuda_store_immediate(c, 152, 0); // context
+    cuda_store_immediate(c, 160, 0); // module
+    cuda_store_immediate(c, 168, 0); // function
+    cuda_store_immediate(c, 176, 0); // input device buffer
+    cuda_store_immediate(c, 184, 0); // output device buffer
+    cuda_store_immediate(c, 192, 0); // temporary host result
+    let mut i = 0usize;
+    while i < CUDA_FUNCTION_COUNT {
+        cuda_store_immediate(c, CUDA_FUNCTION_TABLE + u32_from_usize(i * 8), 0);
+        i += 1;
+    }
+
+    let mut failures: Failures = Failures { sites: [0usize; 64], count: 0usize };
+
+    // ANU_FORCE_CPU=1 is an explicit, deterministic way to select the fallback.
+    cuda_lea_data(c, 1, CUDA_DATA_FORCE_CPU);
+    cuda_lea_rsp(c, 2, 240);
+    put2(c, b'\x41', b'\xB8');
+    put_number(c, 2, 4); // r8d = buffer size
+    call_import(c, API_GET_ENVIRONMENT_VARIABLE_A);
+    put3(c, b'\x83', b'\xF8', 1); // cmp eax, 1
+    let not_forced = cuda_jump_hole(c, b'\x85');
+    put3(c, b'\x80', b'\xBC', b'\x24');
+    put_number(c, 240, 4);
+    put(c, b'1');
+    fail_if(c, b'\x84', &mut failures);
+    patch(c, not_forced, c.length);
+
+    cuda_lea_data(c, 1, CUDA_DATA_DLL);
+    call_import(c, API_LOAD_LIBRARY_A);
+    put3(c, b'\x48', b'\x85', b'\xC0');
+    fail_if(c, b'\x84', &mut failures);
+    cuda_store_rsp(c, 0, 136);
+
+    let mut function = 0usize;
+    while function < CUDA_FUNCTION_COUNT {
+        cuda_resolve_function(c, CUDA_DATA_CU_INIT + function, u32_from_usize(function), &mut failures);
+        function += 1;
+    }
+
+    put2(c, b'\x31', b'\xC9'); // cuInit(0)
+    driver(c, 0, &mut failures);
+
+    cuda_lea_rsp(c, 1, 144); // cuDeviceGet(&device, 0)
+    put2(c, b'\x31', b'\xD2');
+    driver(c, 1, &mut failures);
+
+    // A context kept by an earlier call is still current on this thread.
+    cuda_lea_data(c, 1, CUDA_DATA_COUNT); // rcx = the context slot
+    put3(c, b'\x48', b'\x8B', b'\x01'); // mov rax, [rcx]
+    put3(c, b'\x48', b'\x85', b'\xC0'); // test rax, rax
+    let first_call = cuda_jump_hole(c, b'\x84');
+    cuda_store_rsp(c, 0, 152);
+    put(c, b'\xE9');
+    let have_context = hole(c);
+    patch(c, first_call, c.length);
+    cuda_lea_rsp(c, 1, 152); // cuCtxCreate_v2(&context, 0, device)
+    put2(c, b'\x31', b'\xD2');
+    cuda_load32_rsp(c, 8, 144);
+    driver(c, 2, &mut failures);
+    cuda_lea_data(c, 1, CUDA_DATA_COUNT);
+    cuda_load_rsp(c, 0, 152);
+    put3(c, b'\x48', b'\x89', b'\x01'); // mov [rcx], rax
+    here(c, have_context);
+
+    cuda_load32_rsp(c, 0, 124);
+    put4(c, b'\x48', b'\xC1', b'\xE0', 2); // byte length = element count * 4
+    cuda_store_rsp(c, 0, 128);
+
+    // A site that has run before takes its module, function, buffers and host memory again.
+    let mut cached = 0usize;
+    if map {
+        cuda_load_rsp(c, 1, 424); // rcx = the site's slot
+        put3(c, b'\x48', b'\x83', b'\x39'); // cmp qword [rcx], 0
+        put(c, 0);
+        let first_time = cuda_jump_hole(c, b'\x84');
+        let mut part = 0u32;
+        while part < 5 {
+            put3(c, b'\x48', b'\x8B', b'\x41'); // mov rax, [rcx + part * 8]
+            put(c, low(part * 8));
+            cuda_store_rsp(c, 0, 160 + part * 8);
+            part += 1;
+        }
+        put4(c, b'\x48', b'\x8B', b'\x41', 40); // mov rax, [rcx + 40]: the shadow
+        cuda_store_rsp(c, 0, 432);
+        put(c, b'\xE9');
+        cached = hole(c);
+        here(c, first_time);
+    }
+    cuda_lea_rsp(c, 1, 160); // cuModuleLoadData(&module, embedded_ptx)
+    if map {
+        cuda_load_rsp(c, 2, 400);
+    } else {
+        cuda_lea_data(c, 2, CUDA_DATA_PTX);
+    }
+    driver(c, 3, &mut failures);
+
+    cuda_lea_rsp(c, 1, 168); // cuModuleGetFunction(&function, module, name)
+    cuda_load_rsp(c, 2, 160);
+    cuda_lea_data(c, 8, CUDA_DATA_KERNEL_NAME);
+    driver(c, 4, &mut failures);
+
+    cuda_lea_rsp(c, 1, 176); // allocate input device buffer
+    cuda_load_rsp(c, 2, 128);
+    driver(c, 5, &mut failures);
+
+    cuda_lea_rsp(c, 1, 184); // allocate output device buffer
+    cuda_load_rsp(c, 2, 128);
+    if map {
+        put4(c, b'\x48', b'\x83', b'\xC2', 4); // add rdx, 4: the kernel's error flag
+    }
+    driver(c, 5, &mut failures);
+    if map {
+        here(c, cached);
+        cuda_store32_immediate(c, 408, 0);
+        cuda_flag_address(c, 1);
+        cuda_lea_rsp(c, 2, 408);
+        cuda_flag_size(c);
+        driver(c, 6, &mut failures); // clear the flag
+    }
+
+    cuda_upload(c, map, &mut failures);
+
+    put4(c, b'\x48', b'\x83', b'\xBC', b'\x24'); // cmp qword [temporary], 0
+    put_number(c, 192, 4);
+    put(c, 0);
+    let have_temporary = cuda_jump_hole(c, b'\x85');
+    put2(c, b'\x31', b'\xC9'); // LocalAlloc(LMEM_FIXED, byte_length)
+    cuda_load_rsp(c, 2, 128);
+    call_import(c, API_LOCAL_ALLOC);
+    put3(c, b'\x48', b'\x85', b'\xC0');
+    fail_if(c, b'\x84', &mut failures);
+    cuda_store_rsp(c, 0, 192);
+    here(c, have_temporary);
+
+    // The CUDA kernel receives addresses of four host-side argument values.
+    cuda_lea_rsp(c, 0, 176);
+    cuda_store_rsp(c, 0, 200);
+    cuda_lea_rsp(c, 0, 184);
+    cuda_store_rsp(c, 0, 208);
+    cuda_lea_rsp(c, 0, 124);
+    cuda_store_rsp(c, 0, 216);
+    cuda_lea_rsp(c, 0, 120);
+    cuda_store_rsp(c, 0, 224);
+
+    cuda_load_rsp(c, 1, 168); // cuLaunchKernel
+    if map {
+        cuda_load32_rsp(c, 0, 476);
+    } else {
+        cuda_load32_rsp(c, 0, 124);
+    }
+    put(c, b'\x05');
+    put_number(c, 255, 4); // add 255 before dividing by the 256-thread block width
+    put3(c, b'\xC1', b'\xE8', 8); // grid x = ceil(length / 256)
+    put2(c, b'\x89', b'\xC2');
+    put2(c, b'\x41', b'\xB8');
+    put_number(c, 1, 4); // grid y
+    put2(c, b'\x41', b'\xB9');
+    put_number(c, 1, 4); // grid z
+    cuda_store_immediate(c, 32, 256); // block x
+    cuda_store_immediate(c, 40, 1); // block y
+    cuda_store_immediate(c, 48, 1); // block z
+    cuda_store_immediate(c, 56, 0); // shared bytes
+    cuda_store_immediate(c, 64, 0); // default stream
+    cuda_lea_rsp(c, 0, 200);
+    cuda_store_rsp(c, 0, 72); // kernelParams
+    cuda_store_immediate(c, 80, 0); // extra
+    driver(c, 7, &mut failures);
+
+    driver(c, 8, &mut failures); // cuCtxSynchronize
+
+    cuda_load_rsp(c, 1, 192); // cuMemcpyDtoH_v2 into temporary host output
+    cuda_load_rsp(c, 2, 184);
+    if map {
+        cuda_load32_rsp(c, 8, 476);
+        put4(c, b'\x49', b'\xC1', b'\xE0', 2); // shl r8, 2: only the results come back
+    } else {
+        cuda_load_rsp(c, 8, 128);
+    }
+    driver(c, 9, &mut failures);
+    if map {
+        cuda_lea_rsp(c, 1, 408); // read the flag back
+        cuda_flag_address(c, 2);
+        cuda_flag_size(c);
+        driver(c, 9, &mut failures);
+        put3(c, b'\x83', b'\xBC', b'\x24'); // cmp dword [flag], 0
+        put_number(c, 408, 4);
+        put(c, 0);
+        fail_if(c, b'\x85', &mut failures);
+    }
+    cuda_store32_immediate(c, 244, 1);
+
+    let cleanup = c.length;
+    cuda_load_rsp(c, 6, 448);
+    cuda_load_rsp(c, 7, 456);
+    let mut failure_index = 0usize;
+    while failure_index < failures.count {
+        patch(c, failures.sites[failure_index], cleanup);
+        failure_index += 1;
+    }
+
+    // A gpu_map call site keeps its module and its buffers when the call has succeeded: loading
+    // the code and allocating again costs more than the computing of a small call.
+    let mut kept_resources = 0usize;
+    if map {
+        put3(c, b'\x83', b'\xBC', b'\x24'); // cmp dword [result], 1
+        put_number(c, 244, 4);
+        put(c, 1);
+        let failed_call = cuda_jump_hole(c, b'\x85');
+        cuda_load_rsp(c, 1, 424); // rcx = the site's slot
+        let mut part = 0u32;
+        while part < 5 {
+            cuda_load_rsp(c, 0, 160 + part * 8);
+            put3(c, b'\x48', b'\x89', b'\x41'); // mov [rcx + part * 8], rax
+            put(c, low(part * 8));
+            part += 1;
+        }
+        cuda_load_rsp(c, 0, 432);
+        put4(c, b'\x48', b'\x89', b'\x41', 40); // mov [rcx + 40], rax
+        put(c, b'\xE9');
+        kept_resources = hole(c);
+        here(c, failed_call);
+    }
+    cuda_cleanup_resource(c, 176, 10); // cuMemFree_v2(input)
+    cuda_cleanup_resource(c, 184, 10); // cuMemFree_v2(output)
+    cuda_cleanup_resource(c, 160, 11); // cuModuleUnload
+    if map {
+        cuda_load_rsp(c, 1, 432); // LocalFree(shadow), which ignores a null pointer
+        call_import(c, API_LOCAL_FREE);
+    }
+    if map {
+        here(c, kept_resources);
+    }
+    // After a completed call the context and the driver library stay for the next call: making
+    // a context takes far longer than the small calls of a training loop. After a failure both go.
+    put3(c, b'\x83', b'\xBC', b'\x24'); // cmp dword [result], 1
+    put_number(c, 244, 4);
+    put(c, 1);
+    let kept = cuda_jump_hole(c, b'\x84');
+    cuda_cleanup_resource(c, 152, 12); // cuCtxDestroy_v2
+    cuda_lea_data(c, 1, CUDA_DATA_COUNT); // rcx = the context slot
+    put3(c, b'\x48', b'\xC7', b'\x01'); // mov qword [rcx], 0
+    zeros(c, 4);
+    // The modules and buffers of every call site went with the context: forget them.
+    cuda_lea_data(c, 1, CUDA_DATA_COUNT + 1); // rcx = the first site slot
+    put(c, b'\xBA'); // mov edx, the qwords of all slots
+    put_number(c, 384, 4);
+    let forget = c.length;
+    put3(c, b'\x48', b'\xC7', b'\x01'); // mov qword [rcx], 0
+    zeros(c, 4);
+    put4(c, b'\x48', b'\x83', b'\xC1', 8); // add rcx, 8
+    put2(c, b'\xFF', b'\xCA'); // dec edx
+    put2(c, b'\x0F', b'\x85');
+    let forget_more = hole(c);
+    patch(c, forget_more, forget);
+    cuda_load_rsp(c, 0, 136);
+    put3(c, b'\x48', b'\x85', b'\xC0');
+    let no_library = cuda_jump_hole(c, b'\x84');
+    put2(c, b'\x48', b'\x89');
+    put(c, b'\xC1'); // rcx = library handle
+    call_import(c, API_FREE_LIBRARY);
+    put2(c, b'\x85', b'\xC0');
+    let library_freed = cuda_jump_hole(c, b'\x85');
+    cuda_store32_immediate(c, 248, 1);
+    patch(c, no_library, c.length);
+    patch(c, library_freed, c.length);
+    patch(c, kept, c.length);
+
+    put3(c, b'\x83', b'\xBC', b'\x24'); // compare cleanup status
+    put_number(c, 248, 4);
+    put(c, 0);
+    let cleanup_failed = cuda_jump_hole(c, b'\x85');
+    put3(c, b'\x83', b'\xBC', b'\x24'); // require a completed GPU result
+    put_number(c, 244, 4);
+    put(c, 1);
+    let no_result = cuda_jump_hole(c, b'\x85');
+
+    // Only commit the staged result after every CUDA resource was released.
+    let mut committed = 112u32;
+    if map {
+        committed = 416;
+    }
+    cuda_load_rsp(c, 0, committed);
+    cuda_load_rsp(c, 2, 192);
+    if map {
+        cuda_load32_rsp(c, 1, 476);
+    } else {
+        cuda_load32_rsp(c, 1, 124);
+    }
+    let copy_loop = c.length;
+    put3(c, b'\x44', b'\x8B', b'\x02'); // r8d = [rdx]
+    put3(c, b'\x44', b'\x89', b'\x00'); // [rax] = r8d
+    put4(c, b'\x48', b'\x83', b'\xC0', 4);
+    put4(c, b'\x48', b'\x83', b'\xC2', 4);
+    put2(c, b'\xFF', b'\xC9');
+    put2(c, b'\x0F', b'\x85');
+    let copy_again = hole(c);
+    patch(c, copy_again, copy_loop);
+    if !map {
+        cuda_load_rsp(c, 1, 192);
+        call_import(c, API_LOCAL_FREE);
+    }
+    set_eax(c, 1);
+    put(c, b'\xE9');
+    let done_from_success = hole(c);
+
+    let fallback = c.length;
+    patch(c, cleanup_failed, fallback);
+    patch(c, no_result, fallback);
+    cuda_load_rsp(c, 0, 192);
+    put3(c, b'\x48', b'\x85', b'\xC0');
+    let no_temporary = cuda_jump_hole(c, b'\x84');
+    put2(c, b'\x48', b'\x89');
+    put(c, b'\xC1');
+    call_import(c, API_LOCAL_FREE);
+    patch(c, no_temporary, c.length);
+    if !map {
+        cuda_load_rsp(c, 0, 112);
+        cuda_load32_rsp(c, 2, 120);
+        cuda_load32_rsp(c, 1, 124);
+        let scalar_loop = c.length;
+        put2(c, b'\x31', b'\x10'); // xor dword [rax], edx
+        put4(c, b'\x48', b'\x83', b'\xC0', 4);
+        put2(c, b'\xFF', b'\xC9');
+        put2(c, b'\x0F', b'\x85');
+        let scalar_again = hole(c);
+        patch(c, scalar_again, scalar_loop);
+    }
+    set_eax(c, 0);
+
+    let done = c.length;
+    patch(c, done_from_success, done);
+    put3(c, b'\x48', b'\x81', b'\xC4');
+    put_number(c, CUDA_FRAME_SIZE, 4);
+    put(c, b'\xC3');
+    return start;
+}

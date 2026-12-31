@@ -1,0 +1,428 @@
+// The common language of the parts of Zdohad: a module, for `mod sight;`.
+//
+// Every part writes lines, and every part reads the lines of the others. A line is words between spaces:
+//   sight KIND WORD VALUE WORD VALUE ...     something that was seen
+//   view WORD VALUE WORD VALUE ...           how the pictures after it look at the sky
+// The order of the pairs means nothing. A part looks for the words it knows, adds its own at the end and gives all the
+// rest back as it was: also words, kinds and lines it does not know. If a word stands twice, the first one counts.
+//
+// Words of a sight, all whole numbers unless said:
+//   picture        which picture, counted from 0
+//   x y            the point of the picture, x to the right, y down
+//   ra dec         the place on the sphere: right ascension and declination of 2000, in millionths of a degree
+//   day            when: in 1/100000 of a day from Julian date 2415020.5, the first midnight of 1900
+//   strength spread   as the part that saw it measures them
+//   soft           how much of its light lies all around it, 0 to 100, see next.anu;   night   of a new star, see year.anu
+//   angle distance heart   of a streak, see streak.anu;   places   of a glow, see next.anu
+//   colour colours the colour that saw it best, and in how many it was seen
+//   by NAME        the part that saw it
+//   asked NAME     a part that was asked for the cause;   cause NAME   what it is. Without a cause nobody knows yet
+// Words of a view, for a camera that stands still and looks straight up:
+//   pole           how far it stands from the north pole of the Earth, hundredths of a degree
+//   scale          how many tenths of a point from the middle of the picture lies the place 90 degrees from it
+//   turn step      its sidereal time at picture 0, and how much later each next picture is, in 2^32 of a full turn
+//   day every      when picture 0 was taken, as above, and the time from one picture to the next in 1/100000 of a day
+//   by NAME        who says so
+// Words of a view for a camera with a lens, looking anywhere. The photograph is a flat sheet that touches the sphere in one
+// place, the projection TAN of the FITS standard (https://arxiv.org/abs/astro-ph/0207413); it stays as it was taken:
+//   focus          how far the sheet is from the middle of the sphere, in tenths of a point; its presence says that the view is such
+//   ra dec         the place of 2000 where it touches, in millionths of a degree
+//   roll           the direction of the top of the picture, from north through east, in millionths of a degree, 0 without it
+//   midx midy      the point that touches, in tenths of a point from the upper left corner, 960 without them, the middle of
+//                  192 x 192. A piece cut from a photograph keeps the sheet: only its midx and midy are its own
+//   step           0 without it: the camera follows the sky; else as above, for one that stands still
+//   day every      as above
+//
+// Measured 2026-12-30 when next, wander, streak and colours first spoke so: a hundred drawn years over Hawaii gave the same 9777
+// flashes and the same 906 without a cause as before. The point of a picture there is 0.42 of a degree wide; the places given for the
+// novae of 1918 and 1920 are 0.17 and 0.13 of a degree from the true ones.
+//
+// Words are at most 8 letters. In a program they are written as 8 bytes, the empty ones as '_'. Whole numbers only.
+//
+// A line is held as [u8; 1024], its letters and then a 0. A view is held as [i64; 16]:
+//   0 whether anybody has said it yet, 0 or 1;  1 2 the cosine and sine of pole, in parts of 2^30;  3 scale;  4 turn;  5 step;
+//   6 day;  7 every
+//   for a camera with a lens 0 is 2;  3 focus;  5 6 7 as above;  8 9 the cosine and sine of ra;  10 11 of dec;  12 13 of roll;
+//   14 15 midx midy
+// Plain arrays, because a program may declare only a few structures together with its modules. For the same reason of the
+// compiler no function here may have the name of a function of the program that uses it.
+use crate::system::read_some;
+use crate::system::write_stdout;
+
+const LONGEST: usize = 1000usize;
+const WHOLE_TURN: i64 = 4294967296i64;
+const PARTS: i64 = 1073741824i64;
+
+// ---- lines ----
+
+// The next line of the input, without its end; false when there is none. `bytes` and `at` belong to this function: the
+// program only makes them, full of 0, and gives the same ones each time.
+pub fn read_line(bytes: &mut [u8; 65536], at: &mut [usize; 2], l: &mut [u8; 1024]) -> bool {
+    let mut n: usize = 0usize;
+    let mut any: bool = false;
+    let mut open: bool = true;
+    while open {
+        if at[0] == at[1] {
+            at[1] = read_some(bytes);
+            at[0] = 0usize;
+        }
+        if at[1] == 0usize { open = false; } else {
+            let c: u8 = bytes[at[0]];
+            at[0] += 1usize;
+            any = true;
+            if c == b'\n' { open = false; } else { if c != b'\r' && c != 0u8 {
+                assert!(n < LONGEST);
+                l[n] = c;
+                n += 1usize;
+            } }
+        }
+    }
+    l[n] = 0u8;
+    return any;
+}
+
+pub fn write_line(l: &[u8; 1024]) {
+    let mut out = [0u8; 262144];
+    let mut i: usize = 0usize;
+    while l[i] != 0u8 { out[i] = l[i]; i += 1usize; }
+    out[i] = b'\n';
+    write_stdout(&out, i + 1usize);
+}
+
+fn put_byte(l: &mut [u8; 1024], c: u8) {
+    let mut n: usize = 0usize;
+    while l[n] != 0u8 { n += 1usize; }
+    assert!(n < LONGEST);
+    l[n] = c;
+    l[n + 1usize] = 0u8;
+}
+
+pub fn put_word(l: &mut [u8; 1024], w: &[u8; 8]) {
+    if l[0] != 0u8 { put_byte(l, b' '); }
+    let mut i: usize = 0usize;
+    while i < 8usize && w[i] != b'_' { put_byte(l, w[i]); i += 1usize; }
+}
+
+pub fn add(l: &mut [u8; 1024], w: &[u8; 8], value: i64) {
+    put_word(l, w);
+    put_byte(l, b' ');
+    let mut left: i64 = value;
+    if value < 0i64 { put_byte(l, b'-'); left = 0i64 - value; }
+    let mut power: i64 = 1i64;
+    while left / power >= 10i64 { power = power * 10i64; }
+    while power > 0i64 {
+        let mut digit: u8 = b'0';
+        while left >= power { left -= power; digit += 1u8; }
+        put_byte(l, digit);
+        power = power / 10i64;
+    }
+}
+
+pub fn add_name(l: &mut [u8; 1024], w: &[u8; 8], value: &[u8; 8]) { put_word(l, w); put_word(l, value); }
+
+// Begins a new line about something seen.
+pub fn begin(l: &mut [u8; 1024], kind: &[u8; 8]) { l[0] = 0u8; put_word(l, b"sight___"); put_word(l, kind); }
+
+// Where the word after the one at `from` begins, or the end of the line.
+fn after_word(l: &[u8; 1024], from: usize) -> usize {
+    let mut i: usize = from;
+    while l[i] != 0u8 && l[i] != b' ' { i += 1usize; }
+    while l[i] == b' ' { i += 1usize; }
+    return i;
+}
+
+// Whether this word stands there.
+fn stands(l: &[u8; 1024], from: usize, w: &[u8; 8]) -> bool {
+    let mut i: usize = 0usize;
+    while i < 8usize && w[i] != b'_' {
+        if l[from + i] != w[i] { return false; }
+        i += 1usize;
+    }
+    return l[from + i] == 0u8 || l[from + i] == b' ';
+}
+
+pub fn is_star(l: &[u8; 1024]) -> bool { return stands(l, 0usize, b"star____"); }
+pub fn is_view(l: &[u8; 1024]) -> bool { return stands(l, 0usize, b"view____"); }
+pub fn is_kind(l: &[u8; 1024], kind: &[u8; 8]) -> bool {
+    return stands(l, 0usize, b"sight___") && stands(l, after_word(l, 0usize), kind);
+}
+
+// Where the value of the word begins, or the end of the line when the word is not there.
+fn find_word(l: &[u8; 1024], w: &[u8; 8]) -> usize {
+    let mut i: usize = after_word(l, 0usize);
+    if stands(l, 0usize, b"sight___") { i = after_word(l, i); }
+    while l[i] != 0u8 {
+        let value: usize = after_word(l, i);
+        if stands(l, i, w) { return value; }
+        i = after_word(l, value);
+    }
+    return i;
+}
+
+pub fn has(l: &[u8; 1024], w: &[u8; 8]) -> bool { return l[find_word(l, w)] != 0u8; }
+pub fn says(l: &[u8; 1024], w: &[u8; 8], value: &[u8; 8]) -> bool {
+    let i: usize = find_word(l, w);
+    return l[i] != 0u8 && stands(l, i, value);
+}
+
+// The number after the word; it must be there and be a whole number, or the program stops.
+pub fn value_of(l: &[u8; 1024], w: &[u8; 8]) -> i64 {
+    let mut i: usize = find_word(l, w);
+    let minus: bool = l[i] == b'-';
+    if minus { i += 1usize; }
+    assert!(l[i] >= b'0' && l[i] <= b'9');
+    let mut out: i64 = 0i64;
+    while l[i] != 0u8 && l[i] != b' ' {
+        assert!(l[i] >= b'0' && l[i] <= b'9');
+        out = out * 10i64 + i64::from(l[i] - b'0');
+        i += 1usize;
+    }
+    if minus { return 0i64 - out; }
+    return out;
+}
+
+// ---- places ----
+
+fn square_root(of: i64) -> i64 {
+    let mut r: i64 = 0i64;
+    let mut step: i64 = 2147483648i64;
+    while step > 0i64 {
+        if r + step <= 3037000499i64 && (r + step) * (r + step) <= of { r += step; }
+        step = step / 2i64;
+    }
+    return r;
+}
+
+// The cosine and sine, in parts of 2^30, of a part of 2^32 of a full turn: of its 1024th by the series, then doubled ten times.
+pub fn circle(turn: i64, w: &mut [i64; 2]) {
+    let t: i64 = turn * 1647099i64 / PARTS;
+    // t is in 2^-30 of a radian after the division by 1024 that the factor holds.
+    let square: i64 = t * t / PARTS;
+    let mut c: i64 = PARTS - square / 2i64 + square * square / PARTS / 24i64;
+    let mut s: i64 = t - square * t / PARTS / 6i64;
+    let mut k: i64 = 0i64;
+    while k < 10i64 {
+        let c2: i64 = (c * c - s * s) / PARTS;
+        s = 2i64 * (c * s / PARTS);
+        c = c2;
+        k += 1i64;
+    }
+    w[0] = c;
+    w[1] = s;
+}
+
+// The direction (c, s), both below 2^31, as a part of 2^32 of a full turn.
+fn part_of_turn(c0: i64, s0: i64) -> i64 {
+    let long: i64 = square_root(c0 * c0 + s0 * s0);
+    if long == 0i64 { return 0i64; }
+    let c1: i64 = c0 * PARTS / long;
+    let s1: i64 = s0 * PARTS / long;
+    let mut c: i64 = c1;
+    let mut s: i64 = s1;
+    let mut turn: i64 = 0i64;
+    let mut bit: i64 = WHOLE_TURN / 2i64;
+    // Doubling the angle brings out its binary digits one by one; what then is left is so small that its sine is the angle.
+    while bit > 1048576i64 {
+        if s < 0i64 { turn += bit; }
+        let c2: i64 = (c * c - s * s) / PARTS;
+        s = 2i64 * (c * s / PARTS);
+        c = c2;
+        bit = bit / 2i64;
+    }
+    let mut w: [i64; 2] = [0i64; 2];
+    circle(turn, &mut w);
+    let left: i64 = (s1 * w[0] - c1 * w[1]) / PARTS;
+    return (turn + left * 683565276i64 / PARTS + WHOLE_TURN) % WHOLE_TURN;
+}
+
+// Millionths of a degree as a part of 2^32 of a full turn.
+fn part_of(millionths: i64) -> i64 {
+    return ((millionths % 360000000i64 + 360000000i64) % 360000000i64 * WHOLE_TURN + 180000000i64) / 360000000i64 % WHOLE_TURN;
+}
+
+pub fn value_or(l: &[u8; 1024], w: &[u8; 8], otherwise: i64) -> i64 {
+    if has(l, w) { return value_of(l, w); }
+    return otherwise;
+}
+
+// Takes a view from its line. One that leaves out a word stops the program.
+pub fn take_view(l: &[u8; 1024], v: &mut [i64; 16]) {
+    let mut w: [i64; 2] = [0i64; 2];
+    if has(l, b"focus___") {
+        v[0] = 2i64;
+        v[3] = value_of(l, b"focus___");
+        assert!(v[3] > 0i64 && v[3] < 10000000i64);
+        v[5] = value_or(l, b"step____", 0i64);
+        v[6] = value_or(l, b"day_____", 0i64);
+        v[7] = value_or(l, b"every___", 0i64);
+        circle(part_of(value_of(l, b"ra______")), &mut w);
+        v[8] = w[0];
+        v[9] = w[1];
+        circle(part_of(value_of(l, b"dec_____")), &mut w);
+        v[10] = w[0];
+        v[11] = w[1];
+        circle(part_of(value_or(l, b"roll____", 0i64)), &mut w);
+        v[12] = w[0];
+        v[13] = w[1];
+        v[14] = value_or(l, b"midx____", 960i64);
+        v[15] = value_or(l, b"midy____", 960i64);
+        return;
+    }
+    circle(value_of(l, b"pole____") * WHOLE_TURN / 36000i64, &mut w);
+    v[0] = 1i64;
+    v[1] = w[0];
+    v[2] = w[1];
+    v[3] = value_of(l, b"scale___");
+    v[4] = value_of(l, b"turn____");
+    v[5] = value_of(l, b"step____");
+    v[6] = value_of(l, b"day_____");
+    v[7] = value_of(l, b"every___");
+}
+
+// How far the axis of the Earth is on its way round the pole of its path, against 2000, as a cosine and a sine: 50.29
+// seconds of arc a year, that is 716747 parts of 2^30 of a radian in a thousand days.
+pub fn axis(day: i64, w: &mut [i64; 2]) {
+    let p: i64 = (3652450000i64 - day) * 716747i64 / 100000000i64;
+    w[0] = PARTS - p * p / PARTS / 2i64;
+    w[1] = p - p * p / PARTS * p / PARTS / 6i64;
+}
+
+// Adds day, ra and dec to a line about the point x, y of the picture.
+pub fn add_place(l: &mut [u8; 1024], v: &[i64; 16], picture: i64, x: i64, y: i64) {
+    if v[0] == 2i64 {
+        let mut d: [i64; 3] = [0i64; 3];
+        arrow_of(v, picture, x * 10i64 + 5i64, y * 10i64 + 5i64, &mut d);
+        say_place(l, &d, v[6] + picture * v[7]);
+        return;
+    }
+    // The formula of stars.anu: a point of the plane stands exactly on the unit sphere, as a fraction.
+    let scale: i64 = v[3];
+    let e0: i64 = (191i64 - 2i64 * x) * 5i64;
+    let n0: i64 = (191i64 - 2i64 * y) * 5i64;
+    let far: i64 = e0 * e0 + n0 * n0;
+    let whole: i64 = scale * scale + far;
+    let east: i64 = 2i64 * e0 * scale * 65536i64 / whole * 16384i64;
+    let north: i64 = 2i64 * n0 * scale * 65536i64 / whole * 16384i64;
+    let up: i64 = (scale * scale - far) * 65536i64 / whole * 16384i64;
+    let z: i64 = (v[1] * up + v[2] * north) / PARTS;
+    let south: i64 = (v[2] * up - v[1] * north) / PARTS;
+    // The Earth has turned.
+    let mut w: [i64; 2] = [0i64; 2];
+    circle((v[4] + picture * v[5]) % WHOLE_TURN, &mut w);
+    let x1: i64 = (south * w[0] - east * w[1]) / PARTS;
+    let y1: i64 = (south * w[1] + east * w[0]) / PARTS;
+    let day: i64 = v[6] + picture * v[7];
+    let mut d: [i64; 3] = [x1, y1, z];
+    of_2000(&mut d, day);
+    say_place(l, &d, day);
+}
+
+// From the equator of that day to the path of the Earth, back along it by the turning of the axis, and to the equator of 2000.
+fn of_2000(d: &mut [i64; 3], day: i64) {
+    let ec: i64 = 985138863i64;
+    let es: i64 = 427109969i64;
+    let mut w: [i64; 2] = [0i64; 2];
+    axis(day, &mut w);
+    let y2: i64 = (d[1] * ec + d[2] * es) / PARTS;
+    let z2: i64 = (d[2] * ec - d[1] * es) / PARTS;
+    let x3: i64 = (d[0] * w[0] - y2 * w[1]) / PARTS;
+    let y3: i64 = (y2 * w[0] + d[0] * w[1]) / PARTS;
+    d[0] = x3;
+    d[1] = (y3 * ec - z2 * es) / PARTS;
+    d[2] = (z2 * ec + y3 * es) / PARTS;
+}
+
+// The same way back: from the equator of 2000 to that of the day.
+fn of_day(d: &mut [i64; 3], day: i64) {
+    let ec: i64 = 985138863i64;
+    let es: i64 = 427109969i64;
+    let mut w: [i64; 2] = [0i64; 2];
+    axis(day, &mut w);
+    let y1: i64 = (d[1] * ec + d[2] * es) / PARTS;
+    let z1: i64 = (d[2] * ec - d[1] * es) / PARTS;
+    let x: i64 = (d[0] * w[0] + y1 * w[1]) / PARTS;
+    let y2: i64 = (y1 * w[0] - d[0] * w[1]) / PARTS;
+    d[0] = x;
+    d[1] = (y2 * ec - z1 * es) / PARTS;
+    d[2] = (z1 * ec + y2 * es) / PARTS;
+}
+
+// Turns a direction of 2000 with the Earth, by a part of 2^32 of a full turn about the axis of the day.
+fn turn_with_earth(d: &mut [i64; 3], turn: i64, day: i64) {
+    let mut w: [i64; 2] = [0i64; 2];
+    circle((turn % WHOLE_TURN + WHOLE_TURN) % WHOLE_TURN, &mut w);
+    of_day(d, day);
+    let x: i64 = (d[0] * w[0] - d[1] * w[1]) / PARTS;
+    d[1] = (d[1] * w[0] + d[0] * w[1]) / PARTS;
+    d[0] = x;
+    of_2000(d, day);
+}
+
+// The arrow from the middle of the sphere through the point x, y of the sheet, both in tenths of a point: products only, no
+// sine. Its length does not matter and stays between 2^29 and 2^30.
+pub fn arrow_of(v: &[i64; 16], picture: i64, x: i64, y: i64, d: &mut [i64; 3]) {
+    let left: i64 = v[14] - x;
+    let top: i64 = v[15] - y;
+    // East and north on the sheet, in 256ths of a tenth.
+    let east: i64 = (left * v[12] + top * v[13]) / 4194304i64;
+    let north: i64 = (top * v[12] - left * v[13]) / 4194304i64;
+    let front: i64 = v[3] * 256i64;
+    let long: i64 = square_root(front * front + east * east + north * north) + 1i64;
+    // Away from the axis of the Earth, and along it.
+    let out: i64 = (front * v[10] - north * v[11]) / long;
+    d[2] = (front * v[11] + north * v[10]) / long;
+    let side: i64 = east * PARTS / long;
+    d[0] = (out * v[8] - side * v[9]) / PARTS;
+    d[1] = (out * v[9] + side * v[8]) / PARTS;
+    if v[5] != 0i64 { turn_with_earth(d, picture * v[5], v[6] + picture * v[7]); }
+}
+
+// The way back: the point of the sheet, in tenths, where the arrow goes through. False when it goes away from the sheet.
+pub fn point_of(v: &[i64; 16], picture: i64, to: &[i64; 3], at: &mut [i64; 2]) -> bool {
+    let mut d: [i64; 3] = [to[0], to[1], to[2]];
+    if v[5] != 0i64 { turn_with_earth(&mut d, 0i64 - picture * v[5], v[6] + picture * v[7]); }
+    let out: i64 = (d[0] * v[8] + d[1] * v[9]) / PARTS;
+    let side: i64 = (d[1] * v[8] - d[0] * v[9]) / PARTS;
+    let front: i64 = (out * v[10] + d[2] * v[11]) / PARTS;
+    let north: i64 = (d[2] * v[10] - out * v[11]) / PARTS;
+    // Farther than 84 degrees from the middle no sheet reaches.
+    if front * 10i64 < side || front * 10i64 < 0i64 - side || front * 10i64 < north || front * 10i64 < 0i64 - north || front <= 0i64 { return false; }
+    let e: i64 = v[3] * side / front;
+    let n: i64 = v[3] * north / front;
+    at[0] = v[14] - (e * v[12] - n * v[13]) / PARTS;
+    at[1] = v[15] - (n * v[12] + e * v[13]) / PARTS;
+    return true;
+}
+
+// The arrow to a place of 2000, both in millionths of a degree.
+pub fn arrow_to(ra: i64, dec: i64, d: &mut [i64; 3]) {
+    let mut a: [i64; 2] = [0i64; 2];
+    let mut h: [i64; 2] = [0i64; 2];
+    circle(part_of(ra), &mut a);
+    circle(part_of(dec), &mut h);
+    d[0] = h[0] * a[0] / PARTS;
+    d[1] = h[0] * a[1] / PARTS;
+    d[2] = h[1];
+}
+
+// Adds ra, dec and roll of a view with a lens to its line.
+pub fn add_view(l: &mut [u8; 1024], v: &[i64; 16]) {
+    add(l, b"ra______", part_of_turn(v[8], v[9]) * 360000000i64 / WHOLE_TURN);
+    let mut high: i64 = part_of_turn(v[10], v[11]);
+    if high > WHOLE_TURN / 2i64 { high -= WHOLE_TURN; }
+    add(l, b"dec_____", high * 360000000i64 / WHOLE_TURN);
+    add(l, b"roll____", part_of_turn(v[12], v[13]) * 360000000i64 / WHOLE_TURN);
+}
+
+fn say_place(l: &mut [u8; 1024], d: &[i64; 3], day: i64) {
+    add(l, b"day_____", day);
+    add_direction(l, d);
+}
+
+// Adds ra and dec of an arrow to a line.
+pub fn add_direction(l: &mut [u8; 1024], d: &[i64; 3]) {
+    add(l, b"ra______", part_of_turn(d[0], d[1]) * 360000000i64 / WHOLE_TURN);
+    let mut high: i64 = part_of_turn(square_root(d[0] * d[0] + d[1] * d[1]), d[2]);
+    if high > WHOLE_TURN / 2i64 { high -= WHOLE_TURN; }
+    add(l, b"dec_____", high * 360000000i64 / WHOLE_TURN);
+}

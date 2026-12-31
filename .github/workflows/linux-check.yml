@@ -1,18 +1,86 @@
 name: Linux check
 
+# What Windows cannot do: Rattle of anu-rattle proves contracts here, and the same programs are
+# compiled by rustc, by Anu in all its generations and by Rattle, and their output is compared.
+
 on:
+  push:
+    paths: ['architecture/**', 'language/**', 'scripts/**', 'examples/**', 'benches/**', 'Cargo.toml', 'Cargo.lock', 'build.rs', 'src/**', 'tests/**', 'lib/**', 'generated/**', '.github/workflows/linux-check.yml']
+  schedule:
+    - cron: '53 4 * * 1'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  test:
+  proofs:
+    name: Rattle proofs
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: juv4uk/anu-rattle
+          ref: c735baaf8030a3118e87fad207e5935c9be24013
+          path: rattle-source
+      - name: Set up pinned Rattle toolchain
+        run: |
+          source scripts/rattle-toolchain.sh
+          anu_rattle_toolchain "$GITHUB_WORKSPACE"
+      - uses: bazel-contrib/setup-bazel@104e3eea9447cdaa4b00d0fb46191a3985d26ab3 # 0.19.1
+        with:
+          bazelisk-cache: true
+          disk-cache: rattle-proofs
+          module-root: tests/verification
+          repository-cache: true
+      - name: Test Rattle proof reporting and witnesses
+        run: bash scripts/test-rattle-proof-summary.sh
+      - name: Prove Rattle contract cases
+        run: bash scripts/run-rattle-proofs.sh
+
+  compare:
+    name: rustc, Anu and Rattle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      RUSTFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: juv4uk/anu-rattle
+          ref: c735baaf8030a3118e87fad207e5935c9be24013
+          path: rattle-source
       - run: rustc --version
-      - run: sudo apt-get update && sudo apt-get install --no-install-recommends -y qemu-user
-      - name: Tests with the native self-hosted compiler
-        run: cargo test --locked --test anu --test language_tasks -- --nocapture
+      - run: sudo apt-get update && sudo apt-get install --no-install-recommends -y qemu-user iverilog
+      - name: Set up pinned Rattle toolchain
+        run: |
+          source scripts/rattle-toolchain.sh
+          anu_rattle_toolchain "$GITHUB_WORKSPACE"
+          {
+            echo "RATTLE_COMPILER=$RATTLE_COMPILER"
+            echo "RATTLE_LIBRARY=$RATTLE_LIBRARY"
+          } >> "$GITHUB_ENV"
+      - run: cargo build --release --locked
+      - name: All tests, with the comparison against rustc and Rattle
+        run: cargo test --locked --no-fail-fast -- --nocapture
+      - name: Scalar fallback on a processor without AVX2
+        env:
+          ANU_QEMU_X86_64: /usr/bin/qemu-x86_64
+        run: cargo test --locked --test anu i32_array_copy_emits_guarded_avx2_and_keeps_scalar_fallback -- --exact --nocapture
+      - name: Rattle features claimed, tried by running them
+        run: bash scripts/verify-rattle.sh "$GITHUB_WORKSPACE/rattle-source"
+      - name: One function on the processor and as a circuit, simulated
+        run: ANU="$GITHUB_WORKSPACE/target/release/anu" sh examples/together/run.sh "$RUNNER_TEMP/together"
+      - name: Compiler comparison benchmark
+        run: cargo bench --locked --bench compiler_comparison -- --samples 5 --warmups 1 --output target/compiler-benchmark.csv
+      - name: Upload benchmark results
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: compiler-benchmark-linux-${{ github.sha }}
+          path: target/compiler-benchmark.csv
+          if-no-files-found: ignore
+          retention-days: 14

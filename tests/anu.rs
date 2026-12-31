@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+include!("../src/expand.rs");
+
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
@@ -146,6 +148,7 @@ fn assert_rejected_with_source_line(source: &Path) {
     let stderr = String::from_utf8_lossy(&output.stderr);
     let diagnostic = if stdout.starts_with("not yet supported, line ")
         || stdout.starts_with("type mismatch, line ")
+        || stdout.starts_with("borrowed twice in one call, line ")
     {
         &stdout
     } else {
@@ -157,7 +160,8 @@ fn assert_rejected_with_source_line(source: &Path) {
         .and_then(|line| {
             let line = line
                 .strip_prefix("not yet supported, line ")
-                .or_else(|| line.strip_prefix("type mismatch, line "))?;
+                .or_else(|| line.strip_prefix("type mismatch, line "))
+                .or_else(|| line.strip_prefix("borrowed twice in one call, line "))?;
             let (line, column) = line.split_once(", byte column ")?;
             Some((line.parse::<usize>().ok()?, column.parse::<usize>().ok()?))
         })
@@ -304,6 +308,7 @@ fn capability_matrix_core_fixtures() {
         ("17-rational-default.anu", false),
         ("18-fraction-type.anu", true),
         ("19-const-arrays.anu", true),
+        ("20-array-of-any-length.anu", true),
     ];
     assert_fixture_matrix("tests/core", EXPECTED);
 }
@@ -311,7 +316,7 @@ fn capability_matrix_core_fixtures() {
 #[test]
 fn capability_matrix_partial_type_checker_fixtures() {
     const EXPECTED: &[(&str, bool)] = &[
-        ("borrow-and-read.anu", true),
+        ("borrow-and-read.anu", false),
         ("borrow-without-mut.anu", false),
         ("immutable-arg.anu", false),
         ("literal.anu", true),
@@ -603,6 +608,197 @@ fn semantics_fixture_runs_with_its_file_module_from_lib() {
 }
 
 #[test]
+fn thirty_one_modules_in_a_chain_run_and_a_cycle_among_them_is_refused() {
+    let mut source = String::from("mod m1 {\n    pub fn f1() -> u32 { return 1u32; }\n}\n");
+    for n in 2..=31u32 {
+        let p = n - 1;
+        source += &format!(
+            "mod m{n} {{\n    use crate::m{p}::f{p};\n    pub fn f{n}() -> u32 {{ return f{p}() + 1u32; }}\n}}\n"
+        );
+    }
+    source += "use crate::m31::f31;\nfn main() {\n    println!(\"{}\", f31());\n}\n";
+    let output = anu_with_stdin(&["run", "-"], source.as_bytes());
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "31\n");
+    let cycle = source.replace("mod m1 {\n", "mod m1 {\n    use crate::m31::f31;\n");
+    let output = anu_with_stdin(&["run", "-"], cycle.as_bytes());
+    assert!(!output.status.success());
+    let said = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(said.contains("import cycle"), "{said}");
+}
+
+#[test]
+fn an_array_of_any_length_keeps_its_length_and_its_bounds() {
+    let source =
+        std::fs::read(root().join("tests/core/20-array-of-any-length.anu")).expect("read fixture");
+    let output = anu_with_stdin(&["run", "-"], &source);
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "6 50\n101 55\n6 80\n4 3 55\n"
+    );
+    let outside = b"fn get(t: &[u8], i: usize) -> u8 {\n    return t[i];\n}\nfn main() {\n    println!(\"{}\", get(b\"abc\", 3usize));\n}\n";
+    let output = anu_with_stdin(&["run", "-"], outside);
+    assert!(!output.status.success());
+    let said = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        said.contains("index out of bounds, line 2, index 3, length 3"),
+        "{said}"
+    );
+}
+
+#[test]
+fn array_slice_parameters_cover_singleton_and_mixed_abi_cases() {
+    let source = r#"
+use system::len;
+struct Pair { value: u32 }
+fn sum(t: &[u32]) -> u32 {
+    let mut total = 0u32;
+    let mut i = 0usize;
+    while i < len(t) { total += t[i]; i += 1usize; }
+    return total;
+}
+fn bump(t: &mut [u32]) {
+    let mut i = 0usize;
+    while i < len(t) { t[i] += 1u32; i += 1usize; }
+}
+fn pass(t: &mut [u32]) -> u32 { bump(t); return sum(t); }
+fn combine(a: &[u32], first: u32, b: &mut [u32], second: u32, c: &[u32], third: u32) -> u32 {
+    assert!(len(a) == 2usize);
+    assert!(len(b) == 3usize);
+    assert!(len(c) == 1usize);
+    b[2] += first + second + third;
+    return a[1] + b[2] + c[0];
+}
+fn bool_count(t: &[bool]) -> usize {
+    let mut total = 0usize;
+    let mut i = 0usize;
+    while i < len(t) {
+        if t[i] { total += 1usize; }
+        i += 1usize;
+    }
+    return total;
+}
+fn bump_pairs(t: &mut [Pair]) {
+    let mut i = 0usize;
+    while i < len(t) { t[i].value += 1u32; i += 1usize; }
+}
+fn pair_sum(t: &[Pair]) -> u32 {
+    let mut total = 0u32;
+    let mut i = 0usize;
+    while i < len(t) { total += t[i].value; i += 1usize; }
+    return total;
+}
+fn byte_count(t: &[u8]) -> usize { return len(t); }
+fn main() {
+    let mut one = [0u32; 1];
+    bump(&mut one);
+    println!("{} {}", len(&one), sum(&one));
+    println!("{}", byte_count(b"a"));
+    let mut data = [2u32, 5u32];
+    println!("{}", pass(&mut data));
+    println!("{} {}", data[0], len(&data));
+    let a = [1u32, 2u32];
+    let mut b = [10u32, 20u32, 30u32];
+    let c = [100u32];
+    let combined = combine(&a, 3u32, &mut b, 5u32, &c, 7u32);
+    println!("{} {} {}", combined, b[2], len(&b));
+    let flags = [true, false, true];
+    println!("{}", bool_count(&flags));
+    let mut pairs = [Pair { value: 4u32 }, Pair { value: 9u32 }];
+    bump_pairs(&mut pairs);
+    println!("{} {} {}", pair_sum(&pairs), pairs[0].value, pairs[1].value);
+}
+"#;
+    let output = anu_with_stdin(&["run", "-"], source.as_bytes());
+    assert!(
+        output.status.success(),
+        "status: {:?}\nstdout: {}\nstderr: {}",
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "1 1\n1\n9\n3 2\n147 45 3\n2\n15 5 10\n"
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn invalid_array_slice_borrows_and_types_are_rejected_without_crashing() {
+    let cases = [
+        (
+            "element type mismatch",
+            "fn take(t: &[u32]) {}\nfn main() { let a = [1u8]; take(&a); }\n",
+        ),
+        (
+            "immutable array passed as mutable slice",
+            "fn take(t: &mut [u32]) {}\nfn main() { let a = [1u32]; take(&a); }\n",
+        ),
+        (
+            "same array borrowed mutably twice",
+            "fn take(a: &mut [u32], b: &mut [u32]) {}\nfn main() { let mut a = [1u32]; take(&mut a, &mut a); }\n",
+        ),
+        (
+            "same array borrowed shared and mutable",
+            "fn take(a: &[u32], b: &mut [u32]) {}\nfn main() { let mut a = [1u32]; take(&a, &mut a); }\n",
+        ),
+        (
+            "slice returned from a function",
+            "fn identity(t: &[u32]) -> &[u32] { return t; }\nfn main() {}\n",
+        ),
+        (
+            "slice stored in a local",
+            "fn main() { let a = [1u32]; let t: &[u32] = &a; println!(\"{}\", system::len(t)); }\n",
+        ),
+        (
+            "nested array used as slice element",
+            "fn take(t: &[[u32; 2]]) {}\nfn main() {}\n",
+        ),
+        (
+            "len called with a scalar",
+            "use system::len;\nfn main() { println!(\"{}\", len(1u32)); }\n",
+        ),
+        (
+            "zero-length array is outside the supported range",
+            "fn main() { let empty = [0u32; 0]; }\n",
+        ),
+        (
+            "array above the maximum length is rejected",
+            "fn main() { let too_many = [0u32; 1048577]; }\n",
+        ),
+    ];
+    for (name, source) in cases {
+        let output = anu_with_stdin(&["check", "-"], source.as_bytes());
+        assert_eq!(
+            output.status.code(),
+            Some(1),
+            "{name}: expected an ordinary compiler rejection, got status {:?}\nstdout: {}\nstderr: {}",
+            output.status.code(),
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    let outside = "fn get(t: &[u32], i: usize) -> u32 { return t[i]; }\nfn main() { let one = [0u32; 1]; println!(\"{}\", get(&one, usize::MAX)); }\n";
+    let output = anu_with_stdin(&["run", "-"], outside.as_bytes());
+    let said = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.status.code(), Some(101), "{said}");
+    assert!(said.contains("index out of bounds"), "{said}");
+}
+
+#[test]
 fn modules_can_import_public_items_through_the_crate_root() {
     let source = b"mod types {\n    pub struct Pair { pub value: u32 }\n}\nmod updater {\n    use crate::types::Pair;\n    pub fn twice(pair: &mut Pair) { pair.value = pair.value * 2u32; }\n}\nuse crate::types::Pair;\nuse crate::updater::twice;\nfn main() {\n    let mut pair: Pair = Pair { value: 21u32 };\n    twice(&mut pair);\n    println!(\"{}\", pair.value);\n}\n";
     let output = anu_with_stdin(&["run", "-"], source);
@@ -615,6 +811,26 @@ fn modules_can_import_public_items_through_the_crate_root() {
     );
     assert_eq!(String::from_utf8_lossy(&output.stdout), "42\n");
     assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn grouped_module_imports_name_the_unsupported_syntax_and_alternative() {
+    let source = b"mod time { pub struct Time { pub value: u32 } pub struct Utc { pub value: u32 } }\nuse crate::time::{Time, Utc};\nfn main() {}\n";
+    let output = anu_with_stdin(&["check", "-"], source);
+    assert_eq!(output.status.code(), Some(1));
+    let diagnostic = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        diagnostic.contains("unsupported syntax: grouped `use` imports are not supported"),
+        "{diagnostic}"
+    );
+    assert!(
+        diagnostic.contains("hint: write a separate `use` statement for each imported name"),
+        "{diagnostic}"
+    );
 }
 
 #[test]
@@ -785,7 +1001,31 @@ fn file_module_diagnostics_name_the_module_file_and_original_line() {
         output.stderr
     );
     assert!(
-        diagnostic.contains(&format!("in {}, line 2, byte column 9", module.display())),
+        diagnostic.contains(&format!("in {}, line 2, byte column 5", module.display())),
+        "{diagnostic}"
+    );
+}
+
+#[test]
+fn runtime_assertion_in_file_module_names_the_module_file_and_original_line() {
+    let directory = test_directory("file-module-runtime-position");
+    let source = directory.join("main.anu");
+    let module = directory.join("helper.anu");
+    fs::write(
+        &source,
+        "mod helper;\nuse crate::helper::fail;\nfn main() { println!(\"before\"); fail(); }\n",
+    )
+    .expect("write program with a failing file-module assertion");
+    fs::write(&module, "pub fn fail() {\n    assert!(false);\n}\n")
+        .expect("write file module with a failing assertion");
+
+    let output = anu(&["run", source.to_str().expect("UTF-8 test path")]);
+    fs::remove_dir_all(directory).expect("remove file-module runtime-position directory");
+    assert_eq!(output.status.code(), Some(101));
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "before\n");
+    let diagnostic = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        diagnostic.contains(&format!("in {}, line 2", module.display())),
         "{diagnostic}"
     );
 }
@@ -870,7 +1110,7 @@ fn seven_user_structs_fit_with_the_default_fraction_module() {
 #[test]
 fn too_many_structs_report_a_diagnostic_instead_of_panicking() {
     let mut source = String::new();
-    for index in 0..13 {
+    for index in 0..22 {
         source.push_str(&format!("struct Struct{index} {{ value: u32 }}\n"));
     }
     source.push_str("fn main() {}\n");
@@ -881,13 +1121,16 @@ fn too_many_structs_report_a_diagnostic_instead_of_panicking() {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(!output.status.success(), "unexpectedly accepted 13 structs");
+    assert!(
+        !output.status.success(),
+        "unexpectedly accepted 22 more structs"
+    );
     assert!(
         diagnostic.contains("too many struct declarations"),
         "{diagnostic}"
     );
     assert!(
-        diagnostic.contains("supports at most 13 struct declarations after module expansion"),
+        diagnostic.contains("supports at most 22 struct declarations after module expansion"),
         "{diagnostic}"
     );
     assert!(diagnostic.contains(", line "), "{diagnostic}");
@@ -1807,9 +2050,11 @@ fn rational_heap_allocation_failure_has_a_stable_result() {
         .expect("run program with a bounded data segment");
     assert_eq!(output.status.code(), Some(101));
     assert!(output.stdout.is_empty());
-    assert_eq!(
-        String::from_utf8_lossy(&output.stderr),
-        "panicked: assertion failed\n"
+    // The allocator is in lib/fraction.anu, so the line is one of that file.
+    let message = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        message.starts_with("panicked: assertion failed, line "),
+        "{message}"
     );
 
     let timed = Command::new(env!("CARGO_BIN_EXE_anu"))
@@ -1842,9 +2087,10 @@ fn rational_heap_allocation_failure_has_a_stable_result() {
         .expect("enforce the memory limit when a timeout is configured");
     assert_eq!(timed_failure.status.code(), Some(101));
     assert!(timed_failure.stdout.is_empty());
-    assert_eq!(
-        String::from_utf8_lossy(&timed_failure.stderr),
-        "panicked: assertion failed\n"
+    let message = String::from_utf8_lossy(&timed_failure.stderr);
+    assert!(
+        message.starts_with("panicked: assertion failed, line "),
+        "{message}"
     );
     fs::remove_dir_all(directory).expect("remove rational heap directory");
 }
@@ -2168,8 +2414,9 @@ fn self_hosted_compiler_builds_its_source() {
 #[test]
 fn windows_pe_self_hosted_generations_are_byte_identical() {
     let directory = test_directory("windows-pe-self-host");
-    let mut source =
-        fs::read_to_string(root().join("language/compiler.anu")).expect("read Anu compiler source");
+    let mut source = expanded_compiler(&root())
+        .expect("read Anu compiler source")
+        .0;
     let elf_target = "const TARGET_PE: u32 = 0;";
     assert_eq!(source.matches(elf_target).count(), 1);
     source = source.replacen(elf_target, "const TARGET_PE: u32 = 1;", 1);
@@ -2280,8 +2527,10 @@ fn windows_pe_self_hosted_generations_are_byte_identical() {
 fn self_hosted_compiler_generations_are_byte_identical() {
     use std::os::unix::fs::PermissionsExt;
     let directory = test_directory("self-host-parity");
-    let source_path = root().join("language").join("compiler.anu");
-    let mut source = fs::read(&source_path).expect("read self-hosted compiler source");
+    let mut source = expanded_compiler(&root())
+        .expect("read self-hosted compiler source")
+        .0
+        .into_bytes();
     source.extend_from_slice(b"\nmod __anu_default_fraction {\n");
     source.extend_from_slice(include_str!("../lib/fraction.anu").as_bytes());
     source.extend_from_slice(b"\n}\nuse crate::__anu_default_fraction::Fraction;\n");
@@ -3143,7 +3392,7 @@ fn stopped_programs_print_the_exact_panic_message() {
             "let a: u32 = 0u32; println!(\"{}\", 1u32 / a);",
         ),
         (
-            "index out of bounds",
+            "index out of bounds, line 2, index 2, length 2",
             "let a = [0u32; 2]; let i: usize = 2usize; println!(\"{}\", a[i]);",
         ),
         ("assertion failed", "assert!(1u32 == 2u32);"),
@@ -3167,7 +3416,12 @@ fn stopped_programs_print_the_exact_panic_message() {
         assert!(output.stdout.is_empty(), "{message}: {output:?}");
         assert_eq!(
             String::from_utf8_lossy(&output.stderr),
-            format!("panicked: {message}\n"),
+            if message.starts_with("index") {
+                format!("panicked: {message}\n")
+            } else {
+                let line = if *message == "no return" { 1 } else { 2 };
+                format!("panicked: {message}, line {line}\n")
+            },
         );
     }
     fs::remove_dir_all(directory).expect("remove panic fixtures");
@@ -3223,7 +3477,7 @@ fn a_refusal_inside_a_file_module_names_that_file_and_line() {
         ),
         (
             "mod helper;\nfn main() {\n    for i in 0..2 {}\n}\n",
-            "helper.anu, line 3, byte column 16",
+            "helper.anu, line 2, byte column 5",
         ),
     ] {
         fs::write(&source, program).expect("write program");
@@ -3285,5 +3539,432 @@ fn a_strange_top_level_word_and_an_untyped_parameter_are_explained() {
         assert!(!output.status.success(), "{source}");
         assert!(diagnostic.contains("line 1"), "{diagnostic}");
         assert!(diagnostic.contains(hint), "{diagnostic}");
+    }
+}
+
+#[test]
+fn a_name_used_after_its_block_is_called_unknown() {
+    let source = "fn main() {\n    if true {\n        let x: u32 = 5u32;\n    }\n    println!(\"{}\", x);\n}\n";
+    let output = anu_with_stdin(&["check", "-"], source.as_bytes());
+    let diagnostic = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(!output.status.success());
+    assert!(diagnostic.contains("unknown name, line 5"), "{diagnostic}");
+    assert!(diagnostic.contains("ends at its `}`"), "{diagnostic}");
+}
+
+#[test]
+fn common_invalid_programs_have_specific_diagnostics() {
+    let cases = [
+        (
+            "duplicate function",
+            "fn half(a: i64) -> i64 { return a / 2i64; }\nfn half(a: i64) -> i64 { return a / 2i64; }\nfn main() {}\n",
+            "duplicate function, line 2, byte column 4\nname:\nhalf\nhint: rename one definition; a module can define each function name only once",
+        ),
+        (
+            "function conflicts with import",
+            "mod helper { pub fn half() {} }\nuse crate::helper::half;\nfn half() {}\nfn main() {}\n",
+            "function conflicts with import, line 3, byte column 4\nname:\nhalf\nhint: rename the function or remove or rename the matching `use` import",
+        ),
+        (
+            "for loop",
+            "fn main() {\n    for i in 0..3 { println!(\"{}\", i); }\n}\n",
+            "unsupported syntax: `for` loops are not supported\nhint: use `while` with an explicit index and condition",
+        ),
+        (
+            "match expression",
+            "fn main() {\n    let answer: u32 = match true { true => 1u32, false => 0u32 };\n}\n",
+            "unsupported syntax: `match` expressions are not supported\nhint: use `if` and `else` with explicit comparisons",
+        ),
+        (
+            "break statement",
+            "fn main() {\n    while true { break; }\n}\n",
+            "unsupported syntax: `break` and `continue` are not supported\nhint: use the `while` condition and a flag to stop early",
+        ),
+        (
+            "continue statement",
+            "fn main() {\n    while true { continue; }\n}\n",
+            "unsupported syntax: `break` and `continue` are not supported\nhint: use the `while` condition and a flag to stop early",
+        ),
+        (
+            "untyped parameter",
+            "fn greet(name) {}\nfn main() {}\n",
+            "a parameter needs a type",
+        ),
+        (
+            "unknown variable",
+            "fn main() { println!(\"{}\", missing); }\n",
+            "unknown name",
+        ),
+        (
+            "missing semicolon",
+            "fn main() {\n    let count: u32 = 1u32\n}\n",
+            "a statement ends with `;`",
+        ),
+        (
+            "wrong type",
+            "fn main() { let count: u32 = true; }\n",
+            "type mismatch, line 1",
+        ),
+    ];
+
+    for (name, source, expected) in cases {
+        let output = anu_with_stdin(&["check", "-"], source.as_bytes());
+        let diagnostic = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(!output.status.success(), "{name} was accepted");
+        assert!(diagnostic.contains(expected), "{name}: {diagnostic}");
+    }
+}
+
+// A 64-bit quotient of two numbers below 2^52 is computed in the floating-point block, any other one
+// in the integer block. Rust, which divides in integers, must agree on both sides of that edge.
+#[test]
+fn a_long_division_is_the_same_on_both_sides_of_two_to_the_fifty_second() {
+    let edges: [i64; 9] = [
+        1,
+        3,
+        1_000_003,
+        (1 << 51) - 1,
+        (1 << 52) - 1,
+        1 << 52,
+        (1 << 52) + 1,
+        (1 << 53) + 1,
+        i64::MAX,
+    ];
+    let mut source = String::from("use system::gcd;\nfn show(a: i64, b: i64) {\n");
+    source.push_str("    println!(\"{}\", a / b);\n    println!(\"{}\", a % b);\n");
+    source.push_str("    println!(\"{}\", gcd(a, b));\n}\nfn main() {\n");
+    let mut expected = String::new();
+    let gcd = |mut a: u64, mut b: u64| {
+        while b != 0 {
+            (a, b) = (b, a % b);
+        }
+        a
+    };
+    for &a in &edges {
+        for &b in &edges {
+            for (x, y) in [(a, b), (a - 1, b), (-a, b), (a, -b)] {
+                source.push_str(&format!("    show({x}i64, {y}i64);\n"));
+                let g = gcd(x.unsigned_abs(), y.unsigned_abs());
+                expected.push_str(&format!("{}\n{}\n{g}\n", x / y, x % y));
+            }
+        }
+    }
+    source.push_str("}\n");
+    let output = anu_with_stdin(&["run", "-"], source.as_bytes());
+    assert_eq!(String::from_utf8_lossy(&output.stdout), expected);
+}
+
+// Numbers of any size, little end first, in base 10^9: enough to check lib/constants.anu exactly.
+const LIMB: u64 = 1_000_000_000;
+
+fn big_times(a: &[u64], m: u64) -> Vec<u64> {
+    let mut out = Vec::new();
+    let mut carry = 0u128;
+    for &x in a {
+        let v = x as u128 * m as u128 + carry;
+        out.push((v % LIMB as u128) as u64);
+        carry = v / LIMB as u128;
+    }
+    while carry > 0 {
+        out.push((carry % LIMB as u128) as u64);
+        carry /= LIMB as u128;
+    }
+    out
+}
+
+fn big_divide(a: &[u64], d: u64) -> Vec<u64> {
+    let mut out = vec![0; a.len()];
+    let mut rest = 0u64;
+    for i in (0..a.len()).rev() {
+        let v = rest * LIMB + a[i];
+        out[i] = v / d;
+        rest = v % d;
+    }
+    out
+}
+
+fn big_add(a: &[u64], b: &[u64], minus: bool) -> Vec<u64> {
+    let mut out = Vec::new();
+    let mut carry = 0i64;
+    for i in 0..a.len().max(b.len()) {
+        let x = *a.get(i).unwrap_or(&0) as i64;
+        let y = *b.get(i).unwrap_or(&0) as i64;
+        let v = x + if minus { -y } else { y } + carry;
+        out.push(v.rem_euclid(LIMB as i64) as u64);
+        carry = v.div_euclid(LIMB as i64);
+    }
+    if carry > 0 {
+        out.push(carry as u64);
+    }
+    out
+}
+
+fn big_less(a: &[u64], b: &[u64]) -> bool {
+    for i in (0..a.len().max(b.len())).rev() {
+        let (x, y) = (*a.get(i).unwrap_or(&0), *b.get(i).unwrap_or(&0));
+        if x != y {
+            return x < y;
+        }
+    }
+    false
+}
+
+// The constants times 10^90, each cut a few units short at most: pi by Machin, e as the sum of
+// 1/k!, the logarithms by the series of atanh.
+#[test]
+fn irrational_constants_lie_between_their_neighbouring_ratios() {
+    let mut one = vec![0u64; 10];
+    one.push(1); // 10^90
+    let zero = |a: &[u64]| a.iter().all(|&x| x == 0);
+    let arctan = |x: u64| {
+        let mut power = big_divide(&one, x);
+        let mut sum = power.clone();
+        let mut k = 1u64;
+        while !zero(&power) {
+            power = big_divide(&power, x * x);
+            sum = big_add(&sum, &big_divide(&power, 2 * k + 1), k % 2 == 1);
+            k += 1;
+        }
+        sum
+    };
+    let pi = big_add(
+        &big_times(&arctan(5), 16),
+        &big_times(&arctan(239), 4),
+        true,
+    );
+    let mut e = one.clone();
+    let mut term = one.clone();
+    let mut k = 1u64;
+    while !zero(&term) {
+        term = big_divide(&term, k);
+        e = big_add(&e, &term, false);
+        k += 1;
+    }
+
+    let atanh = |x: u64| {
+        let mut power = big_divide(&one, x);
+        let mut sum = power.clone();
+        let mut k = 1u64;
+        while !zero(&power) {
+            power = big_divide(&power, x * x);
+            sum = big_add(&sum, &big_divide(&power, 2 * k + 1), false);
+            k += 1;
+        }
+        sum
+    };
+    let ln2 = big_times(&atanh(3), 2);
+    let ln10 = big_add(&big_times(&ln2, 3), &big_times(&atanh(9), 2), false);
+
+    let mut source = String::from("mod constants;\nuse crate::constants::Ratio;\n");
+    for name in ["pi", "e", "ln2", "ln10", "golden", "root"] {
+        source.push_str(&format!("use crate::constants::{name};\n"));
+    }
+    source.push_str("fn say(name: u32, r: Ratio) {\n    println!(\"{} {} {}\", name, r.num, r.den);\n}\nfn main() {\n    let mut k = 0usize;\n");
+    // golden has no table: 80 ratios are all below the limit of i64.
+    for (tag, call, count) in [
+        (0, "pi", 33),
+        (1, "e", 38),
+        (2, "ln2", 45),
+        (3, "ln10", 35),
+        (4, "golden", 80),
+    ] {
+        source.push_str(&format!("    k = 0usize;\n    while k < {count}usize {{\n        say({tag}u32, {call}(k));\n        k += 1usize;\n    }}\n"));
+    }
+    let roots: [(u64, usize); 8] = [
+        (2, 40),
+        (3, 55),
+        (5, 25),
+        (7, 40),
+        (13, 30),
+        (61, 20),
+        (999_999, 10),
+        (1_000_000_000_001, 2),
+    ];
+    for (i, (n, count)) in roots.iter().enumerate() {
+        source.push_str(&format!("    k = 0usize;\n    while k < {count}usize {{\n        say({}u32, root({n}i64, k));\n        k += 1usize;\n    }}\n", i + 5));
+    }
+    source.push_str("}\n");
+    let output = anu_with_stdin(&["run", "-"], source.as_bytes());
+    let text = String::from_utf8_lossy(&output.stdout);
+    let mut all = vec![
+        ("pi", 33),
+        ("e", 38),
+        ("ln2", 45),
+        ("ln10", 35),
+        ("golden", 80),
+    ];
+    all.extend(roots.iter().map(|&(_, count)| ("root", count)));
+    for (tag, (name, count)) in all.into_iter().enumerate() {
+        // p/q < value is p * 10^90 < value * q; the few units cut off are far below the gaps. The
+        // golden ratio and the roots are told by whole numbers, with nothing cut at all.
+        let below = |p: u64, q: u64| {
+            let square = |v: u64, w: u64| big_times(&big_times(&[1], v), w);
+            match name {
+                "golden" => big_less(&square(p, p), &big_add(&square(p, q), &square(q, q), false)),
+                "root" => big_less(&square(p, p), &big_times(&square(q, q), roots[tag - 5].0)),
+                _ => {
+                    let value = match name {
+                        "pi" => &pi,
+                        "e" => &e,
+                        "ln2" => &ln2,
+                        _ => &ln10,
+                    };
+                    big_less(&big_times(&one, p), &big_times(value, q))
+                }
+            }
+        };
+        let (mut p1, mut q1) = (1u64, 0u64);
+        let mut seen = 0;
+        for line in text.lines().filter(|l| l.starts_with(&format!("{tag} "))) {
+            let mut part = line.split(' ').skip(1).map(|v| v.parse::<u64>().unwrap());
+            let (p, q) = (part.next().unwrap(), part.next().unwrap());
+            assert_eq!(below(p, q), seen % 2 == 0, "{name} {seen}: wrong side");
+            if seen > 0 {
+                // The term is the largest that keeps the side: one step more crosses the number.
+                assert_eq!(
+                    below(p + p1, q + q1),
+                    seen % 2 != 0,
+                    "{name} {seen}: term too small"
+                );
+                let step = (p as i128 * q1 as i128 - p1 as i128 * q as i128).abs();
+                assert_eq!(step, 1, "{name} {seen}: not neighbours");
+            }
+            (p1, q1) = (p, q);
+            seen += 1;
+        }
+        assert_eq!(seen, count, "{name}: {text}");
+    }
+}
+
+fn big_multiply(a: &[u64], b: &[u64]) -> Vec<u64> {
+    let mut out = vec![0u64];
+    for (i, &x) in b.iter().enumerate() {
+        let mut part = vec![0u64; i];
+        part.extend(big_times(a, x));
+        out = big_add(&out, &part, false);
+    }
+    out
+}
+
+// The irrational SI constants of lib/si.anu, each between low and low + 1 units of its power of ten.
+// Everything is compared by multiplying out, at 90 places, so that nothing is divided on the way.
+#[test]
+fn irrational_si_constants_lie_between_their_bounds() {
+    const H: u64 = 662_607_015;
+    const C: u64 = 299_792_458;
+    const K: u64 = 1_380_649;
+    let mut one = vec![0u64; 10];
+    one.push(1); // 10^90
+    let zero = |a: &[u64]| a.iter().all(|&x| x == 0);
+    let arctan = |x: u64| {
+        let mut power = big_divide(&one, x);
+        let mut sum = power.clone();
+        let mut k = 1u64;
+        while !zero(&power) {
+            power = big_divide(&power, x * x);
+            sum = big_add(&sum, &big_divide(&power, 2 * k + 1), k % 2 == 1);
+            k += 1;
+        }
+        sum
+    };
+    let pi = big_add(
+        &big_times(&arctan(5), 16),
+        &big_times(&arctan(239), 4),
+        true,
+    );
+    // The root of x = n (1 - e^-x), that is of (n - x) e^x = n, by halving. 10^90 is ten limbs.
+    let wien = |n: u64| {
+        let exp = |x: &[u64]| {
+            let (mut sum, mut term, mut k) = (one.clone(), one.clone(), 1u64);
+            while !zero(&term) {
+                term = big_divide(&big_multiply(&term, x)[10..], k);
+                sum = big_add(&sum, &term, false);
+                k += 1;
+            }
+            sum
+        };
+        let whole = big_times(&one, n);
+        let target = big_multiply(&whole, &one);
+        let (mut low, mut high) = (big_times(&one, n - 1), whole.clone());
+        for _ in 0..280 {
+            let middle = big_divide(&big_add(&low, &high, false), 2);
+            let value = big_multiply(&big_add(&whole, &middle, true), &exp(&middle));
+            if big_less(&target, &value) {
+                low = middle;
+            } else {
+                high = middle;
+            }
+        }
+        low
+    };
+    let (x5, x3) = (wien(5), wien(3));
+    let product = |first: &[u64], factors: &[u64]| {
+        factors
+            .iter()
+            .fold(first.to_vec(), |all, &f| big_times(&all, f))
+    };
+    let tens = |count: usize| vec![10u64; count];
+    let pi5 = (0..4).fold(pi.clone(), |all, _| big_multiply(&all, &pi));
+    let scale5 = (0..4).fold(one.clone(), |all, _| big_multiply(&all, &one));
+
+    let source = "mod si;\nuse crate::si::Bounds;\nuse crate::si::reduced_planck;\nuse crate::si::stefan_boltzmann;\nuse crate::si::first_radiation;\nuse crate::si::wien_wavelength;\nuse crate::si::wien_frequency;\nfn say(b: Bounds) {\n    println!(\"{} {}\", b.low, b.ten);\n}\nfn main() {\n    say(reduced_planck());\n    say(stefan_boltzmann());\n    say(first_radiation());\n    say(wien_wavelength());\n    say(wien_frequency());\n}\n";
+    let output = anu_with_stdin(&["run", "-"], source.as_bytes());
+    let text = String::from_utf8_lossy(&output.stdout);
+    let given: Vec<(u64, i32)> = text
+        .lines()
+        .map(|line| {
+            let (low, ten) = line.split_once(' ').unwrap();
+            (low.parse().unwrap(), ten.parse().unwrap())
+        })
+        .collect();
+    assert_eq!(given.len(), 5, "{text}");
+    // Whether v * 10^ten is below the constant, for each of the five.
+    let below = |which: usize, v: u64, ten: i32| match which {
+        0 => {
+            assert_eq!(ten, -52);
+            big_less(
+                &product(&pi, &[v, 2]),
+                &product(&one, &[&[H][..], &tens(10)].concat()),
+            )
+        }
+        1 => {
+            assert_eq!(ten, -26);
+            let left = product(&scale5, &[v, 15, H, H, H, C, C]);
+            let right = product(&pi5, &[&[2, K, K, K, K][..], &tens(36)].concat());
+            big_less(&left, &right)
+        }
+        2 => {
+            assert_eq!(ten, -34);
+            big_less(
+                &product(&one, &[&[v][..], &tens(8)].concat()),
+                &product(&pi, &[2, H, C, C]),
+            )
+        }
+        3 => {
+            assert_eq!(ten, -21);
+            big_less(
+                &product(&x5, &[v, K]),
+                &product(&one, &[&[H, C][..], &tens(8)].concat()),
+            )
+        }
+        _ => {
+            assert_eq!(ten, -8);
+            big_less(
+                &product(&one, &[v, H]),
+                &product(&x3, &[&[K][..], &tens(21)].concat()),
+            )
+        }
+    };
+    for (which, &(low, ten)) in given.iter().enumerate() {
+        assert!(below(which, low, ten), "{which}: low is not below");
+        assert!(!below(which, low + 1, ten), "{which}: low + 1 is not above");
     }
 }

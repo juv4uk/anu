@@ -1,0 +1,29 @@
+// Exact time with mod time: the leap second at the end of 2016, and the moment J2000.
+mod time;
+use crate::time::Time;
+use crate::time::Utc;
+use crate::time::from_utc;
+use crate::time::to_utc;
+use crate::time::after;
+use crate::time::terrestrial;
+
+fn show(t: &Time) {
+    let u = to_utc(t);
+    println!("{}-{}-{} {}:{}:{} atto {}  TAI {}", u.year, u.month, u.day, u.hour, u.minute, u.second, u.atto, t.seconds);
+}
+
+fn main() {
+    let night = Utc { year: 2016i64, month: 12i64, day: 31i64, hour: 23i64, minute: 59i64, second: 59i64, atto: 0i64 };
+    let mut t = from_utc(&night);
+    let mut i = 0u32;
+    while i < 3u32 {
+        show(&t);
+        t = after(&t, 1i64, 0i64);
+        i += 1u32;
+    }
+    // J2000 is 12:00:00 TT, which is 11:58:55.816 UTC.
+    let noon = Utc { year: 2000i64, month: 1i64, day: 1i64, hour: 11i64, minute: 58i64, second: 55i64, atto: 816000000000000000i64 };
+    let j2000 = from_utc(&noon);
+    let tt = terrestrial(&j2000);
+    println!("J2000 in TT: {} s and {} atto", tt.seconds, tt.atto);
+}

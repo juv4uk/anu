@@ -14,11 +14,18 @@ pub mod cli_system {
     struct CompiledOutput {
         bytes: Vec<u8>,
         status: i32,
+        spans: Vec<ModuleSpan>,
     }
 
+    #[cfg(anu_native_selfhosted)]
     enum ChildOutcome {
         Exited(process::ExitStatus),
         TimedOut,
+    }
+
+    enum RuntimeChildOutcome {
+        Exited(process::Output),
+        TimedOut(Vec<u8>),
     }
 
     #[derive(Clone, Copy)]
@@ -30,6 +37,7 @@ pub mod cli_system {
     }
 
     /// Lines of the joined source that hold one file module.
+    #[derive(Clone)]
     struct ModuleSpan {
         first: usize,
         added: usize,
@@ -333,15 +341,15 @@ pub mod cli_system {
     }
 
     pub fn run_output() -> i32 {
-        let Some(output) = COMPILED_OUTPUT
+        let Some((output, spans)) = COMPILED_OUTPUT
             .lock()
             .expect("compiled output lock")
             .as_ref()
-            .map(|output| output.bytes.clone())
+            .map(|output| (output.bytes.clone(), output.spans.clone()))
         else {
             return 1;
         };
-        run_compiled_output(&output)
+        run_compiled_output(&output, &spans)
     }
 
     fn compile_path(source_path: &[u8; 4096], source_length: usize) -> Option<CompiledOutput> {
@@ -468,7 +476,11 @@ pub mod cli_system {
         } else {
             restore_positions(&result.stdout, &spans)
         };
-        Some(CompiledOutput { bytes, status })
+        Some(CompiledOutput {
+            bytes,
+            status,
+            spans,
+        })
     }
 
     fn module_tokens(source: &[u8]) -> Vec<ModuleToken> {
@@ -607,9 +619,9 @@ pub mod cli_system {
                     declaration.line, declaration.name
                 ));
             }
-            if names.len() > 7 {
+            if names.len() > 31 {
                 return Err(format!(
-                    "{source_label}:{}: at most seven user modules are supported",
+                    "{source_label}:{}: at most thirty-one user modules are supported",
                     declaration.line
                 ));
             }
@@ -751,6 +763,57 @@ pub mod cli_system {
         restored.into_bytes()
     }
 
+    /// Add the original file and line to runtime panics from expanded modules.
+    fn restore_runtime_positions(diagnostics: &[u8], spans: &[ModuleSpan]) -> Vec<u8> {
+        let Ok(text) = std::str::from_utf8(diagnostics) else {
+            return diagnostics.to_vec();
+        };
+        let mut restored = String::new();
+        for line in text.split_inclusive('\n') {
+            let position = line
+                .trim_end_matches('\n')
+                .split_once(", line ")
+                .and_then(|(head, rest)| {
+                    let (number, suffix) = rest
+                        .split_once(", ")
+                        .map_or((rest, ""), |(number, suffix)| (number, suffix));
+                    Some((head, number.parse::<usize>().ok()?, suffix))
+                });
+            let Some((head, mut number, suffix)) = position else {
+                restored.push_str(line);
+                continue;
+            };
+            let suffix = if suffix.is_empty() {
+                String::new()
+            } else {
+                format!(", {suffix}")
+            };
+            let mut added = 0usize;
+            let mut inside = None;
+            for span in spans {
+                if number < span.first {
+                    break;
+                }
+                if number <= span.first + span.added - 2 {
+                    inside = Some(span);
+                    break;
+                }
+                added += span.added;
+            }
+            if let Some(span) = inside {
+                restored.push_str(&format!(
+                    "{head}, line {number}{suffix}\nin {}, line {}\n",
+                    span.path,
+                    number - span.first + 1
+                ));
+            } else {
+                number -= added;
+                restored.push_str(&format!("{head}, line {number}{suffix}\n"));
+            }
+        }
+        restored.into_bytes()
+    }
+
     fn is_width_module(name: &str) -> bool {
         ["bits_u", "bits_i", "packed_u", "packed_i"]
             .iter()
@@ -802,7 +865,7 @@ pub mod cli_system {
         }
     }
 
-    fn run_compiled_output(output: &[u8]) -> i32 {
+    fn run_compiled_output(output: &[u8], spans: &[ModuleSpan]) -> i32 {
         let timeout = match configured_run_timeout() {
             Ok(timeout) => timeout,
             Err(()) => {
@@ -849,7 +912,7 @@ pub mod cli_system {
             return -1;
         }
 
-        let result: io::Result<ChildOutcome> = if cfg!(target_os = "linux") {
+        let result: io::Result<RuntimeChildOutcome> = if cfg!(target_os = "linux") {
             match timeout {
                 Some(timeout) => run_with_timeout(&executable, timeout, memory_limit, stack_limit),
                 None => {
@@ -860,16 +923,15 @@ pub mod cli_system {
                     if let Some(limit) = stack_limit {
                         apply_stack_limit(&mut command, limit);
                     }
-                    command.status().map(ChildOutcome::Exited)
+                    run_with_captured_stderr(&mut command).map(RuntimeChildOutcome::Exited)
                 }
             }
         } else if cfg!(target_os = "windows") {
             if output.starts_with(b"MZ") {
-                Command::new(&executable)
-                    .status()
-                    .map(ChildOutcome::Exited)
+                let mut command = Command::new(&executable);
+                run_with_captured_stderr(&mut command).map(RuntimeChildOutcome::Exited)
             } else {
-                run_with_wsl(&executable).map(ChildOutcome::Exited)
+                run_with_wsl(&executable).map(RuntimeChildOutcome::Exited)
             }
         } else {
             Err(io::Error::new(
@@ -880,27 +942,45 @@ pub mod cli_system {
 
         let status = match result {
             // A program that the operating system stops must not end without a word.
-            Ok(ChildOutcome::Exited(status)) => match status.code() {
-                Some(code) if cfg!(target_os = "windows") && code < 0 => {
-                    if code as u32 == 0xC00000FD {
-                        eprintln!("program stopped: stack overflow");
-                    } else {
-                        eprintln!("program stopped by Windows with status 0x{:08X}", code as u32);
-                    }
-                    code
-                }
-                Some(code) => code,
-                None => {
-                    eprintln!("program stopped by the operating system: {status}");
+            Ok(RuntimeChildOutcome::Exited(output)) => {
+                if let Err(error) = write_runtime_stderr(&output.stderr, spans) {
+                    eprintln!("cannot write program diagnostics: {error}");
                     -1
+                } else {
+                    match output.status.code() {
+                        Some(code) if cfg!(target_os = "windows") && code < 0 => {
+                            if code as u32 == 0xC00000FD {
+                                eprintln!("program stopped: stack overflow");
+                            } else {
+                                eprintln!(
+                                    "program stopped by Windows with status 0x{:08X}",
+                                    code as u32
+                                );
+                            }
+                            code
+                        }
+                        Some(code) => code,
+                        None => {
+                            eprintln!(
+                                "program stopped by the operating system: {}",
+                                output.status
+                            );
+                            -1
+                        }
+                    }
                 }
-            },
-            Ok(ChildOutcome::TimedOut) => {
-                eprintln!(
-                    "execution timed out after {} ms",
-                    timeout.expect("timed-out run has a configured limit").as_millis()
-                );
-                124
+            }
+            Ok(RuntimeChildOutcome::TimedOut(stderr)) => {
+                if let Err(error) = write_runtime_stderr(&stderr, spans) {
+                    eprintln!("cannot write program diagnostics: {error}");
+                    -1
+                } else {
+                    eprintln!(
+                        "execution timed out after {} ms",
+                        timeout.expect("timed-out run has a configured limit").as_millis()
+                    );
+                    124
+                }
             }
             Err(error) => {
                 eprintln!("cannot run generated executable: {error}");
@@ -911,12 +991,22 @@ pub mod cli_system {
         status
     }
 
+    fn write_runtime_stderr(stderr: &[u8], spans: &[ModuleSpan]) -> io::Result<()> {
+        let diagnostics = restore_runtime_positions(stderr, spans);
+        io::stderr().write_all(&diagnostics)
+    }
+
+    fn run_with_captured_stderr(command: &mut Command) -> io::Result<process::Output> {
+        command.stderr(Stdio::piped());
+        command.spawn()?.wait_with_output()
+    }
+
     fn run_with_timeout(
         executable: &Path,
         timeout: Duration,
         memory_limit: Option<u64>,
         stack_limit: Option<u64>,
-    ) -> io::Result<ChildOutcome> {
+    ) -> io::Result<RuntimeChildOutcome> {
         let mut command = Command::new(executable);
         if let Some(limit) = memory_limit {
             apply_data_limit(&mut command, limit);
@@ -924,8 +1014,9 @@ pub mod cli_system {
         if let Some(limit) = stack_limit {
             apply_stack_limit(&mut command, limit);
         }
+        command.stderr(Stdio::piped());
         let child = command.spawn()?;
-        wait_child_with_timeout(child, timeout)
+        wait_captured_child_with_timeout(child, timeout)
     }
 
     fn apply_data_limit(command: &mut Command, bytes: u64) {
@@ -968,6 +1059,7 @@ pub mod cli_system {
         }
     }
 
+    #[cfg(anu_native_selfhosted)]
     fn wait_child_with_timeout(
         mut child: process::Child,
         timeout: Duration,
@@ -996,6 +1088,34 @@ pub mod cli_system {
         }
     }
 
+    fn wait_captured_child_with_timeout(
+        mut child: process::Child,
+        timeout: Duration,
+    ) -> io::Result<RuntimeChildOutcome> {
+        let started = Instant::now();
+        loop {
+            if child.try_wait()?.is_some() {
+                return child.wait_with_output().map(RuntimeChildOutcome::Exited);
+            }
+            let elapsed = started.elapsed();
+            if elapsed >= timeout {
+                match child.kill() {
+                    Ok(()) => {
+                        let output = child.wait_with_output()?;
+                        return Ok(RuntimeChildOutcome::TimedOut(output.stderr));
+                    }
+                    Err(error) => {
+                        if child.try_wait()?.is_some() {
+                            return child.wait_with_output().map(RuntimeChildOutcome::Exited);
+                        }
+                        return Err(error);
+                    }
+                }
+            }
+            std::thread::sleep((timeout - elapsed).min(Duration::from_millis(10)));
+        }
+    }
+
     fn write_executable(path: &Path, contents: &[u8]) -> io::Result<()> {
         fs::write(path, contents)?;
         #[cfg(unix)]
@@ -1006,7 +1126,7 @@ pub mod cli_system {
         Ok(())
     }
 
-    fn run_with_wsl(executable: &Path) -> io::Result<process::ExitStatus> {
+    fn run_with_wsl(executable: &Path) -> io::Result<process::Output> {
         let path = executable
             .to_str()
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "path is not valid UTF-8"))?;
@@ -1029,7 +1149,9 @@ pub mod cli_system {
         }
         let wsl_path = std::str::from_utf8(&wsl_path[..wsl_path_length])
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-        Command::new("wsl.exe").arg("--exec").arg(wsl_path).status()
+        let mut command = Command::new("wsl.exe");
+        command.arg("--exec").arg(wsl_path);
+        run_with_captured_stderr(&mut command)
     }
 
     fn temporary_executable() -> io::Result<std::path::PathBuf> {

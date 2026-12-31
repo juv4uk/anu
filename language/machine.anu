@@ -1,0 +1,240 @@
+// Single x86-64 instructions, and the header of a Linux program.
+use crate::bytes::hole;
+use crate::bytes::jump_to;
+use crate::bytes::negative;
+use crate::bytes::put;
+use crate::bytes::put2;
+use crate::bytes::put3;
+use crate::bytes::put4;
+use crate::bytes::put_number;
+use crate::bytes::zeros;
+use crate::state::C;
+use crate::system::u32_from_usize;
+
+pub const LOAD: u32 = 4194304;
+pub const PE_LOAD: u32 = 4197888;
+pub const PE_STACK_PAGE_SIZE: u32 = 4096;
+pub const API_WINDOWS_SYSCALL: usize = 25;
+
+// Address of the program byte at offset at.
+pub fn address(c: &C, at: usize) -> u32 {
+    if c.target_pe {
+        return PE_LOAD + u32_from_usize(at);
+    }
+    return LOAD + u32_from_usize(at);
+}
+
+pub fn push(c: &mut C) {
+    put(c, b'\x50'); // push rax
+    c.pushed_at = c.length;
+}
+
+// A push that has just been written and is popped at once cancels out.
+pub fn pop(c: &mut C) {
+    if c.pushed_at == c.length && c.length != 0 && c.label < c.length {
+        c.length -= 1;
+        c.pushed_at = 0;
+        c.simple_at = 0;
+    } else {
+        put(c, b'\x58'); // pop rax
+    }
+}
+
+// Left operand to rax, right operand to rcx. A right operand that is one load from a constant
+// or a local goes straight to rcx, so neither operand touches the stack.
+pub fn pop_operands(c: &mut C) {
+    let at = c.simple_at;
+    if at != 0 && c.pushed_at == c.length && c.simple_end == c.length && c.label < at && c.out[at - 1] == b'\x50' {
+        let end = c.length - 1;
+        if c.simple_constant {
+            // mov eax, imm32 (B8) or movabs rax (48 B8) to the same move into ecx or rcx.
+            if c.out[at] == b'\x48' {
+                c.out[at + 1] = b'\xB9';
+            } else {
+                c.out[at] = b'\xB9';
+            }
+        } else {
+            c.out[end - 5] = b'\x8D'; // [rbp + disp32] loaded into rcx instead of rax
+        }
+        let mut i = at;
+        while i < end {
+            c.out[i - 1] = c.out[i];
+            i += 1;
+        }
+        c.length = end - 1;
+        c.pushed_at = 0;
+        c.simple_at = 0;
+    } else if c.pushed_at == c.length && c.length != 0 && c.label < c.length {
+        // The right operand has just been pushed: hand it over in a register, not through memory.
+        c.length -= 1;
+        c.pushed_at = 0;
+        c.simple_at = 0;
+        put4(c, b'\x48', b'\x89', b'\xC1', b'\x58'); // mov rcx, rax; pop rax
+    } else {
+        put2(c, b'\x59', b'\x58'); // pop rcx; pop rax
+        c.simple_at = 0;
+    }
+}
+
+pub fn set_eax(c: &mut C, value: u32) {
+    put(c, b'\xB8');
+    put_number(c, value, 4);
+}
+
+pub fn set_edi(c: &mut C, value: u32) {
+    put(c, b'\xBF');
+    put_number(c, value, 4);
+}
+
+pub fn set_edx(c: &mut C, value: u32) {
+    put(c, b'\xBA');
+    put_number(c, value, 4);
+}
+
+pub fn simple(c: &mut C, at: usize, constant: bool) {
+    push(c);
+    c.simple_at = at;
+    c.simple_end = c.length;
+    c.simple_constant = constant;
+}
+
+pub fn push_value(c: &mut C, value: u32) {
+    let at = c.length;
+    set_eax(c, value);
+    simple(c, at, true);
+}
+
+// A number wider than 32 bits needs mov rax, imm64.
+pub fn push_wide(c: &mut C, value: usize) {
+    if value < 4294967296 {
+        push_value(c, u32_from_usize(value));
+    } else {
+        let at = c.length;
+        put2(c, b'\x48', b'\xB8');
+        put_number(c, u32_from_usize(value % 4294967296), 4);
+        put_number(c, u32_from_usize(value / 4294967296), 4);
+        simple(c, at, true);
+    }
+}
+
+pub fn test_rax(c: &mut C) {
+    put3(c, b'\x48', b'\x85', b'\xC0');
+}
+
+pub fn test_rcx(c: &mut C) {
+    put3(c, b'\x48', b'\x85', b'\xC9');
+}
+
+pub fn syscall(c: &mut C) {
+    if c.target_pe {
+        assert!(c.pe_api_count < 4096);
+        put(c, b'\xE8');
+        let at = hole(c);
+        c.pe_api_calls[c.pe_api_count] = at;
+        c.pe_api_ids[c.pe_api_count] = API_WINDOWS_SYSCALL;
+        c.pe_api_count += 1;
+    } else {
+        put2(c, b'\x0F', b'\x05');
+    }
+}
+
+// Conditional jump (second opcode byte) to a known location.
+pub fn jump_if(c: &mut C, condition: u8, target: usize) {
+    put2(c, b'\x0F', condition);
+    to_stop(c, target);
+}
+
+// Point the jump written here at a stop. Inside a procedure the line is kept, and `stop_stubs` leads the
+// jump through a piece that says it; the checked path itself is as short as without it.
+pub fn to_stop(c: &mut C, target: usize) {
+    if c.at != 0 && c.stop_count < 32768 && line_stop_of(c, target) != 0 {
+        let i = c.stop_count;
+        c.stop_lines[i] = c.line[c.at - 1];
+        c.stop_targets[i] = line_stop_of(c, target);
+        c.stop_sites[i] = hole(c);
+        c.stop_count += 1;
+    } else {
+        jump_to(c, target);
+    }
+}
+
+pub fn line_stop_of(c: &C, target: usize) -> usize {
+    if target == c.add_stop {
+        return c.line_stops[0];
+    } else if target == c.sub_stop {
+        return c.line_stops[1];
+    } else if target == c.mul_stop {
+        return c.line_stops[2];
+    } else if target == c.div_stop {
+        return c.line_stops[3];
+    } else if target == c.bounds_stop {
+        return c.line_stops[4];
+    } else if target == c.assert_stop {
+        return c.line_stops[5];
+    } else if target == c.return_stop {
+        return c.line_stops[6];
+    } else if target == c.over_stop {
+        return c.line_stops[7];
+    }
+    return 0;
+}
+
+// mov rax, [rbp+offset] and mov [rbp+offset], rax.
+pub fn load_slot(c: &mut C, offset: u32) {
+    put3(c, b'\x48', b'\x8B', b'\x85');
+    put_number(c, offset, 4);
+}
+
+pub fn store_slot(c: &mut C, offset: u32) {
+    put3(c, b'\x48', b'\x89', b'\x85');
+    put_number(c, offset, 4);
+}
+
+pub fn slot_offset(c: &C, slot: usize) -> u32 {
+    return negative(c.offsets[slot]);
+}
+
+pub fn leave(c: &mut C) {
+    put3(c, b'\x48', b'\x89', b'\xEC'); // mov rsp, rbp
+    put2(c, b'\x5D', b'\xC3'); // pop rbp; ret
+}
+
+pub fn call_import(c: &mut C, api: usize) {
+    assert!(c.pe_api_count < 4096);
+    put2(c, b'\xFF', b'\x15'); // call qword ptr [rip + IAT entry]
+    let at = hole(c);
+    c.pe_api_calls[c.pe_api_count] = at;
+    c.pe_api_ids[c.pe_api_count] = api;
+    c.pe_api_count += 1;
+}
+
+pub fn elf_header(c: &mut C) {
+    put(c, b'\x7F');
+    put3(c, b'E', b'L', b'F');
+    put3(c, b'\x02', b'\x01', b'\x01'); // 64-bit, little-endian, version 1
+    zeros(c, 9);
+    put_number(c, 2, 2); // executable file
+    put_number(c, 62, 2); // x86-64
+    put_number(c, 1, 4);
+    put_number(c, 4194424, 4); // entry point: 0x400000 + 120
+    zeros(c, 4);
+    put_number(c, 64, 4); // the program header table follows the header immediately
+    zeros(c, 4);
+    zeros(c, 8); // no section headers
+    zeros(c, 4);
+    put_number(c, 64, 2);
+    put_number(c, 56, 2);
+    put_number(c, 1, 2); // one segment
+    put_number(c, 64, 2);
+    zeros(c, 4);
+    put_number(c, 1, 4); // load
+    put_number(c, 5, 4); // read and execute
+    zeros(c, 8);
+    put_number(c, LOAD, 4);
+    zeros(c, 4);
+    put_number(c, LOAD, 4);
+    zeros(c, 4);
+    zeros(c, 16); // file and memory lengths; appended at the end
+    put_number(c, 4096, 4);
+    zeros(c, 4);
+}
