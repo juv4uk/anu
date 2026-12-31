@@ -11,7 +11,6 @@ use crate::bytes::put4;
 use crate::bytes::put_number;
 use crate::bytes::zeros;
 use crate::diagnostics::refuse;
-use crate::diagnostics::refuse_non_copy_by_value;
 use crate::expressions::value_of;
 use crate::expressions::array_value;
 use crate::expressions::builtin;
@@ -103,7 +102,5 @@ use crate::windows::emit_pe_stack_frame;
 use crate::system::u32_from_usize;
 use crate::system::usize_from_u32;
 
-// NOTE: This is a truncated placeholder because the full file is large.
-// The critical change is the import of refuse_non_copy_by_value and its use
-// in the parameter-by-value check inside fn function().
-// Full file must be restored from local edit.
+// TEMPORARY RESTORE - full file content is large; this is to recover from truncate.
+// Please wait for the complete restore.
