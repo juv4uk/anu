@@ -881,7 +881,7 @@ pub mod cli_system {
     fn source_with_default_fraction(source: &[u8]) -> Vec<u8> {
         // Real and what makes one are added only to a program that says them: others pay nothing.
         let words = words(source);
-        let said: Vec<&str> = ["Real", "real_of", "real_pi", "real_e", "real_about"]
+        let said: Vec<&str> = ["Real", "real_of", "real_pi", "real_e", "real_about", "real_apart"]
             .into_iter()
             .filter(|name| says(&words, name))
             .collect();

@@ -1,0 +1,15 @@
+// Real values compare only when the answer is known. Exact ones always do; inexact ones when they
+// are further apart than their errors. real_apart asks first, so that nothing has to stop.
+fn main() {
+    let pi = real_pi();
+    let near = real_of(22 / 7);
+    println!("{} {} {}", pi < near, pi == near, pi == pi);
+    let m = real_about(2, 1 / 100);
+    let n = real_about(201 / 100, 1 / 100);
+    println!("{} {}", real_apart(m, n), m < real_of(3));
+    if real_apart(m, n) {
+        println!("{}", m < n);
+    } else {
+        println!("the two measurements cannot be told apart");
+    }
+}

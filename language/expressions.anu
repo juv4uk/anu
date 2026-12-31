@@ -1136,7 +1136,10 @@ pub fn primary(c: &mut C) -> u32 {
         }
         pop(c);
         put3(c, b'\x48', b'\xF7', b'\xD8'); // neg rax
-        jump_if(c, b'\x80', c.over_stop); // jo: minimum i64
+        // A literal's range is already checked: only there may the negated number be the smallest i64.
+        if !literal {
+            jump_if(c, b'\x80', c.over_stop); // jo: minimum i64
+        }
         if bytes_of(kind) < 8 {
             put2(c, b'\x48', b'\x3D'); // cmp rax, maximum
             put_number(c, u32_from_usize(largest(kind)), 4);
@@ -1387,6 +1390,7 @@ pub fn comparison(c: &mut C) -> u32 {
     let mut code = condition(c, left);
     if code != b'\x00' {
         let signed_code = condition(c, I64);
+        let token = c.at;
         advance(c);
         let previous_expected = c.expected_kind;
         if left_fraction {
@@ -1400,6 +1404,24 @@ pub fn comparison(c: &mut C) -> u32 {
         if join_rationals(c, left, left_fraction, right) {
             left_fraction = true;
             right = ADDRESS;
+        }
+        if is_real_value(c, left) && is_real_value(c, right) {
+            // 0 ==, 1 !=, 2 <, 3 <=, 4 >, 5 >=
+            let mut relation = 0u32;
+            if code == b'\x95' {
+                relation = 1;
+            } else if code == b'\x92' || code == b'\x9C' {
+                relation = 2;
+            } else if code == b'\x96' || code == b'\x9E' {
+                relation = 3;
+            } else if code == b'\x97' || code == b'\x9F' {
+                relation = 4;
+            } else if code == b'\x93' || code == b'\x9D' {
+                relation = 5;
+            }
+            push_value(c, relation);
+            finish_real_call(c, 8, token);
+            return BOOL;
         }
         if left_fraction && is_fraction_value(c, right) {
             let mut operation = 0u8;

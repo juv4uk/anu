@@ -12,7 +12,7 @@ fn harmonic(n: usize) -> Fraction {
 fn main() {
     println!("{}", harmonic(10));
     let small: i8 = -128i8;
-    let wide: i64 = i64::MIN;
+    let wide: i64 = -9223372036854775808i64;
     let top: u64 = 18446744073709551615u64;
     println!("{} {} {}", 0.5 + small, 0.5 + wide, top + 0.5);
     let three: u32 = 3u32;

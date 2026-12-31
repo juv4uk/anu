@@ -959,7 +959,10 @@ pub fn is_real_function(c: &C, k: usize, operation: u8) -> bool {
     } else if operation == 6 {
         return name_is(c, k, b"real_print_inline");
     }
-    return operation == 7 && name_is(c, k, b"real_neg");
+    if operation == 7 {
+        return name_is(c, k, b"real_neg");
+    }
+    return operation == 8 && name_is(c, k, b"real_compare");
 }
 
 pub fn real_function(c: &C, operation: u8) -> usize {
@@ -982,7 +985,11 @@ pub fn finish_real_call(c: &mut C, operation: u8, token: usize) -> u32 {
         refuse(c);
         return U32;
     }
-    return finish_fraction_call(c, function, 3);
+    let mut arguments = 3u32;
+    if operation == 8 {
+        arguments = 4;
+    }
+    return finish_fraction_call(c, function, arguments);
 }
 
 pub fn emit_linked_call(c: &mut C, token: usize, argument_count: u32) {

@@ -4166,3 +4166,23 @@ fn a_typed_integer_beside_a_rational_becomes_a_rational() {
         "{output:?}"
     );
 }
+
+// A comparison of Real values answers only what is known; otherwise the program stops and says why.
+#[test]
+fn real_values_compare_only_when_the_answer_is_known() {
+    let output = Command::new(env!("CARGO_BIN_EXE_anu"))
+        .arg("run")
+        .arg(root().join("examples/real_compare.anu"))
+        .output()
+        .expect("run anu");
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(
+        text.lines().collect::<Vec<_>>(),
+        [
+            "true false true",
+            "false true",
+            "the two measurements cannot be told apart"
+        ],
+        "{output:?}"
+    );
+}
