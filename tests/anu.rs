@@ -358,14 +358,16 @@ fn capability_matrix_forbidden_fixtures() {
 
 #[test]
 fn contract_annotations_are_rejected_with_specific_guidance() {
-    for (source, token) in [
+    for (source, token, hint) in [
         (
             "fn f(x: u32) requires x > 0 { x } fn main() {}\n",
             "`requires` is not Anu syntax",
+            "hint: put `assert!(condition);` at the start of the function body",
         ),
         (
             "fn f(x: u32) -> u32 ensures { result = x } { x } fn main() {}\n",
             "`ensures` is not Anu syntax",
+            "hint: put `assert!(condition);` before `return value;`",
         ),
     ] {
         let output = anu_with_stdin(&["check", "-"], source.as_bytes());
@@ -381,15 +383,37 @@ fn contract_annotations_are_rejected_with_specific_guidance() {
             diagnostic.contains(token),
             "source: {source}\ndiagnostic: {diagnostic}"
         );
-        assert!(
-            diagnostic.contains("assert!(condition)"),
-            "diagnostic: {diagnostic}"
-        );
-        assert!(
-            diagnostic.contains("tests/verification/"),
-            "diagnostic: {diagnostic}"
-        );
+        assert!(diagnostic.contains(hint), "diagnostic: {diagnostic}");
+        assert!(!diagnostic.contains("tests/verification/"), "{diagnostic}");
+        assert!(!diagnostic.contains("docs/reference"), "{diagnostic}");
     }
+}
+
+#[test]
+fn syntax_errors_show_an_in_language_repair_instead_of_documentation_links() {
+    let broken = "fn value() -> u32 { let result = ; return result; }\nfn main() {}\n";
+    let output = anu_with_stdin(&["check", "-"], broken.as_bytes());
+    let diagnostic = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(!output.status.success(), "invalid source was accepted");
+    assert!(
+        diagnostic.contains("hint: use `let name = value;`, write branches as `if condition { ... }`, and return values with `return value;`"),
+        "{diagnostic}"
+    );
+    assert!(!diagnostic.contains("anu help"), "{diagnostic}");
+    assert!(!diagnostic.contains("docs/reference"), "{diagnostic}");
+
+    let fixed = "fn value() -> u32 { let result = 1u32; return result; }\nfn main() { let n = value(); if n > 0u32 { println!(\"{}\", n); } }\n";
+    let output = anu_with_stdin(&["check", "-"], fixed.as_bytes());
+    assert!(
+        output.status.success(),
+        "suggested syntax failed: {}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
 }
 
 #[test]

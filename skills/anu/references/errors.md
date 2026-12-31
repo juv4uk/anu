@@ -2,6 +2,39 @@
 
 Search this page for a few words of the message. Every program here is run by `tests/skills.rs`.
 
+## A general syntax error
+
+```anu
+fn value() -> u32 {
+    let result = ;
+    return result;
+}
+fn main() {}
+```
+```says
+hint: use `let name = value;`, write branches as `if condition { ... }`, and return values with `return value;`
+```
+
+## `requires` and `ensures` are not Anu syntax
+
+Put the condition in the function body instead:
+
+```anu
+fn f(x: u32) requires x > 0 { x }
+fn main() {}
+```
+```says
+hint: put `assert!(condition);` at the start of the function body
+```
+
+```anu
+fn f(x: u32) -> u32 ensures { result = x } { x }
+fn main() {}
+```
+```says
+hint: put `assert!(condition);` before `return value;`
+```
+
 ## `for` loops are not supported
 
 ```anu

@@ -100,8 +100,8 @@ pub fn refusal_hint(c: &C, k: usize) {
         }
         i += 1;
     }
-    println!("hint: check `anu help` and `docs/reference/language.md` for supported forms");
-    println!("Wirth would say: the manual is thin on purpose, so there is no excuse.");
+    println!("hint: use `let name = value;`, write branches as `if condition {{ ... }}`, and return values with `return value;`");
+    println!("Wirth would say: one clear statement is easier to fix than a guess.");
 }
 
 // The first line of a refusal; false when one has been said already.
@@ -126,11 +126,11 @@ pub fn refuse(c: &mut C) {
         println!("not yet supported, line {n}, byte column {column}");
         if name_is(c, k, b"requires") {
             println!("unsupported syntax: `requires` is not Anu syntax");
-            println!("hint: use `assert!(condition);` in the function body; Rattle proof cases live in `tests/verification/`");
+            println!("hint: put `assert!(condition);` at the start of the function body");
             println!("Wirth would say: a condition you can run beats a comment you can only admire.");
         } else if name_is(c, k, b"ensures") {
             println!("unsupported syntax: `ensures` is not Anu syntax");
-            println!("hint: use `assert!(condition);` in the function body; Rattle proof cases live in `tests/verification/`");
+            println!("hint: put `assert!(condition);` before `return value;`");
             println!("Wirth would say: promise at the end what you can check at the end.");
         } else if name_is(c, k, b"print") && k + 1 < c.count && mark(c, k + 1, b'!') {
             println!("unsupported syntax: `print!` is not supported");
