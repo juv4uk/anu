@@ -3195,6 +3195,74 @@ fn unsigned_power_of_two_division_and_remainder_keep_exact_results() {
 }
 
 #[test]
+fn plain_local_compound_assignments_preserve_order_and_overflow_checks() {
+    let directory = test_directory("plain-local-compound-assignments");
+    let source = directory.join("program.anu");
+    fs::write(
+        &source,
+        r#"fn change(value: &mut u32) -> u32 {
+    *value += 1u32;
+    return 4u32;
+}
+fn main() {
+    let mut local: u32 = 10u32;
+    let increment: u32 = 3u32;
+    local += increment;
+    local -= 1u32;
+    local += change(&mut local);
+    let mut signed: i32 = -8i32;
+    signed += 5i32;
+    signed -= 2i32;
+    let mut wide: i64 = 10000000000i64;
+    wide += 2i64;
+    wide -= 1i64;
+    let mut count: usize = 8usize;
+    count += 2usize;
+    count -= 1usize;
+    println!("{} {} {} {}", local, signed, wide, count);
+}
+"#,
+    )
+    .expect("write local compound-assignment fixture");
+    let output = anu(&["run", source.to_str().expect("UTF-8 test path")]);
+    assert!(
+        output.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "17 -5 10000000001 9\n"
+    );
+
+    for (name, body) in [
+        (
+            "u32 addition",
+            "let mut value: u32 = u32::MAX; value += 1u32;",
+        ),
+        (
+            "u32 subtraction",
+            "let mut value: u32 = 0u32; value -= 1u32;",
+        ),
+        (
+            "i32 addition",
+            "let mut value: i32 = i32::MAX; value += 1i32;",
+        ),
+        (
+            "i64 subtraction",
+            "let mut value: i64 = i64::MIN; value -= 1i64;",
+        ),
+    ] {
+        fs::write(&source, format!("fn main() {{ {body} }}\n"))
+            .expect("write overflowing compound-assignment fixture");
+        let output = anu(&["run", source.to_str().expect("UTF-8 test path")]);
+        assert!(!output.status.success(), "{name} should stop on overflow");
+    }
+    fs::remove_dir_all(directory).expect("remove local compound-assignment directory");
+}
+
+#[test]
 fn unsigned_power_of_two_multiplication_keeps_exact_results_and_overflow_checks() {
     let directory = test_directory("power-of-two-multiplication");
     let source = directory.join("program.anu");

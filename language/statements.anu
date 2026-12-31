@@ -29,6 +29,7 @@ use crate::machine::jump_if;
 use crate::machine::leave;
 use crate::machine::load_slot;
 use crate::machine::pop;
+use crate::machine::pop_right_operand;
 use crate::machine::push;
 use crate::machine::slot_offset;
 use crate::machine::store_slot;
@@ -535,7 +536,16 @@ pub fn assignment(c: &mut C, k: usize) {
     let end = c.at;
     c.at = start;
     let through_path = sign(c, b'.') || sign(c, b'[');
-    place(c, k);
+    let direct_local = !plain && !through_path && target < 256 && !c.by_reference[target]
+        && c.local_lengths[target] == 0
+        && (c.local_types[target] == U32 || c.local_types[target] == I32
+            || c.local_types[target] == I64 || c.local_types[target] == USIZE);
+    if direct_local {
+        c.type_kind = c.local_types[target];
+        c.type_length = c.local_lengths[target];
+    } else {
+        place(c, k);
+    }
     // rustc would reject assignment without mut.
     need_writable(c, k, true);
     let kind = c.type_kind;
@@ -564,8 +574,12 @@ pub fn assignment(c: &mut C, k: usize) {
             need_number(c, kind);
         }
     }
-    pop(c); // rax: address
-    put(c, b'\x59'); // pop rcx: value
+    if direct_local {
+        pop_right_operand(c);
+    } else {
+        pop(c); // rax: address
+        put(c, b'\x59'); // pop rcx: value
+    }
     if aggregate && !plain {
         let mut operation = 1u8;
         if op == b'-' {
@@ -604,9 +618,19 @@ pub fn assignment(c: &mut C, k: usize) {
             put(c, b'\x48');
         }
         if op == b'+' {
-            put2(c, b'\x01', b'\x08'); // add [rax], ecx or rcx
+            if direct_local {
+                put2(c, b'\x01', b'\x8D'); // add [rbp+disp32], ecx or rcx
+                put_number(c, slot_offset(c, target), 4);
+            } else {
+                put2(c, b'\x01', b'\x08'); // add [rax], ecx or rcx
+            }
         } else {
-            put2(c, b'\x29', b'\x08'); // sub [rax], ecx or rcx
+            if direct_local {
+                put2(c, b'\x29', b'\x8D'); // sub [rbp+disp32], ecx or rcx
+                put_number(c, slot_offset(c, target), 4);
+            } else {
+                put2(c, b'\x29', b'\x08'); // sub [rax], ecx or rcx
+            }
         }
         if is_signed(kind) {
             jump_if(c, b'\x80', stop_of(c, op)); // jo

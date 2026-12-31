@@ -40,6 +40,42 @@ pub fn pop(c: &mut C) {
     }
 }
 
+fn simple_to_rcx(c: &mut C) -> bool {
+    let at = c.simple_at;
+    if at == 0 || c.pushed_at != c.length || c.simple_end != c.length || c.label >= at || c.out[at - 1] != b'\x50' {
+        return false;
+    }
+    let end = c.length - 1;
+    if c.simple_constant {
+        // mov eax, imm32 (B8) or movabs rax (48 B8) to the same move into ecx or rcx.
+        if c.out[at] == b'\x48' {
+            c.out[at + 1] = b'\xB9';
+        } else {
+            c.out[at] = b'\xB9';
+        }
+    } else {
+        c.out[end - 5] = b'\x8D'; // [rbp + disp32] loaded into rcx instead of rax
+    }
+    let mut i = at;
+    while i < end {
+        c.out[i - 1] = c.out[i];
+        i += 1;
+    }
+    c.length = end - 1;
+    c.pushed_at = 0;
+    c.simple_at = 0;
+    return true;
+}
+
+// Move the top value to rcx, without keeping it on the stack when it is a simple load.
+pub fn pop_right_operand(c: &mut C) {
+    if !simple_to_rcx(c) {
+        put(c, b'\x59'); // pop rcx
+        c.pushed_at = 0;
+        c.simple_at = 0;
+    }
+}
+
 // Left operand to rax, right operand to rcx. A right operand that is one load from a constant
 // or a local goes straight to rcx, so neither operand touches the stack.
 pub fn pop_operands(c: &mut C) {
