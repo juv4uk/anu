@@ -1,0 +1,110 @@
+// Draws the exam of drift.anu: 16 pictures of 1152 x 768 bytes with 300 stars that stand and 6 lights that go, over a trembling sky.
+// Usage: drift-film SEED > pictures ;  drift-film SEED 1 > truth, a line for each light: its place in the first and in the last picture.
+// Of the six two are slow, half a point to 3 points a picture, two quicker and two fast, to 60 points. They may leave the picture.
+use system::argument_byte;
+use system::u32_from_usize;
+use system::write_stdout;
+
+fn whole(x: usize) -> i64 { return i64::from(u32_from_usize(x)); }
+fn told(which: usize) -> i64 {
+    let mut v: i64 = 0i64;
+    let mut i: usize = 0usize;
+    while argument_byte(which, i) >= b'0' && argument_byte(which, i) <= b'9' {
+        v = v * 10i64 + i64::from(argument_byte(which, i)) - 48i64;
+        i += 1usize;
+    }
+    return v;
+}
+fn chance(s: &mut [i64; 1], below: i64) -> i64 {
+    s[0] = (s[0] * 1103515245i64 + 12345i64) % 2147483648i64;
+    return s[0] / 256i64 % below;
+}
+// A light of 5 x 5 points, its middle in hundredths of a point.
+fn shine(p: &mut [i64; 884736], x: i64, y: i64, light: i64) {
+    let mut i: i64 = 0i64;
+    while i < 25i64 {
+        let u: i64 = x / 100i64 - 2i64 + i % 5i64;
+        let v: i64 = y / 100i64 - 2i64 + i / 5i64;
+        if x >= 0i64 && y >= 0i64 && u >= 0i64 && v >= 0i64 && u < 1152i64 && v < 768i64 {
+            let dx: i64 = u * 100i64 + 50i64 - x;
+            let dy: i64 = v * 100i64 + 50i64 - y;
+            let far: i64 = (dx * dx + dy * dy) / 100i64;
+            let at: usize = index(v * 1152i64 + u);
+            p[at] += light * 100i64 / (100i64 + far * far / 60i64);
+        }
+        i += 1i64;
+    }
+}
+fn index(v: i64) -> usize {
+    let mut i: usize = 0usize;
+    let mut bit: usize = 1048576usize;
+    let mut part: i64 = 1048576i64;
+    let mut left: i64 = v;
+    while bit > 0usize {
+        if left >= part { left -= part; i += bit; }
+        bit = bit / 2usize;
+        part = part / 2i64;
+    }
+    return i;
+}
+fn byte(v: i64) -> u8 {
+    let mut out: u8 = 0u8;
+    let mut bit: u8 = 128u8;
+    let mut left: i64 = v;
+    while bit > 0u8 {
+        if left >= i64::from(bit) { left -= i64::from(bit); out += bit; }
+        bit = bit / 2u8;
+    }
+    return out;
+}
+fn main() {
+    let mut s: [i64; 1] = [told(0usize) * 7919i64 + 17i64];
+    let truth: bool = told(1usize) == 1i64;
+    let mut x: [i64; 306] = [0i64; 306];
+    let mut y: [i64; 306] = [0i64; 306];
+    let mut vx: [i64; 306] = [0i64; 306];
+    let mut vy: [i64; 306] = [0i64; 306];
+    let mut light: [i64; 306] = [0i64; 306];
+    let mut i: usize = 0usize;
+    while i < 306usize {
+        x[i] = chance(&mut s, 115200i64);
+        y[i] = chance(&mut s, 76800i64);
+        light[i] = 25i64 + chance(&mut s, 60i64) * chance(&mut s, 60i64) / 18i64;
+        if i >= 300usize {
+            let mut most: i64 = 300i64;
+            if i >= 302usize { most = 1500i64; }
+            if i >= 304usize { most = 6000i64; }
+            light[i] += 25i64;
+            vx[i] = chance(&mut s, most) - most / 2i64;
+            vy[i] = most / 4i64 + chance(&mut s, most / 2i64);
+            if y[i] > 38400i64 { vy[i] = 0i64 - vy[i]; }
+            if truth { println!("light {} {} to {} {} strength {}", x[i] / 100i64, y[i] / 100i64, (x[i] + 15i64 * vx[i]) / 100i64, (y[i] + 15i64 * vy[i]) / 100i64, light[i]); }
+        }
+        i += 1usize;
+    }
+    if truth { return; }
+    let mut p: [i64; 884736] = [0i64; 884736];
+    let mut out: [u8; 262144] = [0u8; 262144];
+    let mut n: usize = 0usize;
+    let mut k: i64 = 0i64;
+    while k < 16i64 {
+        i = 0usize;
+        while i < 884736usize { p[i] = 12i64 + chance(&mut s, 7i64); i += 1usize; }
+        i = 0usize;
+        while i < 306usize {
+            shine(&mut p, x[i] + vx[i] * k, y[i] + vy[i] * k, light[i]);
+            i += 1usize;
+        }
+        i = 0usize;
+        while i < 884736usize {
+            let mut v: i64 = p[i];
+            if v > 255i64 { v = 255i64; }
+            out[n] = byte(v);
+            n += 1usize;
+            if n == 262144usize { write_stdout(&out, n); n = 0usize; }
+            i += 1usize;
+        }
+        k += 1i64;
+    }
+    write_stdout(&out, n);
+}

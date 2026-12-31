@@ -1,0 +1,12 @@
+//
+// Name: Здогад: небо зараз
+// Author: juv4uk
+// Version: 1.0
+// Shortcut: F8
+// Description: Які світила над обрієм, що з них видно голим оком, тітхі, накшатра й лаґна. Потрібен місток: запускай Stellarium ярликом «Здогад у Stellarium».
+//
+
+LabelMgr.labelScreen("Здогад дивиться на небо…", Math.max(20, core.getScreenWidth() - 620), 60, true, 18, "#ffd27f", true, 4000);
+core.resetOutput();
+core.output("sky");
+core.saveOutputAs("zdohad-ask.txt");

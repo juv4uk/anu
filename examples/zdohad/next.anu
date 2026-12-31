@@ -27,7 +27,7 @@
 // What shines wide, a cloud or an aurora, is no flash and is told apart, one line for a picture:
 // sight glow picture PICTURE x X y Y strength STRENGTH places PLACES by next, the middle of the strongest place of 16 x 16 points and how many such places
 // passed the limit WIDE, 45 without it.
-// 2 LIMIT WIDE MORE POLE SCALE TURN STEP [DAY [EVERY]]: the same for a camera that stands still and looks straight up, one picture
+// 2 LIMIT WIDE MORE POLE SCALE TURN STEP [DAY [EVERY [LAW]]]: the same for a camera that stands still and looks straight up, one picture
 // a night. Every point gets its place on the sphere, and the sphere remembers the strongest light seen there. A
 // flash is named only where the sphere has never shown such a light: it must be stronger by MORE steps of a byte.
 //   POLE   how far the camera stands from the north pole of the Earth, in hundredths of a degree
@@ -37,6 +37,9 @@
 //   DAY    when the first picture was taken, in 1/100000 of a day from Julian date 2415020.5; EVERY the time from one
 //          picture to the next, 100000 without it. With DAY it first writes the line "view", and every line says where on
 //          the sphere of 2000 the point stands and when it was seen. MORE may then be 0: a camera whose place is known, but no memory
+// With LAW 1, in every way of working, the turning of the Earth is not learned any more: the pictures before are first turned to where the
+// law says their light stands now, and the net foretells only the rest. On 300 drawn nights over Hawaii the error "as the last one" was 9905, by the law
+// alone 1574, of the net alone 1277 and of both 1079.
 // With MORE above 0 it looks again: sight stays picture PICTURE x X y Y light LIGHT by next, when a flash of the picture before
 // still shines on its place of the sphere. A particle or a satellite never does.
 // A place looked at fewer than 20 times is passed over in silence. Pictures: the projection of Stellarium, north up,
@@ -44,6 +47,9 @@
 // Measured on 1101 drawn nights over Hawaii (Stellarium, 80 degrees, October 1917 to October 1920; the Moon and
 // the planets counted apart), names without a cause from the 500th night on: 1221 without the sphere, 208 with MORE 8, 14 with MORE 24, and
 // 984 when the Earth was made to turn the wrong way (MORE 8). The novae of 1918 and 1920 were named every time.
+// With 3 and LAW 1: how loud the net is, after the last picture, 144 lines for places of 16 x 16 points:
+// sight loud x X y Y law L net N rest R by next, roots of mean squares in hundredths of a step of a byte over the last hundred pictures: L what the law misses
+// by itself, N how much the net adds to the law, R what both miss. Where N is great, there is something for the expert to learn.
 // With 1: for each picture from the third on, a picture of the surprise, 192 x 192 bytes: 80 where the
 // truth was as foretold, more where it was brighter, 0 at the border. For streak.anu and the like.
 mod constants;
@@ -433,6 +439,102 @@ fn settle(b: &mut Sphere, pole: i64, scale: i64) {
     }
 }
 
+// The law of the turning Earth: where the light that stands now at point i stood one picture ago, and two pictures ago, in 256ths of a
+// point, and what the pictures of then say for now. It is counted once, for the step is always the same. from: x and y one picture
+// ago, then two; less than 0 where that place was outside the picture.
+struct Law { from: [i64; 147456], raw: [i64; 73728] }
+
+fn turned_back(w: &mut Law, pole: i64, scale: i64, step: i64) {
+    let mut c: i64 = UNIT;
+    let mut s: i64 = 0i64;
+    let mut k: i64 = 0i64;
+    while k < pole {
+        let c2: i64 = (c * 1073741808i64 - s * 187403i64) / UNIT;
+        s = (s * 1073741808i64 + c * 187403i64) / UNIT;
+        c = c2;
+        k += 1i64;
+    }
+    // The turn between two pictures: a 1024th of it is so small that its sine is itself, then it is doubled ten times.
+    let small: i64 = step * 6588397i64 / 4294967296i64;
+    let mut tc: i64 = UNIT - small * small / UNIT / 2i64;
+    let mut ts: i64 = small;
+    k = 0i64;
+    while k < 10i64 {
+        let c2: i64 = (tc * tc - ts * ts) / UNIT;
+        ts = 2i64 * (tc * ts / UNIT);
+        tc = c2;
+        k += 1i64;
+    }
+    let mut ago: usize = 0usize;
+    while ago < 2usize {
+        let mut i: usize = 0usize;
+        while i < POINTS {
+            let east: i64 = (191i64 - 2i64 * whole_of(i % SIDE)) * 5i64;
+            let north: i64 = (191i64 - 2i64 * whole_of(i / SIDE)) * 5i64;
+            let far: i64 = east * east + north * north;
+            let whole: i64 = scale * scale + far;
+            let e: i64 = 2i64 * east * scale * 1048576i64 / whole;
+            let n: i64 = 2i64 * north * scale * 1048576i64 / whole;
+            let up: i64 = (scale * scale - far) * 1048576i64 / whole;
+            // Along the axis of the Earth, and across it to the south; the turn is about the axis.
+            let axis: i64 = (c * up + s * n) / UNIT;
+            let across: i64 = (s * up - c * n) / UNIT;
+            let e2: i64 = (tc * e + ts * across) / UNIT;
+            let across2: i64 = (tc * across - ts * e) / UNIT;
+            let up2: i64 = (c * axis + s * across2) / UNIT;
+            let n2: i64 = (s * axis - c * across2) / UNIT;
+            // Tenths of a point from the middle, times 25.6 are 256ths.
+            let x: i64 = 24448i64 - e2 * scale * 256i64 / (1048576i64 + up2) / 10i64;
+            let y: i64 = 24448i64 - n2 * scale * 256i64 / (1048576i64 + up2) / 10i64;
+            let at: usize = (ago * POINTS + i) * 2usize;
+            if up2 > 0i64 && x >= 256i64 && y >= 256i64 && x < 48384i64 && y < 48384i64 { w.from[at] = x; w.from[at + 1usize] = y; } else { w.from[at] = 0i64 - 1i64; }
+            i += 1usize;
+        }
+        let c2: i64 = (tc * tc - ts * ts) / UNIT;
+        ts = 2i64 * (tc * ts / UNIT);
+        tc = c2;
+        ago += 1usize;
+    }
+}
+
+// The four weights of a smooth curve through four points, at t 256ths behind the second; their sum is 33554432.
+fn curve(t: i64, a: &mut [i64; 4]) {
+    a[0] = 0i64 - t * (256i64 - t) * (256i64 - t);
+    a[1] = 33554432i64 - 1280i64 * t * t + 3i64 * t * t * t;
+    a[2] = 65536i64 * t + 1024i64 * t * t - 3i64 * t * t * t;
+    a[3] = 0i64 - t * t * (256i64 - t);
+}
+
+fn as_law(w: &Law, p: &mut Pictures) {
+    let mut a: [i64; 4] = [0i64; 4];
+    let mut d: [i64; 4] = [0i64; 4];
+    let mut j: usize = 0usize;
+    while j < 73728usize {
+        let base: usize = j / POINTS * POINTS;
+        let mut told: i64 = w.raw[j];
+        if w.from[2usize * j] >= 0i64 {
+            let x: i64 = w.from[2usize * j];
+            let y: i64 = w.from[2usize * j + 1usize];
+            curve(x % 256i64, &mut a);
+            curve(y % 256i64, &mut d);
+            let corner: usize = base + index(y / 256i64 - 1i64) * SIDE + index(x / 256i64 - 1i64);
+            let mut sum: i64 = 0i64;
+            let mut k: usize = 0usize;
+            while k < 4usize {
+                let r: usize = corner + k * SIDE;
+                let row: i64 = a[0] * w.raw[r] + a[1] * w.raw[r + 1usize] + a[2] * w.raw[r + 2usize] + a[3] * w.raw[r + 3usize];
+                sum += row / 32768i64 * d[k];
+                k += 1usize;
+            }
+            told = (sum / 1024i64 + 16777216i64) / 33554432i64;
+            if told < 0i64 { told = 0i64; }
+            if told > 255i64 { told = 255i64; }
+        }
+        if j < POINTS { p.last[j] = told; } else { p.older[j - POINTS] = told; }
+        j += 1usize;
+    }
+}
+
 fn face(b: &mut Sphere, turn: usize) {
     let mut i: usize = 0usize;
     while i < POINTS {
@@ -609,8 +711,16 @@ fn flashes(p: &Pictures, u: &mut Usual, v: &mut Wonder, b: &mut Sphere, eye: &[i
     while i < POINTS {
         if inside(i) {
             let e: i64 = v.fine[i];
-            u.square[v.kind[i]] += (e * e - u.square[v.kind[i]]) / 1024i64;
-            v.here[i] += (e * e - v.here[i]) / 64i64;
+            // A wonder teaches little: a light that came once must not pass for usual afterwards.
+            let old: i64 = u.square[v.kind[i]];
+            let mut a: i64 = e * e;
+            if a > old * 64i64 + 1048576i64 { a = old * 64i64 + 1048576i64; }
+            u.square[v.kind[i]] = old + (a - old) / 1024i64;
+            let mut most: i64 = v.here[i];
+            if old > most { most = old; }
+            a = e * e;
+            if a > most * 16i64 + 1048576i64 { a = most * 16i64 + 1048576i64; }
+            v.here[i] += (a - v.here[i]) / 64i64;
         }
         i += 1usize;
     }
@@ -623,6 +733,8 @@ fn say(name: i64, s: &Sums) {
 fn main() {
     let surprise: bool = argument_byte(0usize, 0usize) == b'1';
     let flash: bool = argument_byte(0usize, 0usize) == b'2';
+    let loud: bool = argument_byte(0usize, 0usize) == b'3';
+    let mut rest: [i64; 432] = [0i64; 432];
     let limit: i64 = number(1usize, 120i64);
     let wide: i64 = number(2usize, 45i64);
     let more: i64 = number(3usize, 0i64);
@@ -645,6 +757,9 @@ fn main() {
         sight::take_view(&l, &mut eye);
         sight::write_line(&l);
     }
+    let lawful: bool = number(10usize, 0i64) == 1i64;
+    let mut law = Law { from: [0i64; 147456], raw: [0i64; 73728] };
+    if lawful { turned_back(&mut law, number(4usize, 9000i64), number(5usize, 2638i64), number(7usize, 11759230i64)); }
     let mut usual = Usual { square: [0i64; 64], root: [0i64; 64] };
     let mut wonder = Wonder { kind: [0usize; 36864], z: [0i64; 36864], score: [0i64; 36864], here: [0i64; 36864], glow: [0i64; 144], miss: [0i64; 36864], fine: [0i64; 36864] };
     let mut p = Pictures { now: [0i64; 36864], last: [0i64; 36864], older: [0i64; 36864], told: [0i64; 36864] };
@@ -667,8 +782,9 @@ fn main() {
                 at = 0usize;
                 let mut i: usize = 0usize;
                 if more > 0i64 { face(&mut sphere, turned); }
+                if lawful { as_law(&law, &mut p); }
                 if seen >= 2i64 {
-                    if !surprise && !flash { follow(&p, &mut shifts); }
+                    if !surprise && !flash && !loud { follow(&p, &mut shifts); }
                     parallel_each(learn, &p, &mut m);
                     while i < POINTS {
                         out[i] = 0u8;
@@ -679,7 +795,16 @@ fn main() {
                             let at: usize = (i / SIDE - begins(down)) * 64usize + i % SIDE - begins(across);
                             p.told[i] = blend(&m, i);
                             wonder.kind[i] = m[q].kind[at];
-                            if flash { } else if surprise {
+                            if loud {
+                                let place: usize = (i / SIDE / 16usize * 12usize + i % SIDE / 16usize) * 3usize;
+                                let lacks: i64 = (p.now[i] - p.last[i]) * 256i64;
+                                let adds: i64 = p.told[i] - p.last[i] * 256i64;
+                                let left: i64 = p.now[i] * 256i64 - p.told[i];
+                                // The older hundred fades away.
+                                rest[place] += (lacks * lacks - rest[place]) / 25600i64;
+                                rest[place + 1usize] += (adds * adds - rest[place + 1usize]) / 25600i64;
+                                rest[place + 2usize] += (left * left - rest[place + 2usize]) / 25600i64;
+                            } else if flash { } else if surprise {
                                 out[i] = byte(80i64 + p.now[i] - (p.told[i] + 128i64) / 256i64);
                                 if out[i] == 0u8 { out[i] = 1u8; }
                             } else {
@@ -700,7 +825,7 @@ fn main() {
                 }
                 if more > 0i64 { remember(&mut sphere, &p); turned = (turned + step) % CIRCLE; }
                 seen += 1i64;
-                if !surprise && !flash && seen % 100i64 == 0i64 {
+                if !surprise && !flash && !loud && seen % 100i64 == 0i64 {
                     say(seen, &part);
                     if seen > 100i64 {
                         whole.same += part.same;
@@ -711,11 +836,26 @@ fn main() {
                     part.same = 0i64; part.moved = 0i64; part.learned = 0i64; part.n = 0i64;
                 }
                 i = 0usize;
-                while i < POINTS { p.older[i] = p.last[i]; p.last[i] = p.now[i]; i += 1usize; }
+                while i < POINTS { if lawful { law.raw[POINTS + i] = law.raw[i]; law.raw[i] = p.now[i]; } else { p.older[i] = p.last[i]; p.last[i] = p.now[i]; } i += 1usize; }
             }
         }
         len = read_some(&mut bytes);
     }
     assert!(at == 0usize && seen > 2i64);
-    if !surprise && !flash && whole.n > 0i64 { say(0i64, &whole); }
+    if loud {
+        let mut q: usize = 0usize;
+        while q < 144usize {
+            let mut l: [u8; 1024] = [0u8; 1024];
+            sight::begin(&mut l, b"loud____");
+            sight::add(&mut l, b"x_______", whole_of(q % 12usize) * 16i64 + 8i64);
+            sight::add(&mut l, b"y_______", whole_of(q / 12usize) * 16i64 + 8i64);
+            sight::add(&mut l, b"law_____", whole_root(rest[q * 3usize]) * 100i64 / 256i64);
+            sight::add(&mut l, b"net_____", whole_root(rest[q * 3usize + 1usize]) * 100i64 / 256i64);
+            sight::add(&mut l, b"rest____", whole_root(rest[q * 3usize + 2usize]) * 100i64 / 256i64);
+            sight::add_name(&mut l, b"by______", b"next____");
+            sight::write_line(&l);
+            q += 1usize;
+        }
+    }
+    if !surprise && !flash && !loud && whole.n > 0i64 { say(0i64, &whole); }
 }

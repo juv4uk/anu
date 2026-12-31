@@ -9,7 +9,7 @@
 // line "view" says how the camera looked; without one before the first flash the program stops.
 //   wander.exe places < lines    after lines "stand", see stand.anu, for every "sight time day D" says where the bodies are seen from there:
 //                                 "sight body name moon ra RA dec DEC far KILOMETRES day D", axes of 2000. A line "sight star ra RA dec DEC day D" comes back
-//                                 with the place the star has from there. The times come in order
+//                                 with the place the star has from there. The times may go back
 //                                 Before the first of them ten lines "start number N day D x .. y .. z .. vx .. vy .. vz ..", the bodies 0 to 9 in order, may put
 //                                 the beginning anywhere: D in 10^-5 of a day from 1.1.1900, below 0 before it, a place in 10^-6 of the unit below and a pace in
 //                                 the same per step. For old times, before 500 BC, the clock of the Earth is taken to be behind by F. R. Stephenson's
@@ -107,9 +107,22 @@ fn look(s: &Sky, h: &mut Heaven) {
     }
 }
 
-// Goes on until the moment lies between the last three steps. The bodies do not go back.
+// Goes on until the moment lies between the last three steps, or back to it: lib/gravity.anu undoes its steps to the last bit.
 fn go(s: &mut Sky, h: &mut Heaven, when: i64) {
     let mut steps: i64 = when / STEP + 1i64;
+    if when < (h.done - 2i64) * STEP && h.done >= h.first + 3i64 || when < h.first * STEP {
+        while h.done > steps - 2i64 {
+            gravity::back(s);
+            h.done -= 1i64;
+        }
+        look(s, h);
+        while h.done < steps {
+            gravity::step(s);
+            h.done += 1i64;
+            look(s, h);
+        }
+        return;
+    }
     if steps < h.first + 2i64 { steps = h.first + 2i64; }
     if h.done == h.first { look(s, h); }
     while h.done < steps {
@@ -297,10 +310,10 @@ fn say_places(h: &Heaven, ground: &[i64; 8200], clock: i64, when: i64) {
     }
 }
 
-// Brings the bodies to the time of the clock and gives it back as the even time. The times come in order; the bodies do not go back.
+// Brings the bodies to the time of the clock and gives it back as the even time. It may be earlier than the last one.
 fn bring(s: &mut Sky, h: &mut Heaven, when: i64) -> i64 {
     let clock: i64 = even(when);
-    assert!(clock >= h.zero && (h.done < h.first + 3i64 || (h.done - 2i64) * STEP <= clock - h.zero));
+    assert!(clock >= h.zero);
     go(s, h, clock - h.zero);
     return clock;
 }

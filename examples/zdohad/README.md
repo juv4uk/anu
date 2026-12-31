@@ -27,6 +27,8 @@ With a photograph of the sky, 1152 x 768 bytes, `one.sh` goes the whole way and 
 sh examples/zdohad/one.sh photo PROGRAMS SKY PHOTOGRAPH 36345 1 2026-12-30T22:15
 ```
 
+The same answers stand on the sky itself inside of Stellarium, at a key: see [stellarium](stellarium/README.md).
+
 ## The one thing to know: a line
 
 ```
@@ -42,7 +44,7 @@ First what was seen, then pairs of a word and a whole number. Degrees are in mil
 | 1. Where do I look? | `gaze` `seek` `find` `points` `compare` `where` `stars` `solve` `scale` | works for one photograph |
 | 2. What must be there? | `wander` `stand` `star` `expect` `cloud` `names` `shells` | works; in a photograph `one.sh` joins the planets with the stars |
 | 3. I look | `fits` `themis` `crop` `colours` `plate` `picture` `fringe` | works |
-| 4. What does not fit? | `next` `flow` `learn` `learn-gpu` `streak` `flash` `new` | works |
+| 4. What does not fit? | `drift` `next` `flow` `learn` `learn-gpu` `streak` `flash` `new` | works |
 | 5. Why? | `why` `rest` `known` `guess` `band` `expert` | works for films |
 | 6. Look again | | not begun |
 | 7. Remember | the sphere inside `next`, the memory of `zdohad.sh` | two memories, not one |
