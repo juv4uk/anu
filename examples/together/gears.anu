@@ -2,7 +2,8 @@
 // wheels, 16 to 271 each, so there are as many questions as there are u32 numbers.
 //   gears
 //   gears WHERE START STEP COUNT      WHERE: 0 the processor, 1 the graphics card
-// The answer is a line: the sum of answers, their sum weighted by place, how many stopped, seconds.
+// The answer is a line: the sum of answers, their sum weighted by place, how many stopped, nanoseconds,
+// the least answer and the place of its question (the first, if there are several).
 use system::argument_byte;
 use system::usize_from_u32;
 
@@ -56,13 +57,14 @@ fn times(a: u32, b: u32) -> u32 {
     return all;
 }
 
-// The card sums too, 64 questions in a thread, so that the processor does not have to. Every block has two
-// numbers: the sum of its answers and their sum weighted by the place in the block. An answer is below 2^20, so
-// both are below 2^32. The body of `work` stands here once more because a function for the card may not call.
+// The card sums too, 64 questions in a thread, so that the processor does not have to. Every block has
+// three numbers: the sum of its answers, their sum weighted by the place in the block, and the least answer times 64
+// with its place. An answer is below 2^20, so all three are below 2^32. The body of `work` stands here once more because a function for the card may not call.
 const BLOCK: u32 = 64u32;
 
 fn block(i: u32, ask: &[u32; 1048576]) -> u32 {
-    let b: u32 = i / 2u32;
+    let b: u32 = i / 3u32;
+    let kind: u32 = i % 3u32;
     let step: u32 = ask[usize_from_u32(1536u32)];
     let count: u32 = ask[usize_from_u32(1537u32)];
     let mut x: u32 = ask[usize_from_u32(b / 512u32)];
@@ -73,6 +75,9 @@ fn block(i: u32, ask: &[u32; 1048576]) -> u32 {
         x += more;
     }
     let mut all: u32 = 0u32;
+    if kind == 2u32 {
+        all = 4294967295u32;
+    }
     let mut j: u32 = 0u32;
     while j < BLOCK && b * BLOCK + j < count {
         let top: u32 = (x % 256u32 + 16u32) * (x / 65536u32 % 256u32 + 16u32);
@@ -91,10 +96,12 @@ fn block(i: u32, ask: &[u32; 1048576]) -> u32 {
                 off = FAR;
             }
         }
-        if i % 2u32 == 0u32 {
+        if kind == 0u32 {
             all += off;
-        } else {
+        } else if kind == 1u32 {
             all += off * j;
+        } else if off * BLOCK + j < all {
+            all = off * BLOCK + j;
         }
         if x > 4294967295u32 - step {
             x = x - (4294967295u32 - step) - 1u32;
@@ -105,6 +112,9 @@ fn block(i: u32, ask: &[u32; 1048576]) -> u32 {
     }
     return all;
 }
+
+// The least answer and its place in one number: the answer times 2^32 and the place.
+const NONE: u64 = 18446744073709551615u64;
 
 // The processor: 256 shares for its threads, each sums its own.
 struct Job {
@@ -117,6 +127,7 @@ struct Job {
 struct Part {
     sum: u64,
     mix: u64,
+    least: u64,
 }
 
 fn share(i: u32, job: &Job, part: &mut Part) {
@@ -125,15 +136,20 @@ fn share(i: u32, job: &Job, part: &mut Part) {
     let mut x: u32 = add(job.start, times(at, job.step));
     let mut sum: u64 = 0u64;
     let mut mix: u64 = 0u64;
+    let mut least: u64 = NONE;
     while at < end {
         let y: u64 = u64::from(work(x));
         sum += y;
         mix = (mix + y * ((2u64 * u64::from(at) + 1u64) % 4294967296u64)) % 4294967296u64;
+        if y * 4294967296u64 + u64::from(at) < least {
+            least = y * 4294967296u64 + u64::from(at);
+        }
         x = add(x, job.step);
         at += 1u32;
     }
     part.sum = sum;
     part.mix = mix;
+    part.least = least;
 }
 
 fn asked(which: usize) -> u32 {
@@ -166,9 +182,10 @@ fn main() {
     let mut on_card: bool = true;
     let mut sum: u64 = 0u64;
     let mut mix: u64 = 0u64;
+    let mut least: u64 = NONE;
     if place == 1u32 {
         let mut ask = [0u32; 1048576];
-        let mut said = [0u32; 1048576];
+        let mut said = [0u32; 786432];
         // Block b begins at ask[b / 512] + ask[1024 + b % 512]; then the step, then how many questions.
         let hop: u32 = times(step, BLOCK);
         let far: u32 = times(hop, 512u32);
@@ -185,38 +202,45 @@ fn main() {
         let mut left: u32 = count;
         while left != 0u32 {
             i = 0usize;
-            while i < 1024usize {
+            while i < 512usize {
                 ask[i] = x;
                 x = add(x, far);
                 i += 1usize;
             }
             let mut now: u32 = left;
-            if now > 33554432u32 {
-                now = 33554432u32;
+            if now > 16777216u32 {
+                now = 16777216u32;
             }
             ask[1537] = now;
             left -= now;
             on_card = system::gpu_map_read(block, &ask, &mut said) && on_card;
             i = 0usize;
-            while i < 524288usize {
-                let y: u64 = u64::from(said[2usize * i]);
+            while i < 262144usize {
+                let y: u64 = u64::from(said[3usize * i]);
                 sum += y;
-                mix = (mix + y * ((2u64 * done + 1u64) % 4294967296u64) + 2u64 * u64::from(said[2usize * i + 1usize])) % 4294967296u64;
+                mix = (mix + y * ((2u64 * done + 1u64) % 4294967296u64) + 2u64 * u64::from(said[3usize * i + 1usize])) % 4294967296u64;
+                let best: u64 = u64::from(said[3usize * i + 2usize]);
+                if best / 64u64 * 4294967296u64 + done + best % 64u64 < least {
+                    least = best / 64u64 * 4294967296u64 + done + best % 64u64;
+                }
                 done += 64u64;
                 i += 1usize;
             }
         }
     } else {
-        let mut parts = [Part { sum: 0u64, mix: 0u64 }; 256];
+        let mut parts = [Part { sum: 0u64, mix: 0u64, least: NONE }; 256];
         let job = Job { start: start, step: step, count: count };
         let threads: u32 = system::parallel_each(share, &job, &mut parts);
         let mut i: usize = 0usize;
         while i < 256usize {
             sum += parts[i].sum;
             mix = (mix + parts[i].mix) % 4294967296u64;
+            if parts[i].least < least {
+                least = parts[i].least;
+            }
             i += 1usize;
         }
     }
     assert!(on_card);
-    println!("{} {} 0 {}", sum, mix, system::clock() - begun);
+    println!("{} {} 0 {} {} {}", sum, mix, system::clock() - begun, least / 4294967296u64, least % 4294967296u64);
 }

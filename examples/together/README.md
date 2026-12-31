@@ -94,20 +94,24 @@ questions as there are `u32` numbers. Whoever is free takes the next piece, the 
 (`razom.rs` in fpga-lisp, `zdohad/z-anu`). At the end each does again a piece of another; they agreed.
 All 4 294 967 296 questions, 31.12.2026, i5-6400, GTX 1050 Ti, Tang Primer 25K at 50 MHz:
 
-| Who | Summing in one thread of the computer, million a second | Each sums its own, million a second |
-|---|---:|---:|
-| processor, four cores | 18.8 | 75 |
-| graphics card | 22.1 | **1070** |
-| board, one pipeline, 19 % of its logic | 48.5 | 48.5 |
+| Who | Adding up in one thread of the computer, million a second | Each adds up its own | Each also looks for the best |
+|---|---:|---:|---:|
+| processor, four cores | 18.8 | 75 | 72 |
+| graphics card | 22.1 | **1070** | 610 |
+| board, one pipeline, 19 % of its logic | 48.5 | 48.5 | 48.9 |
 
 The function never held the card back, the filling and adding around it did. Now a thread of the card makes 64
-questions and gives back two sums (`gpu_map_read`), and every thread of the processor sums its share
+questions and gives back one number of them (`gpu_map_read`): their sum, their weighted sum, or the least answer with
+its place; so each question is computed three times there. Every thread of the processor takes a share
 (`parallel_each`). The body of `work` stands twice in the program, because a function for the card may not call; the
-check of one worker by another catches a difference between the two. The circuit has not changed.
+check of one worker by another catches a difference between the two.
 
-Together, with starting the programs: the card and the board 4.7 to 4.8 s, 905 million a second, 5 % of it from
-the board; the card alone 4.8 to 5.2 s; all three 6.0 to 7.7 s. So here the processor helps more by staying free to
-serve the card. Pieces of equal length are worse still, 13.7 s.
+The best wheels, and all three name them: **169 × 125 / (61 × 28)** = 12.36826698, less than a millionth from the
+number given. The Greek wheels 235 / 19 are 0.00015 away.
+
+Together, with starting the programs: the card and the board 7.4 s, 580 million a second, 8 % of it from the board;
+the card alone 7.7 s; all three 10.7 s. So here the processor helps more by staying free to serve the card. Before
+looking for the best it was 4.7, 4.8 and 6.0 s; pieces of equal length were worse still, 13.7 s.
 
 Several dividers in `verilog.anu`: eight programs by chance need 1.5 to 2.7 times fewer clocks than with one.
 The fourth of them, synthesized alone: 38016 clocks became 15744, for 1622 of logic instead of 1217 and 1035
