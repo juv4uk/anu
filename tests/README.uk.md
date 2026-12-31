@@ -6,10 +6,9 @@
 
 Windows x86-64 — основна платформа розробки й обов'язкових CI-перевірок. Звичайний
 набір запускай у PowerShell командою `cargo test --locked`; він перевіряє нативну
-генерацію й запуск PE та порівнює спільні приклади із self-hosted компілятором Anu,
-`rustc` і Rattle-Wins-11.
-Основний тестовий workflow Anu не має Linux-only job. Linux ELF реліз і оновлення
-seed залишаються платформними задачами збірки; див.
+генерацію та виконання PE self-hosted компілятором Anu. Окремий Linux workflow
+запускає корпус доказів Rattle і Linux differential harness; див.
+[Linux workflow](../.github/workflows/linux-check.yml) та
 [посібник розробки на Windows](../docs/WINDOWS-DEVELOPMENT.uk.md).
 
 Для `check`, `build` і `run` замість шляху до файла можна передати `-`, щоб прочитати код
@@ -19,41 +18,20 @@ seed залишаються платформними задачами збірк
 
 - `anu.rs` — стандартний інтеграційний тест Cargo мовою Rust. Portable-тести перевіряють `check`, `build` і `run`, зокрема повторне читання через `system::read_some` до EOF (600 001 байт у буфері 1 024 байти), stdin, аргументи процесу, точну раціональну арифметику й зростання чисел, ділення на нуль та цілочислову арифметику зі степенями двійки. Windows x86-64 також перевіряє нативний PE та сім побайтово однакових self-hosted PE-поколінь після Rust-bootstrap; сьоме покоління компілює й запускає контроль потоку, масиви, AVX2-заповнення, AVX2-копіювання та дроби. Linux x86-64 додатково перевіряє рекурсію й дроби з `RLIMIT`-лімітами та Linux seed-bootstrap. Ці Linux-специфічні ресурсні контракти не заявлені для Windows.
 - Windows backend використовує Win32 API для консолі, heap, розбору командного рядка й перетворення UTF-16 на UTF-8.
-- `rattle_comparison.rs` — Linux ELF research harness для запуску seed/поколінь, генераторів і grammar-mutation корпусу. Windows-порівняння запускає 20 спільних runtime fixtures і п’ять згенерованих evaluator-випадків через Anu CLI, self-hosted покоління 7, `rustc` і Rattle-Wins-11; воно також перевіряє побайтову рівність поколінь 1–7. Windows harness додатково генерує три arithmetic-програми з oracle і звіряє їхній вивід чотирма compiler paths; ще перевіряє 24 конфігуровані шаблонні/мутовані випадки через Anu CLI, покоління 7, Anu core checker, `rustc` і Rattle-Wins-11. Обмежені згенеровані корпуси — це не необмежений fuzzing і не oracle всієї мови.
-- Windows CI запускає спільні runtime fixtures через Anu CLI, self-hosted покоління 7, `rustc` і Rattle-Wins-11; той самий тест перевіряє побайтову рівність PE-поколінь 1–7. Rattle-Wins-11 використовує `--unproved`, тому це поведінкове порівняння, не формальний proof.
+- `rattle_comparison.rs` — Linux x86-64 differential harness. Він порівнює спільні приклади й обмежені arithmetic, evaluator та grammar-mutation випадки між seed-компілятором Anu, self-hosted поколіннями, `rustc` і pinned Rattle. Rattle запускається з `--unproved`; це поведінкове порівняння, не формальний доказ.
 - `core/` — приклади підтримуваного ядра, випадки помилок, приклади заборонених конструкцій і `09-checker.anu` — написаний на Anu checker задокументованої граматики ядра.
-- Windows-порівняння друкує PASS для кожного fixture після звірки статусу, stdout і stderr між Anu CLI, поколінням 7 та двома еталонними компіляторами. Запускай `cargo test -- --nocapture`, щоб побачити звіти й матрицю можливостей; CI теж використовує цей параметр.
+- Linux comparison друкує PASS для кожного fixture після звірки статусу, stdout і stderr між Anu, `rustc` та Rattle. Запускай `cargo test -- --nocapture` у налаштованому Linux-середовищі, щоб побачити звіти; CI теж використовує цей параметр.
 - `cargo test` перевіряє кожен верхньорівневий fixture `core/*.anu` і `core/errors/*.anu` за явними очікуваннями прийняття у `anu.rs`, зокрема з урахуванням відомих меж часткової перевірки типів. Усі fixtures з `core/forbidden/` мають відхилятися з діагностикою номера рядка й байтового стовпця. Виявлені невідповідності типів також показують очікуваний і фактичний тип; для інших помилок типів повідомлення може бути менш точним. Оновлюй очікування під час додавання fixture або розширення підтримки компілятора; ця матриця фіксує поточну поведінку, а не доводить усю поведінку мови.
 - Виведи матрицю можливостей компілятора для кожного fixture командою `cargo test --test anu capability_matrix -- --nocapture --test-threads=1`. Вона показує приклади, які приймаються й відхиляються, та підсумки для підтримуваного ядра, часткового type checker-а й заборонених конструкцій. У звіті розрізняються Windows PE backend і self-hosted компілятор Linux x86-64; інші платформи запуску не заявлені як підтримувані.
-- `rattle/` — спільні вихідні fixtures. Обов'язковий Windows harness запускає 20 із них через Anu CLI, self-hosted покоління 7, `rustc` і Rattle-Wins-11 та порівнює статус, stdout і stderr. Він також запускає Anu arithmetic, evaluator і grammar-mutation генератори з явними seed/count; три згенеровані арифметичні програми звіряються за oracle чотирма compiler paths, а 24 граматичні випадки перевіряються CLI, поколінням 7, Anu core checker-ом, `rustc` і Rattle-Wins-11. Linux research harness додатково запускає seed і покоління самозбірки. Усі Rattle-файли оголошують Rust dialect; прямі збірки з `PATH` також оголошують ціль `x86_64-windows`, а pinned runner вибирає ціль сам. Обидва Windows-шляхи використовують `--unproved`, тому це порівняння компіляції/виконання, не формальні докази.
+- `rattle/` — спільні вихідні fixtures для Linux differential harness. Він порівнює статус, stdout і stderr між Anu CLI, seed-компілятором, self-hosted поколіннями, `rustc` і Rattle та перевіряє згенеровані arithmetic, evaluator і grammar-mutation випадки. Це обмежений regression corpus, не необмежений fuzzing і не oracle всієї мови.
 - `benches/compiler_comparison.rs` — окремий бенчмарк для Linux x86-64, який не входить до `cargo test`. Він вимірює затримку компіляції, час запуску виконуваних файлів і їхній розмір для спільних прикладів; див. [бенчмарки компіляторів](../docs/COMPILER-BENCHMARKS.uk.md).
 - `semantics/` — виконувані приклади поведінки мови, описаної в [українському описі мови](../docs/reference/language.uk.md).
-- `rattle_windows_comparison.rs` збирає та запускає 20 спільних fixtures через Anu CLI, self-hosted покоління 7, `rustc` і Rattle-Wins-11; він перевіряє побайтову рівність поколінь 1–7 і порівнює статус процесу, stdout та stderr. Той самий тест перевіряє конфігурований grammar-mutation корпус через Anu core checker і всі шляхи компіляції; координати діагностики звіряються з вихідним кодом. Windows port вимагає `--unproved`; це перевіряє runtime/компіляційну відповідність, не доказ. Якщо використовується pinned wrapper, задай `RATTLE_WINDOWS_RUNNER` шляхом до `bin\rattle-run.ps1`. CI завантажує реліз `v0.1.0-win` і перевіряє SHA-256 `ed61e27143a67f196738e8f16d8bd760f8b6fa56cfdb96319f2e3a526c577673`. Окремий запуск: `cargo test --locked --test rattle_windows_comparison -- --nocapture`.
+- `rattle_comparison.rs` запускається лише на Linux x86-64 і входить до workflow `Linux check`. Його Rattle-запуски використовують `--unproved`, тому порівняння виводу не є формальними доказами.
 - `gpu_backend.rs` перевіряє ізольоване PTX-ядро sm_61 XOR проти скалярного CPU-результату, примусову відмову GPU з безпечним fallback і, за наявності сумісного CUDA-пристрою, реальний driver-запуск. Цей backend не є частиною семантики Anu й не виконує автоматичного перенесення програм на GPU.
 - `architecture/` — дозволені, заборонені й не класифіковані приклади залежностей модулів для перевірника репозиторію з опису [контрактів залежностей модулів](../docs/ARCHITECTURE-CONTRACTS.uk.md). Запусти `bash scripts/test-module-boundaries.sh`; перевірник розпізнає лише описані форми імпорту й оголошень та не гарантує поведінку компілятора.
-- `verification/` — окремий корпус контрактів для формальної перевірки Rattle. Він не запускається обов'язковим Windows CI: Rattle-Wins-11 потребує `--unproved` і не доводить контракти. Linux/Bazel proof runner залишається дослідницьким засобом, не основним тестовим шляхом. Свідок демонструє конкретний виклик із передумовами, але не доводить компілятор чи всю поведінку програми.
+- `verification/` — корпус контрактів для формальної перевірки Rattle та Linux/Bazel proof runner. Workflow `Linux check` запускає контрактні докази Rattle й Anu proof examples; їхні результати треба відокремлювати від behavioral comparison harness. Свідок демонструє один конкретний виклик із передумовами, але не доводить компілятор чи всю поведінку програми.
 
-Основний обов'язковий workflow запускає тести та порівняння на Windows x86-64, включно з evaluator-fuzzer, grammar-mutation генератором і їхніми згенерованими програмами. Якщо `rattle.exe` і `build.ps1` є в одній теці `PATH`, harness використовує їх напряму. Інакше задай `RATTLE_WINDOWS_RUNNER` шляхом до `bin\rattle-run.ps1`:
-
-```powershell
-$env:RATTLE_WINDOWS_RUNNER = 'C:\path\to\rattle-win\bin\rattle-run.ps1'
-cargo test --locked --test rattle_windows_comparison -- --nocapture
-```
-
-Linux helper scripts лишаються для окремого ELF research harness і не запускаються обов'язковим Windows workflow. Windows-порівняння Rattle є поведінковим: обидва способи збірки використовують `--unproved` і не доводять fixtures. Linux comparison harness також
-генерує за фіксованим seed відтворювану програму з 64 unsigned-операціями `u32` (`+`, `-`,
-`*`, `/`, `%`) і перевіряє точний вивід seed-компілятора, поколінь 1–6, `rustc` та Rattle.
-Це невеликий диференційний regression, а не повний fuzzing.
-Генератор міститься в `generators/arithmetic.anu`; він сам обчислює oracle. Rust harness
-перевіряє формат і відтворюваність результату генератора, запускає компілятори та порівнює
-їхній вивід з oracle.
-Порівняльний тест запускає `generators/evaluator_fuzz.anu`: незалежний evaluator на Anu
-формує п’ять випадків по 48 операцій із фіксованими seed-ами, очікуваним stdout,
-згенерованою програмою та очікуванням нормального завершення або помилки. Також він
-запускає `generators/grammar_mutation.anu`, який створює дванадцять валідних шаблонів і дванадцять
-однотокенних мутацій. Harness перевіряє відтворюваність, прийняття чи відмову та рядок
-діагностики на seed-компіляторі й поколіннях 1–7; він також запускає написаний на Anu
-`core/09-checker.anu` на всіх 24 випадках і звіряє класифікацію та рядок відмови.
-`rustc` і Rattle підтверджують прийняття чи відмову у спільному Rust-подібному піднаборі.
-Це обмежений regression corpus і checker граматики ядра, а не необмежена генерація чи
-повний oracle усієї мови.
+Запускай інтеграційні тести Anu у Windows командою `cargo test --locked`. Для Rattle
+використовуй Linux workflow `Linux check`: job `proofs` виконує формальні proof scripts,
+а job `compare` запускає Linux ELF harness із закріпленим компілятором. У порівняльному
+harness Rattle працює з `--unproved`; це лише перевірка поведінки, не заміна proof job.

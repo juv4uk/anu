@@ -1,7 +1,7 @@
 name: Linux check
 
-# What Windows cannot do: Rattle of anu-rattle proves contracts here, and the same programs are
-# compiled by rustc, by Anu in all its generations and by Rattle, and their output is compared.
+# Pinned Rattle proves selected contracts here; the separate comparison job checks bounded
+# runtime behavior against rustc, Anu generations, and Rattle.
 
 on:
   push:

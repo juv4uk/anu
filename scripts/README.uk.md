@@ -2,7 +2,7 @@
 
 [English version](README.md)
 
-Ці скрипти підтримують окрему перевірку self-hosting, додаткові досліди з Rattle та очищення повідомлень Git-комітів у Linux x86-64, macOS і Windows із Git Bash. CLI Anu надає Cargo-бінарний файл; Bash-обгортка CLI не використовується.
+Ці скрипти підтримують окрему перевірку self-hosting і очищення повідомлень Git-комітів у Linux x86-64, macOS та Windows із Git Bash. Скриптам Rattle потрібен Linux x86-64 (нативно або у WSL); CLI Anu надає Cargo-бінарний файл без Bash-обгортки.
 
 - `rattle.sh` збирає й запускає один файл Rattle без перевірки доказів.
 - `checked.sh` збирає й запускає файл із дослідним діалектом перевірюваних дій.
@@ -17,5 +17,5 @@
 - `test-clean-commit-message.sh` перевіряє, що рекламні рядки та машинні трейлери співавторства видаляються, а людська атрибуція й сторонні метадані залишаються незмінними.
 - `dialect-checked.patch` — невелика явно позначена латка для початкової збірки діалекту Checked.
 
-Додаткові скрипти Rattle використовують `rattle-toolchain.sh`: він завантажує pinned-компілятор із `juv4uk/anu-rattle`, перевіряє SHA-256 і дістає бібліотеку з checkout `rattle-source` на закріпленій ревізії. Потрібні `curl`, `git`, `sha256sum` і `tar`.
+Linux-скрипти Rattle використовують `rattle-toolchain.sh`: він завантажує pinned-компілятор із `juv4uk/anu-rattle`, перевіряє SHA-256 і дістає бібліотеку з checkout `rattle-source` на закріпленій ревізії. Потрібні `curl`, `git`, `sha256sum` і `tar`.
 - `opencode.ps1` дає OpenCode свіжий комплект і завдання та запускає кожну програму, про яку той щось стверджує; правила — `opencode-rules.md`. Windows.

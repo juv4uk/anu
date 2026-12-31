@@ -115,14 +115,12 @@ the maintained build and test path uses Rust.
 
 ## Compiler confidence
 
-Windows CI compares 20 shared runtime programs between the Anu CLI, self-hosted
-generation 7, `rustc`, and Rattle-Wins-11. It also checks 24 generated grammar
-templates and one-token mutations with the Anu CLI, generation 7, the Anu core
-checker, `rustc`, and Rattle-Wins-11. The comparison builds generations 1–7 and
-requires byte identity before using generation 7. Rattle-Wins-11 uses
-`--unproved`; these comparisons do not discharge proof obligations. The formal
-Rattle proof corpus is retained separately and is not part of required Windows
-CI. These bounded checks cover selected behavior; they do not prove the Anu compiler.
+The Linux check workflow runs the Linux differential harness against the checked-in
+seed, self-hosted generations 1–7, `rustc`, and pinned Rattle. It also runs the Rattle
+proof corpus and Anu proof examples in a separate proof job. Rattle uses `--unproved`
+in the differential harness, so those comparisons check behavior but do not discharge
+proof obligations. The proof job covers selected contracts and examples; neither path
+proves the Anu compiler.
 The former Python fuzzers have partial, bounded Anu replacements; unrestricted
 fuzzing and the historical test-runner measurements are not maintained.
 
@@ -154,10 +152,9 @@ A concise list of guarantees and limits is in [GUARANTEES.md](GUARANTEES.md).
 
 ## Proofs
 
-The verification guide records Rattle contracts and their limits. The Windows
-Rattle kit used by required CI is a runtime port that requires `--unproved`, so
-the Windows workflow does not run theorem checks. The formal proof corpus and
-Linux/Bazel runner remain separate research tools, not required CI checks.
+The verification guide records Rattle contracts and their limits. The `Linux check`
+workflow runs formal Rattle proof cases and Anu proof examples; its separate Linux
+differential harness uses `--unproved` and checks runtime/compiler behavior only.
 Historical cases without Bazel targets are not automated. Proven contracts cover
 selected functions, not the Anu compiler.
 

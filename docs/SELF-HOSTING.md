@@ -126,52 +126,27 @@ to produce a Linux stage-zero candidate. It then verifies self-hosted generation
 refreshes the candidate seed, and runs a normal native Cargo build. Download and review the
 seed artifact before updating the repository; the workflow does not commit it.
 
-Run the integration and compiler-comparison tests from the repository root:
+Run the Anu integration tests from the repository root:
 
-```powershell
-cargo test
+```sh
+cargo test --locked
 ```
 
-On Linux x86-64, `cargo test` runs the shared program corpus through the checked-in seed,
-self-hosted generations 1–7, `rustc`, and pinned Rattle. Anu checks expected output, exit
-status, and stderr for the fixed corpus. The test also builds and runs
-`tests/generators/arithmetic.anu`. By default this Anu program emits a 64-operation `u32`
-arithmetic program and its expected output. It accepts a seed from 0 to 1,000,000 and an
-operation count from 1 to 80; the upper bound keeps generated functions within the compiler's
-256-local limit. The Linux harness checks the default program across the seed and generations
-1–7. Windows comparison verifies matching reports from the CLI and generation 7, rejects
-invalid arguments, and checks the default, a short 5-operation case, and the 80-operation
-maximum against the CLI, generation 7, `rustc`, and Rattle-Wins-11. These deterministic cases
-are bounded differential tests, not unrestricted fuzzing. The suite also builds and runs
-`tests/generators/evaluator_fuzz.anu`, an independent evaluator written in Anu that emits
-five default-seed cases with 48 operations each, expected output, generated source, and
-expected normal or error termination. The Linux harness checks generated programs with the
-seed, generations 1–7, `rustc`, and pinned Rattle. Windows comparison builds the generator
-with the CLI and generation 7, checks matching reports with explicit seed/count arguments,
-rejects invalid arguments, and checks five generated programs with the CLI, generation 7,
-`rustc`, and Rattle-Wins-11. The generator accepts a seed from 0 to 1,000,000 and 1–16 cases.
-This is bounded and reproducible, but not proof of
-full compiler correctness. The suite also runs `tests/generators/grammar_mutation.anu`:
-it emits twelve valid templates and twelve one-token mutations, then checks acceptance,
-rejection, and diagnostic lines across the seed and generations 1–7; it also runs the Anu-written
-`tests/core/09-checker.anu` on all 24 cases and compares its classification and rejection line.
-`rustc` and Rattle confirm acceptance or rejection for the shared Rust-like subset. This is a
-bounded template corpus and core-grammar checker, not unrestricted generation or a full-language
-oracle. Windows comparison also builds the grammar generator with the CLI and generation 7,
-verifies matching output for explicit seeds and template counts, rejects invalid arguments, and
-checks all 24 cases with the CLI, generation 7, the Anu core checker, `rustc`, and Rattle-Wins-11.
-The Rattle port uses `--unproved`; these compiler classifications are not formal proofs.
-For rejected inputs, the harness checks that compiler diagnostic coordinates are within the
-source and prints any line mismatch against the core checker. One current case reports line 1,
-column 1 in both the CLI and generation 7, while the core checker identifies line 2.
-See the [Python tooling migration inventory](PYTHON-TO-ANU.md) for the status of other
-former tools.
+Windows runs the Anu PE and self-hosting integration tests; it does not invoke Rattle.
+The Linux `Linux check` workflow sets up pinned Rattle and runs `cargo test`, including
+`tests/rattle_comparison.rs`. This bounded differential harness checks shared program
+outputs, exit status, and stderr across the checked-in seed, self-hosted generations 1–7,
+`rustc`, and Rattle. It also checks a fixed 64-operation `u32` arithmetic program, five
+evaluator cases of 48 operations each, and twelve grammar templates with twelve one-token
+mutations. The Anu core checker checks all 24 grammar cases; `rustc` and Rattle compare the
+shared Rust-like subset. One known diagnostic mismatch reports line 1 in the CLI and
+generation 7 but line 2 in the core checker.
 
-Windows comparison also runs the parameterized arithmetic generator with seeds from 0 to
-1,000,000 and operation counts from 1 to 80. It checks matching reports from the CLI and
-generation 7, then compares generated default, short, and maximum programs with `rustc` and
-Rattle-Wins-11. The upper bound keeps generated functions within the compiler's local-variable
-limit. These deterministic cases are bounded differential tests, not unrestricted fuzzing.
+Rattle invocations in this differential harness use `--unproved`; the comparisons are
+behavioral and do not discharge proof obligations or establish compiler correctness.
+Formal Rattle contract cases and Anu proof examples run in the separate `proofs` job of
+`Linux check`. Those proofs cover selected procedures, not the Anu compiler. See the
+[Python tooling migration inventory](PYTHON-TO-ANU.md) for the status of other former tools.
 
 The seeded-bootstrap integration test also verifies that the checked-in seed matches
 generation one, and that all seven generated generations are identical. It then compiles and

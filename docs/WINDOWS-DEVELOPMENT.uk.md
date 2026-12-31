@@ -51,20 +51,20 @@ anu help
 
 ```powershell
 cargo fmt --all -- --check
-cargo clippy --locked --test anu --test rattle_comparison --test rattle_windows_comparison -- -D warnings
+cargo clippy --locked --test anu -- -D warnings
 cargo test --locked -- --nocapture
 ```
 
-Порівняння Windows надає перевагу прямій збірці Rattle-Wins-11, якщо `rattle.exe` і `build.ps1` є в одній теці `PATH`. Прямі вихідні файли оголошують `#![dialect(Rust)]` і `#![targets("x86_64-windows")]`; pinned runner сам вибирає ціль Windows і отримує оголошення Rust dialect. Інакше перед `cargo test` задай `RATTLE_WINDOWS_RUNNER` шляхом до `bin\rattle-run.ps1`. CI завантажує реліз `v0.1.0-win`, перевіряє SHA-256 і використовує pinned runner. Порівняння збирає self-hosted PE покоління 1–7, перевіряє їхню побайтову рівність і запускає всі 20 спільних fixtures через Anu CLI, покоління 7, `rustc` та Rattle-Wins-11. Воно також генерує три арифметичні програми з oracle та звіряє їхній вивід усіма цими компіляторами; ще 24 граматичні шаблони й мутації перевіряються Anu CLI, поколінням 7, Anu core checker-ом, `rustc` і Rattle-Wins-11. Перевіряються статус процесу, stdout, stderr, прийняття/відхилення й координати діагностики Anu. Обидва способи збірки Rattle використовують `--unproved`: ці порівняння компіляції й виконання не доводять програми.
+Windows suite перевіряє нативний PE backend Anu та self-hosted покоління; Rattle тут не запускається. Workflow `Linux check` запускає Linux differential harness та окремий proof job Rattle. Порівняльний harness використовує `--unproved` і перевіряє лише вибрану поведінку; формальні результати дає proof job. Точні шляхи Linux CI описано в [посібнику з тестів](../tests/README.uk.md).
 
-Тести Windows також перевіряють заголовок і нативне виконання PE, точну раціональну арифметику, консольний ввід/вивід Windows і доступ до аргументів командного рядка. Окремий self-hosting тест перевіряє сім поколінь та їхні smoke-програми з керуванням потоком, масивами, AVX2-заповненням, AVX2-копіюванням і дробами. Порівняльний harness додатково компілює та запускає ті самі 20 fixtures self-hosted поколінням 7.
+Тести Windows також перевіряють заголовок і нативне виконання PE, точну раціональну арифметику, консольний ввід/вивід Windows і доступ до аргументів командного рядка. Окремий self-hosting тест перевіряє сім поколінь та їхні smoke-програми з керуванням потоком, масивами, AVX2-заповненням, AVX2-копіюванням і дробами.
 
 ## Обслуговування Linux-цілі
 
-Обов'язкові Anu-тести, порівняння компіляторів, форматування й Clippy тепер запускаються у Windows. Linux залишається ціллю релізу: релізний workflow збирає та smoke-тестує ELF. Окремий ручний workflow оновлює Linux seed, бо це ELF-виконуваний файл.
+Форматування, Clippy, Anu-тести й Windows self-hosting запускаються на Windows. Linux залишається ціллю релізу: релізний workflow збирає та smoke-тестує ELF, а `Linux check` окремо запускає Rattle-докази й differential harness. Окремий ручний workflow оновлює Linux seed, бо це ELF-виконуваний файл.
 
-- Формальні контракти Rattle та Linux ELF differential harness зберігаються як окремі дослідницькі засоби й не є обов'язковими CI-перевірками.
-- Rattle-Wins-11 запускає приклади з `--unproved`: він дає runtime-порівняння, але не виконує доведення теорем.
+- Workflow `Linux check` запускає формальні контракти Rattle та Linux ELF differential harness.
+- Differential harness запускає Rattle з `--unproved`: це runtime-порівняння, а не доведення теорем.
 - Linux-only resource-limit fixtures залишаються в тестовому коді, але не запускаються обов'язковим Windows suite.
 - Окреме оновлення seed скриптом `scripts/bootstrap-self-hosted.sh` потребує Linux, бо seed є ELF.
 

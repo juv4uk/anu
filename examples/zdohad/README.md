@@ -68,8 +68,6 @@ The net and the finders only notice; what is too weak they pass over. The expert
 
 Every `X-check.sh PROGRAM.exe` holds a part against another source or a second count and ends with an error when it is off. `year.sh` is the great exam: a year with planted events, looked at by the whole and then without each part in turn. A part without which nothing gets worse is not needed.
 
-`fast.sh` builds a program two or three times faster on Windows; the output is the same, byte for byte.
-
 ## Rules
 
 Whole numbers and fractions, no floating point. Read the sources named at the top of a program before changing it. Data of others stay out of the repository unless their terms allow it: programs say where to fetch them. After a change that alters an answer, take pictures or years that nobody has seen for the exam.

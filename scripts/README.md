@@ -2,7 +2,7 @@
 
 [Ukrainian version](README.uk.md)
 
-These scripts support the standalone self-hosting check, optional Rattle experiments, and local Git commit hygiene on Linux x86-64, macOS, and Windows with Git Bash. The Anu CLI is provided by the Cargo binary; no Bash CLI wrapper is used.
+These scripts support the standalone self-hosting check and local Git commit hygiene on Linux x86-64, macOS, and Windows with Git Bash. The Rattle scripts require Linux x86-64 (native or WSL); the Anu CLI is provided by the Cargo binary, with no Bash CLI wrapper.
 
 - `rattle.sh` builds and runs one Rattle source file without proof checking.
 - `checked.sh` builds and runs a source file with the experimental checked dialect.
@@ -17,5 +17,5 @@ These scripts support the standalone self-hosting check, optional Rattle experim
 - `test-clean-commit-message.sh` checks that promotional lines and machine co-author trailers are removed while human attribution and unrelated metadata remain unchanged.
 - `dialect-checked.patch` is the small, explicitly marked patch used by the checked-dialect bootstrap.
 
-The optional Rattle scripts use `rattle-toolchain.sh` to download the pinned compiler release from `juv4uk/anu-rattle`, verify its SHA-256, and extract the library from the pinned `rattle-source` checkout. They require `curl`, `git`, `sha256sum`, and `tar`.
+The Linux Rattle scripts use `rattle-toolchain.sh` to download the pinned compiler release from `juv4uk/anu-rattle`, verify its SHA-256, and extract the library from the pinned `rattle-source` checkout. They require `curl`, `git`, `sha256sum`, and `tar`.
 - `opencode.ps1` hands OpenCode a fresh kit and a task and runs every program it claims something about, with the rules of `opencode-rules.md`. Windows.

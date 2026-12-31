@@ -96,10 +96,12 @@ Generated Windows programs support console input/output, exact rationals,
 converted from UTF-16 to UTF-8 before `argument_byte` returns a byte. The CLI does
 not depend on a Bash wrapper. See the [Windows development guide](docs/WINDOWS-DEVELOPMENT.md).
 
-Linux x86-64 remains a supported release target. The required Anu test and comparison
-workflow now runs on Windows; it checks native PE self-hosting and compares shared
-programs with `rustc` and Rattle-Wins-11. Linux release packaging still validates its
-ELF build, and the standalone seed-refresh workflow remains a Linux maintenance task.
+Linux x86-64 remains a supported release target. The `Anu core` workflow validates
+native PE self-hosting on Windows; the separate `Linux check` workflow runs Rattle
+proof cases and the Linux differential comparison with `rustc` and Rattle. The
+comparison uses `--unproved`, so it checks selected behavior but does not prove
+programs. Linux release packaging still validates its ELF build, and the standalone
+seed-refresh workflow remains a Linux maintenance task.
 
 ## What it can do already
 
@@ -132,10 +134,9 @@ overflow checks enabled as an explicit safety setting.
 A refusal names the line and column, shows the line and says what to write
 instead. Rational division by zero and failure to obtain more heap memory stop
 the program; supported integer overflow and out-of-bounds access also stop it.
-The Python translator for Rattle proofs has been removed. Windows Rattle comparison
-uses `--unproved`, so it checks runtime behavior but does not discharge proof
-obligations. The Rattle proof corpus remains separate research material and is not
-part of the required Windows CI; its contracts do not prove `language/compiler.anu`.
+The Python translator for Rattle proofs has been removed. Linux CI runs Rattle proof
+cases for selected contracts and Anu examples; its separate compiler comparison uses
+`--unproved` and checks behavior only. Neither proves `language/compiler.anu`.
 [Anu and Rattle comparison](docs/COMPARISON.md) and its
 [Ukrainian translation](docs/COMPARISON.uk.md). Status: research draft.
 

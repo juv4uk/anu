@@ -28,7 +28,7 @@ jobs:
         shell: bash
         run: bash scripts/test-module-boundaries.sh
       - name: Lint Rust test targets
-        run: cargo clippy --locked --test anu --test rattle_comparison --test rattle_windows_comparison -- -D warnings
+        run: cargo clippy --locked --test anu -- -D warnings
       - name: Run compiler fixture tests
         run: cargo test --locked --test anu -- --nocapture
 
@@ -56,29 +56,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustc --version
-      - name: Install pinned Rattle-Wins-11 toolchain
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $archive = Join-Path $env:RUNNER_TEMP 'rattle-win-x64.zip'
-          $install = Join-Path $env:RUNNER_TEMP 'rattle-win'
-          Invoke-WebRequest `
-            -Uri 'https://github.com/dreman1166-maker/Rattle-Wins-11/releases/download/v0.1.0-win/rattle-win-x64.zip' `
-            -OutFile $archive
-          $actual = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($actual -ne 'ed61e27143a67f196738e8f16d8bd760f8b6fa56cfdb96319f2e3a526c577673') {
-            throw "Rattle-Wins-11 checksum mismatch: $actual"
-          }
-          Expand-Archive -LiteralPath $archive -DestinationPath $install
-          $runner = Join-Path $install 'rattle-win\bin\rattle-run.ps1'
-          if (-not (Test-Path -LiteralPath $runner)) {
-            throw "Rattle Windows runner not found: $runner"
-          }
-          python --version
-          "RATTLE_WINDOWS_RUNNER=$runner" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - run: cargo build --release --locked
-      - name: Compare shared fixtures with Anu, rustc, and Rattle-Wins-11
-        run: cargo test --locked --test rattle_windows_comparison -- --nocapture
       - name: Run native Windows PE and self-hosting regressions
         run: cargo test --locked --test anu windows_ -- --nocapture
       - run: cargo test --locked -- --nocapture
