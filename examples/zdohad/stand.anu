@@ -16,7 +16,7 @@
 // difference of the clock and the turning, and the wandering of the poles, together below a kilometre: for the Moon half a second of arc.
 //
 // A stand is held as [i64; 8200]: 0 the kind, 0 nobody said it, 1 ground, 2 space; 1 how many moments; 2 metres from the axis, 3 metres
-// north of the equator, 4 east as a part of 2^32 of a turn; from 8 on day, x, y, z of every moment.
+// north of the equator, 4 east as a part of 2^32 of a turn, 5 6 the cosine and sine of the latitude; from 8 on day, x, y, z of every moment.
 use crate::sight::circle;
 use crate::sight::has;
 use crate::sight::of_2000;
@@ -49,6 +49,8 @@ pub fn take(l: &[u8; 1024], o: &mut [i64; 8200]) {
         o[2] = times_over(across + high, w[0], UNIT);
         o[3] = times_over(across - times_over(across, 669437999i64, 100000000000i64) + high, w[1], UNIT);
         o[4] = turn_of(value_of(l, b"lon_____"));
+        o[5] = w[0];
+        o[6] = w[1];
         return;
     }
     if o[0] != 2i64 { o[0] = 2i64; o[1] = 0i64; }
@@ -65,21 +67,32 @@ pub fn take(l: &[u8; 1024], o: &mut [i64; 8200]) {
     o[1] = o[1] + 1i64;
 }
 
+// An arrow that turns with the Earth, by its part away from the axis, along it, and east: where it points at that time, axes of 2000.
+fn with_earth(away: i64, along: i64, east: i64, day: i64, out: &mut [i64; 3]) {
+    // Mean sidereal time: 0.7790572732640 of a turn at noon of 1.1.2000 and 1.00273790935 turns a day.
+    let since: i64 = day - 3652450000i64;
+    let turn: i64 = 3346025510i64 + times_over(since % 100000i64, WHOLE, 100000i64) + times_over(since, 1175923111766261760i64, 10000000000000000i64) + east;
+    let mut w: [i64; 2] = [0i64; 2];
+    circle((turn % WHOLE + WHOLE) % WHOLE, &mut w);
+    out[0] = times_over(away, w[0], UNIT);
+    out[1] = times_over(away, w[1], UNIT);
+    out[2] = along;
+    of_2000(out, day);
+}
+
+// What is overhead for one who stands on the ground, an arrow in parts of 2^30.
+pub fn overhead(o: &[i64; 8200], day: i64, out: &mut [i64; 3]) {
+    assert!(o[0] == 1i64);
+    with_earth(o[5], o[6], o[4], day, out);
+}
+
 // Where the eye is at the time of the clock, metres from the middle of the Earth, axes of 2000.
 pub fn place(o: &[i64; 8200], day: i64, out: &mut [i64; 3]) {
     out[0] = 0i64;
     out[1] = 0i64;
     out[2] = 0i64;
     if o[0] == 1i64 {
-        // Mean sidereal time: 0.7790572732640 of a turn at noon of 1.1.2000 and 1.00273790935 turns a day.
-        let since: i64 = day - 3652450000i64;
-        let turn: i64 = 3346025510i64 + times_over(since % 100000i64, WHOLE, 100000i64) + times_over(since, 1175923111766261760i64, 10000000000000000i64) + o[4];
-        let mut w: [i64; 2] = [0i64; 2];
-        circle((turn % WHOLE + WHOLE) % WHOLE, &mut w);
-        out[0] = times_over(o[2], w[0], UNIT);
-        out[1] = times_over(o[2], w[1], UNIT);
-        out[2] = o[3];
-        of_2000(out, day);
+        with_earth(o[2], o[3], o[4], day, out);
         return;
     }
     if o[0] != 2i64 { return; }

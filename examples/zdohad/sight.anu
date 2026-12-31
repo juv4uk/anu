@@ -212,7 +212,7 @@ pub fn circle(turn: i64, w: &mut [i64; 2]) {
 }
 
 // The direction (c, s), both below 2^31, as a part of 2^32 of a full turn.
-fn part_of_turn(c0: i64, s0: i64) -> i64 {
+pub fn part_of_turn(c0: i64, s0: i64) -> i64 {
     let long: i64 = square_root(c0 * c0 + s0 * s0);
     if long == 0i64 { return 0i64; }
     let c1: i64 = c0 * PARTS / long;

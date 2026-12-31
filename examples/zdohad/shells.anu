@@ -1,0 +1,324 @@
+// The sphere of Zdohad has shells, one inside of the other, by how much an eye must gather to see what lies on them. The smallest is
+// what a person sees with bare eyes; it is never the same: by day the Sun, the Moon and at times Venus, by night five thousand stars.
+//
+// Input, in this order: a line "stand lat .. lon .. high ..", see stand.anu; what "wander.exe places" says about one moment; then any "star" lines of
+// names.anu, "star hip H ra RA dec DEC light L":
+//   { echo "stand ..."; echo "sight time day D"; cat stars.lines; } | wander.exe places | shells.exe [AIR]
+//   AIR    how much light the air takes from a star overhead, in thousandths of a magnitude, 250 without it: 130 on a high mountain, 300 and
+//          more where it is damp
+// Output: every line comes back with the words
+//   alt A      how high it stands, in thousandths of a degree, as the air lifts it; bodies also get   light L   the magnitude in thousandths
+//   shell N    the shell where it belongs: 0 to magnitude 6, 1 to 7.5, 2 to 9, 3 to 10.5, 4 to 12, 5 to 13.75, 6 to 15.5, 7 to 16.75, 8 to 18, 9 beyond:
+//              the cuts of the nine star files of Stellarium, so that a shell is a file
+//   limit M    the faintest star that the eye can see at that place of the sky at that moment; it knows where to look and waits for it
+//   eye E      1 when it sees it, 0 when it does not
+// Without a place on the ground the program stops: in space there is no day and no air.
+//
+// The light of the sky: B. Schaefer's model as Stellarium has it, Skybright.cpp, https://github.com/Stellarium/stellarium : by day the air
+// scattering the Sun, then the dusk, the Moon and the night itself. The threshold of the eye: Schaefer's program of 1998, in the copy
+// https://bogan.ca/astro/optics/vislimit.html . The light of the planets: Mallama and Hilton 2018, https://doi.org/10.1016/j.ascom.2018.08.002 ,
+// without the spots of Mars, up to 0.2 of a magnitude. Written from the formulas, in whole numbers.
+mod constants;
+mod sight;
+mod stand;
+use system::argument_byte;
+use system::times_over;
+
+const FULL: i64 = 1073741824i64;
+const ONE: i64 = 1048576i64;
+const WHOLE: i64 = 4294967296i64;
+const KM_IN_AU: i64 = 149597871i64;
+
+// What is asked again and again: the roots of 2, the air, and for the Sun and the Moon the arrow, the cosine from overhead and what the air
+// lets through; how bright the Moon is.
+struct Heaven { roots: [i64; 20], air: i64, up: [i64; 3], sun: [i64; 3], moon: [i64; 3], sun_up: i64, moon_up: i64, sun_through: i64, moon_through: i64, moon_light: i64 }
+
+struct Bodies { n: usize, x: [i64; 9], y: [i64; 9], z: [i64; 9], far: [i64; 9] }
+
+fn number(which: usize, otherwise: i64) -> i64 {
+    if argument_byte(which, 0usize) == 0u8 { return otherwise; }
+    let mut value: i64 = 0i64;
+    let mut i: usize = 0usize;
+    while argument_byte(which, i) != 0u8 {
+        let c: u8 = argument_byte(which, i);
+        assert!(c >= b'0' && c <= b'9');
+        value = value * 10i64 + i64::from(c - b'0');
+        i += 1usize;
+    }
+    return value;
+}
+
+// The logarithm to the base 2 of a whole number above 0, in parts of 2^20.
+fn log2(of: i64) -> i64 {
+    let mut m: i64 = of;
+    let mut out: i64 = 30i64 * ONE;
+    while m >= 2i64 * FULL { m = m / 2i64; out += ONE; }
+    while m < FULL { m = m * 2i64; out -= ONE; }
+    let mut bit: i64 = ONE / 2i64;
+    while bit > 0i64 {
+        m = m * m / FULL;
+        if m >= 2i64 * FULL { m = m / 2i64; out += bit; }
+        bit = bit / 2i64;
+    }
+    return out;
+}
+
+// 2 to the power of e, e in parts of 2^20, in parts of 2^10; at most 2^50.
+fn two_to(k: &Heaven, e: i64) -> i64 {
+    if e >= 50i64 * ONE { return FULL * ONE; }
+    if e <= 0i64 - 20i64 * ONE { return 0i64; }
+    let from: i64 = e + 20i64 * ONE;
+    let mut whole: i64 = from / ONE;
+    let mut rest: i64 = from % ONE;
+    let mut out: i64 = FULL;
+    let mut bit: i64 = ONE / 2i64;
+    let mut i: usize = 0usize;
+    while bit > 0i64 {
+        if rest >= bit { rest -= bit; out = out * k.roots[i] / FULL; }
+        bit = bit / 2i64;
+        i += 1usize;
+    }
+    // Now 2^30 stands for 2^-20; in parts of 2^10 that is 2^-10.
+    while whole > 0i64 && out < FULL * ONE * 1024i64 { out = out * 2i64; whole -= 1i64; if out >= FULL * ONE { return finish(out, whole); } }
+    return finish(out, whole);
+}
+
+// Divides by the 2^40 that two_to carries, and doubles what is left to double.
+fn finish(value: i64, doublings: i64) -> i64 {
+    let mut out: i64 = value;
+    let mut down: i64 = 40i64 - doublings;
+    while down > 0i64 { out = out / 2i64; down -= 1i64; }
+    while down < 0i64 { out = out * 2i64; down += 1i64; }
+    return out;
+}
+
+// 10 to the power of d, d in millionths, in parts of 2^10.
+fn ten_to(k: &Heaven, d: i64) -> i64 { return two_to(k, times_over(d, 3483293648i64, 1000000000i64)); }
+
+fn cosine_between(a: &[i64; 3], b: &[i64; 3]) -> i64 { return (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / FULL; }
+
+// The angle whose cosine it is, in parts of 2^30 of a radian.
+fn angle(cosine: i64) -> i64 {
+    let mut c: i64 = cosine;
+    if c > FULL { c = FULL; }
+    if c < 0i64 - FULL { c = 0i64 - FULL; }
+    return times_over(sight::part_of_turn(c, constants::whole_root(FULL * FULL - c * c)), 6746518852i64, WHOLE);
+}
+
+// Makes the arrow as long as 2^30.
+fn unit(d: &mut [i64; 3]) {
+    stand::trim(d);
+    let long: i64 = constants::whole_root(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    let mut i: usize = 0usize;
+    while i < 3usize { d[i] = d[i] * FULL / long; i += 1usize; }
+}
+
+// How many times more air than overhead, in parts of 2^20: 40 at the horizon and below.
+fn thickness(k: &Heaven, up: i64) -> i64 {
+    if up < 0i64 { return 40i64 * ONE; }
+    let edge: i64 = two_to(k, 0i64 - times_over(up, 16640532i64, FULL)) * FULL / 1024i64 / 40i64;
+    return times_over(FULL, ONE, up + edge);
+}
+
+// What part of the light comes through the air, in parts of 2^20.
+fn through(k: &Heaven, up: i64) -> i64 { return ten_to(k, 3000000i64 - times_over(k.air * 400i64, thickness(k, up), ONE)) * 1024i64 / 1000i64; }
+
+// How the light of the Sun or the Moon spreads in the air, by how far from it one looks.
+fn spread(k: &Heaven, cosine: i64, soft: i64) -> i64 {
+    let away: i64 = angle(cosine);
+    let square: i64 = times_over(away, away, FULL * 1024i64);
+    let c2: i64 = times_over(cosine, cosine, FULL);
+    return times_over(1888628i64, ONE, (square + soft) * 100i64) + ten_to(k, 6150000i64 - times_over(away, 1432390i64, FULL)) / 1024i64 + times_over(22908677i64, 1138166333i64 + c2, FULL * 100i64);
+}
+
+fn mixed(light: i64, by: i64) -> i64 { return times_over(light, by, ONE) + times_over(440000i64, ONE - by, ONE); }
+
+// How bright the sky is there, in 1024ths of a nanolambert.
+fn sky(k: &Heaven, d: &[i64; 3], up: i64) -> i64 {
+    let clear: i64 = through(k, up);
+    let from_sun: i64 = cosine_between(d, &k.sun);
+    let day: i64 = times_over(8569930i64, times_over(mixed(spread(k, from_sun, 734i64), k.sun_through), ONE - clear, ONE), 1i64);
+    let mut air: i64 = k.air;
+    if air < 50i64 { air = 50i64; }
+    // -6.724 and the nanolambert, 14.954677; 22.918312 for a radian of the Sun's height; more towards the horizon.
+    let height: i64 = 1686629713i64 - angle(k.sun_up);
+    let dex: i64 = 8230677i64 + times_over(height, 22918312i64, FULL) + times_over(angle(up), 63661977i64, FULL) / air;
+    let mut dusk: i64 = day;
+    // No nearer to the Sun than its own edge.
+    let mut off: i64 = angle(from_sun);
+    if off < 5000000i64 { off = 5000000i64; }
+    if dex < 13000000i64 { dusk = times_over(times_over(ten_to(k, dex), 1874033072i64, off), ONE - clear, ONE); }
+    let mut sum: i64 = day;
+    if dusk < day { sum = dusk; }
+    let mut fade: i64 = ONE;
+    if k.moon_up < 0i64 { fade = ONE + times_over(k.moon_up, 20i64 * ONE, FULL); }
+    if fade > 0i64 {
+        // Its light, a thousand million times what it is, or the digits would be lost.
+        let moon: i64 = times_over(ten_to(k, 2226677i64 - k.moon_light * 400i64), fade, ONE);
+        sum += times_over(times_over(mixed(spread(k, cosine_between(d, &k.moon), 524i64), k.moon_through), ONE - clear, ONE), moon, 1000000000i64);
+    }
+    let low: i64 = constants::whole_root(times_over(FULL, FULL, 25i64) + times_over(times_over(up, up, FULL), FULL * 24i64, 25i64));
+    return sum + times_over(times_over(92252i64, clear, ONE), times_over(FULL, 4i64, 10i64) + times_over(FULL, FULL, low) * 6i64 / 10i64, FULL);
+}
+
+// The faintest star the eye sees there, in thousandths of a magnitude.
+fn faintest(k: &Heaven, d: &[i64; 3], up: i64) -> i64 {
+    let light: i64 = sky(k, d, up);
+    // Two kinds of seeing: with the rods of the eye under a dark sky, with its cones under a bright one.
+    let mut held: i64 = times_over(light, 13201i64, 1024i64);
+    let mut from: i64 = 0i64 - 34136278i64;
+    if light >= 1536000i64 { held = times_over(light, 1384202i64, FULL); from = 0i64 - 29085507i64; }
+    let least: i64 = from + 2i64 * (log2(ONE + constants::whole_root(held * ONE)) - 20i64 * ONE);
+    return 0i64 - 16570i64 - times_over(least, 752575i64, ONE * 1000i64) - times_over(k.air, thickness(k, up), ONE);
+}
+
+// How high the arrow points, in thousandths of a degree, and with the air that lifts it: Saemundsson's formula, 1.02 / tan(h + 10.3 / (h + 5.11)) minutes.
+fn height_of(k: &Heaven, d: &[i64; 3]) -> i64 {
+    let bare: i64 = 90000i64 - times_over(angle(cosine_between(d, &k.up)), 57295780i64, FULL * 1000i64);
+    if bare < 0i64 - 1500i64 { return bare; }
+    let at: i64 = bare + 10300000i64 / (bare + 5110i64);
+    let mut w: [i64; 2] = [0i64; 2];
+    sight::circle((times_over(at, WHOLE, 360000i64) + WHOLE) % WHOLE, &mut w);
+    if w[1] <= 0i64 { return bare; }
+    return bare + times_over(17i64, w[0], w[1]);
+}
+
+// A polynomial in part, 0 to 2^30; the numbers are millionths of a magnitude, from the highest power down.
+fn powers(of: &[i64; 7], part: i64) -> i64 {
+    let mut out: i64 = 0i64;
+    let mut i: usize = 0usize;
+    while i < 7usize { out = times_over(out, part, FULL) + of[i]; i += 1usize; }
+    return out;
+}
+
+// The magnitude of a body in thousandths. 0 Sun, 1 Mercury, 2 Venus, 3 Moon, 4 Mars, 5 Jupiter, 6 Saturn, 7 Uranus, 8 Neptune.
+fn light_of(k: &Heaven, b: &Bodies, i: usize) -> i64 {
+    if i == 0usize { return 0i64 - 26740i64 + times_over(log2(b.far[0]) - log2(KM_IN_AU), 1505150i64, ONE * 1000i64); }
+    // From the body to the Sun, in kilometres, and to the eye.
+    let mut a: [i64; 3] = [times_over(b.x[0], b.far[0], FULL) - times_over(b.x[i], b.far[i], FULL), times_over(b.y[0], b.far[0], FULL) - times_over(b.y[i], b.far[i], FULL), times_over(b.z[0], b.far[0], FULL) - times_over(b.z[i], b.far[i], FULL)];
+    let e: [i64; 3] = [0i64 - b.x[i], 0i64 - b.y[i], 0i64 - b.z[i]];
+    let near: [i64; 3] = [a[0] / 10i64, a[1] / 10i64, a[2] / 10i64];
+    let from_sun: i64 = constants::whole_root(near[0] * near[0] + near[1] * near[1] + near[2] * near[2]) * 10i64;
+    unit(&mut a);
+    // The phase: 0 full, a whole for half a turn.
+    let part: i64 = times_over(angle(cosine_between(&a, &e)), FULL, 3373259426i64);
+    let away: i64 = times_over(log2(from_sun) + log2(b.far[i]) - 2i64 * log2(KM_IN_AU), 1505150i64, ONE);
+    let mut of: [i64; 7] = [0i64; 7];
+    if i == 3usize { of = [0i64, 0i64, 4199040i64, 0i64, 0i64, 4680000i64, 0i64 - 12730000i64]; return (powers(&of, part) + times_over(log2(b.far[3]) - log2(384400i64), 1505150i64, ONE)) / 1000i64; }
+    let mut own: i64 = 0i64;
+    if i == 1usize { of = [0i64 - 103173000i64, 319209000i64, 0i64 - 359700000i64, 196212000i64, 0i64 - 52928600i64, 11390400i64, 0i64 - 613000i64]; own = powers(&of, part); }
+    if i == 2usize { of = [0i64, 0i64, 9382750i64, 0i64 - 16411200i64, 11945900i64, 0i64 - 187920i64, 0i64 - 4384000i64]; own = powers(&of, part); }
+    // Beyond 163.7 degrees Venus shines through its air.
+    if i == 2usize && part > 976521000i64 { of = [0i64, 0i64, 0i64, 0i64, 271847000i64, 0i64 - 507445000i64, 236058280i64]; own = powers(&of, part); }
+    if i == 4usize { of = [0i64, 0i64, 0i64, 0i64, 0i64 - 4218480i64, 4080600i64, 0i64 - 1601000i64]; own = powers(&of, part); }
+    if i == 5usize { of = [0i64, 0i64, 0i64, 0i64, 19958400i64, 0i64 - 66600i64, 0i64 - 9395000i64]; own = powers(&of, part); }
+    if i == 6usize {
+        // The rings: how far they are opened to us, from the pole of Saturn at 40.589, 83.537 degrees.
+        let pole: [i64; 3] = [91820000i64, 78660000i64, 1066916000i64];
+        let open: i64 = cosine_between(&e, &pole);
+        let mut wide: i64 = open;
+        if wide < 0i64 { wide = 0i64 - wide; }
+        let flash: i64 = 1825000i64 + ten_to(k, 0i64 - times_over(part, 175887000i64, FULL)) * 378000i64 / 1024i64;
+        own = 0i64 - 8914000i64 + times_over(part, 4680000i64, FULL) - times_over(wide, flash, FULL);
+    }
+    if i == 7usize { own = 0i64 - 7110000i64 + times_over(part, 1185660i64, FULL); }
+    if i == 8usize { own = 0i64 - 7000000i64 + times_over(part, 1429920i64, FULL); }
+    return (own + away) / 1000i64;
+}
+
+fn shell_of(light: i64) -> i64 {
+    let cuts: [i64; 9] = [6000i64, 7500i64, 9000i64, 10500i64, 12000i64, 13750i64, 15500i64, 16750i64, 18000i64];
+    let mut n: i64 = 0i64;
+    let mut i: usize = 0usize;
+    while i < 9usize && light > cuts[i] { n += 1i64; i += 1usize; }
+    return n;
+}
+
+fn judge(k: &Heaven, d: &[i64; 3], light: i64, l: &mut [u8; 1024]) {
+    let high: i64 = height_of(k, d);
+    sight::add(l, b"alt_____", high);
+    sight::add(l, b"shell___", shell_of(light));
+    if high < 0i64 { sight::add(l, b"eye_____", 0i64); return; }
+    let mut w: [i64; 2] = [0i64; 2];
+    sight::circle(times_over(high, WHOLE, 360000i64), &mut w);
+    let least: i64 = faintest(k, d, w[1]);
+    sight::add(l, b"limit___", least);
+    if light <= least { sight::add(l, b"eye_____", 1i64); } else { sight::add(l, b"eye_____", 0i64); }
+}
+
+fn arrow_in(l: &[u8; 1024], d: &mut [i64; 3]) { sight::arrow_to(sight::value_of(l, b"ra______"), sight::value_of(l, b"dec_____"), d); }
+
+fn call(l: &mut [u8; 1024], body: usize) {
+    if body == 0usize { sight::add_name(l, b"name____", b"sun_____"); }
+    if body == 1usize { sight::add_name(l, b"name____", b"mercury_"); }
+    if body == 2usize { sight::add_name(l, b"name____", b"venus___"); }
+    if body == 3usize { sight::add_name(l, b"name____", b"moon____"); }
+    if body == 4usize { sight::add_name(l, b"name____", b"mars____"); }
+    if body == 5usize { sight::add_name(l, b"name____", b"jupiter_"); }
+    if body == 6usize { sight::add_name(l, b"name____", b"saturn__"); }
+    if body == 7usize { sight::add_name(l, b"name____", b"uranus__"); }
+    if body == 8usize { sight::add_name(l, b"name____", b"neptune_"); }
+}
+
+fn main() {
+    let mut k = Heaven { roots: [0i64; 20], air: number(0usize, 250i64), up: [0i64; 3], sun: [0i64; 3], moon: [0i64; 3], sun_up: 0i64, moon_up: 0i64, sun_through: 0i64, moon_through: 0i64, moon_light: 0i64 };
+    let mut b = Bodies { n: 0usize, x: [0i64; 9], y: [0i64; 9], z: [0i64; 9], far: [0i64; 9] };
+    let mut root: i64 = 2i64 * FULL;
+    let mut i: usize = 0usize;
+    while i < 20usize { root = constants::whole_root(root * FULL); k.roots[i] = root; i += 1usize; }
+    let mut ground: [i64; 8200] = [0i64; 8200];
+    let mut bytes: [u8; 65536] = [0u8; 65536];
+    let mut at: [usize; 2] = [0usize; 2];
+    let mut l: [u8; 1024] = [0u8; 1024];
+    let mut d: [i64; 3] = [0i64; 3];
+    while sight::read_line(&mut bytes, &mut at, &mut l) {
+        if stand::is_stand(&l) { stand::take(&l, &mut ground); sight::write_line(&l); }
+        else { if sight::is_kind(&l, b"body____") {
+            // They come in the order of light_of, all nine for one moment.
+            let when: i64 = sight::value_of(&l, b"day_____");
+            if b.n == 9usize { b.n = 0usize; }
+            arrow_in(&l, &mut d);
+            unit(&mut d);
+            b.x[b.n] = d[0];
+            b.y[b.n] = d[1];
+            b.z[b.n] = d[2];
+            b.far[b.n] = sight::value_of(&l, b"far_____");
+            b.n += 1usize;
+            if b.n == 9usize {
+                assert!(ground[0] == 1i64 && sight::says(&l, b"name____", b"neptune_"));
+                stand::overhead(&ground, when, &mut d);
+                k.up = [d[0], d[1], d[2]];
+                k.sun = [b.x[0], b.y[0], b.z[0]];
+                k.moon = [b.x[3], b.y[3], b.z[3]];
+                k.sun_up = cosine_between(&k.up, &k.sun);
+                k.moon_up = cosine_between(&k.up, &k.moon);
+                k.sun_through = through(&k, k.sun_up);
+                k.moon_through = through(&k, k.moon_up);
+                k.moon_light = light_of(&k, &b, 3usize);
+                i = 0usize;
+                while i < 9usize {
+                    let e: [i64; 3] = [b.x[i], b.y[i], b.z[i]];
+                    let light: i64 = light_of(&k, &b, i);
+                    sight::begin(&mut l, b"body____");
+                    call(&mut l, i);
+                    sight::add_direction(&mut l, &e);
+                    sight::add(&mut l, b"far_____", b.far[i]);
+                    sight::add(&mut l, b"day_____", when);
+                    sight::add(&mut l, b"light___", light);
+                    judge(&k, &e, light, &mut l);
+                    sight::write_line(&l);
+                    i += 1usize;
+                }
+            }
+        } else {
+            if sight::is_star(&l) || sight::is_kind(&l, b"star____") {
+                assert!(b.n == 9usize);
+                arrow_in(&l, &mut d);
+                unit(&mut d);
+                let light: i64 = sight::value_of(&l, b"light___");
+                judge(&k, &d, light, &mut l);
+            }
+            sight::write_line(&l);
+        } }
+    }
+}
