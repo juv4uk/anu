@@ -323,7 +323,7 @@ A call site remembers the input it sent: later calls send only the 64 KiB pieces
 
 `mod constants;` gives irrational constants as ratios of whole numbers: `pi(k)`, `e(k)`, `ln2(k)`, `ln10(k)`, `golden(k)` and `root(n, k)`, the square root of a whole `n` that is not a square, are the k-th convergents, an even `k` below the number and an odd `k` above it. The first four end at `PI_LAST`, `E_LAST`, `LN2_LAST`, `LN10_LAST` (more than thirty true digits between the two last); `golden` and `root` stop the program past what `i64` holds. `whole_root(n)` is the whole part of a square root; `times(x, ratio)` is `x` times one, to the nearest. Keep pi as a factor as long as you can and multiply by a ratio once, at the end. See `examples/pi_and_e.anu`.
 
-`mod si;` holds the seven defining constants of the SI, exact by definition, `SPEED_OF_LIGHT` among them, and `gigahertz(picometres)`, `picometres(gigahertz)`, `light_milliseconds(kilometres)` in integers, rounded down. For an exact value write it with plain numbers: `299792458 / 540000000000000` is a rational.
+`mod si;` holds the seven defining constants of the SI, exact by definition, `SPEED_OF_LIGHT` among them, the irrational ones that follow from them (`reduced_planck()`, `stefan_boltzmann()`, `first_radiation()`, `wien_wavelength()`, `wien_frequency()`, each as `Bounds { low, ten }` with nineteen true digits), and `gigahertz(picometres)`, `picometres(gigahertz)`, `light_milliseconds(kilometres)` in integers, rounded down. For an exact value write it with plain numbers: `299792458 / 540000000000000` is a rational.
 
 `system::i32_from_i64(x)` converts `i64` to `i32` and stops the program if the value does not fit.
 

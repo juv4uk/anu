@@ -3843,3 +3843,128 @@ fn irrational_constants_lie_between_their_neighbouring_ratios() {
         assert_eq!(seen, count, "{name}: {text}");
     }
 }
+
+fn big_multiply(a: &[u64], b: &[u64]) -> Vec<u64> {
+    let mut out = vec![0u64];
+    for (i, &x) in b.iter().enumerate() {
+        let mut part = vec![0u64; i];
+        part.extend(big_times(a, x));
+        out = big_add(&out, &part, false);
+    }
+    out
+}
+
+// The irrational SI constants of lib/si.anu, each between low and low + 1 units of its power of ten.
+// Everything is compared by multiplying out, at 90 places, so that nothing is divided on the way.
+#[test]
+fn irrational_si_constants_lie_between_their_bounds() {
+    const H: u64 = 662_607_015;
+    const C: u64 = 299_792_458;
+    const K: u64 = 1_380_649;
+    let mut one = vec![0u64; 10];
+    one.push(1); // 10^90
+    let zero = |a: &[u64]| a.iter().all(|&x| x == 0);
+    let arctan = |x: u64| {
+        let mut power = big_divide(&one, x);
+        let mut sum = power.clone();
+        let mut k = 1u64;
+        while !zero(&power) {
+            power = big_divide(&power, x * x);
+            sum = big_add(&sum, &big_divide(&power, 2 * k + 1), k % 2 == 1);
+            k += 1;
+        }
+        sum
+    };
+    let pi = big_add(
+        &big_times(&arctan(5), 16),
+        &big_times(&arctan(239), 4),
+        true,
+    );
+    // The root of x = n (1 - e^-x), that is of (n - x) e^x = n, by halving. 10^90 is ten limbs.
+    let wien = |n: u64| {
+        let exp = |x: &[u64]| {
+            let (mut sum, mut term, mut k) = (one.clone(), one.clone(), 1u64);
+            while !zero(&term) {
+                term = big_divide(&big_multiply(&term, x)[10..], k);
+                sum = big_add(&sum, &term, false);
+                k += 1;
+            }
+            sum
+        };
+        let whole = big_times(&one, n);
+        let target = big_multiply(&whole, &one);
+        let (mut low, mut high) = (big_times(&one, n - 1), whole.clone());
+        for _ in 0..280 {
+            let middle = big_divide(&big_add(&low, &high, false), 2);
+            let value = big_multiply(&big_add(&whole, &middle, true), &exp(&middle));
+            if big_less(&target, &value) {
+                low = middle;
+            } else {
+                high = middle;
+            }
+        }
+        low
+    };
+    let (x5, x3) = (wien(5), wien(3));
+    let product = |first: &[u64], factors: &[u64]| {
+        factors
+            .iter()
+            .fold(first.to_vec(), |all, &f| big_times(&all, f))
+    };
+    let tens = |count: usize| vec![10u64; count];
+    let pi5 = (0..4).fold(pi.clone(), |all, _| big_multiply(&all, &pi));
+    let scale5 = (0..4).fold(one.clone(), |all, _| big_multiply(&all, &one));
+
+    let source = "mod si;\nuse crate::si::Bounds;\nuse crate::si::reduced_planck;\nuse crate::si::stefan_boltzmann;\nuse crate::si::first_radiation;\nuse crate::si::wien_wavelength;\nuse crate::si::wien_frequency;\nfn say(b: Bounds) {\n    println!(\"{} {}\", b.low, b.ten);\n}\nfn main() {\n    say(reduced_planck());\n    say(stefan_boltzmann());\n    say(first_radiation());\n    say(wien_wavelength());\n    say(wien_frequency());\n}\n";
+    let output = anu_with_stdin(&["run", "-"], source.as_bytes());
+    let text = String::from_utf8_lossy(&output.stdout);
+    let given: Vec<(u64, i32)> = text
+        .lines()
+        .map(|line| {
+            let (low, ten) = line.split_once(' ').unwrap();
+            (low.parse().unwrap(), ten.parse().unwrap())
+        })
+        .collect();
+    assert_eq!(given.len(), 5, "{text}");
+    // Whether v * 10^ten is below the constant, for each of the five.
+    let below = |which: usize, v: u64, ten: i32| match which {
+        0 => {
+            assert_eq!(ten, -52);
+            big_less(
+                &product(&pi, &[v, 2]),
+                &product(&one, &[&[H][..], &tens(10)].concat()),
+            )
+        }
+        1 => {
+            assert_eq!(ten, -26);
+            let left = product(&scale5, &[v, 15, H, H, H, C, C]);
+            let right = product(&pi5, &[&[2, K, K, K, K][..], &tens(36)].concat());
+            big_less(&left, &right)
+        }
+        2 => {
+            assert_eq!(ten, -34);
+            big_less(
+                &product(&one, &[&[v][..], &tens(8)].concat()),
+                &product(&pi, &[2, H, C, C]),
+            )
+        }
+        3 => {
+            assert_eq!(ten, -21);
+            big_less(
+                &product(&x5, &[v, K]),
+                &product(&one, &[&[H, C][..], &tens(8)].concat()),
+            )
+        }
+        _ => {
+            assert_eq!(ten, -8);
+            big_less(
+                &product(&one, &[v, H]),
+                &product(&x3, &[&[K][..], &tens(21)].concat()),
+            )
+        }
+    };
+    for (which, &(low, ten)) in given.iter().enumerate() {
+        assert!(below(which, low, ten), "{which}: low is not below");
+        assert!(!below(which, low + 1, ten), "{which}: low + 1 is not above");
+    }
+}
