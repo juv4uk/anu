@@ -821,7 +821,7 @@ pub fn copy_from_rax(c: &mut C, slot: usize, kind: u32, length: u32) {
 // A function that may run on several cores only computes: it must not reach anything that
 // prints, allocates, asks the system, or calls through a value.
 pub fn mark_shared_state(c: &mut C) {
-    if c.function_now < 384 {
+    if c.function_now < 512 {
         c.impure[c.function_now] = true;
     }
 }

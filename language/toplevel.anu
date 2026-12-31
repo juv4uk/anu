@@ -291,7 +291,7 @@ pub fn declarations(c: &mut C) {
             if c.copy_next {
                 refuse(c);
             } else {
-                assert!(c.function_count < 384);
+                assert!(c.function_count < 512);
                 let i = c.function_count;
                 // One name means one thing in a module: not two functions, not one beside an import.
                 let function_name = c.at + 1;

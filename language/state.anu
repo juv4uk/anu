@@ -47,16 +47,16 @@ pub struct C {
     pub field_lengths: [u32; 192],
     pub field_offsets: [u32; 192],
     pub field_count: usize,
-    pub functions: [usize; 384],
-    pub addresses: [usize; 384],
-    pub results: [u32; 384],
+    pub functions: [usize; 512],
+    pub addresses: [usize; 512],
+    pub results: [u32; 512],
     // Array length returned by a procedure; 0 means the result is not an array.
-    pub results_length: [u32; 384],
+    pub results_length: [u32; 512],
     // Number of parameters and result type of the procedure being compiled.
-    pub arity: [u32; 384],
+    pub arity: [u32; 512],
     // Parameters of all procedures, stored in sequence: type, array length, and passing mode:
     // 0 by value, 1 by &, 2 by &mut. first is the first parameter of the procedure.
-    pub first: [usize; 384],
+    pub first: [usize; 512],
     pub parameter_kinds: [u32; 1280],
     pub parameter_lengths: [u32; 1280],
     pub parameter_modes: [u8; 1280],
@@ -154,8 +154,8 @@ pub struct C {
     pub compared: u8,
     pub label: usize,
     pub function_now: usize,
-    pub ends: [usize; 384],
-    pub impure: [bool; 384],
+    pub ends: [usize; 512],
+    pub impure: [bool; 512],
     pub parallel_targets: [usize; 64],
     pub parallel_count: usize,
     // system::gpu_map: the functions, where their kernel address and helper call are written,
