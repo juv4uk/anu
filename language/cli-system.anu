@@ -1006,6 +1006,9 @@ pub mod cli_system {
                         Some(code) if cfg!(target_os = "windows") && code < 0 => {
                             if code as u32 == 0xC00000FD {
                                 eprintln!("program stopped: stack overflow");
+                                eprintln!(
+                                    "do: give the recursion an end, or turn it into a `while`. Wirth would say: every descent needs a floor."
+                                );
                             } else {
                                 eprintln!(
                                     "program stopped by Windows with status 0x{:08X}",

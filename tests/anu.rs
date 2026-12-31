@@ -405,7 +405,9 @@ fn return_type_mismatch_reports_expected_and_found_types() {
     };
     assert_eq!(
         String::from_utf8_lossy(diagnostic),
-        "type mismatch, line 2, byte column 12\nexpected type:\nu32\nfound type:\nbool\n"
+        "type mismatch, line 2, byte column 12\nexpected type:\nu32\nfound type:\nbool\n\
+         hint: give both sides the same type: a suffix like `5u32`, `u64::from(x)`, or `system::usize_from_u32(x)`\n\
+         Wirth would say: types are the cheapest proofreader you will ever hire.\n"
     );
 }
 
@@ -3513,14 +3515,21 @@ fn stopped_programs_print_the_exact_panic_message() {
         let output = anu(&["run", source.to_str().expect("UTF-8 path")]);
         assert_eq!(output.status.code(), Some(101), "{message}: {output:?}");
         assert!(output.stdout.is_empty(), "{message}: {output:?}");
+        // The stop says where, and on the next line what to do about it.
+        let text = String::from_utf8_lossy(&output.stderr);
+        let (first, advice) = text.split_once('\n').expect("two lines");
         assert_eq!(
-            String::from_utf8_lossy(&output.stderr),
+            first,
             if message.starts_with("index") {
-                format!("panicked: {message}\n")
+                format!("panicked: {message}")
             } else {
                 let line = if *message == "no return" { 1 } else { 2 };
-                format!("panicked: {message}, line {line}\n")
+                format!("panicked: {message}, line {line}")
             },
+        );
+        assert!(
+            advice.starts_with("do: ") && advice.contains("Wirth would say: "),
+            "{text}"
         );
     }
     fs::remove_dir_all(directory).expect("remove panic fixtures");

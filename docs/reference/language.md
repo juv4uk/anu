@@ -114,6 +114,8 @@ when the error passes one part in 10^9 of the value: `warning, line 10: precisio
 change. The warnings go to standard output. `== != < > <= >=` answer only when the answer is known: exact values always, inexact ones when they
 are further apart than their errors. Otherwise the program stops and names the line.
 `real_apart(a, b)` asks first. `+=` and `-=` do not take `Real`. Only a program that says these names gets their code.
+Every refusal, warning and stop says what to do: a `hint:` or `do:` line. The line beginning
+`Wirth would say:` is ours, written in his spirit; it is not a quotation.
 
 ## 4. Operators
 

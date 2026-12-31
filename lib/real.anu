@@ -157,16 +157,16 @@ fn real_told(a: Real, level: u32, why: u32, line: u32) -> Real {
         }
         real_say(b"; the error is at most ");
         real_say_bound(a.bound);
-        real_say(b". To stay exact, multiply pi and e by plain numbers only, and once, at the end.\n");
+        real_say(b". To stay exact, multiply pi and e by plain numbers only, and once, at the end. Wirth would say: approximate once, and last.\n");
     }
     if result.level == 1u32 && fraction_gt(fraction_mul(a.bound, real_tens(9u32)), real_size(real_value(a))) {
         result.level = 2u32;
         real_say_line(line);
         real_say(b": serious error, more than one part in 10^9 of the result. ");
         if why == 1u32 {
-            real_say(b"Nearly equal values were subtracted: rewrite so that the equal parts cancel first, or give the inputs more finely.\n");
+            real_say(b"Nearly equal values were subtracted: rewrite so that the equal parts cancel first, or give the inputs more finely. Wirth would say: subtract twins and only their noise remains.\n");
         } else {
-            real_say(b"Multiply and divide by exact numbers first and by inexact ones once, last.\n");
+            real_say(b"Multiply and divide by exact numbers first and by inexact ones once, last. Wirth would say: keep the exact part exact as long as you can.\n");
         }
     }
     return result;
@@ -297,7 +297,7 @@ pub fn real_compare(a: Real, b: Real, relation: u32, line: u32) -> bool {
             real_say(b", line ");
             real_say_number(line);
         }
-        real_say(b": the two values are closer than their error, so the comparison has no answer. Ask real_apart(a, b) first, or give the inputs more finely.\n");
+        real_say(b": the two values are closer than their error, so the comparison has no answer. Ask real_apart(a, b) first, or give the inputs more finely. Wirth would say: when you cannot tell, do not guess.\n");
         assert!(false);
     }
     if relation == 0u32 {

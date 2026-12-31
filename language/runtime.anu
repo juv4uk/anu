@@ -21,10 +21,56 @@ use crate::machine::syscall;
 use crate::machine::test_rax;
 use crate::state::C;
 use crate::system::u32_from_usize;
+use crate::system::len;
 
 pub const MESSAGES: [u8; 194] = *b"panicked: add overflow\npanicked: sub overflow\npanicked: mul overflow\npanicked: divide by zero\npanicked: index out of bounds\npanicked: assertion failed\npanicked: no return\npanicked: div overflow\n";
 // The words of the message about an index out of range.
 pub const INDEX_WORDS: [u8; 53] = *b"panicked: index out of bounds, line , index , length ";
+
+// What to do about a stop, written after its message.
+fn advise(c: &mut C, which: usize) {
+    if which == 0 {
+        advice(c, b"do: use a wider type (u64, i64), or drop the suffix: plain numbers are exact. Wirth would say: a box has a size; the number does not care.\n");
+    }
+    if which == 23 {
+        advice(c, b"do: compare before you subtract, or use a signed type. Wirth would say: there is no minus one apple in an unsigned basket.\n");
+    }
+    if which == 46 {
+        advice(c, b"do: use a wider type, or plain exact numbers. Wirth would say: multiplication is how small programs meet big numbers.\n");
+    }
+    if which == 69 {
+        advice(c, b"do: test the divisor before you divide. Wirth would say: ask first; zero never answers.\n");
+    }
+    if which == 94 {
+        advice(c, b"do: keep the index below the length. Wirth would say: the array ends where you said it would.\n");
+    }
+    if which == 124 {
+        advice(c, b"do: look at the values that reach this line. Wirth would say: the program only holds you to your own word.\n");
+    }
+    if which == 151 {
+        advice(c, b"do: end every path of the function with `return value;`. Wirth would say: a question deserves an answer on every road.\n");
+    }
+    if which == 171 {
+        advice(c, b"do: the smallest signed number has no positive twin; use a wider type. Wirth would say: even symmetry has limits.\n");
+    }
+    if which == 200 {
+        advice(c, b"do: check the index before use, as in `while i < n`. Wirth would say: count from zero and stop before the end.\n");
+    }
+}
+
+fn advice(c: &mut C, text: &[u8]) {
+    put(c, b'\xE9');
+    let over = hole(c);
+    let at = c.length;
+    put_text(c, text);
+    here(c, over);
+    put(c, b'\xBE'); // mov esi, the advice
+    put_number(c, address(c, at), 4);
+    set_edx(c, u32_from_usize(len(text)));
+    set_eax(c, 1);
+    set_edi(c, 2);
+    syscall(c);
+}
 
 // Write a message to stderr and exit with code 101.
 pub fn stop_routine(c: &mut C, from_at: usize, length: usize) -> usize {
@@ -35,6 +81,7 @@ pub fn stop_routine(c: &mut C, from_at: usize, length: usize) -> usize {
     let message = hole(c);
     set_edx(c, u32_from_usize(length));
     syscall(c);
+    advise(c, from_at);
     set_edi(c, 101);
     set_eax(c, 60);
     syscall(c);
@@ -98,6 +145,7 @@ pub fn index_stop_routine(c: &mut C) -> usize {
     set_eax(c, 1);
     set_edi(c, 2);
     syscall(c);
+    advise(c, 200);
     set_edi(c, 101);
     set_eax(c, 60);
     syscall(c);
@@ -128,6 +176,7 @@ pub fn line_stop_routine(c: &mut C, from_at: usize, length: usize) -> usize {
     set_eax(c, 1);
     set_edi(c, 2);
     syscall(c);
+    advise(c, from_at);
     set_edi(c, 101);
     set_eax(c, 60);
     syscall(c);

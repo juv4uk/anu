@@ -814,7 +814,10 @@ fn an_index_out_of_range_says_where_and_what() {
         assert_eq!(String::from_utf8_lossy(&output.stdout), "5\n");
         assert_eq!(
             String::from_utf8_lossy(&output.stderr),
-            format!("panicked: index out of bounds, line 2, index {shown}, length 4\n")
+            format!(
+                "panicked: index out of bounds, line 2, index {shown}, length 4\n\
+                 do: check the index before use, as in `while i < n`. Wirth would say: count from zero and stop before the end.\n"
+            )
         );
     }
 }
