@@ -1,0 +1,11 @@
+# Anu cases whose verdict is not counted: <case> <kind> <why>. Kind `vacuous`: Rattle accepts it, and that
+# says nothing. Kind `refused`: Rattle cannot judge it yet. run-anu-proofs.sh fails when either changes.
+contradiction vacuous no number meets both requirements, so anything follows from them
+loop_counter refused a loop needs an invariant, and Anu has no way to write one yet
+loop_counter_assert refused a loop needs an invariant, and Anu has no way to write one yet
+loop_fill refused a loop needs an invariant, and Anu has no way to write one yet
+loop_maximum refused a loop needs an invariant, and Anu has no way to write one yet
+loop_search refused a loop needs an invariant, and Anu has no way to write one yet
+loop_wrong refused a loop needs an invariant, and Anu has no way to write one yet
+queue refused Rattle does not let a value with an array be dropped without saying so
+queue_as_in_maze refused Rattle does not let a value with an array be dropped without saying so

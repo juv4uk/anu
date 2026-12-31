@@ -89,5 +89,11 @@ the language and we change them by hand.
 4. **Step.** Lower that count: fix the code, the language, or a wrong expectation, and say which. Never
    weaken an `assert!` only to get a pass.
 
+`bash scripts/run-anu-proofs.sh` does this for every `core.anu`, and CI runs it. It gives Rattle the same
+program with each function marked `#[total]` (Rattle proves no other), the opening `assert!`s as `requires`,
+and the `assert!`s before the last `return name;` as `ensures`. `main` is not proved. What Rattle cannot
+judge yet (loops, arrays in a struct, requirements nothing meets) is listed with the reason in
+`tests/verification/anu-not-judged`.
+
 Ideal proof is not the goal. A case Rattle cannot judge yet stays listed with the reason; it is not counted
 as proved. What is proved is the small program, not the Anu compiler. Rattle runs on Linux only (WSL or CI).

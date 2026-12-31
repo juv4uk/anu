@@ -36,6 +36,12 @@ fn main() {
 8589934590
 ```
 
+`bash scripts/run-anu-proofs.sh` does this for every `core.anu`, and CI runs it. It gives Rattle the same
+program with each function marked `#[total]` (Rattle proves no other), the opening `assert!`s as `requires`,
+and the `assert!`s before the last `return name;` as `ensures`. `main` is not proved. What Rattle cannot
+judge yet (loops, arrays in a struct, requirements nothing meets) is listed with the reason in
+`tests/verification/anu-not-judged`.
+
 ## Do not
 
 - Do not weaken an `assert!` only to get a pass.
