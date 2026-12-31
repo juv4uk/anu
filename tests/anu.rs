@@ -2439,7 +2439,7 @@ fn self_hosted_compiler_builds_its_source() {
 
 #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
 #[test]
-fn windows_pe_self_hosted_generations_are_byte_identical() {
+fn windows_pe_seed_bootstraps_byte_identical_generations() {
     let directory = test_directory("windows-pe-self-host");
     let mut source = expanded_compiler(&root())
         .expect("read Anu compiler source")
@@ -2451,15 +2451,12 @@ fn windows_pe_self_hosted_generations_are_byte_identical() {
     source.push_str(include_str!("../lib/fraction.anu"));
     source.push_str("\n}\nuse crate::__anu_default_fraction::Fraction;\n");
 
-    let mut compiler_path = PathBuf::from(env!("CARGO_BIN_EXE_anu"));
-    let mut previous_generation: Option<Vec<u8>> = None;
+    let mut compiler_path = root().join("generated/anu-seed-windows-x86_64.exe");
+    let seed = fs::read(&compiler_path).expect("read checked-in Windows compiler seed");
+    assert_pe_executable(&seed);
+    let mut previous_generation = Some(seed);
     for generation in 1..=7 {
-        let args: &[&str] = if generation == 1 {
-            &["--compile-stdin"]
-        } else {
-            &[]
-        };
-        let output = compiler_with_stdin(&compiler_path, args, source.as_bytes());
+        let output = compiler_with_stdin(&compiler_path, &[], source.as_bytes());
         assert!(
             output.status.success(),
             "Windows PE bootstrap failed at generation {generation}\nstdout length: {}\nstderr: {}",
