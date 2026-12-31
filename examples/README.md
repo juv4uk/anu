@@ -2,13 +2,14 @@
 
 [Ukrainian version](README.uk.md)
 
-This directory contains small standalone Rattle examples. They are not Anu compiler inputs and are not part of the Cargo package.
+This directory contains standalone Anu program examples and small standalone Rattle examples. Anu programs are compiler inputs, but they are not Cargo package targets.
 
 - `rattle/hello.rt` — a basic Rust-dialect example.
 - `rattle/checked-hello.rt` — an example using the experimental Checked dialect.
 - `rattle/trap.rt` — an out-of-bounds access case used to demonstrate runtime checking.
 
 Run the examples with the scripts in `../scripts/`.
+
 ## Anu programs
 
 - `zdohad/` — the guesser that looks at the sky and says what does not fit: [its map](zdohad/README.md) and [what is not done](zdohad/TASKS.md).
@@ -21,3 +22,7 @@ Run the examples with the scripts in `../scripts/`.
 - `siddhanta/check.anu`, `epoch.anu` — the periods of the Surya Siddhanta and of Aryabhata against modern measurements in exact fractions, and where the planets really stood when the Kali yuga began.
 - `siddhanta/parade.anu` — when the mean Sun and five planets stood closest between 3000 BC and AD 3000.
 - `siddhanta/ratios.anu` — the distances of the planets from the Sun that the epicycles of the Surya Siddhanta hold, its sine table, the sizes of the Moon and the Sun, and pi.
+- `gcd.anu` — Euclid's algorithm for the greatest common divisor of 48 and 18.
+- `harmonic.anu` — sums the first ten terms of the harmonic series using exact rationals.
+- `sort_array.anu` — sorts a fixed-size integer array with bubble sort.
+- `sum.anu` — sums the integers from 1 through 10.
