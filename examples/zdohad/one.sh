@@ -26,8 +26,8 @@ finish() { if [ -n "${LINES:-}" ]; then cp "$work/told" "$LINES"; fi; cat "$word
 if [ "$kind" = film ]; then
     # shellcheck disable=SC2086
     set -- $5
-    "$programs/next.exe" 2 120 45 24 "$@" < "$picture" > "$work/raw" & a=$!
-    "$programs/next.exe" 1 < "$picture" > "$work/surprise"
+    "$programs/next.exe" 2 120 45 24 "$@" 100000 1 < "$picture" > "$work/raw" & a=$!
+    "$programs/next.exe" 1 120 45 0 "$@" 100000 1 < "$picture" > "$work/surprise"
     wait $a
     tr -d '\r' < "$work/raw" > "$work/seen"
     # The surprise begins with the third picture.
