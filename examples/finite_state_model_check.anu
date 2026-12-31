@@ -1,0 +1,62 @@
+fn next_state(state: usize, process: usize) -> usize {
+    let first = state / 3usize;
+    let second = state % 3usize;
+    let mut own = second;
+    let mut other = first;
+    if process == 0usize {
+        own = first;
+        other = second;
+    }
+
+    let mut next_own = 0usize;
+    if own == 0usize {
+        next_own = 1usize;
+    } else if own == 1usize {
+        if other == 2usize {
+            return 9usize;
+        }
+        next_own = 2usize;
+    }
+
+    if process == 0usize {
+        return next_own * 3usize + other;
+    }
+    return other * 3usize + next_own;
+}
+
+fn is_safe(state: usize) -> bool {
+    if state / 3usize == 2usize && state % 3usize == 2usize {
+        return false;
+    }
+    return true;
+}
+
+fn main() {
+    let mut seen = [false; 9];
+    let mut queue = [0usize; 9];
+    let mut head = 0usize;
+    let mut tail = 1usize;
+    seen[0] = true;
+
+    while head < tail {
+        let state = queue[head];
+        assert!(is_safe(state));
+
+        let mut process = 0usize;
+        while process < 2usize {
+            let next = next_state(state, process);
+            if next < 9usize {
+                if !seen[next] {
+                    assert!(tail < 9usize);
+                    seen[next] = true;
+                    queue[tail] = next;
+                    tail += 1usize;
+                }
+            }
+            process += 1usize;
+        }
+        head += 1usize;
+    }
+
+    println!("reachable={} invariant=ok", tail);
+}

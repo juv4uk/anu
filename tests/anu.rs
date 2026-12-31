@@ -4312,6 +4312,18 @@ fn seeded_property_checks_are_repeatable() {
     assert!(second.stderr.is_empty(), "{second:?}");
 }
 
+#[test]
+fn finite_state_model_check_explores_reachable_states() {
+    let output = Command::new(env!("CARGO_BIN_EXE_anu"))
+        .arg("run")
+        .arg(root().join("examples/finite_state_model_check.anu"))
+        .output()
+        .expect("run anu");
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(output.stdout, b"reachable=8 invariant=ok\n");
+    assert!(output.stderr.is_empty(), "{output:?}");
+}
+
 // A const is one number: the refusal says so, instead of leaving the reader to guess.
 #[test]
 fn a_const_that_computes_is_refused_with_what_it_takes() {
