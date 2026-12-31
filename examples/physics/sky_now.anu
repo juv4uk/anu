@@ -18,6 +18,7 @@
 // its relativity), the Moon within 1.5 minutes. The distances agree to a few tens of km for the
 // Sun and the Moon.
 mod gravity;
+mod si;
 mod time;
 use crate::gravity::Sky;
 use crate::gravity::empty;
@@ -27,6 +28,7 @@ use crate::gravity::grain;
 use crate::gravity::oblate;
 use crate::gravity::relativity;
 use crate::gravity::seen;
+use crate::si::SPEED_OF_LIGHT;
 use crate::time::Utc;
 use crate::time::from_utc;
 use crate::time::now;
@@ -39,10 +41,13 @@ use system::times_over;
 const GM: [i64; 10] = [3901186341970231i64, 647644069i64, 9549473288i64, 11717172661i64, 144121658i64, 1258973722i64, 3724821154641i64, 1115293270335i64, 170335533459i64, 200965080148i64];
 const PLACE: [i64; 30] = [47747643554i64, 88230585206i64, 36565177817i64, -5762931486314i64, -2283854689293i64, -625800755349i64, 10545561072122i64, -2320398284884i64, -1711483645134i64, -2905565371539i64, 13344831633794i64, 5787502896143i64, -2903112302025i64, 13310741818835i64, 5773492812689i64, 6578256600038i64, -18292171498105i64, -8571232491526i64, -45192858517595i64, -61805950719360i64, -25395021997224i64, -5456747133852i64, -139480268802208i64, -57341548760645i64, -97141102714470i64, -245720983003864i64, -106244345016369i64, 22770899791782i64, 414427666622900i64, 169062266403553i64];
 const PACE: [i64; 30] = [-6892321i64, 3188838i64, 1561207i64, 4755690716i64, -20318980833i64, -11345640423i64, 4951232833i64, 16710266542i64, 7198052204i64, -16080382427i64, -3014115707i64, -1308455209i64, -15506353950i64, -2976045235i64, -1235941318i64, 12984942197i64, 4804498999i64, 1849240468i64, 5775859955i64, -3284281098i64, -1549037006i64, 4937406897i64, -116189212i64, -259728486i64, 3437787114i64, -1291547321i64, -614459595i64, -2956117850i64, 129046221i64, 126385004i64];
-// The speed of light in whole units (1/15000000 au, 10 km) per step.
-const LIGHT: i64 = 162322000i64;
 // Seconds of one step, 1/16 of a day, and from 1.1.1900 to 1.1.1970.
 const STEP: i64 = 5400i64;
+// The speed of light in whole units (1/15000000 au, 10 km) per step: metres in a step over metres in
+// a unit, both sides taken by 100 so that the product stays in i64. An au is 149597870700 m exactly.
+fn light() -> i64 {
+    return SPEED_OF_LIGHT * STEP * 150000i64 / 1495978707i64;
+}
 const BEFORE: i64 = 2208988800i64;
 // atan(2^-i) in 10^-9 of a degree, and the growth of a vector turned by all of them.
 const TURN: [i64; 33] = [45000000000i64, 26565051177i64, 14036243468i64, 7125016349i64, 3576334375i64, 1789910608i64, 895173710i64, 447614171i64, 223810500i64, 111905677i64, 55952892i64, 27976453i64, 13988227i64, 6994114i64, 3497057i64, 1748528i64, 874264i64, 437132i64, 218566i64, 109283i64, 54642i64, 27321i64, 13660i64, 6830i64, 3415i64, 1708i64, 854i64, 427i64, 213i64, 107i64, 53i64, 27i64, 13i64];
@@ -89,7 +94,7 @@ fn look(s: &Sky, of: usize, out: &mut [i64; 3]) {
     if of == 3usize {
         return;
     }
-    let way = seen(s, 3usize, of, LIGHT);
+    let way = seen(s, 3usize, of, light());
     out[0usize] = way.x;
     out[1usize] = way.y;
     out[2usize] = way.z;
@@ -340,7 +345,7 @@ fn main() {
         i += 1usize;
     }
     oblate(&mut s, 3usize, 4usize, 664i64);
-    relativity(&mut s, 0usize, 3usize, 4usize, LIGHT);
+    relativity(&mut s, 0usize, 3usize, 4usize, light());
     let mut done: i64 = 0i64;
     while done < steps - 1i64 {
         step(&mut s);
