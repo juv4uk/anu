@@ -654,6 +654,151 @@ fn an_array_of_any_length_keeps_its_length_and_its_bounds() {
 }
 
 #[test]
+fn array_slice_parameters_cover_singleton_and_mixed_abi_cases() {
+    let source = r#"
+use system::len;
+struct Pair { value: u32 }
+fn sum(t: &[u32]) -> u32 {
+    let mut total = 0u32;
+    let mut i = 0usize;
+    while i < len(t) { total += t[i]; i += 1usize; }
+    return total;
+}
+fn bump(t: &mut [u32]) {
+    let mut i = 0usize;
+    while i < len(t) { t[i] += 1u32; i += 1usize; }
+}
+fn pass(t: &mut [u32]) -> u32 { bump(t); return sum(t); }
+fn combine(a: &[u32], first: u32, b: &mut [u32], second: u32, c: &[u32], third: u32) -> u32 {
+    assert!(len(a) == 2usize);
+    assert!(len(b) == 3usize);
+    assert!(len(c) == 1usize);
+    b[2] += first + second + third;
+    return a[1] + b[2] + c[0];
+}
+fn bool_count(t: &[bool]) -> usize {
+    let mut total = 0usize;
+    let mut i = 0usize;
+    while i < len(t) {
+        if t[i] { total += 1usize; }
+        i += 1usize;
+    }
+    return total;
+}
+fn bump_pairs(t: &mut [Pair]) {
+    let mut i = 0usize;
+    while i < len(t) { t[i].value += 1u32; i += 1usize; }
+}
+fn pair_sum(t: &[Pair]) -> u32 {
+    let mut total = 0u32;
+    let mut i = 0usize;
+    while i < len(t) { total += t[i].value; i += 1usize; }
+    return total;
+}
+fn byte_count(t: &[u8]) -> usize { return len(t); }
+fn main() {
+    let mut one = [0u32; 1];
+    bump(&mut one);
+    println!("{} {}", len(&one), sum(&one));
+    println!("{}", byte_count(b"a"));
+    let mut data = [2u32, 5u32];
+    println!("{}", pass(&mut data));
+    println!("{} {}", data[0], len(&data));
+    let a = [1u32, 2u32];
+    let mut b = [10u32, 20u32, 30u32];
+    let c = [100u32];
+    let combined = combine(&a, 3u32, &mut b, 5u32, &c, 7u32);
+    println!("{} {} {}", combined, b[2], len(&b));
+    let flags = [true, false, true];
+    println!("{}", bool_count(&flags));
+    let mut pairs = [Pair { value: 4u32 }, Pair { value: 9u32 }];
+    bump_pairs(&mut pairs);
+    println!("{} {} {}", pair_sum(&pairs), pairs[0].value, pairs[1].value);
+}
+"#;
+    let output = anu_with_stdin(&["run", "-"], source.as_bytes());
+    assert!(
+        output.status.success(),
+        "status: {:?}\nstdout: {}\nstderr: {}",
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "1 1\n1\n9\n3 2\n147 45 3\n2\n15 5 10\n"
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn invalid_array_slice_borrows_and_types_are_rejected_without_crashing() {
+    let cases = [
+        (
+            "element type mismatch",
+            "fn take(t: &[u32]) {}\nfn main() { let a = [1u8]; take(&a); }\n",
+        ),
+        (
+            "immutable array passed as mutable slice",
+            "fn take(t: &mut [u32]) {}\nfn main() { let a = [1u32]; take(&a); }\n",
+        ),
+        (
+            "same array borrowed mutably twice",
+            "fn take(a: &mut [u32], b: &mut [u32]) {}\nfn main() { let mut a = [1u32]; take(&mut a, &mut a); }\n",
+        ),
+        (
+            "same array borrowed shared and mutable",
+            "fn take(a: &[u32], b: &mut [u32]) {}\nfn main() { let mut a = [1u32]; take(&a, &mut a); }\n",
+        ),
+        (
+            "slice returned from a function",
+            "fn identity(t: &[u32]) -> &[u32] { return t; }\nfn main() {}\n",
+        ),
+        (
+            "slice stored in a local",
+            "fn main() { let a = [1u32]; let t: &[u32] = &a; println!(\"{}\", system::len(t)); }\n",
+        ),
+        (
+            "nested array used as slice element",
+            "fn take(t: &[[u32; 2]]) {}\nfn main() {}\n",
+        ),
+        (
+            "len called with a scalar",
+            "use system::len;\nfn main() { println!(\"{}\", len(1u32)); }\n",
+        ),
+        (
+            "zero-length array is outside the supported range",
+            "fn main() { let empty = [0u32; 0]; }\n",
+        ),
+        (
+            "array above the maximum length is rejected",
+            "fn main() { let too_many = [0u32; 1048577]; }\n",
+        ),
+    ];
+    for (name, source) in cases {
+        let output = anu_with_stdin(&["check", "-"], source.as_bytes());
+        assert_eq!(
+            output.status.code(),
+            Some(1),
+            "{name}: expected an ordinary compiler rejection, got status {:?}\nstdout: {}\nstderr: {}",
+            output.status.code(),
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    let outside = "fn get(t: &[u32], i: usize) -> u32 { return t[i]; }\nfn main() { let one = [0u32; 1]; println!(\"{}\", get(&one, usize::MAX)); }\n";
+    let output = anu_with_stdin(&["run", "-"], outside.as_bytes());
+    let said = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.status.code(), Some(101), "{said}");
+    assert!(said.contains("index out of bounds"), "{said}");
+}
+
+#[test]
 fn modules_can_import_public_items_through_the_crate_root() {
     let source = b"mod types {\n    pub struct Pair { pub value: u32 }\n}\nmod updater {\n    use crate::types::Pair;\n    pub fn twice(pair: &mut Pair) { pair.value = pair.value * 2u32; }\n}\nuse crate::types::Pair;\nuse crate::updater::twice;\nfn main() {\n    let mut pair: Pair = Pair { value: 21u32 };\n    twice(&mut pair);\n    println!(\"{}\", pair.value);\n}\n";
     let output = anu_with_stdin(&["run", "-"], source);

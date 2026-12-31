@@ -68,8 +68,9 @@ Write `c == b'('`, not `c == 40`. There is no character type. Escapes in `b'x'`:
 `b"abc"` is a `&[u8; 3]`: element `b"abc"[1]`, a copy of the array `*b"abc"`.
 Arrays of `bool` and arrays of arrays are copied too. An array may be a struct field.
 
-A parameter `t: &[T]` or `t: &mut [T]` takes an array of any length, `T` a number,
-`bool` or a struct: `system::len(t)` is its length, `t[i]` is checked against it. Give it
+A fixed array must have from 1 through 1,048,576 elements. A parameter `t: &[T]`
+or `t: &mut [T]` accepts any supported length, `T` a number, `bool` or a struct:
+`system::len(t)` is its length, `t[i]` is checked against it. Give it
 `&a`, `&mut a`, `b"..."`, or pass the parameter on. Such an array is only borrowed:
 it is not stored, copied or returned. `len(&a)` works on an array of known length too.
 
