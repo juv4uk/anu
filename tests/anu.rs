@@ -2270,7 +2270,8 @@ fn configured_run_timeout_allows_fast_programs_and_stops_long_programs() {
     assert!(long.stdout.is_empty());
     assert_eq!(
         String::from_utf8_lossy(&long.stderr),
-        "execution timed out after 100 ms\n"
+        "execution timed out after 100 ms\n\
+         do: find the loop that does not end, or raise ANU_RUN_TIMEOUT_MS. \"Software gets slower faster than hardware gets faster.\" (Wirth, A Plea for Lean Software, 1995, after M. Reiser)\n"
     );
     fs::remove_dir_all(directory).expect("remove run-timeout directory");
 }

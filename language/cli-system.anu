@@ -1037,6 +1037,9 @@ pub mod cli_system {
                         "execution timed out after {} ms",
                         timeout.expect("timed-out run has a configured limit").as_millis()
                     );
+                    eprintln!(
+                        "do: find the loop that does not end, or raise ANU_RUN_TIMEOUT_MS. \"Software gets slower faster than hardware gets faster.\" (Wirth, A Plea for Lean Software, 1995, after M. Reiser)"
+                    );
                     124
                 }
             }
