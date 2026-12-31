@@ -262,6 +262,58 @@ pub fn real_div(a: Real, b: Real, line: u32) -> Real {
     return real_told(real_make(q, fraction_zero(), fraction_zero(), bound), level, 3u32, line);
 }
 
+// -1, 0 or 1 for the sign of a - b, and 2 when the error hides it.
+fn real_order(a: Real, b: Real) -> i32 {
+    let d = real_make(fraction_sub(a.one, b.one), fraction_sub(a.pi, b.pi), fraction_sub(a.e, b.e), fraction_add(a.bound, b.bound));
+    let mut value = d.one;
+    let mut error = fraction_zero();
+    if !real_plain(d) {
+        value = real_value(d);
+        error = real_error(d);
+    }
+    if fraction_gt(value, error) {
+        return 1i32;
+    }
+    if fraction_lt(value, fraction_neg(error)) {
+        return 0i32 - 1i32;
+    }
+    if real_is_zero(value) && real_is_zero(error) {
+        return 0i32;
+    }
+    return 2i32;
+}
+
+// Whether the two can be told apart or are exactly equal: then a comparison has an answer.
+pub fn real_apart(a: Real, b: Real) -> bool {
+    return real_order(a, b) != 2i32;
+}
+
+// == != < <= > >= are relation 0 .. 5. An answer that is not known stops the program.
+pub fn real_compare(a: Real, b: Real, relation: u32, line: u32) -> bool {
+    let order = real_order(a, b);
+    if order == 2i32 {
+        real_say(b"error");
+        if line != 0u32 {
+            real_say(b", line ");
+            real_say_number(line);
+        }
+        real_say(b": the two values are closer than their error, so the comparison has no answer. Ask real_apart(a, b) first, or give the inputs more finely.\n");
+        assert!(false);
+    }
+    if relation == 0u32 {
+        return order == 0i32;
+    } else if relation == 1u32 {
+        return order != 0i32;
+    } else if relation == 2u32 {
+        return order < 0i32;
+    } else if relation == 3u32 {
+        return order <= 0i32;
+    } else if relation == 4u32 {
+        return order > 0i32;
+    }
+    return order >= 0i32;
+}
+
 // "1/2 + 3 pi + 1 e (within 10^-34)": only the parts that are there.
 pub fn real_print_inline(a: Real) {
     let mut some = false;

@@ -110,8 +110,9 @@ no `mod` or `use`. `real_of(q)` makes one from a rational, `real_pi()` and `real
 Sums, and products and quotients by plain numbers, are exact. A product or quotient of two names or of
 inexact values is computed with ratios, and the program says so once for that chain of values, and again
 when the error passes one part in 10^9 of the value: `warning, line 10: precision lost, ...`, with what to
-change. The warnings go to standard output. There are no comparisons of `Real` yet, and `+=` and `-=` do
-not take it. Only a program that says these names gets their code.
+change. The warnings go to standard output. `== != < > <= >=` answer only when the answer is known: exact values always, inexact ones when they
+are further apart than their errors. Otherwise the program stops and names the line.
+`real_apart(a, b)` asks first. `+=` and `-=` do not take `Real`. Only a program that says these names gets their code.
 
 ## 4. Operators
 
