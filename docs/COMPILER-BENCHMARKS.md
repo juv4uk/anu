@@ -113,3 +113,22 @@ The harness performs configurable warmups, rotates compiler order across warmups
 The twelve configurations are `anu-cli`, `anu-seed`, `anu-stage1` through `anu-stage7`, `rustc-o0`, `rustc-o3`, and `rattle`. `rustc-o0` uses `-C opt-level=0` as the closest baseline to the current Anu code generator. `rustc-o3` is an optimized reference point. Rattle uses the same invocation as the existing comparison test, with proof checking disabled and its normal defaults. These configurations are not identical; compare trends within a compiler first, and treat cross-compiler timings as diagnostic rather than definitive. In particular, compare raw Anu generations to external compilers for compiler timing, and read `anu-cli` as an end-to-end CLI measurement.
 
 This benchmark is a manual Linux x86-64 research tool, not part of the required Windows CI or a performance gate. Shared-runner timing is too noisy for reliable thresholds. Keep the CSV with the tested commit, Rust/Rattle revisions, and host details when investigating a compiler change.
+
+## Exact rational arithmetic
+
+This separate harness compares native Anu exact-rational operations with
+`num-rational::BigRational` backed by `num-bigint`. Build the Anu CLI, then run
+from the repository root:
+
+```powershell
+cargo build --release --locked --bin anu
+cargo run --manifest-path benches/rational/Cargo.toml --release --locked -- --samples 5 --warmups 1 --output benches/results/rational-arithmetic-windows-2026-12-31.csv
+```
+
+The harness checks exact output equality before timing, alternates execution
+order, and records the median, range, and raw samples. Anu's timed region uses
+`system::clock()` (UTC wall-clock nanoseconds); Rust uses monotonic
+`std::time::Instant`. This timing comparison is diagnostic, not a CI threshold;
+the Anu clock can be adjusted by the operating system. See the
+[Windows rational arithmetic report](reports/RATIONAL-ARITHMETIC-BENCHMARK-WINDOWS-2026-12-31.md)
+for the measured baseline and limitations.
