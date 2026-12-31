@@ -1,0 +1,563 @@
+// Zdohad knows beforehand: from the view of the camera and the catalogue it says which stars must be in the photograph and how bright,
+// and then tells only what is not so: a star that is missing, a star of another brightness, a light where no star is.
+//
+// Usage: cat stars_0_0v0_21.cat stars_1_0v0_16.cat PHOTOGRAPH | expect FILES BYTES FAINTEST $(gaze ...)
+//   FILES     how many star files of Stellarium stand before the photograph; the first ends at magnitude 6, the second at 7.5
+//   the photograph and its BYTES as in gaze.anu; the rest is the line "view" that gaze gave
+//   FAINTEST  in thousandths of a magnitude: fainter stars and fainter lights are not judged. The catalogue should go
+//             a magnitude and a half deeper, or its next stars are taken for new lights
+// Output: the view, then lines of sight.anu, so that place, star, wander and why understand them:
+//   sight missing   hip mag: the star is not on its place, though the sky around it is seen
+//   sight changed   hip mag seen: it is there, but its brightness is another one than of the stars with as much light
+//   sight flash     seen: a light no star of the catalogue explains. A planet is one too: ask wander.anu
+//   expected N there M hidden H missing G changed C flash W
+//
+// How it knows the brightness: no camera and no lens is asked. The stars of this very photograph are the measure: a light is as bright
+// as the middle one of the nine catalogue stars whose light is nearest to it. Clouds, haze and exposure so fall out by themselves.
+// Hidden: a missing star around which half of the others are missing too stands behind a roof or a cloud, and is no news.
+// Not judged: stars with a neighbour in the window in which the light is summed.
+mod compare;
+mod constants;
+mod points;
+mod sight;
+use system::read_some;
+use crate::compare::Catalogue;
+use crate::points::FINE;
+use crate::points::Points;
+use system::argument_byte;
+use system::u32_from_usize;
+
+const NOBODY: usize = 20000usize;
+// So many of the nearest are asked: for the brightness, and for whether the sky there is hidden.
+const NINE: usize = 9usize;
+// A brightness is another one when it differs by so much, in thousandths of a magnitude.
+const OTHER: i64 = 1000i64;
+// A brighter star than this gives more light than the window and the camera hold: whether it is there is said, how bright is not.
+const BLINDS: i64 = 3000i64;
+// A light so much fainter than a star, or a star so much fainter than a light, is not it.
+const FAINTER: i64 = 1500i64;
+// How much fainter than what is judged the stars are that measure it.
+const DEEPER: i64 = 1250i64;
+// Twice the light is a brighter star, by at least so much. An even camera gives 753; one that is weak in bright light, more.
+const LEAST: i64 = -500i64;
+// So much brighter than each of them several stars may look that the lens made one.
+const MERGED: i64 = 4000i64;
+const UNKNOWN: i64 = 1000000i64;
+// How far the middle of a star may be drawn aside, in points.
+const ASIDE: i64 = 8i64;
+
+// The stars that must be in the picture: which of the catalogue, where, the point that is it, whether another one is too near.
+struct Must { n: usize, star: [usize; 5200], x: [i64; 5200], y: [i64; 5200], own: [usize; 5200], crowd: [bool; 5200] }
+
+fn told(which: usize) -> i64 {
+    let mut value: i64 = 0i64;
+    let mut i: usize = 0usize;
+    let mut c: u8 = argument_byte(which, i);
+    while c >= b'0' && c <= b'9' {
+        value = value * 10i64 + i64::from(c - b'0');
+        i += 1usize;
+        c = argument_byte(which, i);
+    }
+    return value;
+}
+
+fn far(ax: i64, ay: i64, bx: i64, by: i64) -> i64 { return (ax - bx) * (ax - bx) + (ay - by) * (ay - by); }
+
+// The view, from the fourth argument on.
+fn view_line(l: &mut [u8; 1024]) {
+    let mut at: usize = 0usize;
+    let mut which: usize = 3usize;
+    while argument_byte(which, 0usize) != 0u8 {
+        let mut i: usize = 0usize;
+        if at > 0usize { l[at] = b' '; at += 1usize; }
+        while argument_byte(which, i) != 0u8 {
+            l[at] = argument_byte(which, i);
+            at += 1usize;
+            i += 1usize;
+        }
+        which += 1usize;
+    }
+    assert!(sight::is_view(l));
+}
+
+fn little(b: &[u8; 48], at: usize, bytes: usize) -> i64 {
+    let mut value: i64 = 0i64;
+    let mut i: usize = bytes;
+    while i > 0usize { i -= 1usize; value = value * 256i64 + i64::from(b[at + i]); }
+    return value;
+}
+
+fn signed(b: &[u8; 48], at: usize) -> i64 {
+    let value: i64 = little(b, at, 4usize);
+    if value >= 2147483648i64 { return value - 4294967296i64; }
+    return value;
+}
+
+// Where a star stands in the picture; the whole window of its light must be in it, so not nearer than twelve points to the edge.
+fn inside(v: &[i64; 16], x: i64, y: i64, z: i64, at: &mut [i64; 2]) -> bool {
+    let to: [i64; 3] = [x * 1024i64, y * 1024i64, z * 1024i64];
+    return sight::point_of(v, 0i64, &to, at) && at[0] > 1920i64 && at[0] < 182400i64 && at[1] > 1920i64 && at[1] < 120960i64;
+}
+
+// The star files and then the picture, all from standard input. Of the stars only those in the picture are kept.
+// A star file: seven numbers of 4 bytes, the fifth its depth; then for each of 20 * 4^depth + 1 zones how many stars; then 48 bytes a star.
+fn take(files: i64, bytes: i64, v: &[i64; 16], c: &mut Catalogue, picture: &mut [i64; 884736]) {
+    let mut part: [u8; 65536] = [0u8; 65536];
+    let mut b: [u8; 48] = [0u8; 48];
+    let mut spot: [i64; 2] = [0i64; 2];
+    let mut have: usize = 0usize;
+    let mut want: usize = 28usize;
+    let mut left: i64 = files;
+    let mut zones: i64 = 0i64;
+    let mut stars: i64 = 0i64;
+    let mut points: usize = 0usize;
+    let mut high: i64 = 0i64;
+    let mut second: bool = false;
+    let mut n: usize = read_some(&mut part);
+    while n > 0usize {
+        let mut i: usize = 0usize;
+        while i < n {
+            if left > 0i64 {
+                b[have] = part[i];
+                have += 1usize;
+                if have == want {
+                    have = 0usize;
+                    if want == 28usize {
+                        assert!(little(&b, 0usize, 4usize) == 2204042250i64);
+                        assert!(little(&b, 4usize, 4usize) == 0i64);
+                        let depth: i64 = little(&b, 16usize, 4usize);
+                        assert!(depth < 5i64);
+                        zones = 20i64;
+                        let mut k: i64 = 0i64;
+                        while k < depth { zones = zones * 4i64; k += 1i64; }
+                        zones += 1i64;
+                        want = 4usize;
+                    } else if want == 4usize {
+                        stars += little(&b, 0usize, 4usize);
+                        zones -= 1i64;
+                        if zones == 0i64 { want = 48usize; }
+                    } else {
+                        let mut light: i64 = little(&b, 34usize, 2usize);
+                        if light >= 32768i64 { light -= 65536i64; }
+                        let x: i64 = signed(&b, 8usize) * compare::R / 2000000000i64;
+                        let y: i64 = signed(&b, 12usize) * compare::R / 2000000000i64;
+                        let z: i64 = signed(&b, 16usize) * compare::R / 2000000000i64;
+                        if inside(v, x, y, z, &mut spot) {
+                            let k: usize = c.n;
+                            c.x[k] = x;
+                            c.y[k] = y;
+                            c.z[k] = z;
+                            c.light[k] = light;
+                            c.hip[k] = little(&b, 45usize, 3usize) / 32i64;
+                            c.n = k + 1usize;
+                        }
+                        stars -= 1i64;
+                        if stars == 0i64 { left -= 1i64; want = 28usize; }
+                    }
+                }
+            } else if bytes == 2i64 && !second {
+                high = i64::from(part[i]);
+                second = true;
+            } else {
+                // A picture of another size stops the program.
+                picture[points] = high * 256i64 + i64::from(part[i]);
+                points += 1usize;
+                second = false;
+            }
+            i += 1usize;
+        }
+        n = read_some(&mut part);
+    }
+    assert!(points == 884736usize);
+}
+
+// The nearest of the points within reach.
+fn nearest(p: &Points, x: i64, y: i64, reach: i64) -> usize {
+    let mut own: usize = NOBODY;
+    let mut least: i64 = reach * reach;
+    let mut i: usize = 0usize;
+    while i < p.n {
+        let d: i64 = far(p.x[i], p.y[i], x, y);
+        if d <= least { least = d; own = i; }
+        i += 1usize;
+    }
+    return own;
+}
+
+fn expect(c: &Catalogue, p: &Points, v: &[i64; 16], m: &mut Must) {
+    let mut at: [i64; 2] = [0i64; 2];
+    let mut i: usize = 0usize;
+    while i < c.n {
+        if inside(v, c.x[i], c.y[i], c.z[i], &mut at) {
+            let n: usize = m.n;
+            m.star[n] = i;
+            m.x[n] = at[0];
+            m.y[n] = at[1];
+            m.own[n] = nearest(p, at[0], at[1], 5i64 * FINE / 2i64);
+            m.n = n + 1usize;
+        }
+        i += 1usize;
+    }
+    // The middle of a star that blinded the camera, or of one in a bright cloud, may lie farther off: it is there, but not measured.
+    i = 0usize;
+    while i < m.n {
+        if m.own[i] == NOBODY {
+            m.own[i] = nearest(p, m.x[i], m.y[i], ASIDE * FINE);
+            m.crowd[i] = m.own[i] < NOBODY;
+        }
+        i += 1usize;
+    }
+    i = 0usize;
+    while i < m.n {
+        let mut k: usize = 0usize;
+        while k < m.n {
+            if k != i && far(m.x[i], m.y[i], m.x[k], m.y[k]) < 100i64 * FINE * FINE && c.light[m.star[k]] < c.light[m.star[i]] + 2000i64 { m.crowd[i] = true; }
+            k += 1usize;
+        }
+        i += 1usize;
+    }
+}
+
+// The logarithm of base 2, in 1024ths, of a number above 0.
+fn doublings(of: i64) -> i64 {
+    let mut m: i64 = of * 1048576i64;
+    let mut out: i64 = 0i64;
+    while m >= 2097152i64 { m = m / 2i64; out += 1024i64; }
+    let mut bit: i64 = 512i64;
+    while bit > 0i64 {
+        m = m * m / 1048576i64;
+        if m >= 2097152i64 { m = m / 2i64; out += bit; }
+        bit = bit / 2i64;
+    }
+    return out;
+}
+
+// The middle one of the first n numbers, by halving the span from -limit to limit.
+fn middle(a: &[i64; 65536], n: usize, limit: i64) -> i64 {
+    let mut low: i64 = 0i64 - limit;
+    let mut high: i64 = limit;
+    while low < high {
+        // Rounded down for negative numbers too.
+        let half: i64 = low + (high - low) / 2i64;
+        let mut under: usize = 0usize;
+        let mut i: usize = 0usize;
+        while i < n { if a[i] <= half { under += 1usize; } i += 1usize; }
+        if under * 2usize >= n { high = half; } else { low = half + 1i64; }
+    }
+    return low;
+}
+
+// The line from light to magnitude: mag = at + slope * doublings / 1024, slope below 0, drawn through the lone stars so that a few
+// strange ones cannot pull it: the middle of the slopes of all pairs, then the middle of what is left (Theil and Sen). scatter is
+// the middle distance of the stars from it.
+struct Measure { n: usize, slope: i64, at: i64, scatter: i64 }
+
+// Only stars to the magnitude `to` take part: the many faint ones at the edge of what is seen would draw the line to themselves.
+fn measure(c: &Catalogue, p: &Points, m: &Must, to: i64, by: &mut Measure) {
+    let mut d: [i64; 300] = [0i64; 300];
+    let mut g: [i64; 300] = [0i64; 300];
+    let mut n: usize = 0usize;
+    let mut i: usize = 0usize;
+    while i < m.n && n < 300usize {
+        if m.own[i] < NOBODY && !m.crowd[i] && c.light[m.star[i]] <= to && p.light[m.own[i]] > 0i64 {
+            d[n] = doublings(p.light[m.own[i]]);
+            g[n] = c.light[m.star[i]];
+            n += 1usize;
+        }
+        i += 1usize;
+    }
+    by.n = n;
+    if n < NINE { return; }
+    let mut a: [i64; 65536] = [0i64; 65536];
+    let mut pairs: usize = 0usize;
+    i = 0usize;
+    while i < n {
+        let mut k: usize = i + 1usize;
+        while k < n && pairs < 65536usize {
+            // Stars of nearly the same light say nothing about the slope.
+            if compare::absolute(d[i] - d[k]) >= 1024i64 { a[pairs] = (g[i] - g[k]) * 1024i64 / (d[i] - d[k]); pairs += 1usize; }
+            k += 1usize;
+        }
+        i += 1usize;
+    }
+    // A camera that answers to light evenly gives 2.5 log 2, that is 753 thousandths.
+    by.slope = 0i64 - 753i64;
+    if pairs >= NINE { by.slope = middle(&a, pairs, 100000i64); }
+    if by.slope > LEAST { by.slope = LEAST; }
+    i = 0usize;
+    while i < n { a[i] = g[i] - by.slope * d[i] / 1024i64; i += 1usize; }
+    by.at = middle(&a, n, 1000000i64);
+    i = 0usize;
+    while i < n { a[i] = compare::absolute(a[i] - by.at); i += 1usize; }
+    by.scatter = middle(&a, n, 1000000i64);
+}
+
+// The magnitude of a light; UNKNOWN when there were too few stars to measure with.
+fn bright(by: &Measure, light: i64) -> i64 {
+    if by.n < NINE || light <= 0i64 { return UNKNOWN; }
+    return by.at + by.slope * doublings(light) / 1024i64;
+}
+
+// Whether a star without a point is there all the same: it gives at least half as much light as the lone stars like it give in the
+// middle, or, when there are not three such, any light at all. Fainter ones, to 1.5 of a magnitude, are asked too: they are never too few.
+fn shines(c: &Catalogue, m: &Must, lit: &[i64; 5200], which: usize) -> bool {
+    let mut a: [i64; 65536] = [0i64; 65536];
+    let mut n: usize = 0usize;
+    let mut i: usize = 0usize;
+    while i < m.n {
+        let fainter: i64 = c.light[m.star[i]] - c.light[which];
+        if m.own[i] < NOBODY && !m.crowd[i] && fainter >= 0i64 - 700i64 && fainter <= FAINTER { a[n] = lit[m.star[i]]; n += 1usize; }
+        i += 1usize;
+    }
+    if n < 3usize { return lit[which] > 0i64; }
+    return lit[which] * 2i64 > middle(&a, n, 100000i64);
+}
+
+// The magnitude of the middle one of the stars that have a point: down to it this photograph shows a star where the sky is open.
+fn depth(c: &Catalogue, m: &Must) -> i64 {
+    let mut a: [i64; 65536] = [0i64; 65536];
+    let mut n: usize = 0usize;
+    let mut i: usize = 0usize;
+    while i < m.n {
+        if m.own[i] < NOBODY { a[n] = c.light[m.star[i]]; n += 1usize; }
+        i += 1usize;
+    }
+    if n == 0usize { return 0i64; }
+    return middle(&a, n, 100000i64);
+}
+
+// Whether half of the nine stars nearest to the place are missing, of those not fainter than told.
+fn hidden(c: &Catalogue, m: &Must, x: i64, y: i64, without: usize, faintest: i64) -> bool {
+    let mut away: [i64; 9] = [9000000000000i64; 9];
+    let mut gone: [bool; 9] = [false; 9];
+    let mut i: usize = 0usize;
+    while i < m.n {
+        if i != without && c.light[m.star[i]] <= faintest {
+            let mut d: i64 = far(m.x[i], m.y[i], x, y);
+            let mut g: bool = m.own[i] == NOBODY;
+            let mut k: usize = 0usize;
+            while k < NINE {
+                if d < away[k] {
+                    let old: i64 = away[k];
+                    let was: bool = gone[k];
+                    away[k] = d;
+                    gone[k] = g;
+                    d = old;
+                    g = was;
+                }
+                k += 1usize;
+            }
+        }
+        i += 1usize;
+    }
+    let mut count: u32 = 0u32;
+    let mut k: usize = 0usize;
+    while k < NINE { if gone[k] { count += 1u32; } k += 1usize; }
+    return count >= 4u32;
+}
+
+// A line about a place of the picture; the view of the sheet gives ra and dec.
+fn say(l: &mut [u8; 1024], kind: &[u8; 8], x: i64, y: i64) {
+    sight::begin(l, kind);
+    sight::add(l, b"picture_", 0i64);
+    sight::add(l, b"x_______", x / FINE);
+    sight::add(l, b"y_______", y / FINE);
+}
+
+fn end(l: &mut [u8; 1024], v: &[i64; 16], x: i64, y: i64) {
+    let mut d: [i64; 3] = [0i64; 3];
+    sight::arrow_of(v, 0i64, x, y, &mut d);
+    sight::add_direction(l, &d);
+    sight::add_name(l, b"by______", b"expect__");
+    sight::write_line(l);
+}
+
+fn index(value: i64) -> usize {
+    let mut left: i64 = value;
+    let mut out: usize = 0usize;
+    let mut power: i64 = 8589934592i64;
+    let mut same: usize = 8589934592usize;
+    while power > 0i64 {
+        if left >= power { left -= power; out += same; }
+        power = power / 2i64;
+        same = same / 2usize;
+    }
+    return out;
+}
+
+// How much light there is at the place of a star: the nine points there against sixteen around, twelve points away. The
+// brightest stars, and those in the thick of the Milky Way, spoil the measure of their own square of the sky and give no point.
+// 0 when it is not above the trembling of the sky.
+fn glow(picture: &[i64; 884736], scatter: &[i64; 864], x: usize, y: usize) -> i64 {
+    let mut here: i64 = 0i64;
+    let mut i: usize = 0usize;
+    while i < 9usize { here += picture[(y - 1usize + i / 3usize) * 1152usize + x - 1usize + i % 3usize]; i += 1usize; }
+    let mut around: i64 = 0i64;
+    i = 0usize;
+    while i < 4usize {
+        let k: usize = i * 6usize;
+        around += picture[(y - 12usize) * 1152usize + x - 12usize + k] + picture[(y + 12usize) * 1152usize + x - 6usize + k];
+        around += picture[(y - 6usize + k) * 1152usize + x - 12usize] + picture[(y - 12usize + k) * 1152usize + x + 11usize];
+        i += 1usize;
+    }
+    // The quietest square nearby tells how much the sky trembles.
+    let mut least: i64 = 1000000000i64;
+    i = 0usize;
+    while i < 25usize {
+        let row: usize = y / 32usize + i / 5usize;
+        let column: usize = x / 32usize + i % 5usize;
+        if row >= 2usize && row < 26usize && column >= 2usize && column < 38usize {
+            let s: i64 = scatter[(row - 2usize) * 36usize + column - 2usize];
+            if s < least { least = s; }
+        }
+        i += 1usize;
+    }
+    if here / 9i64 - around / 16i64 <= 5i64 * least { return 0i64; }
+    return here / 9i64 - around / 16i64;
+}
+
+// A number has a top, and over a bright sky less is left up to it, so the same star adds less there. Its light is counted as the
+// part of what was left. For a camera that is not near its top this changes nothing.
+fn level(picture: &[i64; 884736], mean: &[i64; 864], p: &mut Points) {
+    let mut top: i64 = 0i64;
+    let mut i: usize = 0usize;
+    while i < 884736usize { if picture[i] > top { top = picture[i]; } i += 1usize; }
+    i = 0usize;
+    while i < p.n {
+        let under: i64 = mean[index(p.y[i] / FINE) / 32usize * 36usize + index(p.x[i] / FINE) / 32usize];
+        p.light[i] = p.light[i] * top / (top - under + 1i64);
+        i += 1usize;
+    }
+}
+
+fn see(c: &mut Catalogue, best: &mut Points, v: &[i64; 16], lit: &mut [i64; 5200]) {
+    let mut picture: [i64; 884736] = [0i64; 884736];
+    take(told(0usize), told(1usize), v, c, &mut picture);
+    let mut mean: [i64; 864] = [0i64; 864];
+    let mut scatter: [i64; 864] = [0i64; 864];
+    points::sky(&picture, &mut mean, &mut scatter);
+    let mut found = Points { n: 0usize, x: [0i64; 20000], y: [0i64; 20000], light: [0i64; 20000] };
+    points::find(&picture, &mean, &scatter, &mut found);
+    points::choose(&mut found, best, 3000usize);
+    level(&picture, &mean, best);
+    let mut at: [i64; 2] = [0i64; 2];
+    let mut i: usize = 0usize;
+    while i < c.n {
+        if inside(v, c.x[i], c.y[i], c.z[i], &mut at) {
+            lit[i] = glow(&picture, &scatter, index(at[0] / FINE), index(at[1] / FINE));
+        }
+        i += 1usize;
+    }
+}
+
+fn main() {
+    let bytes: i64 = told(1usize);
+    let faintest: i64 = told(2usize);
+    assert!(bytes == 1i64 || bytes == 2i64);
+    let mut l: [u8; 1024] = [0u8; 1024];
+    view_line(&mut l);
+    sight::write_line(&l);
+    let mut v: [i64; 16] = [0i64; 16];
+    sight::take_view(&l, &mut v);
+    assert!(v[0] == 2i64);
+    // From tenths of a point to 160ths.
+    v[3] = v[3] * 16i64;
+    v[14] = v[14] * 16i64;
+    v[15] = v[15] * 16i64;
+    let mut c = Catalogue { n: 0usize, x: [0i64; 5200], y: [0i64; 5200], z: [0i64; 5200], light: [0i64; 5200], hip: [0i64; 5200] };
+    let mut p = Points { n: 0usize, x: [0i64; 20000], y: [0i64; 20000], light: [0i64; 20000] };
+    let mut lit: [i64; 5200] = [0i64; 5200];
+    see(&mut c, &mut p, &v, &mut lit);
+    let mut m = Must { n: 0usize, star: [0usize; 5200], x: [0i64; 5200], y: [0i64; 5200], own: [0usize; 5200], crowd: [false; 5200] };
+    expect(&c, &p, &v, &mut m);
+    let mut by = Measure { n: 0usize, slope: 0i64, at: 0i64, scatter: 0i64 };
+    measure(&c, &p, &m, faintest + DEEPER, &mut by);
+    // A few stars of nearly the same brightness may draw it any way; then all of them are asked.
+    if by.n < 2usize * NINE || by.slope > LEAST { measure(&c, &p, &m, 100000i64, &mut by); }
+    let mut other: i64 = OTHER;
+    if by.scatter * 6i64 > other { other = by.scatter * 6i64; }
+
+    // A faint point near the place of a star is not the star; one right on its place is, unless it is twice as much too faint.
+    let mut q: usize = 0usize;
+    while q < m.n {
+        if m.own[q] < NOBODY {
+            let seen: i64 = bright(&by, p.light[m.own[q]]);
+            let mut less: i64 = c.light[m.star[q]] + FAINTER;
+            if !m.crowd[q] { less += FAINTER; }
+            if seen < UNKNOWN && seen > less { m.own[q] = NOBODY; m.crowd[q] = false; }
+        }
+        q += 1usize;
+    }
+    let mut deep: i64 = depth(&c, &m);
+    if deep < faintest { deep = faintest; }
+
+    // expected, there, hidden, missing, changed, flash
+    let mut sum: [i64; 6] = [0i64; 6];
+    let mut i: usize = 0usize;
+    while i < m.n {
+        let mag: i64 = c.light[m.star[i]];
+        if mag <= faintest {
+            sum[0] += 1i64;
+            if m.own[i] == NOBODY && shines(&c, &m, &lit, m.star[i]) { sum[1] += 1i64; } else if m.own[i] == NOBODY {
+                if hidden(&c, &m, m.x[i], m.y[i], i, deep) { sum[2] += 1i64; } else if !m.crowd[i] {
+                    sum[3] += 1i64;
+                    say(&mut l, b"missing_", m.x[i], m.y[i]);
+                    sight::add(&mut l, b"hip_____", c.hip[m.star[i]]);
+                    sight::add(&mut l, b"mag_____", mag);
+                    end(&mut l, &v, m.x[i], m.y[i]);
+                }
+            } else {
+                sum[1] += 1i64;
+                let seen: i64 = bright(&by, p.light[m.own[i]]);
+                if !m.crowd[i] && mag >= BLINDS && seen < UNKNOWN && compare::absolute(seen - mag) > other {
+                    sum[4] += 1i64;
+                    say(&mut l, b"changed_", m.x[i], m.y[i]);
+                    sight::add(&mut l, b"hip_____", c.hip[m.star[i]]);
+                    sight::add(&mut l, b"mag_____", mag);
+                    sight::add(&mut l, b"seen____", seen);
+                    end(&mut l, &v, m.x[i], m.y[i]);
+                }
+            }
+        }
+        i += 1usize;
+    }
+    let mut k: usize = 0usize;
+    while k < p.n {
+        if p.x[k] > 1920i64 && p.x[k] < 182400i64 && p.y[k] > 1920i64 && p.y[k] < 120960i64 {
+            let seen: i64 = bright(&by, p.light[k]);
+            // A bright star is wide, and its edge has points of its own.
+            let mut own: bool = false;
+            // Two or three faint stars side by side the lens makes one, and a far stronger one.
+            let mut near: u32 = 0u32;
+            i = 0usize;
+            while i < m.n {
+                let mut wide: i64 = 5i64 * FINE;
+                if c.light[m.star[i]] < BLINDS { wide = 14i64 * FINE; }
+                // The ten brightest stars of the sky have a ring of their own in the lens.
+                if c.light[m.star[i]] < 600i64 { wide = 35i64 * FINE; }
+                if far(m.x[i], m.y[i], p.x[k], p.y[k]) < wide * wide && c.light[m.star[i]] <= seen + FAINTER { own = true; }
+                if far(m.x[i], m.y[i], p.x[k], p.y[k]) < 36i64 * FINE * FINE && c.light[m.star[i]] <= seen + MERGED { near += 1u32; }
+                i += 1usize;
+            }
+            if !own && near < 2u32 {
+                if seen <= faintest {
+                    sum[5] += 1i64;
+                    say(&mut l, b"flash___", p.x[k], p.y[k]);
+                    sight::add(&mut l, b"seen____", seen);
+                    end(&mut l, &v, p.x[k], p.y[k]);
+                }
+            }
+        }
+        k += 1usize;
+    }
+    l[0] = 0u8;
+    sight::add(&mut l, b"expected", sum[0]);
+    sight::add(&mut l, b"there___", sum[1]);
+    sight::add(&mut l, b"hidden__", sum[2]);
+    sight::add(&mut l, b"missing_", sum[3]);
+    sight::add(&mut l, b"changed_", sum[4]);
+    sight::add(&mut l, b"flash___", sum[5]);
+    sight::add(&mut l, b"slope___", by.slope);
+    sight::add(&mut l, b"scatter_", by.scatter);
+    sight::write_line(&l);
+}

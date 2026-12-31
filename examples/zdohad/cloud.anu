@@ -1,0 +1,72 @@
+// The expert part of Zdohad that knows the clusters of stars, the nebulae and the galaxies the eye can see: to expect.anu they are lights
+// where no star of the catalogue is. Here somebody says: that is M 67, it has been there all the time.
+//
+// Input: the lines of clouds.sh first, "sight cloud ngc 2682 ra RA dec DEC wide W light L", W in seconds of arc from edge to edge, L the
+// magnitude in thousandths; they are kept to itself. Then lines of sight.anu, every one given back. A "flash" gets the words "asked cloud"
+// and, when a cloud explains it, "cause cloud ngc N" or "ic N". A cloud explains a light inside of it, or within NEAR of its edge, that is not
+// brighter than the whole cloud by more than OVER: light spread wide looks far stronger on a photograph than its magnitude, M 67 by 3.2. A line that already has a cause or has no place is not asked.
+// What it costs: a new star that flares up in a cluster and is not brighter than that is given to the cluster. No line is thrown away.
+mod sight;
+
+const MOST: usize = 5200usize;
+// Seconds of arc: two points of a photograph of 18 degrees, and what the list itself is off by.
+const NEAR: i64 = 300i64;
+const OVER: i64 = 3500i64;
+
+struct Clouds { n: usize, x: [i64; 5200], y: [i64; 5200], z: [i64; 5200], wide: [i64; 5200], light: [i64; 5200], number: [i64; 5200], ic: [bool; 5200] }
+
+// The arrow to the place of the line, in parts of 2^20.
+fn arrow_in(l: &[u8; 1024], d: &mut [i64; 3]) {
+    sight::arrow_to(sight::value_of(l, b"ra______"), sight::value_of(l, b"dec_____"), d);
+    d[0] = d[0] / 1024i64;
+    d[1] = d[1] / 1024i64;
+    d[2] = d[2] / 1024i64;
+}
+
+fn main() {
+    let mut k = Clouds { n: 0usize, x: [0i64; 5200], y: [0i64; 5200], z: [0i64; 5200], wide: [0i64; 5200], light: [0i64; 5200], number: [0i64; 5200], ic: [false; 5200] };
+    let mut d: [i64; 3] = [0i64; 3];
+    let mut bytes: [u8; 65536] = [0u8; 65536];
+    let mut at: [usize; 2] = [0usize; 2];
+    let mut l: [u8; 1024] = [0u8; 1024];
+    while sight::read_line(&mut bytes, &mut at, &mut l) {
+        if sight::is_kind(&l, b"cloud___") {
+            assert!(k.n < MOST);
+            arrow_in(&l, &mut d);
+            let n: usize = k.n;
+            k.x[n] = d[0];
+            k.y[n] = d[1];
+            k.z[n] = d[2];
+            // From edge to edge in seconds, to half of it in parts of 2^20: a radian has 206265 seconds.
+            let reach: i64 = sight::value_of(&l, b"wide____") / 2i64 + NEAR;
+            k.wide[n] = reach * 1048576i64 / 206265i64;
+            k.light[n] = sight::value_of(&l, b"light___");
+            k.ic[n] = sight::has(&l, b"ic______");
+            if k.ic[n] { k.number[n] = sight::value_of(&l, b"ic______"); } else { k.number[n] = sight::value_of(&l, b"ngc_____"); }
+            k.n = n + 1usize;
+        } else {
+            if sight::is_kind(&l, b"flash___") && sight::has(&l, b"ra______") && !sight::has(&l, b"cause___") {
+                arrow_in(&l, &mut d);
+                // Without "seen" nobody measured its brightness, and the place alone decides.
+                let seen: i64 = sight::value_or(&l, b"seen____", 99999i64);
+                let mut own: usize = MOST;
+                let mut i: usize = 0usize;
+                while i < k.n {
+                    let x: i64 = k.x[i] - d[0];
+                    let y: i64 = k.y[i] - d[1];
+                    let z: i64 = k.z[i] - d[2];
+                    if x * x + y * y + z * z <= k.wide[i] * k.wide[i] && k.light[i] <= seen + OVER {
+                        if own == MOST { own = i; } else if k.light[i] < k.light[own] { own = i; }
+                    }
+                    i += 1usize;
+                }
+                sight::add_name(&mut l, b"asked___", b"cloud___");
+                if own < MOST {
+                    sight::add_name(&mut l, b"cause___", b"cloud___");
+                    if k.ic[own] { sight::add(&mut l, b"ic______", k.number[own]); } else { sight::add(&mut l, b"ngc_____", k.number[own]); }
+                }
+            }
+            sight::write_line(&l);
+        }
+    }
+}

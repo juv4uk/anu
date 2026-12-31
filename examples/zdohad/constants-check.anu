@@ -1,0 +1,77 @@
+// Holds the numbers written by hand in the programs of Zdohad against pi and the constants of the SI, as fractions.
+// Every number must be the nearest whole one, or within what is said beside it. lib/measured.anu carries the error along: a
+// true value whose own error reached a tenth of what is allowed would not be fit to judge, and stops the program too.
+// Usage: constants-check    It prints how many hold; a number that does not stops the program at its line.
+mod measured;
+mod si;
+use crate::measured::exact;
+use crate::measured::mul;
+use crate::measured::div;
+use crate::measured::value;
+use crate::measured::error;
+
+// Whether `written` is the true one to `allowed`.
+fn holds(true_one: &[Fraction; 4], written: Fraction, allowed: Fraction) {
+    assert!(error(true_one) * 10 < allowed);
+    let off = value(true_one) - written;
+    assert!(off <= allowed);
+    assert!(0 - off <= allowed);
+}
+
+// `written` stands for pi times q.
+fn pi_times(q: Fraction, written: Fraction, allowed: Fraction, journal: &mut [bool; 2]) {
+    let pi = measured::pi();
+    let by = exact(q);
+    let product = mul(&pi, &by, journal);
+    holds(&product, written, allowed);
+}
+
+// `written` stands for q over pi.
+fn over_pi(q: Fraction, written: Fraction, allowed: Fraction, journal: &mut [bool; 2]) {
+    let pi = measured::pi();
+    let of = exact(q);
+    let part = div(&of, &pi, journal);
+    holds(&part, written, allowed);
+}
+
+fn plain(q: Fraction, written: Fraction, allowed: Fraction) {
+    let number = exact(q);
+    holds(&number, written, allowed);
+}
+
+fn main() {
+    let mut journal = [false, false];
+    let half: Fraction = 1/2;
+    let sheet: Fraction = 1073741824;
+
+    // sight.anu: a 1024th of 2^-32 of a turn in 2^-30 of a radian, times 2^30.
+    pi_times(524288, 1647099, half, &mut journal);
+    // sight.anu: a 2^30th of a radian in 2^32nds of a turn, times 2^30.
+    over_pi(2147483648, 683565276, half, &mut journal);
+    // sight.anu: 50.29 seconds of arc a year of 365.25 days, in 2^30ths of a radian in a thousand days.
+    pi_times(5029/100 / 648000 * sheet * 1000 / 36525 * 100, 716747, 1, &mut journal);
+    // next.anu: a hundredth of a degree, and what its cosine lacks, half its square.
+    pi_times(sheet / 18000, 187403, half, &mut journal);
+    plain(187403 * 187403 / sheet / 2, 1073741824 - 1073741808, half);
+    // rest.anu and new.anu: a degree in radians, in millionths.
+    pi_times(1000000 / 180, 17453, half, &mut journal);
+    pi_times(1000000, 3141593, half, &mut journal);
+    // picture.anu: a thousand waves across a thousand millionth of a second of arc, in 2^32nds of a turn, times 10^7.
+    pi_times(sheet * 4 / 648000 * 10, 208226, half, &mut journal);
+    // picture.anu and solve.anu: a radian in seconds of arc.
+    over_pi(648000000000, 206264806247, half, &mut journal);
+    over_pi(6480000, 2062648, half, &mut journal);
+    // fringe.anu: a millionth of a metre over 10^-11 of a metre across a millionth of a second of arc, in 2^38ths of a turn, times 100.
+    pi_times(sheet * 256 / 648000 * 10, 13326457, half, &mut journal);
+
+    // wander.anu: its unit is a 15000000th of the way to the Sun, 149597870700 m, its step 5400 s.
+    let metres: Fraction = 149597870700/15000000;
+    // The radius of the Earth, 6378137 m, in hundredths of a unit, and 1.5 J2 radius^2, J2 = 0.0010826.
+    let radius: Fraction = 6378137 / metres;
+    plain(radius * 100, 63953, half);
+    plain(radius * radius * 3/2 * 10826/10000000, 664, half);
+    // The light, which wander.anu takes from si.anu. sky_now.anu has 162322000: the last three digits are left out there.
+    let light: Fraction = 299792458;
+    plain(light * 5400 / metres, 162323093, half);
+    println!("the numbers hold");
+}

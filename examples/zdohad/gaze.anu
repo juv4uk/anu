@@ -23,28 +23,23 @@
 // Whole numbers only. Left out: the bending of the lens and of the air near the ground.
 mod compare;
 mod constants;
+mod points;
 mod seek;
 mod sight;
 use crate::compare::Catalogue;
 use crate::compare::Near;
 use crate::compare::Photo;
 use crate::compare::Answer;
+use crate::points::FINE;
+use crate::points::Points;
 use crate::seek::Ways;
-use system::read_some;
 use system::argument_byte;
 use system::u32_from_usize;
 
-const WIDE: usize = 1152usize;
-const HIGH: usize = 768usize;
-const SPOTS: usize = 20000usize;
 // The brightest points among which a star may look for its own.
 const BRIGHT: usize = 150usize;
 // How far the focus may be from what was told, in steps of half a hundredth.
 const FAR: i64 = 6i64;
-// Places on the sheet are held in 160ths of a point, 16 times finer than in a line.
-const FINE: i64 = 160i64;
-
-struct Points { n: usize, x: [i64; 20000], y: [i64; 20000], light: [i64; 20000] }
 
 // What laying the catalogue on the sheet gave: stars to magnitude 6 in the picture, those that have a point, the sum of the misses.
 struct Laid { all: i64, met: i64, off: i64 }
@@ -62,181 +57,6 @@ fn told(which: usize) -> i64 {
 }
 
 fn whole(x: usize) -> i64 { return i64::from(u32_from_usize(x)); }
-
-// The star file and then the picture, both from standard input.
-fn take(c: &mut Catalogue, picture: &mut [i64; 884736], bytes: i64) {
-    let mut file: [u8; 524288] = [0u8; 524288];
-    let mut part: [u8; 65536] = [0u8; 65536];
-    let mut size: usize = 112usize;
-    let mut at: usize = 0usize;
-    let mut points: usize = 0usize;
-    let mut high: i64 = 0i64;
-    let mut second: bool = false;
-    let mut n: usize = read_some(&mut part);
-    while n > 0usize {
-        let mut i: usize = 0usize;
-        while i < n {
-            if at < size {
-                file[at] = part[i];
-                at += 1usize;
-                if at == 112usize {
-                    // The sizes of the 21 zones, 48 bytes a star.
-                    let mut zone: usize = 0usize;
-                    while zone < 84usize {
-                        let mut stars: usize = compare::byte_of(&file, 31usize + zone);
-                        stars = stars * 256usize + compare::byte_of(&file, 30usize + zone);
-                        stars = stars * 256usize + compare::byte_of(&file, 29usize + zone);
-                        stars = stars * 256usize + compare::byte_of(&file, 28usize + zone);
-                        size += stars * 48usize;
-                        zone += 4usize;
-                    }
-                    assert!(size <= 524288usize);
-                }
-            } else {
-                if bytes == 2i64 && !second {
-                    high = i64::from(part[i]);
-                    second = true;
-                } else {
-                    // A picture of another size stops the program.
-                    picture[points] = high * 256i64 + i64::from(part[i]);
-                    points += 1usize;
-                    second = false;
-                }
-            }
-            i += 1usize;
-        }
-        n = read_some(&mut part);
-    }
-    assert!(points == WIDE * HIGH);
-    compare::load(&file, size, 6500i64, c);
-}
-
-// The glow and its scatter in every square of 32 x 32 points, as in find.anu.
-fn sky(picture: &[i64; 884736], mean: &mut [i64; 864], scatter: &mut [i64; 864]) {
-    let mut cell: usize = 0usize;
-    while cell < 864usize {
-        let corner: usize = cell / 36usize * 32usize * WIDE + cell % 36usize * 32usize;
-        let mut most: i64 = 1000000000i64;
-        let mut round: u32 = 0u32;
-        while round < 4u32 {
-            let mut n: i64 = 0i64;
-            let mut sum: i64 = 0i64;
-            let mut squares: i64 = 0i64;
-            let mut i: usize = 0usize;
-            while i < 1024usize {
-                let p: i64 = picture[corner + i / 32usize * WIDE + i % 32usize];
-                if p < most {
-                    n += 1i64;
-                    sum += p;
-                    squares += p * p;
-                }
-                i += 1usize;
-            }
-            mean[cell] = sum / n;
-            scatter[cell] = 1i64 + compare::root((squares * n - sum * sum) / (n * n));
-            most = mean[cell] + 3i64 * scatter[cell];
-            round += 1u32;
-        }
-        cell += 1usize;
-    }
-}
-
-fn find(picture: &[i64; 884736], mean: &[i64; 864], scatter: &[i64; 864], found: &mut Points) {
-    let mut y: usize = 8usize;
-    while y < HIGH - 8usize {
-        let mut x: usize = 8usize;
-        while x < WIDE - 8usize {
-            let cell: usize = y / 32usize * 36usize + x / 32usize;
-            let at: usize = y * WIDE + x;
-            let peak: i64 = picture[at] - mean[cell];
-            if peak > 5i64 * scatter[cell] && found.n < SPOTS {
-                let mut top: bool = true;
-                let mut around: i64 = 0i64;
-                let mut i: usize = 0usize;
-                while i < 9usize {
-                    let q: i64 = picture[at - WIDE - 1usize + i / 3usize * WIDE + i % 3usize] - mean[cell];
-                    if q > peak || q == peak && i > 4usize { top = false; }
-                    if i != 4usize { around += q; }
-                    i += 1usize;
-                }
-                if top && around > peak { centre(picture, mean[cell], scatter[cell], x, y, found); }
-            }
-            x += 1usize;
-        }
-        y += 1usize;
-    }
-}
-
-// The middle of the light in 9 x 9 points; the window goes after it four times, because the point it began with may be the edge
-// of a star that blinded the camera.
-fn centre(picture: &[i64; 884736], mean: i64, scatter: i64, x0: usize, y0: usize, found: &mut Points) {
-    let mut x: usize = x0;
-    let mut y: usize = y0;
-    let mut light: i64 = 1i64;
-    let mut mx: i64 = 0i64;
-    let mut my: i64 = 0i64;
-    let mut round: u32 = 0u32;
-    while round < 4u32 && x >= 4usize && y >= 4usize && x < WIDE - 4usize && y < HIGH - 4usize {
-        light = 0i64;
-        mx = 0i64;
-        my = 0i64;
-        let mut i: usize = 0usize;
-        while i < 81usize {
-            let u: usize = x - 4usize + i % 9usize;
-            let v: usize = y - 4usize + i / 9usize;
-            let q: i64 = picture[v * WIDE + u] - mean;
-            if q > 2i64 * scatter {
-                light += q;
-                mx += q * whole(i % 9usize);
-                my += q * whole(i / 9usize);
-            }
-            i += 1usize;
-        }
-        if light == 0i64 { return; }
-        // In 160ths of a point from the corner of the picture; the middle of the first point is 80.
-        mx = (whole(x) - 4i64) * FINE + mx * FINE / light + FINE / 2i64;
-        my = (whole(y) - 4i64) * FINE + my * FINE / light + FINE / 2i64;
-        let mut k: u32 = 0u32;
-        while k < 4u32 {
-            if whole(x + 1usize) * FINE <= mx { x += 1usize; } else if whole(x) * FINE > mx { x -= 1usize; }
-            if whole(y + 1usize) * FINE <= my { y += 1usize; } else if whole(y) * FINE > my { y -= 1usize; }
-            k += 1u32;
-        }
-        round += 1u32;
-    }
-    let n: usize = found.n;
-    found.x[n] = mx;
-    found.y[n] = my;
-    found.light[n] = light;
-    found.n = n + 1usize;
-}
-
-// The brightest points, brightest first; one star is taken once.
-fn choose(found: &mut Points, best: &mut Points) {
-    best.n = 0usize;
-    while best.n < BRIGHT {
-        let mut top: usize = 0usize;
-        let mut i: usize = 1usize;
-        while i < found.n {
-            if found.light[i] > found.light[top] { top = i; }
-            i += 1usize;
-        }
-        if found.n == 0usize || found.light[top] == 0i64 { return; }
-        found.light[top] = 0i64;
-        let mut own: bool = true;
-        i = 0usize;
-        while i < best.n {
-            if compare::absolute(best.x[i] - found.x[top]) < 4i64 * FINE && compare::absolute(best.y[i] - found.y[top]) < 4i64 * FINE { own = false; }
-            i += 1usize;
-        }
-        if own {
-            let n: usize = best.n;
-            best.x[n] = found.x[top];
-            best.y[n] = found.y[top];
-            best.n = n + 1usize;
-        }
-    }
-}
 
 // Sets the sheet so that it touches the sphere at the end of the arrow d and the arrow e goes through the point left, top of it
 // (counted from the middle to the left and to the top). No angle is needed: their cosines and sines are the arrows themselves.
@@ -354,13 +174,13 @@ fn tighten(c: &Catalogue, best: &Points, v: &mut [i64; 16], from: i64, laid: &mu
 // The catalogue and the brightest points. The picture itself is not needed after that, and its place goes to the search.
 fn look(c: &mut Catalogue, best: &mut Points, bytes: i64) {
     let mut picture: [i64; 884736] = [0i64; 884736];
-    take(c, &mut picture, bytes);
+    points::take(c, &mut picture, bytes);
     let mut mean: [i64; 864] = [0i64; 864];
     let mut scatter: [i64; 864] = [0i64; 864];
-    sky(&picture, &mut mean, &mut scatter);
+    points::sky(&picture, &mut mean, &mut scatter);
     let mut found = Points { n: 0usize, x: [0i64; 20000], y: [0i64; 20000], light: [0i64; 20000] };
-    find(&picture, &mean, &scatter, &mut found);
-    choose(&mut found, best);
+    points::find(&picture, &mean, &scatter, &mut found);
+    points::choose(&mut found, best, BRIGHT);
 }
 
 // The second way, when the first did not recognise the sky: the photograph is laid on the whole sphere, see seek.anu, and the best

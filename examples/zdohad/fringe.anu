@@ -280,7 +280,7 @@ fn real(input: &Input, at: usize, double: bool, times: i64) -> i64 {
 
 // Turns per millionth of a second of arc: the way in millionths of a metre, the wave in 10 millionths of a millionth.
 fn often(way: i64, wave: i64) -> i64 {
-    return nearest(way * 13326456i64, wave * 100i64);
+    return nearest(way * 13326457i64, wave * 100i64);
 }
 
 fn length(u: i64, v: i64) -> i64 {
