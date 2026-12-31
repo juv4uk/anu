@@ -24,7 +24,7 @@ Written on 2026-12-31, for whoever takes it next. Read [README.md](README.md) fi
 - [ ] **7. Errors that are known.** Let `wander.anu` carry the bound of its own error with `lib/real.anu` or `lib/measured.anu`, and add it to `body` lines. Today the errors are only measured against Horizons: the Moon 23 seconds of arc in 2026.
 - [x] **8. Stars that change.** *Done 2026-12-31: `variable_stars.anu` lists χ Cygni and R Hydrae by AAVSO VSX HIPs; `expect.anu` reports them as `restless`, and `say.anu` names them separately.* `expect.anu` reports variable stars as news: it was right about chi Cygni and R Hydrae, but nobody told it that they vary. Give it a list of variable stars and a word for them.
 - [ ] **9. Seams of a film.** 27 false new stars at the places where two films were joined, and 82 false particles, in the hundred years over Hawaii. Find the cause in `next.anu` and `why.anu`.
-- [ ] **10. `scale.anu` on a new place.** Its limit of 40 was chosen after seeing the four places it was tried on. Try it on a fifth without touching it. It also cannot get from Hubble to the telescopes on the ground in M51.
+- [x] **10. `scale.ану` on a new place.** *Done 2026-12-31: the NGC 4258 field at RA 184.7500°, Dec 47.3100° was tested with four HST/Pan-STARRS images at unchanged `LIMIT=40`; same-survey pairs matched, but no HST-to-ground pair was found. `scale.ану` remains unchanged; see `scale-holdout-2026-12-31.md`.* Its limit of 40 was chosen after seeing the four places it was tried on. Try it on a fifth without touching it. It also cannot get from Hubble to the telescopes on the ground in M51.
 
 ## Then: more sky
 
