@@ -1,0 +1,33 @@
+fn page_count(rows: u32, page_size: u32) -> u32 {
+    assert!(page_size > 0u32);
+    return (rows + page_size - 1u32) / page_size;
+}
+
+fn main() {
+    let rows = [0u32, 1u32, 25u32, 26u32, 50u32, 51u32];
+    let mut saw_empty = false;
+    let mut saw_exact = false;
+    let mut saw_partial = false;
+    let mut i = 0usize;
+
+    while i < 6usize {
+        let count = rows[i];
+        let pages = page_count(count, 25u32);
+        assert!(pages * 25u32 >= count);
+
+        if count == 0u32 {
+            saw_empty = true;
+        } else if count % 25u32 == 0u32 {
+            saw_exact = true;
+        } else {
+            saw_partial = true;
+        }
+
+        i += 1usize;
+    }
+
+    assert!(saw_empty);
+    assert!(saw_exact);
+    assert!(saw_partial);
+    println!("cases={} empty=seen exact=seen partial=seen", i);
+}

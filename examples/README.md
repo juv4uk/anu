@@ -27,5 +27,6 @@ Run the examples with the scripts in `../scripts/`.
 - `sort_array.anu` — sorts a fixed-size integer array with bubble sort.
 - `service_injection.anu` — passes a function as a replaceable service, keeping behavior testable without a built-in effect system.
 - `seeded_property_check.anu` — checks page-count invariants on repeatable pseudo-random inputs from a printed seed; it does not shrink failures.
+- `reachability_guard.anu` — tracks whether empty, exact-page, and partial-page cases were actually checked, guarding against vacuous passes.
 - `finite_state_model_check.anu` — explores every reachable state of a small two-process model with breadth-first search and checks mutual exclusion; this covers only the stated finite model.
 - `sum.anu` — sums the integers from 1 through 10.

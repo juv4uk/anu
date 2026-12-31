@@ -4313,6 +4313,18 @@ fn seeded_property_checks_are_repeatable() {
 }
 
 #[test]
+fn reachability_guards_require_all_case_categories() {
+    let output = Command::new(env!("CARGO_BIN_EXE_anu"))
+        .arg("run")
+        .arg(root().join("examples/reachability_guard.anu"))
+        .output()
+        .expect("run anu");
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(output.stdout, b"cases=6 empty=seen exact=seen partial=seen\n");
+    assert!(output.stderr.is_empty(), "{output:?}");
+}
+
+#[test]
 fn finite_state_model_check_explores_reachable_states() {
     let output = Command::new(env!("CARGO_BIN_EXE_anu"))
         .arg("run")
