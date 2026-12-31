@@ -32,6 +32,16 @@ jobs:
       - name: Run compiler fixture tests
         run: cargo test --locked --test anu -- --nocapture
 
+  windows-rust-free-bootstrap:
+    name: Rust-free Windows PE bootstrap
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Rebuild Windows compiler from the checked-in PE seed
+        shell: pwsh
+        run: .\scripts\bootstrap-self-hosted-windows.ps1 target\anu-bootstrap-windows
+
   windows:
     name: Windows build, tests, and compiler comparisons
     needs: quality

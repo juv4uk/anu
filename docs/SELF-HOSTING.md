@@ -97,9 +97,27 @@ as `3/10` and a value larger than `u64`. Both programs must produce their exact 
 output. It also checks the AVX2 fill fixture natively and, when `qemu-x86_64` is installed,
 under a CPU model without AVX/AVX2 to exercise the scalar fallback. An optional second
 argument can select a candidate seed while refreshing the checked-in seed. This path needs
-the repository files and standard Linux shell utilities, but no Rust compiler or Cargo.
-After the candidate passes, copy `generation-seven` over
-`generated/anu-seed-linux-x86_64`, then rerun the check with a new output directory.
+the repository files and standard Linux shell utilities, but no Rust compiler or Cargo. The
+`--refresh-repository-seed` option updates the checked-in seed from the stable generation-two
+output only after generations two through seven match and the smoke checks pass; rerun the
+normal check with a new output directory afterward.
+
+On Windows x86-64, rebuild the compiler from the checked-in PE seed with PowerShell:
+
+```powershell
+.\scripts\bootstrap-self-hosted-windows.ps1 target\anu-bootstrap-windows
+```
+
+The output directory must not already exist. An optional second argument selects another
+Windows x86-64 PE seed. The script expands compiler modules from `language/`, applies the
+same Windows `TARGET_PE` selection as `build.rs`, appends the same default `Fraction` module
+as the standard CLI, and passes source and executable bytes
+through native process streams so Windows PowerShell does not decode compiler output. It
+builds generations one through seven, checks the PE32+ x86-64 format and exact byte identity
+against the seed, then uses generation seven to compile and run control-flow, rational,
+AVX2-fill, and AVX2-array-copy smoke programs with exact stdout, zero exit status, and empty
+stderr. It does not invoke Cargo or `rustc`, does not depend on the Rust-hosted CLI, and does
+not replace the checked-in seed. Seed provenance and refresh review remain separate work.
 
 On a Windows host without Linux or WSL, manually run the `Refresh Anu Linux compiler seed`
 workflow. If the checked-in seed is too old to compile the current source, the workflow
