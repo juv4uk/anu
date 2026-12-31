@@ -102,6 +102,7 @@ use crate::values::function_value;
 use crate::values::intern_array;
 use crate::values::is_bound;
 use crate::values::is_fraction_value;
+use crate::values::join_rationals;
 use crate::values::finish_real_call;
 use crate::values::is_real_value;
 use crate::values::real_function;
@@ -1306,8 +1307,13 @@ pub fn product(c: &mut C) -> u32 {
         } else if kind < STRUCT && kind != ANY {
             c.expected_kind = kind;
         }
-        let right = primary(c);
+        let mut right = primary(c);
         c.expected_kind = previous_expected;
+        let mut left_fraction = left_fraction;
+        if join_rationals(c, kind, left_fraction, right) {
+            left_fraction = true;
+            right = ADDRESS;
+        }
         if left_real && is_real_value(c, right) {
             let mut operation = 3u8;
             if op == b'/' {
@@ -1347,8 +1353,13 @@ pub fn sum(c: &mut C) -> u32 {
         } else if kind < STRUCT && kind != ANY {
             c.expected_kind = kind;
         }
-        let right = product(c);
+        let mut right = product(c);
         c.expected_kind = previous_expected;
+        let mut left_fraction = left_fraction;
+        if join_rationals(c, kind, left_fraction, right) {
+            left_fraction = true;
+            right = ADDRESS;
+        }
         if left_real && is_real_value(c, right) {
             let mut operation = 1u8;
             if op == b'-' {
@@ -1383,8 +1394,13 @@ pub fn comparison(c: &mut C) -> u32 {
         } else if left < STRUCT && left != ANY {
             c.expected_kind = left;
         }
-        let right = sum(c);
+        let mut right = sum(c);
         c.expected_kind = previous_expected;
+        let mut left_fraction = left_fraction;
+        if join_rationals(c, left, left_fraction, right) {
+            left_fraction = true;
+            right = ADDRESS;
+        }
         if left_fraction && is_fraction_value(c, right) {
             let mut operation = 0u8;
             if code == b'\x94' || code == b'\x95' {

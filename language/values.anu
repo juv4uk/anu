@@ -875,6 +875,9 @@ pub fn fraction_kind(c: &C) -> u32 {
 }
 
 pub fn is_fraction_function(c: &C, k: usize, operation: u8) -> bool {
+    if operation == 13 {
+        return name_is(c, k, b"fraction_from_integer");
+    }
     if operation == 1 {
         return name_is(c, k, b"fraction_add");
     } else if operation == 2 {
@@ -1051,12 +1054,86 @@ pub fn is_fraction_value(c: &C, kind: u32) -> bool {
         && c.address_kind == fraction_kind(c);
 }
 
+// The integer on top of the stack becomes a rational: size and sign go to lib/fraction.anu.
+pub fn top_to_fraction(c: &mut C, kind: u32) -> u32 {
+    mark_shared_state(c);
+    let function = fraction_function(c, 13);
+    if function == c.function_count {
+        refuse(c);
+        return U32;
+    }
+    pop(c);
+    if is_signed(kind) {
+        if kind == I8 {
+            put4(c, b'\x48', b'\x0F', b'\xBE', b'\xC0'); // movsx rax, al
+        } else if kind == I16 {
+            put4(c, b'\x48', b'\x0F', b'\xBF', b'\xC0'); // movsx rax, ax
+        } else if kind == I32 {
+            put3(c, b'\x48', b'\x63', b'\xC0'); // movsxd rax, eax
+        }
+        put3(c, b'\x48', b'\x89', b'\xC1'); // mov rcx, rax
+        put3(c, b'\x48', b'\xF7', b'\xD8'); // neg rax
+        put4(c, b'\x48', b'\x0F', b'\x48', b'\xC1'); // cmovs rax, rcx
+        put4(c, b'\x48', b'\xC1', b'\xE9', b'\x3F'); // shr rcx, 63
+        push(c);
+        put(c, b'\x51'); // push rcx
+    } else {
+        if kind == U8 {
+            put3(c, b'\x0F', b'\xB6', b'\xC0'); // movzx eax, al
+        } else if kind == U16 {
+            put3(c, b'\x0F', b'\xB7', b'\xC0'); // movzx eax, ax
+        } else if kind == U32 {
+            put2(c, b'\x89', b'\xC0'); // mov eax, eax
+        }
+        push(c);
+        put2(c, b'\x31', b'\xC0'); // xor eax, eax
+        push(c);
+    }
+    c.pushed_at = 0;
+    c.simple_at = 0;
+    return finish_fraction_call(c, function, 2);
+}
+
+// Exactly one of the two values on the stack is a rational and the other a typed integer: after this both
+// are rationals, in the same order. Returns the kind of the converted one, or ANY when there was nothing to do.
+pub fn join_rationals(c: &mut C, left: u32, left_fraction: bool, right: u32) -> bool {
+    let right_fraction = is_fraction_value(c, right);
+    if left_fraction && is_integer(right) {
+        return top_to_fraction(c, right) == ADDRESS;
+    }
+    if !left_fraction && is_integer(left) && right_fraction {
+        swap_top(c);
+        let converted = top_to_fraction(c, left) == ADDRESS;
+        swap_top(c);
+        return converted;
+    }
+    return false;
+}
+
+fn swap_top(c: &mut C) {
+    put4(c, b'\x58', b'\x59', b'\x50', b'\x51'); // pop rax; pop rcx; push rax; push rcx
+    c.pushed_at = 0;
+    c.simple_at = 0;
+}
+
+// A number written with a point is rational whatever is expected: no integer type could hold it.
+fn has_point(c: &C, k: usize) -> bool {
+    let mut i = 0usize;
+    while i < c.span[k] {
+        if c.t[c.start[k] + i] == b'.' {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
+}
+
 pub fn rational_number_here(c: &C) -> bool {
     if c.kind[c.at] != NUMBER || suffix(c, c.at) != ANY {
         return false;
     }
     let rational = fraction_kind(c);
-    return rational != ANY && (c.expected_kind == ANY || c.expected_kind == rational);
+    return rational != ANY && (c.expected_kind == ANY || c.expected_kind == rational || has_point(c, c.at));
 }
 
 // The two top stack values -> operation in rax and rcx -> back to the stack.

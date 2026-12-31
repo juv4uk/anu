@@ -4113,3 +4113,25 @@ fn modules_may_name_their_constants_alike() {
     let twice = b"const A: u32 = 1u32;\nconst A: u32 = 2u32;\nfn main() {}\n";
     assert!(!anu_with_stdin(&["run", "-"], twice).status.success());
 }
+
+// A typed integer beside a rational is that number over 1, on either side and at the ends of its type.
+#[test]
+fn a_typed_integer_beside_a_rational_becomes_a_rational() {
+    let output = Command::new(env!("CARGO_BIN_EXE_anu"))
+        .arg("run")
+        .arg(root().join("examples/integers_and_rationals.anu"))
+        .output()
+        .expect("run anu");
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(
+        text.lines().collect::<Vec<_>>(),
+        [
+            "7381/2520",
+            "-255/2 -18446744073709551615/2 36893488147419103231/2",
+            "5/2 3/4 7/3",
+            "true false true",
+            "4 3",
+        ],
+        "{output:?}"
+    );
+}

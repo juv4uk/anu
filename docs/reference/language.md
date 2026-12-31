@@ -60,6 +60,9 @@ Use a suffix or an explicit type when an operation must use a fixed-width
 integer: `5u32`, `let x: u64 = 5;`. Integer-only operations keep their declared
 integer type and its checked range. When a built-in typed integer is combined with a
 rational value, the integer is treated as an exact value with denominator 1.
+This holds in `+ - * /` and in comparisons, on either side: `1 / i` with `i: usize` is an exact
+fraction. A number written with a point is rational even beside an integer: `n * 0.5`. A `let`
+or an argument does not convert by itself: write `0 + i` there.
 
 `b'a'` is one ASCII character as a `u8` number (`b'\n'`, `b'\''`, `b'\x41'`).
 Write `c == b'('`, not `c == 40`. There is no character type. Escapes in `b'x'`:
