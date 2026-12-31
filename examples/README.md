@@ -11,6 +11,7 @@ This directory contains small standalone Rattle examples. They are not Anu compi
 Run the examples with the scripts in `../scripts/`.
 ## Anu programs
 
+- `zdohad/` — the guesser that looks at the sky and says what does not fit: [its map](zdohad/README.md) and [what is not done](zdohad/TASKS.md).
 - `leap_second.anu` — exact time with `mod time;`: the leap second of 2016 and the moment J2000.
 - `physics/orbit.anu` — a sun and two planets with `mod gravity;`: 100000 steps forward and back to the very start. Run it with `anu run`.
 - `physics/earth.anu` — the Sun, the Earth and the Moon with their real GM: how long a month and a year take.
