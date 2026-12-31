@@ -1,0 +1,23 @@
+fn page_size(read_setting: fn() -> u32) -> u32 {
+    let configured = read_setting();
+    if configured == 0 {
+        return 25;
+    }
+    return configured;
+}
+
+fn configured_setting() -> u32 {
+    return 50;
+}
+
+fn missing_setting() -> u32 {
+    return 0;
+}
+
+fn main() {
+    let configured = page_size(configured_setting);
+    let fallback = page_size(missing_setting);
+    assert!(configured == 50);
+    assert!(fallback == 25);
+    println!("configured={} fallback={}", configured, fallback);
+}

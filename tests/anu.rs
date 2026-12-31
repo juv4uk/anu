@@ -4281,6 +4281,18 @@ fn real_values_compare_only_when_the_answer_is_known() {
     );
 }
 
+#[test]
+fn function_arguments_allow_testable_service_injection() {
+    let output = Command::new(env!("CARGO_BIN_EXE_anu"))
+        .arg("run")
+        .arg(root().join("examples/service_injection.anu"))
+        .output()
+        .expect("run anu");
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(output.stdout, b"configured=50 fallback=25\n");
+    assert!(output.stderr.is_empty(), "{output:?}");
+}
+
 // A const is one number: the refusal says so, instead of leaving the reader to guess.
 #[test]
 fn a_const_that_computes_is_refused_with_what_it_takes() {

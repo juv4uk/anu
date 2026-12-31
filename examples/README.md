@@ -25,4 +25,5 @@ Run the examples with the scripts in `../scripts/`.
 - `gcd.anu` — Euclid's algorithm for the greatest common divisor of 48 and 18.
 - `harmonic.anu` — sums the first ten terms of the harmonic series using exact rationals.
 - `sort_array.anu` — sorts a fixed-size integer array with bubble sort.
+- `service_injection.anu` — passes a function as a replaceable service, keeping behavior testable without a built-in effect system.
 - `sum.anu` — sums the integers from 1 through 10.
