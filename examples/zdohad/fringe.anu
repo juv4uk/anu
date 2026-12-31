@@ -39,6 +39,8 @@
 // HD 698, two stars, six nights of 2022 with the CHARA array: the places lie on the published orbit (663 wide, tilted 119.44
 // degrees, 55.927 days, https://arxiv.org/abs/2511.02523) within 2 to 50, with only the node and the day fitted. On 3 October the
 // light of the two came out equal, 996, and it did not know which is which.
+mod constants;
+use crate::constants::whole_root;
 use system::argument_byte;
 use system::read_some;
 mod random;
@@ -93,16 +95,6 @@ fn index(value: i64) -> usize {
     }
     assert!(left == 0i64);
     return out;
-}
-
-fn root(of: i64) -> i64 {
-    let mut r: i64 = 0i64;
-    let mut step: i64 = 1073741824i64;
-    while step > 0i64 {
-        if (r + step) * (r + step) <= of { r += step; }
-        step = step / 2i64;
-    }
-    return r;
 }
 
 // a / b to the nearest, b > 0
@@ -292,7 +284,7 @@ fn often(way: i64, wave: i64) -> i64 {
 }
 
 fn length(u: i64, v: i64) -> i64 {
-    return root(u * u + v * v);
+    return whole_root(u * u + v * v);
 }
 
 fn read_waves(w: &mut Input) {
@@ -361,13 +353,13 @@ fn read_seen(w: &Input, s: &mut Seen) -> usize {
                             value = nearest(value, 360i64);
                             error = nearest(error, 360i64);
                             if error > MILLION { error = MILLION; }
-                            error = root(error * error + 1929321i64);
+                            error = whole_root(error * error + 1929321i64);
                         } else {
                             // No contrast is surer than 3 of 100 of itself and 2 of 1000 of the whole.
                             if error > 10i64 * MILLION { error = 10i64 * MILLION; }
                             if size(value) > 10i64 * MILLION { value = 10i64 * MILLION; }
                             let share: i64 = value * 3i64 / 100i64;
-                            error = root(error * error + share * share + 4000000i64);
+                            error = whole_root(error * error + share * share + 4000000i64);
                         }
                         s.file[n] = file;
                         s.u[n] = often(u, wave);
@@ -422,7 +414,7 @@ fn prepare(t: &mut Tables) {
     i = 0usize;
     let mut x: i64 = 1i64;
     while i < 256usize {
-        long[i] = root((262144i64 - x * x) * 16777216i64);
+        long[i] = whole_root((262144i64 - x * x) * 16777216i64);
         all += long[i];
         x += 2i64;
         i += 1usize;
@@ -483,7 +475,7 @@ fn apart(t: &Tables, w: &Wave, turn: i64) -> i64 {
     let s: i64 = sine(t, to);
     let re: i64 = (w.re * c + w.im * s) / 1024i64;
     let im: i64 = size(w.im * c - w.re * s) / 1024i64;
-    let whole_wave: i64 = root(re * re + im * im);
+    let whole_wave: i64 = whole_root(re * re + im * im);
     if whole_wave == 0i64 { return MILLION; }
     let out: i64 = im * MILLION / whole_wave;
     if re < 0i64 { return 2i64 * MILLION - out; }

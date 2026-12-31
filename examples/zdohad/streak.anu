@@ -22,6 +22,8 @@
 // 0.02, 0.04 and 0.16 of the survey's unit in a point. Of 500 other images 14 passed; seen by eye 4 of
 // them are streaks, 6 rays of stars, 4 galaxies from the side. The limit was chosen on images that
 // were already seen, so this is not a clean exam. 500 images take about 25 s.
+mod constants;
+use crate::constants::whole_root;
 use system::read_some;
 use system::argument_byte;
 use system::u32_from_usize;
@@ -74,16 +76,6 @@ fn usize_from_i32(value: i32) -> usize {
         same = same / 2usize;
     }
     return place;
-}
-
-fn root(value: i64) -> i64 {
-    let mut low: i64 = 0i64;
-    let mut high: i64 = 2000000000i64;
-    while low < high {
-        let middle: i64 = (low + high + 1i64) / 2i64;
-        if middle * middle <= value { low = middle; } else { high = middle - 1i64; }
-    }
-    return low;
 }
 
 // Where a point votes for an angle: its line times the number of pieces, plus the piece.
@@ -281,7 +273,7 @@ fn main() {
                         sum -= first + second;
                         points -= first_n + second_n;
                         if points >= 64i64 && sum > 0i64 {
-                            let strength: i64 = 10i64 * sum / root(points * all * (total - all));
+                            let strength: i64 = 10i64 * sum / whole_root(points * all * (total - all));
                             if strength > best { best = strength; best_angle = a; best_line = line; }
                         }
                         line += 1usize;

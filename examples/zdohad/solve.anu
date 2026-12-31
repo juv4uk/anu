@@ -22,6 +22,8 @@
 // 101 had their star of Tycho-2, 0.4 of a point from it in the mean, 1.7 seconds of arc. With the catalogue of another sky: nowhere.
 //
 // Whole numbers only. Left out: the bending of the lens.
+mod constants;
+use crate::constants::whole_root;
 mod sight;
 use system::argument_byte;
 use system::u32_from_usize;
@@ -55,23 +57,13 @@ fn told(which: usize) -> i64 {
 
 fn whole(x: usize) -> i64 { return i64::from(u32_from_usize(x)); }
 
-fn root_of(a: i64) -> i64 {
-    let mut r: i64 = 0i64;
-    let mut step: i64 = 2147483648i64;
-    while step > 0i64 {
-        if r + step <= 3037000499i64 && (r + step) * (r + step) <= a { r += step; }
-        step = step / 2i64;
-    }
-    return r;
-}
-
 // Sets the sheet so that it touches the sphere at the end of the arrow d and the arrow e goes straight up from there. As in
 // gaze.anu, no angle is needed.
 fn aim(v: &mut [i64; 16], d: &[i64; 3], e: &[i64; 3]) {
-    let long: i64 = root_of(d[0] / 2i64 * (d[0] / 2i64) + d[1] / 2i64 * (d[1] / 2i64) + d[2] / 2i64 * (d[2] / 2i64));
+    let long: i64 = whole_root(d[0] / 2i64 * (d[0] / 2i64) + d[1] / 2i64 * (d[1] / 2i64) + d[2] / 2i64 * (d[2] / 2i64));
     let x: i64 = d[0] * 536870912i64 / long;
     let y: i64 = d[1] * 536870912i64 / long;
-    let out: i64 = root_of(x * x + y * y);
+    let out: i64 = whole_root(x * x + y * y);
     v[11] = d[2] * 536870912i64 / long;
     v[10] = out;
     if out > 0i64 {
@@ -84,7 +76,7 @@ fn aim(v: &mut [i64; 16], d: &[i64; 3], e: &[i64; 3]) {
     if !sight::point_of(v, 0i64, e, &mut at) { return; }
     let east: i64 = v[14] - at[0];
     let north: i64 = v[15] - at[1];
-    let far: i64 = root_of(east * east + north * north) + 1i64;
+    let far: i64 = whole_root(east * east + north * north) + 1i64;
     v[12] = north * 1073741824i64 / far;
     v[13] = east * 1073741824i64 / far;
 }
@@ -102,7 +94,7 @@ fn own_star(c: &Known, lx: &[i64; 20000], ly: &[i64; 20000], x: i64, y: i64, rea
         }
         i += 1usize;
     }
-    *far = root_of(near);
+    *far = whole_root(near);
     return own;
 }
 
@@ -430,8 +422,8 @@ fn main() {
     sight::arrow_of(&v, 0i64, frame.x[0], frame.y[0], &mut to);
     sight::arrow_of(&v, 0i64, frame.x[1], frame.y[1], &mut north);
     aim(&mut under, &to, &north);
-    let up: i64 = root_of((frame.x[1] - frame.x[0]) * (frame.x[1] - frame.x[0]) + (frame.y[1] - frame.y[0]) * (frame.y[1] - frame.y[0]));
-    let left: i64 = root_of((frame.x[2] - frame.x[0]) * (frame.x[2] - frame.x[0]) + (frame.y[2] - frame.y[0]) * (frame.y[2] - frame.y[0]));
+    let up: i64 = whole_root((frame.x[1] - frame.x[0]) * (frame.x[1] - frame.x[0]) + (frame.y[1] - frame.y[0]) * (frame.y[1] - frame.y[0]));
+    let left: i64 = whole_root((frame.x[2] - frame.x[0]) * (frame.x[2] - frame.x[0]) + (frame.y[2] - frame.y[0]) * (frame.y[2] - frame.y[0]));
     sight::put_word(&mut l, b"view____");
     sight::add(&mut l, b"focus___", v[3] * 10000i64 / up);
     sight::add(&mut l, b"focusw__", v[3] * 10000i64 / left);

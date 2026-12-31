@@ -22,6 +22,7 @@
 //
 // Whole numbers only. Left out: the bending of the lens and of the air near the ground.
 mod compare;
+mod constants;
 mod seek;
 mod sight;
 use crate::compare::Catalogue;
@@ -35,7 +36,7 @@ use system::u32_from_usize;
 
 const WIDE: usize = 1152usize;
 const HIGH: usize = 768usize;
-const MOST: usize = 20000usize;
+const SPOTS: usize = 20000usize;
 // The brightest points among which a star may look for its own.
 const BRIGHT: usize = 150usize;
 // How far the focus may be from what was told, in steps of half a hundredth.
@@ -148,7 +149,7 @@ fn find(picture: &[i64; 884736], mean: &[i64; 864], scatter: &[i64; 864], found:
             let cell: usize = y / 32usize * 36usize + x / 32usize;
             let at: usize = y * WIDE + x;
             let peak: i64 = picture[at] - mean[cell];
-            if peak > 5i64 * scatter[cell] && found.n < MOST {
+            if peak > 5i64 * scatter[cell] && found.n < SPOTS {
                 let mut top: bool = true;
                 let mut around: i64 = 0i64;
                 let mut i: usize = 0usize;
@@ -444,7 +445,7 @@ fn main() {
             i += 1usize;
         }
         // 160 seconds of arc: what half a step of the focus does from corner to corner.
-        compare::recognise(&few, &p, 160i64 * compare::R / 206265i64, &near, &mut answer);
+        compare::recognise(&few, &p, compare::length_of(160i64), &near, &mut answer);
         if answer.agree > most { most = answer.agree; }
         if answer.agree >= compare::FEW {
             v[0] = 2i64;
