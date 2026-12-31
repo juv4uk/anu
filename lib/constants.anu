@@ -1,9 +1,11 @@
-// Pi and e as ratios of whole numbers, with nothing rounded that need not be. The k-th ratio is the
+// Irrational constants as ratios of whole numbers, with nothing rounded that need not be: pi, e,
+// ln 2, ln 10, the golden ratio and the square root of any whole number. The k-th ratio is the
 // k-th convergent of the continued fraction of the number: no ratio with a denominator that small
 // is nearer to it. An even k is below the number and an odd k above it, so two neighbours hold it
-// between them, and they are 1 / (den * den of the next) apart. The terms are those of
-// https://oeis.org/A001203 (pi) and https://oeis.org/A003417 (e); tests/anu.rs checks every ratio
-// against pi and e computed to 90 places.
+// between them, and they are 1 / (den * den of the next) apart. The terms of pi and e are those of
+// https://oeis.org/A001203 and https://oeis.org/A003417, those of the logarithms were computed
+// from their series; a square root makes its own terms. tests/anu.rs checks the ratios against the
+// numbers computed to 90 places, and those of roots by whole numbers alone.
 
 use crate::system::times_over;
 
@@ -16,8 +18,16 @@ pub struct Ratio {
 // The last k whose denominator is below i64::MAX / 10, so that ten times a remainder still fits.
 pub const PI_LAST: usize = 32usize;
 pub const E_LAST: usize = 37usize;
+pub const LN2_LAST: usize = 44usize;
+pub const LN10_LAST: usize = 34usize;
+// The largest denominator given, i64::MAX / 10, and the largest numerator.
+const LIMIT: i64 = 922337203685477580i64;
+const MOST: i64 = 9223372036854775807i64;
 
 const PI_TERMS: [i64; 33] = [3i64, 7i64, 15i64, 1i64, 292i64, 1i64, 1i64, 1i64, 2i64, 1i64, 3i64, 1i64, 14i64, 2i64, 1i64, 1i64, 2i64, 2i64, 2i64, 2i64, 1i64, 84i64, 2i64, 1i64, 1i64, 15i64, 3i64, 13i64, 1i64, 4i64, 2i64, 6i64, 6i64];
+
+const LN2_TERMS: [i64; 45] = [0i64, 1i64, 2i64, 3i64, 1i64, 6i64, 3i64, 1i64, 1i64, 2i64, 1i64, 1i64, 1i64, 1i64, 3i64, 10i64, 1i64, 1i64, 1i64, 2i64, 1i64, 1i64, 1i64, 1i64, 3i64, 2i64, 3i64, 1i64, 13i64, 7i64, 4i64, 1i64, 1i64, 1i64, 7i64, 2i64, 4i64, 1i64, 1i64, 2i64, 5i64, 14i64, 1i64, 10i64, 1i64];
+const LN10_TERMS: [i64; 35] = [2i64, 3i64, 3i64, 3i64, 1i64, 1i64, 3i64, 6i64, 3i64, 3i64, 1i64, 4i64, 2i64, 1i64, 2i64, 1i64, 3i64, 26i64, 5i64, 1i64, 23i64, 1i64, 1i64, 1i64, 2i64, 2i64, 3i64, 19i64, 1i64, 3i64, 716i64, 1i64, 2i64, 1i64, 1i64];
 
 // The terms of e follow a rule: 2; 1, 2, 1, 1, 4, 1, 1, 6, ...
 fn e_term(i: usize) -> i64 {
@@ -36,15 +46,20 @@ fn e_term(i: usize) -> i64 {
     return n;
 }
 
+// The next convergent from the term and the two before it.
+fn next(term: i64, now: Ratio, before: Ratio) -> Ratio {
+    return Ratio { num: term * now.num + before.num, den: term * now.den + before.den };
+}
+
 pub fn pi(k: usize) -> Ratio {
     assert!(k <= PI_LAST);
     let mut now = Ratio { num: 1i64, den: 0i64 };
     let mut before = Ratio { num: 0i64, den: 1i64 };
     let mut i = 0usize;
     while i <= k {
-        let next = Ratio { num: PI_TERMS[i] * now.num + before.num, den: PI_TERMS[i] * now.den + before.den };
+        let after = next(PI_TERMS[i], now, before);
         before = now;
-        now = next;
+        now = after;
         i += 1usize;
     }
     return now;
@@ -56,10 +71,93 @@ pub fn e(k: usize) -> Ratio {
     let mut before = Ratio { num: 0i64, den: 1i64 };
     let mut i = 0usize;
     while i <= k {
-        let term = e_term(i);
-        let next = Ratio { num: term * now.num + before.num, den: term * now.den + before.den };
+        let after = next(e_term(i), now, before);
         before = now;
-        now = next;
+        now = after;
+        i += 1usize;
+    }
+    return now;
+}
+
+pub fn ln2(k: usize) -> Ratio {
+    assert!(k <= LN2_LAST);
+    let mut now = Ratio { num: 1i64, den: 0i64 };
+    let mut before = Ratio { num: 0i64, den: 1i64 };
+    let mut i = 0usize;
+    while i <= k {
+        let after = next(LN2_TERMS[i], now, before);
+        before = now;
+        now = after;
+        i += 1usize;
+    }
+    return now;
+}
+
+pub fn ln10(k: usize) -> Ratio {
+    assert!(k <= LN10_LAST);
+    let mut now = Ratio { num: 1i64, den: 0i64 };
+    let mut before = Ratio { num: 0i64, den: 1i64 };
+    let mut i = 0usize;
+    while i <= k {
+        let after = next(LN10_TERMS[i], now, before);
+        before = now;
+        now = after;
+        i += 1usize;
+    }
+    return now;
+}
+
+// The golden ratio (1 + sqrt 5) / 2: every term is 1, the slowest there is to close in.
+pub fn golden(k: usize) -> Ratio {
+    let mut now = Ratio { num: 1i64, den: 0i64 };
+    let mut before = Ratio { num: 0i64, den: 1i64 };
+    let mut i = 0usize;
+    while i <= k {
+        assert!(now.num <= MOST - before.num && now.den <= LIMIT - before.den);
+        let after = next(1i64, now, before);
+        before = now;
+        now = after;
+        i += 1usize;
+    }
+    return now;
+}
+
+// The whole part of the square root of n, which is not negative.
+pub fn whole_root(n: i64) -> i64 {
+    assert!(n >= 0i64);
+    let mut low = 0i64;
+    let mut high = 3037000499i64;
+    while low < high {
+        let middle = (low + high + 1i64) / 2i64;
+        if middle * middle <= n {
+            low = middle;
+        } else {
+            high = middle - 1i64;
+        }
+    }
+    return low;
+}
+
+// The k-th convergent of the square root of n, for n that is not a square. The terms come from whole
+// numbers alone and repeat for ever. A k too far for i64 stops the program.
+pub fn root(n: i64, k: usize) -> Ratio {
+    let first = whole_root(n);
+    assert!(first * first != n);
+    let mut m = 0i64;
+    let mut d = 1i64;
+    let mut term = first;
+    let mut now = Ratio { num: 1i64, den: 0i64 };
+    let mut before = Ratio { num: 0i64, den: 1i64 };
+    let mut i = 0usize;
+    while i <= k {
+        assert!(term <= (MOST - before.num) / now.num);
+        assert!(i == 0usize || term <= (LIMIT - before.den) / now.den);
+        let after = next(term, now, before);
+        before = now;
+        now = after;
+        m = d * term - m;
+        d = (n - m * m) / d;
+        term = (first + m) / d;
         i += 1usize;
     }
     return now;

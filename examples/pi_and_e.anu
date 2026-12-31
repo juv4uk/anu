@@ -1,9 +1,13 @@
-// Pi and e between two ratios, and the digits the two agree on. No float anywhere.
+// Irrational constants between two ratios, and the digits the two agree on. No float anywhere.
 mod constants;
 use crate::constants::Ratio;
 use crate::constants::pi;
 use crate::constants::e;
 use crate::constants::times;
+use crate::constants::root;
+use crate::constants::golden;
+use crate::constants::ln2;
+use crate::constants::LN2_LAST;
 use crate::constants::PI_LAST;
 use crate::constants::E_LAST;
 
@@ -36,6 +40,12 @@ fn main() {
     show(e(E_LAST - 1usize));
     println!("e, above:");
     show(e(E_LAST));
+    println!("the square root of 2:");
+    show(root(2i64, 40usize));
+    println!("the golden ratio:");
+    show(golden(80usize));
+    println!("ln 2:");
+    show(ln2(LN2_LAST));
     // The way round the Sun at the mean distance of the Earth, in metres: 2 pi r.
     let r: i64 = 149597870700i64;
     println!("{} <= the circle in metres <= {}", times(2i64 * r, pi(PI_LAST)), times(2i64 * r, pi(PI_LAST - 1usize)));

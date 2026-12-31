@@ -3717,9 +3717,10 @@ fn big_less(a: &[u64], b: &[u64]) -> bool {
     false
 }
 
-// Pi and e times 10^90, each cut a few units short at most: pi by Machin, e as the sum of 1/k!.
+// The constants times 10^90, each cut a few units short at most: pi by Machin, e as the sum of
+// 1/k!, the logarithms by the series of atanh.
 #[test]
-fn pi_and_e_lie_between_their_neighbouring_ratios() {
+fn irrational_constants_lie_between_their_neighbouring_ratios() {
     let mut one = vec![0u64; 10];
     one.push(1); // 10^90
     let zero = |a: &[u64]| a.iter().all(|&x| x == 0);
@@ -3748,15 +3749,81 @@ fn pi_and_e_lie_between_their_neighbouring_ratios() {
         k += 1;
     }
 
-    let source = "mod constants;\nuse crate::constants::pi;\nuse crate::constants::e;\nuse crate::constants::PI_LAST;\nuse crate::constants::E_LAST;\nfn main() {\n    let mut k = 0usize;\n    while k <= PI_LAST {\n        let r = pi(k);\n        println!(\"pi {} {}\", r.num, r.den);\n        k += 1usize;\n    }\n    k = 0usize;\n    while k <= E_LAST {\n        let r = e(k);\n        println!(\"e {} {}\", r.num, r.den);\n        k += 1usize;\n    }\n}\n";
+    let atanh = |x: u64| {
+        let mut power = big_divide(&one, x);
+        let mut sum = power.clone();
+        let mut k = 1u64;
+        while !zero(&power) {
+            power = big_divide(&power, x * x);
+            sum = big_add(&sum, &big_divide(&power, 2 * k + 1), false);
+            k += 1;
+        }
+        sum
+    };
+    let ln2 = big_times(&atanh(3), 2);
+    let ln10 = big_add(&big_times(&ln2, 3), &big_times(&atanh(9), 2), false);
+
+    let mut source = String::from("mod constants;\nuse crate::constants::Ratio;\n");
+    for name in ["pi", "e", "ln2", "ln10", "golden", "root"] {
+        source.push_str(&format!("use crate::constants::{name};\n"));
+    }
+    source.push_str("fn say(name: u32, r: Ratio) {\n    println!(\"{} {} {}\", name, r.num, r.den);\n}\nfn main() {\n    let mut k = 0usize;\n");
+    // golden has no table: 80 ratios are all below the limit of i64.
+    for (tag, call, count) in [
+        (0, "pi", 33),
+        (1, "e", 38),
+        (2, "ln2", 45),
+        (3, "ln10", 35),
+        (4, "golden", 80),
+    ] {
+        source.push_str(&format!("    k = 0usize;\n    while k < {count}usize {{\n        say({tag}u32, {call}(k));\n        k += 1usize;\n    }}\n"));
+    }
+    let roots: [(u64, usize); 8] = [
+        (2, 40),
+        (3, 55),
+        (5, 25),
+        (7, 40),
+        (13, 30),
+        (61, 20),
+        (999_999, 10),
+        (1_000_000_000_001, 2),
+    ];
+    for (i, (n, count)) in roots.iter().enumerate() {
+        source.push_str(&format!("    k = 0usize;\n    while k < {count}usize {{\n        say({}u32, root({n}i64, k));\n        k += 1usize;\n    }}\n", i + 5));
+    }
+    source.push_str("}\n");
     let output = anu_with_stdin(&["run", "-"], source.as_bytes());
     let text = String::from_utf8_lossy(&output.stdout);
-    for (name, value, count) in [("pi", &pi, 33), ("e", &e, 38)] {
-        // p/q < value is p * 10^90 < value * q; the few units cut off are far below the gaps.
-        let below = |p: u64, q: u64| big_less(&big_times(&one, p), &big_times(value, q));
+    let mut all = vec![
+        ("pi", 33),
+        ("e", 38),
+        ("ln2", 45),
+        ("ln10", 35),
+        ("golden", 80),
+    ];
+    all.extend(roots.iter().map(|&(_, count)| ("root", count)));
+    for (tag, (name, count)) in all.into_iter().enumerate() {
+        // p/q < value is p * 10^90 < value * q; the few units cut off are far below the gaps. The
+        // golden ratio and the roots are told by whole numbers, with nothing cut at all.
+        let below = |p: u64, q: u64| {
+            let square = |v: u64, w: u64| big_times(&big_times(&[1], v), w);
+            match name {
+                "golden" => big_less(&square(p, p), &big_add(&square(p, q), &square(q, q), false)),
+                "root" => big_less(&square(p, p), &big_times(&square(q, q), roots[tag - 5].0)),
+                _ => {
+                    let value = match name {
+                        "pi" => &pi,
+                        "e" => &e,
+                        "ln2" => &ln2,
+                        _ => &ln10,
+                    };
+                    big_less(&big_times(&one, p), &big_times(value, q))
+                }
+            }
+        };
         let (mut p1, mut q1) = (1u64, 0u64);
         let mut seen = 0;
-        for line in text.lines().filter(|l| l.starts_with(&format!("{name} "))) {
+        for line in text.lines().filter(|l| l.starts_with(&format!("{tag} "))) {
             let mut part = line.split(' ').skip(1).map(|v| v.parse::<u64>().unwrap());
             let (p, q) = (part.next().unwrap(), part.next().unwrap());
             assert_eq!(below(p, q), seen % 2 == 0, "{name} {seen}: wrong side");
