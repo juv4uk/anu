@@ -8,6 +8,7 @@
 //          turn        thousandths of a degree the Sun has gone since the turn of winter
 //          dark        1 on the night after a new Moon, 2 after a full one, that was near enough to the path of the Sun for an eclipse somewhere on the Earth
 //          pair        thousandths of a day between two such, when there were less than 16 days: a short fortnight has less than 14000
+//          rahu        the middle place where the Moon goes up through the path of the Sun, by its even motion, within 2 degrees of the true one
 //          backmars backjup backsat          1 while the planet goes back
 // Output, one line for every Kartika that has all its nights: "sight kartika day D count K omens BITS", bit N for the omen N; then "sight omen number N years Y"
 // how many of the years have it, so that one sees what chance alone gives.
@@ -16,8 +17,8 @@
 // (https://eclipse.gsfc.nasa.gov/SEcat5/SE-1999--1900.html): all 239 of the Sun and all 154 of the Moon are found, and 16 and 8 that only nearly were.
 mod sight;
 
-const NIGHTS: usize = 65536usize;
-const FIELDS: usize = 16usize;
+const NIGHTS: usize = 49152usize;
+const FIELDS: usize = 17usize;
 const ROUND: i64 = 360000i64;
 
 struct Omen { first: [i64; 32], last: [i64; 32], years: [i64; 32], n: usize }
@@ -54,6 +55,7 @@ fn field_of(l: &[u8; 1024]) -> usize {
     if sight::says(l, b"of______", b"pair____") { return 12usize; }
     if sight::says(l, b"of______", b"backmars") { return 13usize; }
     if sight::says(l, b"of______", b"backjup_") { return 14usize; }
+    if sight::says(l, b"of______", b"rahu____") { return 16usize; }
     // A word nobody knows stops the program.
     assert!(sight::says(l, b"of______", b"backsat_"));
     return 15usize;
@@ -151,6 +153,9 @@ fn main() {
             let ago: i64 = (day - 3652450000i64) / 36525i64;
             let gone_by: i64 = (ago * 50288i64 / 3600i64 + ago * (ago / 1000i64) * 1112i64 / 3600i64 / 10000i64) / 1000i64;
             sky[at + 10usize] = ((sky[at] + 23857i64 - 270000i64 + gone_by) % ROUND + ROUND) % ROUND;
+            let since_2000: i64 = day - 3652450000i64;
+            let rahu: i64 = 125045i64 - since_2000 / 100i64 * 529538i64 / 10000000i64 + (ago / 1000i64) * (ago / 1000i64) * 2i64 / 10000i64;
+            sky[at + 16usize] = ((rahu - 23857i64 - gone_by) % ROUND + ROUND) % ROUND;
             sky[at + 11usize] = 0i64;
             sky[at + 12usize] = 0i64;
             sky[at + 13usize] = 0i64;

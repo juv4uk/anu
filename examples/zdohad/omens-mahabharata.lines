@@ -33,3 +33,5 @@ sight omen number 12 first -32960 last -32500
 sight clause number 12 of month low 5 high 5
 sight clause number 12 of tithi low 23 high 23
 sight clause number 12 of moon low 40000 high 53333
+sight omen number 13 first -3 last 30
+sight clause number 13 of rahu low 173333 high 200000
