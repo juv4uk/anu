@@ -137,4 +137,13 @@ mod system {
         let mut output = std::io::stdout();
         output.write_all(&[byte]).expect("failed to write standard output");
     }
+
+    /// Write one byte to standard error and return 0 on success or 1 on failure.
+    #[allow(dead_code)]
+    pub fn write_stderr_byte(byte: u8) -> i32 {
+        match std::io::stderr().write_all(&[byte]) {
+            Ok(()) => 0,
+            Err(_) => 1,
+        }
+    }
 }

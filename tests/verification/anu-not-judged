@@ -9,3 +9,4 @@ loop_search refused a loop needs an invariant, and Anu has no way to write one y
 loop_wrong refused a loop needs an invariant, and Anu has no way to write one yet
 queue refused Rattle does not let a value with an array be dropped without saying so
 queue_as_in_maze refused Rattle does not let a value with an array be dropped without saying so
+write_stderr_byte refused Rattle has no model for the external system write

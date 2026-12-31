@@ -278,6 +278,9 @@ length stops the program. Print text with it: put the bytes into an array and
 pass it. A newline is the byte `b'\n'`. Output of `println!` and `write_stdout`
 appears in the order of the calls.
 
+`system::write_stderr_byte(byte: u8) -> i32` writes one raw byte to standard error.
+It returns `0` when exactly one byte is written and `1` otherwise; it adds no newline.
+
 `use system::usize_from_u32;` and `use system::u32_from_usize;` convert between
 `u32` and `usize`. The first always works; the second stops the program if the
 number does not fit. So big tables are kept in `u32` and indexed with `usize`.

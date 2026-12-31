@@ -572,6 +572,30 @@ pub fn builtin(c: &mut C, k: usize) -> u32 {
         set_edi(c, 1);
         write_all(c);
         put(c, b'\x58'); // discard the temporary byte
+    } else if name_is(c, k, b"write_stderr_byte") {
+        let byte = expression(c);
+        need(c, U8, byte);
+        put(c, b'\x58'); // pop rax
+        put(c, b'\x50'); // push rax as the one-byte write buffer
+        put3(c, b'\x48', b'\x89', b'\xE6'); // mov rsi, rsp
+        set_edx(c, 1);
+        set_eax(c, 1);
+        set_edi(c, 2);
+        syscall(c);
+        put4(c, b'\x48', b'\x83', b'\xF8', 1); // cmp rax, 1
+        put2(c, b'\x0F', b'\x84'); // je: one byte was written
+        let success = hole(c);
+        set_eax(c, 1);
+        put(c, b'\xE9');
+        let done = hole(c);
+        let success_at = c.length;
+        patch(c, success, success_at);
+        set_eax(c, 0);
+        let done_at = c.length;
+        patch(c, done, done_at);
+        put4(c, b'\x48', b'\x83', b'\xC4', 8); // discard the byte without changing the result
+        push(c);
+        result = I32;
     } else if name_is(c, k, b"heap_alloc") {
         compile_heap_alloc(c);
         result = USIZE;

@@ -4298,3 +4298,16 @@ fn a_const_that_computes_is_refused_with_what_it_takes() {
     assert!(!output.status.success(), "{output:?}");
     assert!(text.contains("a `const` takes one number"), "{text}");
 }
+
+#[test]
+fn system_stderr_byte_writes_raw_bytes_and_returns_success() {
+    let source = br#"fn main() {
+    assert!(system::write_stderr_byte(b'A') == 0i32);
+    assert!(system::write_stderr_byte(b'\n') == 0i32);
+}
+"#;
+    let output = anu_with_stdin(&["run", "-"], source);
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+    assert_eq!(output.stderr, b"A\n", "{output:?}");
+}

@@ -1,0 +1,7 @@
+fn write_stderr_status(byte: u8) -> i32 {
+    let status = system::write_stderr_byte(byte);
+    assert!(status == 0i32 || status == 1i32);
+    return status;
+}
+
+fn main() {}
