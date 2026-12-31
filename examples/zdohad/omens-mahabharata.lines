@@ -1,0 +1,35 @@
+sight omen number 0 first -25 last 0
+sight clause number 0 of month low 8 high 8
+sight clause number 0 of tithi low 9 high 15
+sight clause number 0 of moon low 346667 high 360000
+sight omen number 1 first 10 last 18
+sight clause number 1 of moon low 226667 high 240000
+sight clause number 1 of tithi low 30 high 1
+sight omen number 2 first -3 last 30
+sight clause number 2 of saturn low 40000 high 53333
+sight omen number 3 first -3 last 30
+sight clause number 3 of mars low 213333 high 240000
+sight clause number 3 of backmars low 1 high 1
+sight omen number 4 first 0 last 1
+sight clause number 4 of dark low 2 high 2
+sight omen number 5 first 0 last 32
+sight clause number 5 of pair low 1 high 13999
+sight omen number 6 first -3 last 30
+sight clause number 6 of jupiter low 280000 high 293333
+sight omen number 7 first -3 last 30
+sight clause number 7 of mars low 120000 high 133333
+sight omen number 8 first -3 last 30
+sight clause number 8 of saturn low 133333 high 160000
+sight omen number 9 first -3 last 30
+sight clause number 9 of jupiter low 200000 high 213333
+sight clause number 9 of saturn low 200000 high 213333
+sight omen number 10 first 60 last 120
+sight clause number 10 of month low 11 high 11
+sight clause number 10 of tithi low 4 high 8
+sight clause number 10 of turn low 0 high 15000
+sight omen number 11 first 12900 last 13500
+sight clause number 11 of pair low 1 high 13999
+sight omen number 12 first -32960 last -32500
+sight clause number 12 of month low 5 high 5
+sight clause number 12 of tithi low 23 high 23
+sight clause number 12 of moon low 40000 high 53333

@@ -1,0 +1,219 @@
+// Looks for the years whose sky is the one a text describes. The text is given as omens, the sky as the nights of almanac.anu, one after another.
+//   { cat omens.lines; cat nights; } | omens.exe
+//   omen number N first A last B             N from 0 to 31, in order; A and B are nights counted from the full Moon of the month Kartika, below 0 before it.
+//                                            From -33000 to 13500: the birth of a hero and what came of him can stand in the same list
+//   clause number N of WORD low L high H     the omen is there when on one and the same night all its clauses hold: L <= WORD <= H
+//   WORD   sun mercury venus moon mars jupiter saturn: thousandths of a degree from the zero of the almanac; low above high goes over 360000
+//          tithi month north                  as the almanac has them
+//          turn        thousandths of a degree the Sun has gone since the turn of winter
+//          dark        1 on the night after a new Moon, 2 after a full one, that was near enough to the path of the Sun for an eclipse somewhere on the Earth
+//          pair        thousandths of a day between two such, when there were less than 16 days: a short fortnight has less than 14000
+//          backmars backjup backsat          1 while the planet goes back
+// Output, one line for every Kartika that has all its nights: "sight kartika day D count K omens BITS", bit N for the omen N; then "sight omen number N years Y"
+// how many of the years have it, so that one sees what chance alone gives.
+// The turn of winter goes back among the stars by 50.288 seconds of arc a year, 0.000222 of a second less for each year before 2000 (Lieske 1977). An eclipse is a
+// new Moon within 1.55 degrees of the path of the Sun or a full one within 1.05; where it was seen is not asked.
+mod sight;
+
+const NIGHTS: usize = 65536usize;
+const FIELDS: usize = 16usize;
+const ROUND: i64 = 360000i64;
+
+struct Omen { first: [i64; 32], last: [i64; 32], years: [i64; 32], n: usize }
+struct Clause { omen: [usize; 128], field: [usize; 128], low: [i64; 128], high: [i64; 128], n: usize }
+
+// A whole number below 2^21 as an index.
+fn index(value: i64) -> usize {
+    assert!(value >= 0i64 && value < 2097152i64);
+    let mut left: i64 = value;
+    let mut out: usize = 0usize;
+    let mut power: i64 = 1048576i64;
+    let mut same: usize = 1048576usize;
+    while power > 0i64 {
+        if left >= power { left -= power; out += same; }
+        power = power / 2i64;
+        same = same / 2usize;
+    }
+    return out;
+}
+
+fn field_of(l: &[u8; 1024]) -> usize {
+    if sight::says(l, b"of______", b"sun_____") { return 0usize; }
+    if sight::says(l, b"of______", b"mercury_") { return 1usize; }
+    if sight::says(l, b"of______", b"venus___") { return 2usize; }
+    if sight::says(l, b"of______", b"moon____") { return 3usize; }
+    if sight::says(l, b"of______", b"mars____") { return 4usize; }
+    if sight::says(l, b"of______", b"jupiter_") { return 5usize; }
+    if sight::says(l, b"of______", b"saturn__") { return 6usize; }
+    if sight::says(l, b"of______", b"north___") { return 7usize; }
+    if sight::says(l, b"of______", b"tithi___") { return 8usize; }
+    if sight::says(l, b"of______", b"month___") { return 9usize; }
+    if sight::says(l, b"of______", b"turn____") { return 10usize; }
+    if sight::says(l, b"of______", b"dark____") { return 11usize; }
+    if sight::says(l, b"of______", b"pair____") { return 12usize; }
+    if sight::says(l, b"of______", b"backmars") { return 13usize; }
+    if sight::says(l, b"of______", b"backjup_") { return 14usize; }
+    // A word nobody knows stops the program.
+    assert!(sight::says(l, b"of______", b"backsat_"));
+    return 15usize;
+}
+
+// 1 when the place went back since the night before.
+fn back(now: i64, before: i64) -> i64 {
+    if (now - before + ROUND) % ROUND > ROUND / 2i64 { return 1i64; }
+    return 0i64;
+}
+
+// Whether the omen is there for the Kartika whose full Moon is the night `full`.
+fn is_there(sky: &[i64; 1048576], o: &Omen, c: &Clause, which: usize, full: i64) -> bool {
+    let mut night: i64 = full + o.first[which];
+    while night <= full + o.last[which] {
+        let at: usize = index(night) % NIGHTS * FIELDS;
+        let mut all: bool = true;
+        let mut k: usize = 0usize;
+        while k < c.n && all {
+            if c.omen[k] == which {
+                let v: i64 = sky[at + c.field[k]];
+                let low: i64 = c.low[k];
+                let high: i64 = c.high[k];
+                if low <= high { all = v >= low && v <= high; } else { all = v >= low || v <= high; }
+            }
+            k += 1usize;
+        }
+        if all { return true; }
+        night += 1i64;
+    }
+    return false;
+}
+
+fn main() {
+    let mut sky: [i64; 1048576] = [0i64; 1048576];
+    let mut days: [i64; 65536] = [0i64; 65536];
+    let mut fulls: [i64; 512] = [0i64; 512];
+    let mut o = Omen { first: [0i64; 32], last: [0i64; 32], years: [0i64; 32], n: 0usize };
+    let mut c = Clause { omen: [0usize; 128], field: [0usize; 128], low: [0i64; 128], high: [0i64; 128], n: 0usize };
+    let mut bytes: [u8; 65536] = [0u8; 65536];
+    let mut from: [usize; 2] = [0usize; 2];
+    let mut l: [u8; 1024] = [0u8; 1024];
+    let mut n: i64 = 0i64;
+    // The full Moons still waiting for their last nights.
+    let mut come: usize = 0usize;
+    let mut gone: usize = 0usize;
+    let mut asked: i64 = 0i64;
+    // The night and the part of it, in thousandths of a day, of the last eclipse; 0 before the first.
+    let mut eclipse: i64 = 0i64;
+    let mut early: i64 = 0i64;
+    let mut late: i64 = 0i64;
+    while sight::read_line(&mut bytes, &mut from, &mut l) {
+        if sight::is_kind(&l, b"omen____") {
+            assert!(n == 0i64 && o.n < 32usize && sight::value_of(&l, b"number__") == i64::from(system::u32_from_usize(o.n)));
+            let first: i64 = sight::value_of(&l, b"first___");
+            let last: i64 = sight::value_of(&l, b"last____");
+            assert!(first >= -33000i64 && last <= 13500i64 && first <= last);
+            o.first[o.n] = first;
+            o.last[o.n] = last;
+            if first < early { early = first; }
+            if last > late { late = last; }
+            o.n += 1usize;
+        }
+        if sight::is_kind(&l, b"clause__") {
+            let which: usize = index(sight::value_of(&l, b"number__"));
+            assert!(c.n < 128usize && which < o.n);
+            c.omen[c.n] = which;
+            c.field[c.n] = field_of(&l);
+            c.low[c.n] = sight::value_of(&l, b"low_____");
+            c.high[c.n] = sight::value_of(&l, b"high____");
+            c.n += 1usize;
+        }
+        if sight::is_kind(&l, b"almanac_") {
+            let day: i64 = sight::value_of(&l, b"day_____");
+            let at: usize = index(n) % NIGHTS * FIELDS;
+            let mut old: usize = 0usize;
+            if n > 0i64 {
+                old = index(n - 1i64) % NIGHTS;
+                // The nights follow one another without a gap.
+                assert!(day - days[old] == 100000i64);
+            }
+            days[index(n) % NIGHTS] = day;
+            old = old * FIELDS;
+            sky[at] = sight::value_of(&l, b"sun_____");
+            sky[at + 1usize] = sight::value_of(&l, b"mercury_");
+            sky[at + 2usize] = sight::value_of(&l, b"venus___");
+            sky[at + 3usize] = sight::value_of(&l, b"moon____");
+            sky[at + 4usize] = sight::value_of(&l, b"mars____");
+            sky[at + 5usize] = sight::value_of(&l, b"jupiter_");
+            sky[at + 6usize] = sight::value_of(&l, b"saturn__");
+            sky[at + 7usize] = sight::value_of(&l, b"north___");
+            sky[at + 8usize] = sight::value_of(&l, b"tithi___");
+            sky[at + 9usize] = sight::value_of(&l, b"month___");
+            // Years since 2000, below 0; the zero of the almanac is Lahiri, 23.857 degrees.
+            let ago: i64 = (day - 3652450000i64) / 36525i64;
+            let gone_by: i64 = (ago * 50288i64 / 3600i64 + ago * (ago / 1000i64) * 1112i64 / 3600i64 / 10000i64) / 1000i64;
+            sky[at + 10usize] = ((sky[at] + 23857i64 - 270000i64 + gone_by) % ROUND + ROUND) % ROUND;
+            sky[at + 11usize] = 0i64;
+            sky[at + 12usize] = 0i64;
+            sky[at + 13usize] = 0i64;
+            sky[at + 14usize] = 0i64;
+            sky[at + 15usize] = 0i64;
+            if n > 0i64 {
+                sky[at + 13usize] = back(sky[at + 4usize], sky[old + 4usize]);
+                sky[at + 14usize] = back(sky[at + 5usize], sky[old + 5usize]);
+                sky[at + 15usize] = back(sky[at + 6usize], sky[old + 6usize]);
+                let apart: i64 = (sky[at + 3usize] - sky[at] + ROUND) % ROUND;
+                let before: i64 = (sky[old + 3usize] - sky[old] + ROUND) % ROUND;
+                // How much of this night's way from the Sun is left since it was new or full.
+                let mut since: i64 = -1i64;
+                let mut kind: i64 = 1i64;
+                if before > ROUND / 2i64 && apart < before { since = apart; }
+                if before < ROUND / 2i64 && apart >= ROUND / 2i64 { since = apart - ROUND / 2i64; kind = 2i64; }
+                if since >= 0i64 {
+                    let part: i64 = since * 1000i64 / ((apart - before + ROUND) % ROUND);
+                    let mut high: i64 = sky[at + 7usize] - (sky[at + 7usize] - sky[old + 7usize]) * part / 1000i64;
+                    if high < 0i64 { high = 0i64 - high; }
+                    if (kind == 1i64 && high < 1550i64) || (kind == 2i64 && high < 1050i64) {
+                        let moment: i64 = n * 1000i64 - part;
+                        sky[at + 11usize] = kind;
+                        if eclipse > 0i64 && moment - eclipse < 16000i64 { sky[at + 12usize] = moment - eclipse; }
+                        eclipse = moment;
+                    }
+                    if kind == 2i64 && sky[at + 9usize] == 8i64 {
+                        assert!(come - gone < 512usize);
+                        fulls[come % 512usize] = n;
+                        come += 1usize;
+                    }
+                }
+            }
+            n += 1i64;
+            while gone < come && fulls[gone % 512usize] + late < n {
+                let full: i64 = fulls[gone % 512usize];
+                gone += 1usize;
+                if full + early >= 0i64 {
+                    let mut k: usize = 0usize;
+                    let mut count: i64 = 0i64;
+                    let mut bit: i64 = 1i64;
+                    let mut bits: i64 = 0i64;
+                    while k < o.n {
+                        if is_there(&sky, &o, &c, k, full) { count += 1i64; bits += bit; o.years[k] += 1i64; }
+                        bit = bit * 2i64;
+                        k += 1usize;
+                    }
+                    asked += 1i64;
+                    sight::begin(&mut l, b"kartika_");
+                    sight::add(&mut l, b"day_____", days[index(full) % NIGHTS]);
+                    sight::add(&mut l, b"count___", count);
+                    sight::add(&mut l, b"omens___", bits);
+                    sight::write_line(&l);
+                }
+            }
+        }
+    }
+    let mut k: usize = 0usize;
+    while k < o.n {
+        sight::begin(&mut l, b"omen____");
+        sight::add(&mut l, b"number__", i64::from(system::u32_from_usize(k)));
+        sight::add(&mut l, b"years___", o.years[k]);
+        sight::add(&mut l, b"of______", asked);
+        sight::write_line(&l);
+        k += 1usize;
+    }
+}
