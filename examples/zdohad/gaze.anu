@@ -14,6 +14,7 @@
 //
 // How: 1. bright points as in find.anu; a star that blinds the camera is wide, so its middle is taken over 9 x 9 points;
 // 2. compare.anu guesses the direction from the 10 brightest, for the focus as told and then a little shorter and longer;
+// when that fails, some of the four brightest points are left out, in every way: they may be planets, which the catalogue has not got;
 // 3. the guess is laid on the sheet of sight.anu and every catalogue star looks for the bright point nearest to it; the sheet is
 // shifted, turned and stretched by least squares, and again, ever stricter;
 // 4. the guess stands only if stars that took no part in it are where it says;
@@ -37,6 +38,8 @@ use system::argument_byte;
 use system::u32_from_usize;
 
 // The brightest points among which a star may look for its own.
+// Any of the four brightest points may be planets, which no star catalogue has: so many ways there are to leave some of them out.
+const LEFT_OUT: u32 = 16u32;
 const BRIGHT: usize = 150usize;
 // How far the focus may be from what was told, in steps of half a hundredth.
 const FAR: i64 = 6i64;
@@ -253,15 +256,24 @@ fn main() {
     let mut step: i64 = 0i64;
     let mut done: bool = false;
     let mut most: u32 = 0u32;
-    while !done && step <= 2i64 * FAR {
+    let mut without: u32 = 0u32;
+    let mut used: [usize; 14] = [0usize; 14];
+    while !done && without < LEFT_OUT {
         // As told, then half a hundredth longer, shorter, a whole one longer and so on.
         let mut by: i64 = (step + 1i64) / 2i64;
         if step % 2i64 == 0i64 { by = 0i64 - by; }
         let tried: i64 = focus + focus * by / 200i64;
         let mut p = Photo { n: 0usize, x: [0i64; 12], y: [0i64; 12], z: [0i64; 12], light: [0i64; 12] };
         i = 0usize;
-        while i < best.n && i < compare::SEEN {
-            compare::keep(&mut p, tried, 92160i64 - best.x[i], 61440i64 - best.y[i], whole(i));
+        let mut taken: usize = 0usize;
+        let mut out: u32 = without;
+        while i < best.n && taken < compare::SEEN {
+            if out % 2u32 == 0u32 {
+                compare::keep(&mut p, tried, 92160i64 - best.x[i], 61440i64 - best.y[i], whole(i));
+                used[taken] = i;
+                taken += 1usize;
+            }
+            out = out / 2u32;
             i += 1usize;
         }
         // 160 seconds of arc: what half a step of the focus does from corner to corner.
@@ -274,10 +286,10 @@ fn main() {
             v[15] = 61440i64;
             // Of the two stars that gave the guess the one farther from the middle turns the sheet.
             let mut star: usize = answer.i;
-            let mut own: usize = answer.a;
-            if compare::square(92160i64 - best.x[answer.b], 61440i64 - best.y[answer.b], 0i64) > compare::square(92160i64 - best.x[own], 61440i64 - best.y[own], 0i64) {
+            let mut own: usize = used[answer.a];
+            if compare::square(92160i64 - best.x[used[answer.b]], 61440i64 - best.y[used[answer.b]], 0i64) > compare::square(92160i64 - best.x[own], 61440i64 - best.y[own], 0i64) {
                 star = answer.j;
-                own = answer.b;
+                own = used[answer.b];
             }
             let d: [i64; 3] = [answer.x * 1024i64, answer.y * 1024i64, answer.z * 1024i64];
             let e: [i64; 3] = [few.x[star] * 1024i64, few.y[star] * 1024i64, few.z[star] * 1024i64];
@@ -286,6 +298,7 @@ fn main() {
             done = holds(&laid);
         }
         step += 1i64;
+        if step > 2i64 * FAR { step = 0i64; without += 1u32; }
     }
     if !done || told(2usize) == 1i64 { done = whole_sky(&c, &mut best, focus, told(2usize) == 1i64, &mut v, &mut laid); }
     let mut l: [u8; 1024] = [0u8; 1024];

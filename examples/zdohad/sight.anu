@@ -15,6 +15,7 @@
 //   soft           how much of its light lies all around it, 0 to 100, see next.anu;   night   of a new star, see year.anu
 //   angle distance heart   of a streak, see streak.anu;   places   of a glow, see next.anu
 //   colour colours the colour that saw it best, and in how many it was seen
+//   faint          1 when it is weaker than what the part judges, see expect.anu: only somebody who expects it there may use it
 //   by NAME        the part that saw it
 //   asked NAME     a part that was asked for the cause;   cause NAME   what it is. Without a cause nobody knows yet
 // Words of a view, for a camera that stands still and looks straight up:

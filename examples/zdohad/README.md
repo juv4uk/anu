@@ -21,6 +21,12 @@ echo "sight galaxy number 1 ra 150093333 dec 2273108 red 14440000" | ./far.exe
 
 The answer says that this galaxy is now 33.86 billion light years away (`now`), that its light flew for 13.50 billion years (`flown`) and left when everything was 283 million years old (`age`).
 
+With a photograph of the sky, 1152 x 768 bytes, `one.sh` goes the whole way and answers in sentences: where the camera looked, which planets it saw, what is not as it must be. The words stand in `say-uk.lines`; another language is another such file.
+
+```
+sh examples/zdohad/one.sh photo PROGRAMS SKY PHOTOGRAPH 36345 1 2026-12-30T22:15
+```
+
 ## The one thing to know: a line
 
 ```
@@ -34,14 +40,14 @@ First what was seen, then pairs of a word and a whole number. Degrees are in mil
 | Question | Programs | State |
 |---|---|---|
 | 1. Where do I look? | `gaze` `seek` `find` `points` `compare` `where` `stars` `solve` `scale` | works for one photograph |
-| 2. What must be there? | `wander` `stand` `star` `expect` `cloud` `names` `shells` | works; the planets are not yet joined with `expect` |
+| 2. What must be there? | `wander` `stand` `star` `expect` `cloud` `names` `shells` | works; in a photograph `one.sh` joins the planets with the stars |
 | 3. I look | `fits` `themis` `crop` `colours` `plate` `picture` `fringe` | works |
 | 4. What does not fit? | `next` `flow` `learn` `learn-gpu` `streak` `flash` `new` | works |
 | 5. Why? | `why` `rest` `known` `guess` `band` `expert` | works for films |
 | 6. Look again | | not begun |
 | 7. Remember | the sphere inside `next`, the memory of `zdohad.sh` | two memories, not one |
 
-The circle is not closed yet. `zdohad.sh` goes round it for finished pictures, `live.sh` and `look.sh` for films, and they do not know of each other. What is missing stands in [TASKS.md](TASKS.md).
+`one.sh` is the one way in, for a photograph and for a film, and `say` turns the lines into sentences. The circle is not closed yet: `zdohad.sh` for a series of pictures and `live.sh` and `look.sh` for a camera still go their own ways. What is missing stands in [TASKS.md](TASKS.md).
 
 ## The rest of the programs
 
@@ -51,6 +57,10 @@ The circle is not closed yet. `zdohad.sh` goes round it for finished pictures, `
 - **Made-up skies with a known truth, for exams:** `sky` `film` `plant` `year` `masks`.
 - **For the circuit on the FPGA:** `eye`. **Watch over surveys:** `watch`. **Numbers against pi and the SI:** `constants-check`.
 - **Early steps, kept:** `model` `sphere`.
+
+## The law asks the eye
+
+The net and the finders only notice; what is too weak they pass over. The expert may ask them to look again where it expects something: `expect` also hands on lights up to 1.25 magnitudes below its limit, marked `faint 1`, and only a body of `wander` standing at that very place may use them. Unasked they are no news. This is how perception and logic correct each other in [abductive learning](https://papers.nips.cc/paper_files/paper/2019/file/9c19a2aa1d84e04b0bd4bc888792bd1e-Paper.pdf).
 
 ## How a part proves itself
 

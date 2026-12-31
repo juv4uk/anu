@@ -17,7 +17,7 @@ awk -v n="$count" -v seed="$seed" 'BEGIN { srand(seed); for (i = 0; i < n; i++) 
     printf "%d %.4f %.4f %.2f %.3f\n", i, rand() * 360, d, rand() * 360, 17.65 + rand() * 0.9 } }' > "$work/hidden"
 while read -r i ra dec turn wide; do
     # The green of the colours; the lowest row stands first in a FITS file.
-    curl -sSf -m 60 "https://alasky.cds.unistra.fr/hips-image-services/hips2fits?hips=CDS%2FP%2FMellinger%2Fcolor&width=1152&height=768&fov=$wide&projection=TAN&coordsys=icrs&ra=$ra&dec=$dec&rotation_angle=$turn&format=fits" < /dev/null > "$work/fits"
+    curl -sSf --retry 3 --retry-all-errors -m 60 "https://alasky.cds.unistra.fr/hips-image-services/hips2fits?hips=CDS%2FP%2FMellinger%2Fcolor&width=1152&height=768&fov=$wide&projection=TAN&coordsys=icrs&ra=$ra&dec=$dec&rotation_angle=$turn&format=fits" < /dev/null > "$work/fits"
     perl -e 'binmode STDIN; binmode STDOUT; local $/; $_ = substr(<STDIN>, 2880 + 884736, 884736); for ($r = 767; $r >= 0; $r--) { print substr($_, $r * 1152, 1152) }' < "$work/fits" > "$work/sky"
     perl -e 'binmode STDIN; binmode STDOUT; while (read(STDIN, $_, 1152)) { print scalar reverse $_ }' < "$work/sky" > "$work/mirror"
     # The lower half behind a black roof.

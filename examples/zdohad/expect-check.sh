@@ -10,6 +10,7 @@
 # Measured 31.12.2026, seeds 61301 to 61303, 24 photographs never seen before: 196 stars of 196 on their places, 49 hidden of 52 and 34
 # planted of 35 noticed, 13 clusters named, 24 news left on the untouched. Two true news were met on the way: chi Cygni was not there
 # (seed 7) and R Hydrae was fainter by two magnitudes (seed 61301). Both are stars that change.
+# Seeds 21 and 22 fail, with the program of that day as with the one before: 29 hidden of 35, and 22 news in one photograph of Carina.
 # Ends with an error when fewer than 9 of 10 are found, or when there are more than two such news a photograph.
 set -eu
 gaze=$1; expect=$2; cloud=$3; names=$4; place=$5; stars=$6; deeper=$7; count=${8:-8}; seed=${9:-1}
@@ -20,7 +21,7 @@ awk -v n="$count" -v seed="$seed" 'BEGIN { srand(seed); for (i = 0; i < n; i++) 
     printf "%d %.4f %.4f %.2f %.3f\n", i, rand() * 360, d, rand() * 360, 17.65 + rand() * 0.9 } }' > "$work/hidden"
 one() {
     d=$work/$1; mkdir "$d"
-    curl -sSf -m 60 "https://alasky.cds.unistra.fr/hips-image-services/hips2fits?hips=CDS%2FP%2FMellinger%2Fcolor&width=1152&height=768&fov=$5&projection=TAN&coordsys=icrs&ra=$2&dec=$3&rotation_angle=$4&format=fits" < /dev/null > "$d/fits"
+    curl -sSf --retry 3 --retry-all-errors -m 60 "https://alasky.cds.unistra.fr/hips-image-services/hips2fits?hips=CDS%2FP%2FMellinger%2Fcolor&width=1152&height=768&fov=$5&projection=TAN&coordsys=icrs&ra=$2&dec=$3&rotation_angle=$4&format=fits" < /dev/null > "$d/fits"
     perl -e 'binmode STDIN; binmode STDOUT; local $/; $_ = substr(<STDIN>, 2880 + 884736, 884736); for ($r = 767; $r >= 0; $r--) { print substr($_, $r * 1152, 1152) }' < "$d/fits" > "$d/sky"
     { head -c 2880 "$d/fits" | fold -w 80 | awk '/^PC1_1/ { a = $3 } /^PC1_2/ { b = $3 } /^CRVAL1/ { r = $3 } /^CRVAL2/ { d = $3 }
         END { t = atan2(-b, -a) * 57.29577951; printf "view focus %.0f ra %.0f dec %.0f roll %.0f midx 5755 midy 3845 by fits\n", 572.957795 / sqrt(a * a + b * b), r * 1e6, d * 1e6, (720 - t) * 1e6 }'
@@ -41,7 +42,7 @@ one() {
         cat "$stars" "$d/$v" | "$gaze" 36345 1 | tr -d '\r' > "$d/view"
         case $(cat "$d/view") in view*) ;; *) echo "$1 $v nowhere"; continue;; esac
         # shellcheck disable=SC2046
-        cat "$stars" "$deeper" "$d/$v" | "$expect" 2 1 5000 $(cat "$d/view") | cat "$work/clouds" - | "$cloud" | tr -d '\r' > "$d/said"
+        cat "$stars" "$deeper" "$d/$v" | "$expect" 2 1 5000 $(cat "$d/view") | cat "$work/clouds" - | "$cloud" | tr -d '\r' | grep -v ' faint 1 ' > "$d/said"
         [ "$v" = bad ] || : > "$d/none"
         awk -v n="$1" -v v="$v" -v did="$([ "$v" = bad ] && echo "$d/did" || echo "$d/none")" 'BEGIN { while ((getline line < did) > 0) { split(line, f, " "); k++; kind[k] = f[1]; x[k] = f[2]; y[k] = f[3]; m[k] = f[4]; all[f[1]]++ } }
             /^sight/ { own = 0; for (i = 1; i <= k; i++) if (($6 - x[i]) ^ 2 + ($8 - y[i]) ^ 2 < 16 && (kind[i] == "new") == ($2 == "flash")) { own = 1; if (/ cause /) wrong++; else if (!hit[i]++) got[kind[i]]++ }

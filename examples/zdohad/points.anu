@@ -66,13 +66,44 @@ pub fn take(c: &mut Catalogue, picture: &mut [i64; 884736], bytes: i64) {
     load(&file, size, 6500i64, c);
 }
 
-// The glow and its scatter in every square of 32 x 32 points, as in find.anu.
+// The middle one of the points of a square, and by its side the usual distance of the darker ones from it: no light can move these two.
+fn dark(picture: &[i64; 884736], corner: usize, out: &mut [i64; 2]) {
+    let mut low: i64 = 0i64;
+    let mut high: i64 = 65535i64;
+    while low < high {
+        let half: i64 = (low + high) / 2i64;
+        let mut under: u32 = 0u32;
+        let mut i: usize = 0usize;
+        while i < 1024usize {
+            if picture[corner + i / 32usize * WIDE + i % 32usize] <= half { under += 1u32; }
+            i += 1usize;
+        }
+        if under >= 512u32 { high = half; } else { low = half + 1i64; }
+    }
+    let mut n: i64 = 1i64;
+    let mut squares: i64 = 0i64;
+    let mut i: usize = 0usize;
+    while i < 1024usize {
+        let p: i64 = picture[corner + i / 32usize * WIDE + i % 32usize];
+        if p < low {
+            n += 1i64;
+            squares += (low - p) * (low - p);
+        }
+        i += 1usize;
+    }
+    out[0] = low;
+    out[1] = 1i64 + root(squares / n);
+}
+
+// The glow and its scatter in every square of 32 x 32 points, as in find.anu. A planet that blinds the camera is so wide that its own
+// light passes for the trembling of the sky, and it is not seen for its brightness; such a square is measured again from its dark half.
 pub fn sky(picture: &[i64; 884736], mean: &mut [i64; 864], scatter: &mut [i64; 864]) {
     let mut cell: usize = 0usize;
     while cell < 864usize {
         let corner: usize = cell / 36usize * 32usize * WIDE + cell % 36usize * 32usize;
         let mut most: i64 = 1000000000i64;
         let mut round: u32 = 0u32;
+        let mut again: bool = false;
         while round < 4u32 {
             let mut n: i64 = 0i64;
             let mut sum: i64 = 0i64;
@@ -91,6 +122,15 @@ pub fn sky(picture: &[i64; 884736], mean: &mut [i64; 864], scatter: &mut [i64; 8
             scatter[cell] = 1i64 + root((squares * n - sum * sum) / (n * n));
             most = mean[cell] + 3i64 * scatter[cell];
             round += 1u32;
+            if round == 4u32 && !again {
+                again = true;
+                let mut calm: [i64; 2] = [0i64; 2];
+                dark(picture, corner, &mut calm);
+                if scatter[cell] > 3i64 * calm[1] {
+                    most = calm[0] + 3i64 * calm[1] + 1i64;
+                    round = 0u32;
+                }
+            }
         }
         cell += 1usize;
     }

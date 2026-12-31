@@ -1,0 +1,73 @@
+word look Дивлюся сюди: пряме піднесення {d1}°, схилення {d2}°. Упізнав небо за {i3} зорями.
+word nowhere Неба на знімку не впізнав, тож казати про нього нічого не буду.
+word counts Зір, які мали б бути на знімку: {i1}, на своїх місцях: {i2}.
+word hidden  За хмарою чи дахом: {i3}.
+word stars Серед них: 
+word onestar {n} ({p})
+word body {n} на своєму місці: {p}.
+word cloudngc Скупчення, туманність чи галактика NGC {i1}: {p}.
+word cloudic Скупчення, туманність чи галактика IC {i1}: {p}.
+word quiet Усе на своїх місцях, нового нема.
+word news ЩО НЕ ТАК, ЯК МАЄ БУТИ:
+word nobody - {n} має бути {p}, а не видно.
+word missing - Бракує світила: {n}, величина {m1}, {p}.
+word changed - Інша яскравість: {n}, тепер {m1}, {p}.
+word flash - Світло, якого тут не має бути, величина {m1}: {p}.
+word untimed Часу знімка мені не сказали, тож невідоме світло може бути планетою.
+word counted {n}: {i1}.
+word allknown Усе пояснено.
+word unknown НЕ ЗНАЮ, ЩО ЦЕ, стільки разів: {i1}. Перші з них:
+word infilm - знімок {i1}, {p}.
+word star зоря HIP 
+word thing щось без назви
+word p11 вгорі ліворуч
+word p12 вгорі посередині
+word p13 вгорі праворуч
+word p21 ліворуч
+word p22 посередині
+word p23 праворуч
+word p31 внизу ліворуч
+word p32 внизу посередині
+word p33 внизу праворуч
+word sun Сонце
+word moon Місяць
+word mercury Меркурій
+word venus Венера
+word mars Марс
+word jupiter Юпітер
+word saturn Сатурн
+word uranus Уран
+word neptune Нептун
+word streak Риска через небо, супутник чи літак
+word restless Неспокійна зоря
+word newstar Нова зоря
+word particle Частинка, що вдарила в камеру
+word cloud Хмара
+word h677 Альферац
+word h746 Каф
+word h7588 Ахернар
+word h11767 Полярна
+word h14576 Алголь
+word h21421 Альдебаран
+word h24436 Рігель
+word h24608 Капелла
+word h27989 Бетельгейзе
+word h30438 Канопус
+word h32349 Сіріус
+word h36850 Кастор
+word h37279 Проціон
+word h37826 Поллукс
+word h49669 Регул
+word h57632 Денебола
+word h60718 Акрукс
+word h62434 Мімоза
+word h65378 Міцар
+word h65474 Спіка
+word h68702 Гадар
+word h69673 Арктур
+word h71683 Альфа Центавра
+word h80763 Антарес
+word h91262 Вега
+word h97649 Альтаїр
+word h102098 Денеб
+word h113368 Фомальгаут

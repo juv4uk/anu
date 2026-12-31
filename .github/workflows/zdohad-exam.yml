@@ -5,7 +5,7 @@ name: Zdohad exam
 
 on:
   push:
-    paths: ['examples/zdohad/film.anu', 'examples/zdohad/sight.anu', 'examples/zdohad/next.anu', 'examples/zdohad/flow.anu', 'examples/zdohad/streak.anu', 'examples/zdohad/exam.sh', 'examples/zdohad/year.anu', 'examples/zdohad/year.sh', 'examples/zdohad/year.awk', 'examples/zdohad/why.anu', 'examples/zdohad/place.anu', 'examples/zdohad/gaze.anu', 'examples/zdohad/seek.anu', 'examples/zdohad/points.anu', 'examples/zdohad/expect.anu', 'examples/zdohad/cloud.anu', 'examples/zdohad/constants-check.anu', 'examples/zdohad/band.anu', 'examples/zdohad/band-check.sh', 'lib/measured.anu', 'examples/zdohad/compare.anu', 'examples/zdohad/where.anu', 'examples/zdohad/star.anu', 'examples/zdohad/names.anu', 'examples/zdohad/star-check.sh', 'examples/zdohad/place-check.sh', 'examples/zdohad/wander.anu', 'examples/zdohad/wander-check.sh', 'examples/zdohad/stand.anu', 'examples/zdohad/stand-check.sh', 'examples/zdohad/shells.anu', 'examples/zdohad/shells-check.sh', 'examples/zdohad/almanac.anu', 'examples/zdohad/almanac-check.sh', 'examples/zdohad/omens.anu', 'examples/zdohad/omens-check.sh', 'examples/zdohad/far.anu', 'examples/zdohad/depth.anu', 'examples/zdohad/far-check.sh', 'lib/gravity.anu', 'lib/constants.anu', 'lib/si.anu', 'lib/time.anu', '.github/workflows/zdohad-exam.yml']
+    paths: ['examples/zdohad/film.anu', 'examples/zdohad/sight.anu', 'examples/zdohad/next.anu', 'examples/zdohad/flow.anu', 'examples/zdohad/streak.anu', 'examples/zdohad/exam.sh', 'examples/zdohad/year.anu', 'examples/zdohad/year.sh', 'examples/zdohad/year.awk', 'examples/zdohad/why.anu', 'examples/zdohad/place.anu', 'examples/zdohad/gaze.anu', 'examples/zdohad/seek.anu', 'examples/zdohad/points.anu', 'examples/zdohad/expect.anu', 'examples/zdohad/cloud.anu', 'examples/zdohad/constants-check.anu', 'examples/zdohad/band.anu', 'examples/zdohad/band-check.sh', 'lib/measured.anu', 'examples/zdohad/compare.anu', 'examples/zdohad/where.anu', 'examples/zdohad/star.anu', 'examples/zdohad/names.anu', 'examples/zdohad/star-check.sh', 'examples/zdohad/place-check.sh', 'examples/zdohad/wander.anu', 'examples/zdohad/wander-check.sh', 'examples/zdohad/stand.anu', 'examples/zdohad/stand-check.sh', 'examples/zdohad/shells.anu', 'examples/zdohad/shells-check.sh', 'examples/zdohad/almanac.anu', 'examples/zdohad/almanac-check.sh', 'examples/zdohad/omens.anu', 'examples/zdohad/omens-check.sh', 'examples/zdohad/far.anu', 'examples/zdohad/depth.anu', 'examples/zdohad/far-check.sh', 'examples/zdohad/say.anu', 'examples/zdohad/say-check.sh', 'lib/gravity.anu', 'lib/constants.anu', 'lib/si.anu', 'lib/time.anu', '.github/workflows/zdohad-exam.yml']
   schedule:
     - cron: '7 3 * * 3'
   workflow_dispatch:
@@ -34,7 +34,7 @@ jobs:
       - shell: bash
         run: |
           mkdir programs
-          for p in film next flow streak year why wander place gaze where star names expect cloud constants-check band shells almanac omens far; do
+          for p in film next flow streak year why wander place gaze where star names expect cloud constants-check band shells almanac omens far say; do
             target/release/anu.exe build examples/zdohad/$p.anu programs/$p.exe
           done
           # The same net, but it never learns.
@@ -59,6 +59,9 @@ jobs:
       - name: The far spheres against a second count, and an invented wall
         shell: bash
         run: sh examples/zdohad/far-check.sh ./programs/far.exe
+      - name: The sentences for a person, on lines whose meaning is known
+        shell: bash
+        run: sh examples/zdohad/say-check.sh ./programs/say.exe
       - name: The numbers written by hand, against pi and the SI
         shell: bash
         run: ./programs/constants-check.exe

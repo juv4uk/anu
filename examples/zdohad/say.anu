@@ -1,0 +1,426 @@
+// Zdohad tells a person what it saw: the last part of one.sh. The other parts speak to each other in lines of sight.anu; here they become sentences.
+//
+// Usage: cat say-uk.lines LINES | say
+//   the first lines are the words of a language: "word KEY TEXT". No sentence stands in this program, so another language is another file.
+//   In a text {i1} is a whole number, {d1} degrees from millionths, {m1} a magnitude from thousandths, {n} a name, {p} a place on the photograph.
+//   A name is looked for by its own key, a star by "h" and its Hipparcos number; without one a star is called by the key "star".
+//   the rest are lines of sight.anu about one photograph (a view with "focus") or one film. A star or a body with x10 is told when that point is inside.
+//
+// What it does itself: it holds the bodies of wander.anu against what was seen. Venus, Mars, Jupiter and Saturn are always brighter than
+// magnitude 2; when one of them must be in the photograph and no light stands there, that is news. Mercury, Uranus and Neptune may be too faint,
+// so they are named only when they were seen. Nothing else is judged here.
+// Of a film the lights are counted by their cause, and the first MOST without a cause are told one by one.
+mod sight;
+use system::write_stdout;
+
+const MOST: usize = 12usize;
+// So many points from the edge of the picture nothing is judged, as in expect.anu.
+const EDGE: i64 = 12i64;
+const HELD: usize = 256usize;
+// So many points a body may lie from the light that is it.
+const NEAR: i64 = 6i64;
+
+struct Book { text: [u8; 32768], n: usize, key: [u8; 2048], from: [usize; 256], words: usize }
+struct Page { text: [u8; 65536], n: usize }
+struct Said { number: [i64; 4], name: [u8; 8], hip: i64, x: i64, y: i64 }
+struct Things { n: usize, name: [u8; 2048], hip: [i64; 256], x: [i64; 256], y: [i64; 256], kind: [i64; 256], value: [i64; 256] }
+
+fn set(k: &mut [u8; 8], w: &[u8; 8]) { let mut i: usize = 0usize; while i < 8usize { k[i] = w[i]; i += 1usize; } }
+
+fn letter(p: &mut Page, c: u8) { if p.n < 65536usize { p.text[p.n] = c; p.n += 1usize; } }
+
+// The letters after the word at the place FROM of the line, to 8, the rest '_'.
+fn letters(l: &[u8; 1024], from: usize, k: &mut [u8; 8]) {
+    let mut i: usize = 0usize;
+    let mut on: bool = true;
+    while i < 8usize {
+        if on && (l[from + i] == b' ' || l[from + i] == 0u8) { on = false; }
+        if on { k[i] = l[from + i]; } else { k[i] = b'_'; }
+        i += 1usize;
+    }
+}
+
+fn after(l: &[u8; 1024], from: usize) -> usize {
+    let mut i: usize = from;
+    while i < 1000usize && l[i] != b' ' && l[i] != 0u8 { i += 1usize; }
+    if l[i] == b' ' { i += 1usize; }
+    return i;
+}
+
+// The place of the value of a word, 0 when the line has not got it.
+fn value_at(l: &[u8; 1024], w: &[u8; 8]) -> usize {
+    let mut i: usize = 0usize;
+    let mut k: [u8; 8] = [0u8; 8];
+    while l[i] != 0u8 && i < 1000usize {
+        i = after(l, i);
+        letters(l, i, &mut k);
+        let mut same: bool = true;
+        let mut j: usize = 0usize;
+        while j < 8usize { if k[j] != w[j] { same = false; } j += 1usize; }
+        if same { return after(l, i); }
+    }
+    return 0usize;
+}
+
+fn count(l: &[u8; 1024], from: usize) -> i64 {
+    let mut i: usize = from;
+    let mut value: i64 = 0i64;
+    while l[i] >= b'0' && l[i] <= b'9' { value = value * 10i64 + i64::from(l[i] - b'0'); i += 1usize; }
+    return value;
+}
+
+fn learn(b: &mut Book, l: &[u8; 1024]) {
+    assert!(b.words < HELD);
+    let mut k: [u8; 8] = [0u8; 8];
+    let start: usize = after(l, 0usize);
+    letters(l, start, &mut k);
+    let mut i: usize = 0usize;
+    while i < 8usize { b.key[b.words * 8usize + i] = k[i]; i += 1usize; }
+    b.from[b.words] = b.n;
+    b.words += 1usize;
+    i = after(l, start);
+    while l[i] != 0u8 { b.text[b.n] = l[i]; b.n += 1usize; i += 1usize; }
+    b.text[b.n] = 0u8;
+    b.n += 1usize;
+}
+
+fn find(b: &Book, k: &[u8; 8]) -> usize {
+    let mut w: usize = 0usize;
+    while w < b.words {
+        let mut same: bool = true;
+        let mut j: usize = 0usize;
+        while j < 8usize { if b.key[w * 8usize + j] != k[j] { same = false; } j += 1usize; }
+        if same { return w; }
+        w += 1usize;
+    }
+    return HELD;
+}
+
+fn number(p: &mut Page, value: i64) {
+    let mut v: i64 = value;
+    if v < 0i64 { letter(p, b'-'); v = 0i64 - v; }
+    let mut unit: i64 = 1i64;
+    while v / unit >= 10i64 { unit = unit * 10i64; }
+    while unit > 0i64 { letter(p, digit(v / unit % 10i64)); unit = unit / 10i64; }
+}
+
+fn digit(v: i64) -> u8 {
+    let mut c: u8 = b'0';
+    let mut i: i64 = 0i64;
+    while i < v { c += 1u8; i += 1i64; }
+    return c;
+}
+
+// To one place after the comma, rounded.
+fn tenth(p: &mut Page, value: i64, one: i64) {
+    let mut v: i64 = value;
+    if v < 0i64 { letter(p, b'-'); v = 0i64 - v; }
+    v = (v * 10i64 + one / 2i64) / one;
+    number(p, v / 10i64);
+    letter(p, b',');
+    letter(p, digit(v % 10i64));
+}
+
+// The key of a star by its number: h and up to 6 digits.
+fn star_key(hip: i64, k: &mut [u8; 8]) {
+    let mut i: usize = 0usize;
+    while i < 8usize { k[i] = b'_'; i += 1usize; }
+    k[0] = b'h';
+    let mut unit: i64 = 1i64;
+    while hip / unit >= 10i64 { unit = unit * 10i64; }
+    i = 1usize;
+    while unit > 0i64 && i < 8usize { k[i] = digit(hip / unit % 10i64); unit = unit / 10i64; i += 1usize; }
+}
+
+fn plain(p: &mut Page, b: &Book, k: &[u8; 8]) -> bool {
+    let w: usize = find(b, k);
+    if w == HELD { return false; }
+    let mut i: usize = b.from[w];
+    while b.text[i] != 0u8 { letter(p, b.text[i]); i += 1usize; }
+    return true;
+}
+
+fn word(p: &mut Page, b: &Book, k: &[u8; 8]) { let found: bool = plain(p, b, k); assert!(found); }
+
+fn tell(p: &mut Page, b: &Book, k: &[u8; 8], s: &Said, wide: i64, high: i64) {
+    let w: usize = find(b, k);
+    assert!(w < HELD);
+    let mut i: usize = b.from[w];
+    while b.text[i] != 0u8 {
+        if b.text[i] == b'{' {
+            let what: u8 = b.text[i + 1usize];
+            let mut which: usize = 0usize;
+            if b.text[i + 2usize] == b'2' { which = 1usize; }
+            if b.text[i + 2usize] == b'3' { which = 2usize; }
+            if what == b'i' { number(p, s.number[which]); }
+            if what == b'd' { tenth(p, s.number[which], 1000000i64); }
+            if what == b'm' { tenth(p, s.number[which], 1000i64); }
+            if what == b'n' {
+                let mut key: [u8; 8] = [0u8; 8];
+                let mut j: usize = 0usize;
+                while j < 8usize { key[j] = s.name[j]; j += 1usize; }
+                if s.hip > 0i64 { star_key(s.hip, &mut key); }
+                if !plain(p, b, &key) {
+                    if s.hip > 0i64 { word(p, b, b"star____"); number(p, s.hip); } else { word(p, b, b"thing___"); }
+                }
+            }
+            if what == b'p' {
+                let mut key: [u8; 8] = [0u8; 8];
+                set(&mut key, b"p11_____");
+                if s.y * 3i64 >= high { key[1] = b'2'; }
+                if s.y * 3i64 >= high * 2i64 { key[1] = b'3'; }
+                if s.x * 3i64 >= wide { key[2] = b'2'; }
+                if s.x * 3i64 >= wide * 2i64 { key[2] = b'3'; }
+                word(p, b, &key);
+            }
+            while b.text[i] != b'}' { i += 1usize; }
+        } else { letter(p, b.text[i]); }
+        i += 1usize;
+    }
+}
+
+fn line(p: &mut Page) { letter(p, 10u8); }
+
+fn show(p: &Page) {
+    let mut out: [u8; 262144] = [0u8; 262144];
+    let mut i: usize = 0usize;
+    while i < p.n { out[i] = p.text[i]; i += 1usize; }
+    write_stdout(&out, p.n);
+}
+
+fn take(t: &Things, i: usize, s: &mut Said) {
+    let mut j: usize = 0usize;
+    while j < 8usize { s.name[j] = t.name[i * 8usize + j]; j += 1usize; }
+    s.hip = t.hip[i];
+    s.x = t.x[i];
+    s.y = t.y[i];
+    s.number[0] = t.kind[i];
+    s.number[1] = t.value[i];
+}
+
+fn keep(t: &mut Things, name: &[u8; 8], hip: i64, x: i64, y: i64, kind: i64, value: i64) {
+    if t.n < HELD {
+        let mut j: usize = 0usize;
+        while j < 8usize { t.name[t.n * 8usize + j] = name[j]; j += 1usize; }
+        t.hip[t.n] = hip;
+        t.x[t.n] = x;
+        t.y[t.n] = y;
+        t.kind[t.n] = kind;
+        t.value[t.n] = value;
+        t.n += 1usize;
+    }
+}
+
+fn near(a: i64, b: i64) -> bool { return a - b <= NEAR && b - a <= NEAR; }
+
+fn main() {
+    let mut b = Book { text: [0u8; 32768], n: 0usize, key: [0u8; 2048], from: [0usize; 256], words: 0usize };
+    let mut p = Page { text: [0u8; 65536], n: 0usize };
+    let mut s = Said { number: [0i64; 4], name: [0u8; 8], hip: 0i64, x: 0i64, y: 0i64 };
+    // What must be there; what was seen; how often every cause was given.
+    let mut must = Things { n: 0usize, name: [0u8; 2048], hip: [0i64; 256], x: [0i64; 256], y: [0i64; 256], kind: [0i64; 256], value: [0i64; 256] };
+    let mut seen = Things { n: 0usize, name: [0u8; 2048], hip: [0i64; 256], x: [0i64; 256], y: [0i64; 256], kind: [0i64; 256], value: [0i64; 256] };
+    let mut cause = Things { n: 0usize, name: [0u8; 2048], hip: [0i64; 256], x: [0i64; 256], y: [0i64; 256], kind: [0i64; 256], value: [0i64; 256] };
+    let mut bytes: [u8; 65536] = [0u8; 65536];
+    let mut at: [usize; 2] = [0usize; 2];
+    let mut l: [u8; 1024] = [0u8; 1024];
+    let mut k: [u8; 8] = [0u8; 8];
+    let mut wide: i64 = 192i64;
+    let mut high: i64 = 192i64;
+    let mut looked: bool = false;
+    let mut photograph: bool = false;
+    let mut timed: bool = false;
+    let mut summed: bool = false;
+    let mut expected: [i64; 3] = [0i64; 3];
+    let mut unknown: i64 = 0i64;
+    while sight::read_line(&mut bytes, &mut at, &mut l) {
+        letters(&l, 0usize, &mut k);
+        if k[0] == b'w' && k[1] == b'o' && k[2] == b'r' && k[3] == b'd' && k[4] == b'_' { learn(&mut b, &l); }
+        if sight::is_view(&l) && !looked {
+            looked = true;
+            photograph = sight::has(&l, b"focus___");
+            if photograph {
+                wide = (sight::value_or(&l, b"midx____", 960i64) * 2i64 + 10i64) / 10i64;
+                high = (sight::value_or(&l, b"midy____", 960i64) * 2i64 + 10i64) / 10i64;
+                s.number[0] = sight::value_of(&l, b"ra______");
+                s.number[1] = sight::value_of(&l, b"dec_____");
+                s.number[2] = sight::value_or(&l, b"stars___", 0i64);
+                tell(&mut p, &b, b"look____", &s, wide, high);
+                line(&mut p);
+            }
+        }
+        if k[0] == b'e' && k[1] == b'x' && k[2] == b'p' && k[3] == b'e' {
+            summed = true;
+            // "expected N there M hidden H": pairs from the first word on, so this is no line of sight.anu.
+            expected[0] = count(&l, after(&l, 0usize));
+            expected[1] = count(&l, value_at(&l, b"there___"));
+            expected[2] = count(&l, value_at(&l, b"hidden__"));
+        }
+        let body: bool = sight::is_kind(&l, b"body____");
+        if body { timed = true; }
+        if (body || sight::is_kind(&l, b"star____")) && sight::has(&l, b"x10_____") {
+            set(&mut k, b"________");
+            let from: usize = value_at(&l, b"name____");
+            if from > 0usize { letters(&l, from, &mut k); }
+            let x: i64 = sight::value_of(&l, b"x10_____") / 10i64;
+            let y: i64 = sight::value_of(&l, b"y10_____") / 10i64;
+            // How sure it is that the eye must see it: 0 a star, 1 a bright body, 2 one that may be too faint.
+            let mut kind: i64 = 0i64;
+            if body {
+                kind = 2i64;
+                if k[0] == b'v' || k[0] == b'j' || k[0] == b's' || k[0] == b'm' && k[1] == b'a' || k[0] == b'm' && k[1] == b'o' { kind = 1i64; }
+            }
+            // Of the stars only those with a name of their own are told.
+            let hip: i64 = sight::value_or(&l, b"hip_____", 0i64);
+            let mut named: bool = true;
+            if !body {
+                let mut key: [u8; 8] = [0u8; 8];
+                star_key(hip, &mut key);
+                named = find(&b, &key) < HELD;
+            }
+            // The camera has an edge, and expect.anu does not judge the twelve points before it.
+            let inside: bool = x > EDGE && y > EDGE && x < wide - EDGE && y < high - EDGE;
+            if named && inside { keep(&mut must, &k, hip, x, y, kind, 0i64); }
+        }
+        let gone: bool = sight::is_kind(&l, b"missing_");
+        let other: bool = sight::is_kind(&l, b"changed_");
+        let flash: bool = sight::is_kind(&l, b"flash___");
+        let streak: bool = sight::is_kind(&l, b"streak__");
+        if gone || other || flash || streak {
+            set(&mut k, b"________");
+            let from: usize = value_at(&l, b"cause___");
+            if from > 0usize { letters(&l, from, &mut k); }
+            if streak { set(&mut k, b"streak__"); }
+            let mut kind: i64 = 3i64;
+            if gone { kind = 1i64; }
+            if other { kind = 2i64; }
+            let mut value: i64 = sight::value_or(&l, b"seen____", 0i64);
+            if gone { value = sight::value_or(&l, b"mag_____", 0i64); }
+            if photograph {
+                if from > 0usize && k[0] == b'c' && k[1] == b'l' { value = sight::value_or(&l, b"ngc_____", 0i64 - sight::value_or(&l, b"ic______", 0i64)); }
+                keep(&mut seen, &k, sight::value_or(&l, b"hip_____", 0i64), sight::value_of(&l, b"x_______"), sight::value_of(&l, b"y_______"), kind, value);
+            } else {
+                let mut c: usize = 0usize;
+                let mut found: usize = HELD;
+                while c < cause.n {
+                    let mut same: bool = true;
+                    let mut j: usize = 0usize;
+                    while j < 8usize { if cause.name[c * 8usize + j] != k[j] { same = false; } j += 1usize; }
+                    if same { found = c; }
+                    c += 1usize;
+                }
+                if k[0] == b'_' {
+                    unknown += 1i64;
+                    if seen.n < MOST { keep(&mut seen, &k, 0i64, sight::value_of(&l, b"x_______"), sight::value_of(&l, b"y_______"), sight::value_of(&l, b"picture_"), 0i64); }
+                } else {
+                    if found == HELD { keep(&mut cause, &k, 0i64, 0i64, 0i64, 1i64, 0i64); } else { cause.kind[found] += 1i64; }
+                }
+            }
+        }
+    }
+    let mut i: usize = 0usize;
+    if !looked {
+        tell(&mut p, &b, b"nowhere_", &s, wide, high);
+        line(&mut p);
+        show(&p);
+        return;
+    }
+    if !photograph {
+        i = 0usize;
+        while i < cause.n {
+            take(&cause, i, &mut s);
+            tell(&mut p, &b, b"counted_", &s, wide, high);
+            line(&mut p);
+            i += 1usize;
+        }
+        s.number[0] = unknown;
+        if unknown == 0i64 { tell(&mut p, &b, b"allknown", &s, wide, high); } else { tell(&mut p, &b, b"unknown_", &s, wide, high); }
+        line(&mut p);
+        i = 0usize;
+        while i < seen.n {
+            take(&seen, i, &mut s);
+            tell(&mut p, &b, b"infilm__", &s, wide, high);
+            line(&mut p);
+            i += 1usize;
+        }
+        show(&p);
+        return;
+    }
+    if summed {
+        s.number[0] = expected[0];
+        s.number[1] = expected[1];
+        s.number[2] = expected[2];
+        tell(&mut p, &b, b"counts__", &s, wide, high);
+        if expected[2] > 0i64 { tell(&mut p, &b, b"hidden__", &s, wide, high); }
+        line(&mut p);
+    }
+    // The named stars that must be here.
+    let mut listed: bool = false;
+    while i < must.n {
+        if must.kind[i] == 0i64 {
+            take(&must, i, &mut s);
+            if listed { letter(&mut p, b','); letter(&mut p, b' '); } else { tell(&mut p, &b, b"stars___", &s, wide, high); }
+            tell(&mut p, &b, b"onestar_", &s, wide, high);
+            listed = true;
+        }
+        i += 1usize;
+    }
+    if listed { letter(&mut p, b'.'); line(&mut p); }
+    // The bodies: seen on their places, or not.
+    let mut news: i64 = 0i64;
+    i = 0usize;
+    while i < must.n {
+        if must.kind[i] > 0i64 {
+            let mut there: bool = false;
+            let mut j: usize = 0usize;
+            while j < seen.n {
+                if seen.kind[j] == 3i64 && (near(seen.x[j], must.x[i]) && near(seen.y[j], must.y[i]) || seen.name[j * 8usize] == must.name[i * 8usize] && seen.name[j * 8usize + 1usize] == must.name[i * 8usize + 1usize] && seen.name[j * 8usize + 3usize] == must.name[i * 8usize + 3usize]) {
+                    there = true;
+                    // The light is the body, whatever else was said about it.
+                    seen.kind[j] = 0i64;
+                }
+                // A star beside a planet looks brighter than it is.
+                if seen.kind[j] == 2i64 && near(seen.x[j], must.x[i]) && near(seen.y[j], must.y[i]) { there = true; seen.kind[j] = 0i64; }
+                j += 1usize;
+            }
+            take(&must, i, &mut s);
+            if there { tell(&mut p, &b, b"body____", &s, wide, high); line(&mut p); } else {
+                if must.kind[i] == 1i64 { must.kind[i] = 3i64; news += 1i64; }
+            }
+        }
+        i += 1usize;
+    }
+    i = 0usize;
+    while i < seen.n {
+        if seen.kind[i] == 3i64 && seen.name[i * 8usize] != b'_' {
+            take(&seen, i, &mut s);
+            s.number[0] = s.number[1];
+            if s.number[0] < 0i64 && s.name[0] == b'c' { s.number[0] = 0i64 - s.number[0]; tell(&mut p, &b, b"cloudic_", &s, wide, high); } else {
+                if s.number[0] > 0i64 && s.name[0] == b'c' { tell(&mut p, &b, b"cloudngc", &s, wide, high); } else { tell(&mut p, &b, b"body____", &s, wide, high); }
+            }
+            line(&mut p);
+            seen.kind[i] = 0i64;
+        }
+        if seen.kind[i] > 0i64 { news += 1i64; }
+        i += 1usize;
+    }
+    if news == 0i64 { tell(&mut p, &b, b"quiet___", &s, wide, high); } else { tell(&mut p, &b, b"news____", &s, wide, high); }
+    line(&mut p);
+    i = 0usize;
+    while i < must.n {
+        if must.kind[i] == 3i64 { take(&must, i, &mut s); tell(&mut p, &b, b"nobody__", &s, wide, high); line(&mut p); }
+        i += 1usize;
+    }
+    i = 0usize;
+    let mut lights: i64 = 0i64;
+    while i < seen.n {
+        take(&seen, i, &mut s);
+        s.number[0] = seen.value[i];
+        if seen.kind[i] == 1i64 { tell(&mut p, &b, b"missing_", &s, wide, high); line(&mut p); }
+        if seen.kind[i] == 2i64 { tell(&mut p, &b, b"changed_", &s, wide, high); line(&mut p); }
+        if seen.kind[i] == 3i64 { tell(&mut p, &b, b"flash___", &s, wide, high); line(&mut p); lights += 1i64; }
+        i += 1usize;
+    }
+    if lights > 0i64 && !timed { tell(&mut p, &b, b"untimed_", &s, wide, high); line(&mut p); }
+    show(&p);
+}

@@ -10,6 +10,8 @@
 //   sight missing   hip mag: the star is not on its place, though the sky around it is seen
 //   sight changed   hip mag seen: it is there, but its brightness is another one than of the stars with as much light
 //   sight flash     seen: a light no star of the catalogue explains. A planet is one too: ask wander.anu
+//   the same with "faint 1": such a light, but up to 1.25 of a magnitude below FAINTEST, for whoever expects something at that very place.
+//                   Without a cause it is no news, and it is not counted
 //   expected N there M hidden H missing G changed C flash W
 //
 // How it knows the brightness: no camera and no lens is asked. The stars of this very photograph are the measure: a light is as bright
@@ -540,10 +542,10 @@ fn main() {
                 i += 1usize;
             }
             if !own && near < 2u32 {
-                if seen <= faintest {
-                    sum[5] += 1i64;
+                if seen <= faintest + DEEPER {
                     say(&mut l, b"flash___", p.x[k], p.y[k]);
                     sight::add(&mut l, b"seen____", seen);
+                    if seen <= faintest { sum[5] += 1i64; } else { sight::add(&mut l, b"faint___", 1i64); }
                     end(&mut l, &v, p.x[k], p.y[k]);
                 }
             }
