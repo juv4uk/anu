@@ -396,41 +396,169 @@ fn big_is_power_of_two(value: Big) -> bool {
     return ones == 1usize;
 }
 
+fn big_shift_base_add_in_place(value: Big, addend: u16) -> Big {
+    assert!(addend < BASE);
+    let mut result = big_ensure_capacity(value, value.len + 1usize);
+    let mut i = result.len;
+    while i > 0usize {
+        i -= 1usize;
+        result = big_set(result, i + 1usize, big_limb(result, i));
+    }
+    result = big_set(result, 0usize, addend);
+    return big_normalize(result);
+}
+
+fn big_compare_product_small(value: Big, multiplier: u16, other: Big) -> i8 {
+    let base = u32::from(BASE);
+    let multiplier_wide = u32::from(multiplier);
+    let mut carry = 0u32;
+    let mut order = 0i8;
+    let mut i = 0usize;
+    while i < value.len || carry > 0u32 || i < other.len {
+        let mut product_limb = 0u16;
+        if i < value.len {
+            let current = u32::from(big_limb(value, i)) * multiplier_wide + carry;
+            product_limb = system::u16_from_u32(current % base);
+            carry = current / base;
+        } else if carry > 0u32 {
+            product_limb = system::u16_from_u32(carry % base);
+            carry = carry / base;
+        }
+        let other_limb = big_limb(other, i);
+        if product_limb < other_limb {
+            order = 0i8 - 1i8;
+        } else if product_limb > other_limb {
+            order = 1i8;
+        }
+        i += 1usize;
+    }
+    return order;
+}
+
+fn big_subtract_product_small(value: Big, multiplicand: Big, multiplier: u16) -> Big {
+    assert!(multiplier > 0u16 && multiplier < BASE);
+    assert!(big_compare_product_small(multiplicand, multiplier, value) <= 0i8);
+    let base = u32::from(BASE);
+    let multiplier_wide = u32::from(multiplier);
+    let mut result = value;
+    let mut carry = 0u32;
+    let mut borrow = 0u16;
+    let mut i = 0usize;
+    while i < result.len {
+        let mut product_limb = 0u16;
+        if i < multiplicand.len {
+            let current = u32::from(big_limb(multiplicand, i)) * multiplier_wide + carry;
+            product_limb = system::u16_from_u32(current % base);
+            carry = current / base;
+        } else if carry > 0u32 {
+            product_limb = system::u16_from_u32(carry % base);
+            carry = carry / base;
+        }
+        let right = product_limb + borrow;
+        let left = big_limb(result, i);
+        if left < right {
+            result = big_set(result, i, left + BASE - right);
+            borrow = 1u16;
+        } else {
+            result = big_set(result, i, left - right);
+            borrow = 0u16;
+        }
+        i += 1usize;
+    }
+    assert!(carry == 0u32);
+    assert!(borrow == 0u16);
+    return big_normalize(result);
+}
+
+fn big_divide_limb(value: Big, divisor: u16) -> BigDivision {
+    assert!(divisor > 0u16 && divisor < BASE);
+    let divisor_wide = u32::from(divisor);
+    let base = u32::from(BASE);
+    let mut quotient = big_clone(value);
+    let mut remainder = 0u32;
+    let mut i = quotient.len;
+    while i > 0usize {
+        i -= 1usize;
+        let current = remainder * base + u32::from(big_limb(quotient, i));
+        quotient = big_set(quotient, i, system::u16_from_u32(current / divisor_wide));
+        remainder = current % divisor_wide;
+    }
+    return BigDivision {
+        quotient: big_normalize(quotient),
+        remainder: big_from_u16(system::u16_from_u32(remainder)),
+    };
+}
+
 fn big_division(a: Big, b: Big) -> BigDivision {
     assert!(!big_is_zero(b));
+    let order = big_compare(a, b);
+    if order < 0i8 {
+        return BigDivision { quotient: big_zero(), remainder: big_clone(a) };
+    }
+    if order == 0i8 {
+        return BigDivision { quotient: big_from_u16(1u16), remainder: big_zero() };
+    }
+    if big_is_one(b) {
+        return BigDivision { quotient: big_clone(a), remainder: big_zero() };
+    }
+    if b.len == 1usize {
+        return big_divide_limb(a, big_limb(b, 0usize));
+    }
+
     let mut quotient = big_new(a.len);
     let mut remainder = big_new(b.len + 1usize);
-    let mut position = big_bit_length(a);
-    while position > 0usize {
-        position -= 1usize;
-        remainder = big_shift_left_one_in_place(remainder);
-        let limb_index = position / 12usize;
-        let bit_index = position % 12usize;
-        let mut bit_place = 1u16;
-        let mut shift = 0usize;
-        while shift < bit_index {
-            bit_place = bit_place * 2u16;
-            shift += 1usize;
+    let mut i = a.len;
+    while i > 0usize {
+        i -= 1usize;
+        remainder = big_shift_base_add_in_place(remainder, big_limb(a, i));
+        let mut low = 0u16;
+        let mut high = 1u16;
+        while high < BASE && big_compare_product_small(b, high, remainder) <= 0i8 {
+            low = high;
+            high = high * 2u16;
         }
-        let input_bit = (big_limb(a, limb_index) / bit_place) % 2u16;
-        if input_bit != 0u16 {
-            remainder = big_set(remainder, 0usize, big_limb(remainder, 0usize) + input_bit);
+        while low + 1u16 < high {
+            let middle = (low + high) / 2u16;
+            if big_compare_product_small(b, middle, remainder) <= 0i8 {
+                low = middle;
+            } else {
+                high = middle;
+            }
         }
-        if big_compare(remainder, b) >= 0i8 {
-            remainder = big_sub_in_place(remainder, b);
-            quotient = big_set(quotient, limb_index, big_limb(quotient, limb_index) + bit_place);
+        if low > 0u16 {
+            remainder = big_subtract_product_small(remainder, b, low);
+            quotient = big_set(quotient, i, low);
         }
     }
     return BigDivision { quotient: big_normalize(quotient), remainder: big_normalize(remainder) };
 }
 
 fn big_divide_exact(a: Big, b: Big) -> Big {
+    assert!(!big_is_zero(b));
+    if big_is_one(b) {
+        return a;
+    }
+    if big_compare(a, b) == 0i8 {
+        return big_from_u16(1u16);
+    }
     let division = big_division(a, b);
     assert!(big_is_zero(division.remainder));
     return division.quotient;
 }
 
 fn big_gcd(a: Big, b: Big) -> Big {
+    if big_is_zero(a) {
+        return b;
+    }
+    if big_is_zero(b) {
+        return a;
+    }
+    if big_is_one(a) || big_is_one(b) {
+        return big_from_u16(1u16);
+    }
+    if big_compare(a, b) == 0i8 {
+        return a;
+    }
     let mut x = a;
     let mut y = b;
     while !big_is_zero(y) {
@@ -517,6 +645,15 @@ fn fraction_width(num: Big, den: Big, sign: i8, minimum: usize) -> usize {
     return bits;
 }
 
+fn fraction_from_reduced_at_width(sign: i8, num: Big, den: Big, minimum: usize) -> Fraction {
+    assert!(!big_is_zero(den));
+    if sign == 0i8 || big_is_zero(num) {
+        return Fraction { sign: 0i8, num: big_zero(), den: big_from_u16(1u16), bits: minimum };
+    }
+    let bits = fraction_width(num, den, sign, minimum);
+    return Fraction { sign: sign, num: num, den: den, bits: bits };
+}
+
 fn fraction_new_at_width(sign: i8, num: Big, den: Big, minimum: usize) -> Fraction {
     assert!(!big_is_zero(den));
     if sign == 0i8 || big_is_zero(num) {
@@ -525,8 +662,7 @@ fn fraction_new_at_width(sign: i8, num: Big, den: Big, minimum: usize) -> Fracti
     let gcd = big_gcd(num, den);
     let reduced_num = big_divide_exact(num, gcd);
     let reduced_den = big_divide_exact(den, gcd);
-    let bits = fraction_width(reduced_num, reduced_den, sign, minimum);
-    return Fraction { sign: sign, num: reduced_num, den: reduced_den, bits: bits };
+    return fraction_from_reduced_at_width(sign, reduced_num, reduced_den, minimum);
 }
 
 fn fraction_abs_i12(value: i16) -> u16 {
@@ -674,7 +810,7 @@ pub fn fraction_bits(r: Fraction) -> usize {
 }
 
 pub fn fraction_neg(r: Fraction) -> Fraction {
-    return fraction_new_at_width(0i8 - r.sign, r.num, r.den, r.bits);
+    return fraction_from_reduced_at_width(0i8 - r.sign, r.num, r.den, r.bits);
 }
 
 pub fn fraction_add(a: Fraction, b: Fraction) -> Fraction {
@@ -683,10 +819,10 @@ pub fn fraction_add(a: Fraction, b: Fraction) -> Fraction {
         minimum = b.bits;
     }
     if a.sign == 0i8 {
-        return fraction_new_at_width(b.sign, b.num, b.den, minimum);
+        return fraction_from_reduced_at_width(b.sign, b.num, b.den, minimum);
     }
     if b.sign == 0i8 {
-        return fraction_new_at_width(a.sign, a.num, a.den, minimum);
+        return fraction_from_reduced_at_width(a.sign, a.num, a.den, minimum);
     }
     let gcd = big_gcd(a.den, b.den);
     let a_den = big_divide_exact(a.den, gcd);
@@ -708,8 +844,14 @@ pub fn fraction_add(a: Fraction, b: Fraction) -> Fraction {
             sign = b.sign;
         }
     }
-    let den = big_mul(a_den, b.den);
-    return fraction_new_at_width(sign, num, den, minimum);
+    if sign == 0i8 {
+        return fraction_from_reduced_at_width(sign, num, big_from_u16(1u16), minimum);
+    }
+    let common_factor = big_gcd(num, gcd);
+    let reduced_num = big_divide_exact(num, common_factor);
+    let reduced_b_den = big_divide_exact(b.den, common_factor);
+    let den = big_mul(a_den, reduced_b_den);
+    return fraction_from_reduced_at_width(sign, reduced_num, den, minimum);
 }
 
 pub fn fraction_sub(a: Fraction, b: Fraction) -> Fraction {
@@ -732,18 +874,32 @@ pub fn fraction_mul(a: Fraction, b: Fraction) -> Fraction {
     let a_den = big_divide_exact(a.den, gcd2);
     let num = big_mul(a_num, b_num);
     let den = big_mul(a_den, b_den);
-    return fraction_new_at_width(a.sign * b.sign, num, den, minimum);
+    return fraction_from_reduced_at_width(a.sign * b.sign, num, den, minimum);
 }
 
 pub fn fraction_div(a: Fraction, b: Fraction) -> Fraction {
     assert!(b.sign != 0i8);
-    let reciprocal = fraction_new_at_width(b.sign, b.den, b.num, b.bits);
-    return fraction_mul(a, reciprocal);
+    let mut minimum = a.bits;
+    if b.bits > minimum {
+        minimum = b.bits;
+    }
+    if a.sign == 0i8 {
+        return fraction_from_reduced_at_width(0i8, big_zero(), big_from_u16(1u16), minimum);
+    }
+    let gcd1 = big_gcd(a.num, b.num);
+    let gcd2 = big_gcd(b.den, a.den);
+    let a_num = big_divide_exact(a.num, gcd1);
+    let b_num = big_divide_exact(b.num, gcd1);
+    let b_den = big_divide_exact(b.den, gcd2);
+    let a_den = big_divide_exact(a.den, gcd2);
+    let num = big_mul(a_num, b_den);
+    let den = big_mul(a_den, b_num);
+    return fraction_from_reduced_at_width(a.sign * b.sign, num, den, minimum);
 }
 
 pub fn fraction_recip(r: Fraction) -> Fraction {
     assert!(r.sign != 0i8);
-    return fraction_new_at_width(r.sign, r.den, r.num, r.bits);
+    return fraction_from_reduced_at_width(r.sign, r.den, r.num, r.bits);
 }
 
 fn fraction_compare_positive(a_num: Big, a_den: Big, b_num: Big, b_den: Big) -> i8 {

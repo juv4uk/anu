@@ -3398,6 +3398,37 @@ fn main() {
 }
 
 #[test]
+fn rational_division_handles_large_quotients_and_small_divisors() {
+    let directory = test_directory("rational-limb-division");
+    let source = directory.join("rational.anu");
+    fs::write(
+        &source,
+        r#"fn main() {
+    let divisor = 1329227995784915872903807060280344577;
+    let dividend = divisor * 4095 + 1;
+    println!("{}", dividend / divisor);
+    println!("{}", dividend / 4095);
+    println!("{}", divisor / dividend);
+}
+"#,
+    )
+    .expect("write limb-division fixture");
+    let output = anu(&["run", source.to_str().expect("UTF-8 test path")]);
+    assert!(
+        output.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "5443188642739230499541089911848011042816/1329227995784915872903807060280344577\n5443188642739230499541089911848011042816/4095\n1329227995784915872903807060280344577/5443188642739230499541089911848011042816\n"
+    );
+    assert!(output.stderr.is_empty());
+    fs::remove_dir_all(directory).expect("remove limb-division directory");
+}
+
+#[test]
 fn default_rational_numbers_grow_beyond_the_old_capacity() {
     const LARGE: &str = "179769313486231590772930519078902473361797697894230657273430081157732675805500963132708477322407536021120113879871393357658789768814416622492847430639474124377767893424865485276302219601246094119453082952085005768838150682342462881473913110540827237163350510684586298239947245938479716304835356329624224137216";
     let directory = test_directory("rational-unbounded");
