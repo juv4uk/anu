@@ -9,6 +9,7 @@ when needed.
 | [anu](anu/SKILL.md) | write and run Anu programs |
 | [anu-physics](anu-physics/SKILL.md) | compute gravity, exact time and places in the sky |
 | [anu-compiler](anu-compiler/SKILL.md) | change the compiler |
+| [anu-rattle](anu-rattle/SKILL.md) | prove or refute a property before changing a rule or `lib/` |
 
 The full truth about the language is [the report](../docs/reference/language.md); a skill holds only what
 saves an agent a failed run.
