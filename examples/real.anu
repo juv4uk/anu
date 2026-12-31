@@ -1,0 +1,16 @@
+// Real keeps pi and e as names. It warns at the first loss of precision and at the serious one.
+fn main() {
+    let turn = real_pi();
+    let with_one = turn + real_of(1);
+    println!("(pi + 1) - pi = {}", with_one - turn);
+    let arc = real_of(2/3) * turn;
+    println!("(2/3) pi * 3 = {}", arc * real_of(3));
+    println!("pi + e = {}", turn + real_e());
+
+    let square = turn * turn;
+
+    let tiny: Fraction = 1/1000000000000;
+    let first = real_about(1000001/1000000, tiny);
+    let second = real_about(1, tiny);
+    println!("difference = {}", first - second);
+}

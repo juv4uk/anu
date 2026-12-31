@@ -102,6 +102,9 @@ use crate::values::function_value;
 use crate::values::intern_array;
 use crate::values::is_bound;
 use crate::values::is_fraction_value;
+use crate::values::finish_real_call;
+use crate::values::is_real_value;
+use crate::values::real_function;
 use crate::values::is_struct_kind;
 use crate::values::length_of;
 use crate::values::load;
@@ -1107,6 +1110,14 @@ pub fn primary(c: &mut C) -> u32 {
         c.negative = literal;
         let kind = primary(c);
         c.negative = false;
+        if is_real_value(c, kind) {
+            let function = real_function(c, 7);
+            if function == c.function_count {
+                refuse(c);
+                return U32;
+            }
+            return finish_fraction_call(c, function, 1);
+        }
         if is_fraction_value(c, kind) {
             if literal {
                 return kind;
@@ -1283,10 +1294,12 @@ pub fn primary(c: &mut C) -> u32 {
 pub fn product(c: &mut C) -> u32 {
     let mut kind = primary(c);
     while sign(c, b'*') || sign(c, b'/') || sign(c, b'%') {
+        let token = c.at;
         let op = c.t[c.start[c.at]];
         advance(c);
         let power_shift = power_of_two_literal(c, c.at);
         let left_fraction = is_fraction_value(c, kind);
+        let left_real = is_real_value(c, kind);
         let previous_expected = c.expected_kind;
         if left_fraction {
             c.expected_kind = fraction_kind(c);
@@ -1295,7 +1308,15 @@ pub fn product(c: &mut C) -> u32 {
         }
         let right = primary(c);
         c.expected_kind = previous_expected;
-        if left_fraction && is_fraction_value(c, right) {
+        if left_real && is_real_value(c, right) {
+            let mut operation = 3u8;
+            if op == b'/' {
+                operation = 4u8;
+            } else if op == b'%' {
+                refuse(c);
+            }
+            kind = finish_real_call(c, operation, token);
+        } else if left_fraction && is_fraction_value(c, right) {
             if op == b'%' {
                 refuse(c);
             } else if op == b'*' {
@@ -1316,8 +1337,10 @@ pub fn sum(c: &mut C) -> u32 {
     let mut kind = product(c);
     while sign(c, b'+') || sign(c, b'-') {
         let op = c.t[c.start[c.at]];
+        let token = c.at;
         advance(c);
         let left_fraction = is_fraction_value(c, kind);
+        let left_real = is_real_value(c, kind);
         let previous_expected = c.expected_kind;
         if left_fraction {
             c.expected_kind = fraction_kind(c);
@@ -1326,7 +1349,13 @@ pub fn sum(c: &mut C) -> u32 {
         }
         let right = product(c);
         c.expected_kind = previous_expected;
-        if left_fraction && is_fraction_value(c, right) {
+        if left_real && is_real_value(c, right) {
+            let mut operation = 1u8;
+            if op == b'-' {
+                operation = 2u8;
+            }
+            kind = finish_real_call(c, operation, token);
+        } else if left_fraction && is_fraction_value(c, right) {
             if op == b'+' {
                 kind = finish_fraction_call(c, fraction_function(c, 1), 2);
             } else {

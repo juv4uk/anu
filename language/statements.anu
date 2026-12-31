@@ -77,6 +77,8 @@ use crate::values::fraction_kind;
 use crate::values::inferred;
 use crate::values::intern_array;
 use crate::values::is_fraction_value;
+use crate::values::is_real_value;
+use crate::values::real_function;
 use crate::values::is_struct_kind;
 use crate::values::length_of;
 use crate::values::load;
@@ -145,11 +147,13 @@ pub fn print_statement(c: &mut C) {
         advance(c);
         if !sign(c, b')') {
             let kind = expression(c);
-            let fraction = is_fraction_value(c, kind);
+            let real = is_real_value(c, kind);
+            let fraction = real || is_fraction_value(c, kind);
             if kind == ANY || (kind >= STRUCT && !fraction) {
                 refuse(c);
             }
             c.printer_fractions[count] = fraction;
+            c.printer_reals[count] = real;
             if !fraction {
                 c.printers[count] = printer_of(c, kind);
             }
@@ -179,7 +183,10 @@ pub fn print_statement(c: &mut C) {
                 put4(c, b'\x48', b'\x8B', b'\x84', b'\x24'); // mov rax, [rsp+..]
                 put_number(c, 8 * u32_from_usize(count - 1 - next), 4);
                 if c.printer_fractions[next] {
-                    let function = fraction_function(c, 6);
+                    let mut function = fraction_function(c, 6);
+                    if c.printer_reals[next] {
+                        function = real_function(c, 6);
+                    }
                     if function == c.function_count {
                         refuse(c);
                     } else {
@@ -312,6 +319,24 @@ pub fn define_list(c: &mut C, k: usize, first: u32, want: u32) {
     }
 }
 
+// Whether the call whose "(" is at open is the whole of its statement: ";" follows its ")".
+fn whole_statement(c: &C, open: usize) -> bool {
+    let mut depth = 0usize;
+    let mut i = open;
+    while i < c.count {
+        if mark(c, i, b'(') {
+            depth += 1;
+        } else if mark(c, i, b')') {
+            depth -= 1;
+            if depth == 0 {
+                return mark(c, i + 1, b';');
+            }
+        }
+        i += 1;
+    }
+    return false;
+}
+
 pub fn define(c: &mut C) {
     advance(c);
     let mutable = is(c, b"mut");
@@ -378,7 +403,8 @@ pub fn define(c: &mut C) {
     }
     let called = find_function(c, c.at);
     if c.kind[c.at] == NAME && called < c.function_count
-        && (c.results[called] >= STRUCT || c.results_length[called] != 0) && mark(c, c.at + 1, b'(') {
+        && (c.results[called] >= STRUCT || c.results_length[called] != 0) && mark(c, c.at + 1, b'(')
+        && whole_statement(c, c.at + 1) {
         let result = c.results[called];
         need(c, kind, result);
         if want != 0 && want != c.results_length[called] {

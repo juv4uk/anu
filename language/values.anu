@@ -922,6 +922,66 @@ pub fn fraction_function(c: &C, operation: u8) -> usize {
     return c.function_count;
 }
 
+// Real is a second type of the rational module, with its own operations.
+pub fn real_kind(c: &C) -> u32 {
+    let rational = fraction_kind(c);
+    if rational == ANY {
+        return ANY;
+    }
+    let home = c.module[c.structs[usize_from_u32(rational - STRUCT)]];
+    let mut i = 0usize;
+    while i < c.struct_count {
+        if c.module[c.structs[i]] == home && name_is(c, c.structs[i], b"Real") {
+            return STRUCT + u32_from_usize(i);
+        }
+        i += 1;
+    }
+    return ANY;
+}
+
+pub fn is_real_value(c: &C, kind: u32) -> bool {
+    return kind == ADDRESS && c.address_mode == 0 && c.address_length == 0
+        && c.address_kind == real_kind(c) && c.address_kind != ANY;
+}
+
+pub fn is_real_function(c: &C, k: usize, operation: u8) -> bool {
+    if operation == 1 {
+        return name_is(c, k, b"real_add");
+    } else if operation == 2 {
+        return name_is(c, k, b"real_sub");
+    } else if operation == 3 {
+        return name_is(c, k, b"real_mul");
+    } else if operation == 4 {
+        return name_is(c, k, b"real_div");
+    } else if operation == 6 {
+        return name_is(c, k, b"real_print_inline");
+    }
+    return operation == 7 && name_is(c, k, b"real_neg");
+}
+
+pub fn real_function(c: &C, operation: u8) -> usize {
+    let home = c.module[c.structs[usize_from_u32(real_kind(c) - STRUCT)]];
+    let mut i = 0usize;
+    while i < c.function_count {
+        if c.module[c.functions[i]] == home && is_real_function(c, c.functions[i], operation) {
+            return i;
+        }
+        i += 1;
+    }
+    return c.function_count;
+}
+
+// a op b on two Real values, both addresses on the stack: the line goes along for the warnings.
+pub fn finish_real_call(c: &mut C, operation: u8, token: usize) -> u32 {
+    push_value(c, c.line[token]);
+    let function = real_function(c, operation);
+    if function == c.function_count {
+        refuse(c);
+        return U32;
+    }
+    return finish_fraction_call(c, function, 3);
+}
+
 pub fn emit_linked_call(c: &mut C, token: usize, argument_count: u32) {
     mark_shared_state(c);
     put(c, b'\xE8');

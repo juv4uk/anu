@@ -97,6 +97,19 @@ of one array are not. A reference passed on whole lets later arguments read thro
 
 The bounds of an integer type have their names, as in Rust: `u32::MAX`, `i64::MIN`, also as the value of a `const`.
 
+### Real: pi, e and a known error
+
+`Real` is a number that keeps `pi` and `e` as names and knows how far from the truth it may be. It needs
+no `mod` or `use`. `real_of(q)` makes one from a rational, `real_pi()` and `real_e()` are the names, and
+`real_about(q, bound)` is a measured value. `+ - * /` and unary `-` work on two `Real` values, and
+`println!` prints them, `2/3 pi` or `1/1000000 (within 10^-11)`.
+
+Sums, and products and quotients by plain numbers, are exact. A product or quotient of two names or of
+inexact values is computed with ratios, and the program says so once for that chain of values, and again
+when the error passes one part in 10^9 of the value: `warning, line 10: precision lost, ...`, with what to
+change. The warnings go to standard output. There are no comparisons of `Real` yet, and `+=` and `-=` do
+not take it. Only a program that says these names gets their code.
+
 ## 4. Operators
 
 From weakest: `||`; `&&`; comparisons `== != < > <= >=` (no chains); `+ -`;

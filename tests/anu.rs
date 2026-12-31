@@ -3997,3 +3997,37 @@ fn measured_numbers_warn_when_they_lose_and_their_bounds_hold() {
         "{output:?}"
     );
 }
+
+// Real is part of the language: no module to name. It warns once at the first loss and once at the
+// serious error, with the line and what to change; a program's own names of the same kind stay its own.
+#[test]
+fn real_numbers_warn_with_the_line_and_the_way_out() {
+    let output = Command::new(env!("CARGO_BIN_EXE_anu"))
+        .arg("run")
+        .arg(root().join("examples/real.anu"))
+        .output()
+        .expect("run anu");
+    let text = String::from_utf8_lossy(&output.stdout);
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 6, "{output:?}");
+    assert_eq!(lines[0], "(pi + 1) - pi = 1");
+    assert_eq!(lines[1], "(2/3) pi * 3 = 2 pi");
+    assert_eq!(lines[2], "pi + e = 1 pi + 1 e");
+    assert!(
+        lines[3].starts_with("warning, line 10: precision lost"),
+        "{text}"
+    );
+    assert!(lines[3].contains("at most 10^-34") && lines[3].contains("To stay exact"));
+    assert!(lines[4].contains("serious error") && lines[4].contains("Nearly equal values"));
+    assert_eq!(lines[5], "difference = 1/1000000 (within 10^-11)");
+
+    // pi * pi against thirty-two places of pi^2, and a call as the left side of an operator.
+    let source = b"fn main() {\n    let square = real_pi() * real_pi();\n    let near = real_of(986960440108935861883449099987615/100000000000000000000000000000000);\n    println!(\"{}\", square - near);\n}\n";
+    let output = anu_with_stdin(&["run", "-"], source);
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("(within 10^-34)"), "{output:?}");
+
+    let own = b"struct Real { x: u32 }\nfn real_of(x: u32) -> Real { return Real { x: x }; }\nfn main() {\n    let r = real_of(7u32);\n    println!(\"{}\", r.x);\n}\n";
+    let output = anu_with_stdin(&["run", "-"], own);
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "7\n", "{output:?}");
+}

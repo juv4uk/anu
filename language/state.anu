@@ -117,6 +117,7 @@ pub struct C {
     // How to print each argument of the current println!.
     pub printers: [usize; 8],
     pub printer_fractions: [bool; 8],
+    pub printer_reals: [bool; 8],
     pub read: usize,
     pub read_some: usize,
     pub add_stop: usize,

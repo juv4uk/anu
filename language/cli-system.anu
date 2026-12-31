@@ -10,6 +10,8 @@ pub mod cli_system {
 
     const DEFAULT_FRACTION_MODULE: &str =
         include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/lib/fraction.anu"));
+    const DEFAULT_REAL_MODULE: &str =
+        include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/lib/real.anu"));
 
     struct CompiledOutput {
         bytes: Vec<u8>,
@@ -837,12 +839,65 @@ pub mod cli_system {
         )
     }
 
+    /// The words of the code, without what stands in comments, strings and byte literals.
+    fn words(source: &[u8]) -> Vec<&[u8]> {
+        let part = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
+        let mut found = Vec::new();
+        let mut i = 0;
+        while i < source.len() {
+            let byte = source[i];
+            if byte == b'/' && source.get(i + 1) == Some(&b'/') {
+                while i < source.len() && source[i] != b'\n' {
+                    i += 1;
+                }
+            } else if byte == b'"' || byte == b'\'' {
+                i += 1;
+                while i < source.len() && source[i] != byte {
+                    i += if source[i] == b'\\' { 2 } else { 1 };
+                }
+                i += 1;
+            } else if part(byte) {
+                let start = i;
+                while i < source.len() && part(source[i]) {
+                    i += 1;
+                }
+                found.push(&source[start..i]);
+            } else {
+                i += 1;
+            }
+        }
+        found
+    }
+
+    /// Whether the code says the name and does not define it itself.
+    fn says(words: &[&[u8]], name: &str) -> bool {
+        let name = name.as_bytes();
+        let defined = words
+            .windows(2)
+            .any(|pair| (pair[0] == b"fn" || pair[0] == b"struct") && pair[1] == name);
+        !defined && words.contains(&name)
+    }
+
     fn source_with_default_fraction(source: &[u8]) -> Vec<u8> {
+        // Real and what makes one are added only to a program that says them: others pay nothing.
+        let words = words(source);
+        let said: Vec<&str> = ["Real", "real_of", "real_pi", "real_e", "real_about"]
+            .into_iter()
+            .filter(|name| says(&words, name))
+            .collect();
         let mut expanded = Vec::with_capacity(source.len() + DEFAULT_FRACTION_MODULE.len() + 40);
         expanded.extend_from_slice(source);
         expanded.extend_from_slice(b"\nmod __anu_default_fraction {\n");
         expanded.extend_from_slice(DEFAULT_FRACTION_MODULE.as_bytes());
+        if !said.is_empty() {
+            expanded.extend_from_slice(DEFAULT_REAL_MODULE.as_bytes());
+        }
         expanded.extend_from_slice(b"\n}\nuse crate::__anu_default_fraction::Fraction;\n");
+        for name in said {
+            expanded.extend_from_slice(
+                format!("use crate::__anu_default_fraction::{name};\n").as_bytes(),
+            );
+        }
         expanded
     }
 

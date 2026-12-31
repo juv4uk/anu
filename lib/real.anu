@@ -1,0 +1,292 @@
+// Added after lib/fraction.anu, inside the same module, to a program that says Real: it uses the
+// rationals and write_stdout_byte of that file.
+use crate::system::len;
+
+// Real: a number that keeps pi and e as names and knows how far from the truth it may be. It stands
+// for one + pi * PI + e * E, and the truth is within +- bound of that. Sums, and products and
+// quotients by plain numbers, are exact and lose nothing. Only a product or quotient of two names
+// gives a name up. The program says so at the first such loss, and again when the error passes one
+// part in 10^9 of the value, each time with the line and what to change. level is what has been told.
+#[derive(Clone, Copy)]
+pub struct Real {
+    one: Fraction,
+    pi: Fraction,
+    e: Fraction,
+    bound: Fraction,
+    level: u32,
+}
+
+fn real_whole(v: u64) -> Fraction {
+    let mut place: u64 = 1u64;
+    while v / place >= 1000u64 {
+        place = place * 1000u64;
+    }
+    let thousand = fraction_new(i12_new(1000i16), i12_new(1i16));
+    let mut result = fraction_zero();
+    while place > 0u64 {
+        let digit = real_small(v / place % 1000u64);
+        result = fraction_add(fraction_mul(result, thousand), digit);
+        place = place / 1000u64;
+    }
+    return result;
+}
+
+// 0 .. 999 as a Fraction, counted in the bits it is made of.
+fn real_small(v: u64) -> Fraction {
+    let mut rest = v;
+    let mut bit: u64 = 512u64;
+    let mut step = 512i16;
+    let mut digit = 0i16;
+    while bit > 0u64 {
+        if rest >= bit {
+            rest -= bit;
+            digit += step;
+        }
+        bit = bit / 2u64;
+        step = step / 2i16;
+    }
+    return fraction_new(i12_new(digit), i12_new(1i16));
+}
+
+fn real_tens(k: u32) -> Fraction {
+    let ten = fraction_new(i12_new(10i16), i12_new(1i16));
+    let mut result = fraction_one();
+    let mut i = 0u32;
+    while i < k {
+        result = fraction_mul(result, ten);
+        i += 1u32;
+    }
+    return result;
+}
+
+fn real_size(x: Fraction) -> Fraction {
+    if fraction_lt(x, fraction_zero()) {
+        return fraction_neg(x);
+    }
+    return x;
+}
+
+fn real_is_zero(x: Fraction) -> bool {
+    return fraction_eq(x, fraction_zero());
+}
+
+// The ratios used when a name must be given up: the last convergents of lib/constants.anu.
+fn real_pi_ratio() -> Fraction {
+    return fraction_div(real_whole(2646693125139304345u64), real_whole(842468587426513207u64));
+}
+
+fn real_e_ratio() -> Fraction {
+    return fraction_div(real_whole(106246577894593683u64), real_whole(39085931702241241u64));
+}
+
+fn real_value(a: Real) -> Fraction {
+    let with_pi = fraction_add(a.one, fraction_mul(a.pi, real_pi_ratio()));
+    return fraction_add(with_pi, fraction_mul(a.e, real_e_ratio()));
+}
+
+// The bound, and what the two ratios themselves are off by.
+fn real_error(a: Real) -> Fraction {
+    let by_pi = fraction_div(real_size(a.pi), real_tens(35u32));
+    let by_e = fraction_div(real_size(a.e), real_tens(33u32));
+    return fraction_add(a.bound, fraction_add(by_pi, by_e));
+}
+
+fn real_say(text: &[u8]) {
+    let mut i = 0usize;
+    while i < len(text) {
+        write_stdout_byte(text[i]);
+        i += 1usize;
+    }
+}
+
+fn real_say_number(v: u32) {
+    let mut place = 1u32;
+    while v / place >= 10u32 {
+        place = place * 10u32;
+    }
+    while place > 0u32 {
+        let digit = v / place % 10u32;
+        let mut byte = b'0';
+        let mut i = 0u32;
+        while i < digit {
+            byte += 1u8;
+            i += 1u32;
+        }
+        write_stdout_byte(byte);
+        place = place / 10u32;
+    }
+}
+
+// The k of "at most 10^-k", for a bound below 1.
+fn real_say_bound(bound: Fraction) {
+    let ten = real_tens(1u32);
+    let mut x = bound;
+    let mut k = 0u32;
+    while fraction_le(fraction_mul(x, ten), fraction_one()) && !real_is_zero(x) {
+        x = fraction_mul(x, ten);
+        k += 1u32;
+    }
+    real_say(b"10^-");
+    real_say_number(k);
+}
+
+fn real_say_line(line: u32) {
+    real_say(b"warning");
+    if line != 0u32 {
+        real_say(b", line ");
+        real_say_number(line);
+    }
+}
+
+// why: 0 the difference of measured values, 1 a sum or a difference, 2 a product, 3 a quotient.
+fn real_told(a: Real, level: u32, why: u32, line: u32) -> Real {
+    let mut result = a;
+    result.level = level;
+    if real_is_zero(a.bound) {
+        return result;
+    }
+    if result.level == 0u32 {
+        result.level = 1u32;
+        real_say_line(line);
+        if why == 2u32 {
+            real_say(b": precision lost, a product of two inexact values or names has no exact form");
+        } else if why == 3u32 {
+            real_say(b": precision lost, a quotient by an inexact value or a name has no exact form");
+        } else {
+            real_say(b": precision lost");
+        }
+        real_say(b"; the error is at most ");
+        real_say_bound(a.bound);
+        real_say(b". To stay exact, multiply pi and e by plain numbers only, and once, at the end.\n");
+    }
+    if result.level == 1u32 && fraction_gt(fraction_mul(a.bound, real_tens(9u32)), real_size(real_value(a))) {
+        result.level = 2u32;
+        real_say_line(line);
+        real_say(b": serious error, more than one part in 10^9 of the result. ");
+        if why == 1u32 {
+            real_say(b"Nearly equal values were subtracted: rewrite so that the equal parts cancel first, or give the inputs more finely.\n");
+        } else {
+            real_say(b"Multiply and divide by exact numbers first and by inexact ones once, last.\n");
+        }
+    }
+    return result;
+}
+
+fn real_make(one: Fraction, pi: Fraction, e: Fraction, bound: Fraction) -> Real {
+    return Real { one: one, pi: pi, e: e, bound: bound, level: 0u32 };
+}
+
+pub fn real_of(q: Fraction) -> Real {
+    return real_make(q, fraction_zero(), fraction_zero(), fraction_zero());
+}
+
+pub fn real_pi() -> Real {
+    return real_make(fraction_zero(), fraction_one(), fraction_zero(), fraction_zero());
+}
+
+pub fn real_e() -> Real {
+    return real_make(fraction_zero(), fraction_zero(), fraction_one(), fraction_zero());
+}
+
+// A measured number: q, known to within +- bound. It is inexact from the start, as its maker says,
+// so only a serious error is told of it and of what comes from it.
+pub fn real_about(q: Fraction, bound: Fraction) -> Real {
+    let mut result = real_make(q, fraction_zero(), fraction_zero(), real_size(bound));
+    if !real_is_zero(result.bound) {
+        result.level = 1u32;
+    }
+    return result;
+}
+
+fn real_level(a: Real, b: Real) -> u32 {
+    if a.level > b.level {
+        return a.level;
+    }
+    return b.level;
+}
+
+pub fn real_add(a: Real, b: Real, line: u32) -> Real {
+    let sum = real_make(fraction_add(a.one, b.one), fraction_add(a.pi, b.pi), fraction_add(a.e, b.e), fraction_add(a.bound, b.bound));
+    return real_told(sum, real_level(a, b), 1u32, line);
+}
+
+pub fn real_neg(a: Real) -> Real {
+    let mut result = real_make(fraction_neg(a.one), fraction_neg(a.pi), fraction_neg(a.e), a.bound);
+    result.level = a.level;
+    return result;
+}
+
+pub fn real_sub(a: Real, b: Real, line: u32) -> Real {
+    return real_add(a, real_neg(b), line);
+}
+
+fn real_plain(a: Real) -> bool {
+    return real_is_zero(a.pi) && real_is_zero(a.e) && real_is_zero(a.bound);
+}
+
+fn real_scaled(a: Real, q: Fraction) -> Real {
+    return real_make(fraction_mul(a.one, q), fraction_mul(a.pi, q), fraction_mul(a.e, q), fraction_mul(a.bound, real_size(q)));
+}
+
+pub fn real_mul(a: Real, b: Real, line: u32) -> Real {
+    let level = real_level(a, b);
+    if real_plain(a) {
+        return real_told(real_scaled(b, a.one), level, 2u32, line);
+    }
+    if real_plain(b) {
+        return real_told(real_scaled(a, b.one), level, 2u32, line);
+    }
+    let x = real_value(a);
+    let y = real_value(b);
+    let dx = real_error(a);
+    let dy = real_error(b);
+    let cross = fraction_add(fraction_mul(real_size(x), dy), fraction_mul(real_size(y), dx));
+    let product = real_make(fraction_mul(x, y), fraction_zero(), fraction_zero(), fraction_add(cross, fraction_mul(dx, dy)));
+    return real_told(product, level, 2u32, line);
+}
+
+// Stops the program when the divisor cannot be told from zero.
+pub fn real_div(a: Real, b: Real, line: u32) -> Real {
+    let level = real_level(a, b);
+    if real_plain(b) {
+        return real_told(real_scaled(a, fraction_recip(b.one)), level, 3u32, line);
+    }
+    let x = real_value(a);
+    let y = real_value(b);
+    let dx = real_error(a);
+    let dy = real_error(b);
+    assert!(fraction_gt(real_size(y), dy));
+    let q = fraction_div(x, y);
+    let above = fraction_add(dx, fraction_mul(real_size(q), dy));
+    let bound = fraction_div(above, fraction_sub(real_size(y), dy));
+    return real_told(real_make(q, fraction_zero(), fraction_zero(), bound), level, 3u32, line);
+}
+
+// "1/2 + 3 pi + 1 e (within 10^-34)": only the parts that are there.
+pub fn real_print_inline(a: Real) {
+    let mut some = false;
+    if !real_is_zero(a.one) || (real_is_zero(a.pi) && real_is_zero(a.e)) {
+        fraction_print_inline(a.one);
+        some = true;
+    }
+    if !real_is_zero(a.pi) {
+        if some {
+            real_say(b" + ");
+        }
+        fraction_print_inline(a.pi);
+        real_say(b" pi");
+        some = true;
+    }
+    if !real_is_zero(a.e) {
+        if some {
+            real_say(b" + ");
+        }
+        fraction_print_inline(a.e);
+        real_say(b" e");
+    }
+    if !real_is_zero(a.bound) {
+        real_say(b" (within ");
+        real_say_bound(a.bound);
+        real_say(b")");
+    }
+}

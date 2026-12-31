@@ -136,3 +136,4 @@ allow compiler expressions
 allow scanner system
 allow constants system
 allow measured __anu_default_fraction
+allow real system

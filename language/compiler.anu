@@ -346,6 +346,7 @@ pub fn compile_stdin() {
         print_signed: 0,
         printers: [0usize; 8],
         printer_fractions: [false; 8],
+        printer_reals: [false; 8],
         read: 0,
         read_some: 0,
         add_stop: 0,
