@@ -1,0 +1,66 @@
+// How far and how long ago: from the redshift of light, where the place that sent it is now, how long the light flew and how old everything was then.
+// The numbers of the Planck satellite, 2018, https://arxiv.org/abs/1807.06209 , last column of table 2: it grows by 67.66 km/s for every megaparsec, matter is 0.3111
+// of all there is, light and the lightest particles 0.0000915; the rest pushes apart. Space itself is flat.
+//
+// With s, the root of how large everything was beside today, all the sums are smooth down to the beginning:
+//   distance = 2 c/H * sum of s ds / w,   time = 2/H * sum of s*s*s ds / w,   w = root of (matter*s*s + light + rest*s^8)
+// c/H in light years and 1/H in years are the same number, 14451.6 millions.
+use crate::constants::whole_root;
+
+const ONE: i64 = 1073741824i64;
+const STEPS: usize = 16384usize;
+// Thousands of years.
+const AGE_OF_H: i64 = 14451600i64;
+const MATTER: i64 = 334041081i64;
+const LIGHT: i64 = 98247i64;
+const REST: i64 = 739602496i64;
+
+// What has gathered from the beginning to each of 16384 steps of s.
+pub struct Depths { far: [i64; 16385], long: [i64; 16385] }
+
+pub fn no_depths() -> Depths { return Depths { far: [0i64; 16385], long: [0i64; 16385] }; }
+
+pub fn begin(d: &mut Depths) {
+    let mut far: i64 = 0i64;
+    let mut long: i64 = 0i64;
+    let mut i: usize = 0usize;
+    // The middle of the first step, 1/32768.
+    let mut s: i64 = 32768i64;
+    while i < STEPS {
+        let s2: i64 = s * s / ONE;
+        let s4: i64 = s2 * s2 / ONE;
+        let w: i64 = whole_root((MATTER * s2 / ONE + LIGHT + REST * (s4 * s4 / ONE) / ONE) * ONE);
+        far += s * ONE / w;
+        long += s2 * s / w;
+        i += 1usize;
+        d.far[i] = far;
+        d.long[i] = long;
+        s += 65536i64;
+    }
+}
+
+fn between(t: &[i64; 16385], s: i64) -> i64 {
+    let mut left: i64 = s;
+    let mut at: usize = 0usize;
+    let mut power: i64 = ONE;
+    let mut step: usize = STEPS;
+    while step > 0usize {
+        if left >= power { left -= power; at += step; }
+        power = power / 2i64;
+        step = step / 2usize;
+    }
+    if at == STEPS { return t[at]; }
+    return t[at] + (t[at + 1usize] - t[at]) * left / 65536i64;
+}
+
+// `red` is the redshift in millionths, from 0 to 2000 whole ones. The answers in thousands of light years and of years:
+// out[0] how far the place is now, out[1] how long the light flew, out[2] how old everything was when it set out.
+pub fn of(d: &Depths, red: i64, out: &mut [i64; 3]) {
+    assert!(red >= 0i64 && red <= 2000000000i64);
+    let s: i64 = whole_root(1152921504606i64 * 1000000i64 / (1000000i64 + red) * 1000000i64);
+    // The sums are times ONE; a step is 1/16384 and a 2 stands before the sum.
+    out[0] = (d.far[STEPS] - between(&d.far, s)) / 8192i64 * AGE_OF_H / ONE;
+    let all: i64 = d.long[STEPS] / 8192i64 * AGE_OF_H / ONE;
+    out[2] = between(&d.long, s) / 8192i64 * AGE_OF_H / ONE;
+    out[1] = all - out[2];
+}

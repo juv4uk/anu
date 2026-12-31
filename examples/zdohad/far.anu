@@ -1,0 +1,347 @@
+// The far spheres of Zdohad. The nearest shell is what the eye sees, see shells.anu; here are the farthest: the galaxies whose light the Webb telescope took
+// apart, each at its own depth, and behind everything the wall, the oldest light there is, as the Planck satellite saw it. The farther, the older: a sphere of time.
+// Webb looks through a few narrow holes, so its spheres are wells; the wall goes all around.
+//
+//   far.exe < lines                       the lines come back with more words, and what was found follows
+//   { cat lines; cat wall.fits; } | far.exe wall < ...       the same, and what the wall has behind each galaxy
+//   { cat lines; cat wall.fits; } | far.exe draw > sky.ppm   a cut through the spheres, 1000 by 1000; far.exe plain draws it without the map of the wall
+// Lines: "sight galaxy number N ra RA dec DEC red Z", degrees and redshift in millionths; a line "sight end" closes them.
+// The wall: https://alasky.cds.unistra.fr/hips-image-services/hips2fits?hips=CDS/P/PLANCK/R3/CMB&width=1024&height=512&projection=CAR&coordsys=icrs&ra=0&dec=0&fov=360&format=fits
+// Words added to a galaxy:
+//   now D      where it is today, thousands of light years      flown T   how long the light was on its way, thousands of years
+//   age A      how old everything was when it set out, the same  depth N   its sphere: whole billions of years of flight
+//   well W     the hole through which it is seen: all within one degree of its first galaxy
+//   behind B   how much warmer than 2.7255 K the wall is there, billionths of a degree
+// Then "sight well number W ra dec count near far", "sight depth number N count C inner D outer D" with the walls of the sphere in thousands of light years, and "sight wall".
+// In the picture we are in the middle, the angle is the right ascension, the distance from the middle is where the place is today; each ring is a billion years
+// of flight, and the wells are drawn 12 times wider than they are, for else each would be a hair.
+mod constants;
+use crate::constants::whole_root;
+mod sight;
+mod depth;
+use system::argument_byte;
+use system::read_some;
+use system::write_stdout;
+
+const SIDE: i64 = 1000i64;
+const HEAD: [u8; 16] = *b"P6\n1000 1000 255";
+const WALL_RED: i64 = 1089800000i64;
+
+struct Wells { n: usize, x: [i64; 256], y: [i64; 256], z: [i64; 256], ra: [i64; 256], dec: [i64; 256], count: [i64; 256], near: [i64; 256], far: [i64; 256] }
+
+// A whole number below 2^20 as an index.
+fn index(value: i64) -> usize {
+    assert!(value >= 0i64 && value < 1048576i64);
+    let mut left: i64 = value;
+    let mut out: usize = 0usize;
+    let mut power: i64 = 524288i64;
+    let mut same: usize = 524288usize;
+    while power > 0i64 {
+        if left >= power { left -= power; out += same; }
+        power = power / 2i64;
+        same = same / 2usize;
+    }
+    return out;
+}
+
+fn next_byte(bytes: &mut [u8; 65536], at: &mut [usize; 2]) -> i64 {
+    if at[0] == at[1] {
+        at[1] = read_some(bytes);
+        at[0] = 0usize;
+        // The map is cut short.
+        assert!(at[1] > 0usize);
+    }
+    at[0] += 1usize;
+    return i64::from(bytes[at[0] - 1usize]);
+}
+
+// The map of the wall, 1024 by 512 numbers of four bytes, in billionths of a degree.
+fn read_wall(bytes: &mut [u8; 65536], at: &mut [usize; 2], wall: &mut [i64; 524288]) {
+    let mut open: bool = true;
+    while open {
+        // Blocks of 36 lines of 80 letters; the last has the line END.
+        let mut i: i64 = 0i64;
+        let mut letters: i64 = 0i64;
+        while i < 2880i64 {
+            let c: i64 = next_byte(bytes, at);
+            if i % 80i64 == 0i64 { letters = 0i64; }
+            if i % 80i64 < 4i64 { letters = letters * 256i64 + c; }
+            if i % 80i64 == 3i64 && letters == 1162757152i64 { open = false; }
+            i += 1i64;
+        }
+    }
+    let mut k: usize = 0usize;
+    while k < 524288usize {
+        let a: i64 = next_byte(bytes, at);
+        let b: i64 = next_byte(bytes, at);
+        let c: i64 = next_byte(bytes, at);
+        let d: i64 = next_byte(bytes, at);
+        let mut power: i64 = a % 128i64 * 2i64 + b / 128i64;
+        let mut value: i64 = ((128i64 + b % 128i64) * 65536i64 + c * 256i64 + d) * 1000000000i64;
+        if power == 255i64 || power < 90i64 { value = 0i64; power = 150i64; }
+        assert!(power <= 150i64);
+        while power < 150i64 { value = value / 2i64; power += 1i64; }
+        if a > 127i64 { value = 0i64 - value; }
+        wall[k] = value;
+        k += 1usize;
+    }
+}
+
+fn behind(wall: &[i64; 524288], ra: i64, dec: i64) -> i64 {
+    // Column 512 and row 256, counted from 1, are the zero; right ascension grows to the left.
+    let mut across: i64 = (ra + 175781i64) / 351563i64;
+    across = (511i64 - across + 1024i64) % 1024i64;
+    let mut up: i64 = (dec + 90000000i64 + 175781i64) * 10i64 / 3515625i64 - 1i64;
+    if up < 0i64 { up = 0i64; }
+    if up > 511i64 { up = 511i64; }
+    return wall[index(up * 1024i64 + across)];
+}
+
+fn well_of(w: &mut Wells, ra: i64, dec: i64, red: i64) -> usize {
+    let mut d: [i64; 3] = [0i64; 3];
+    sight::arrow_to(ra, dec, &mut d);
+    let mut i: usize = 0usize;
+    let mut found: bool = false;
+    while i < w.n && !found {
+        let x: i64 = d[0] - w.x[i];
+        let y: i64 = d[1] - w.y[i];
+        let z: i64 = d[2] - w.z[i];
+        // One degree is 18740330 parts.
+        found = x < 18740330i64 && x > -18740330i64 && y < 18740330i64 && y > -18740330i64 && z < 18740330i64 && z > -18740330i64 && x * x + y * y + z * z < 351199968508900i64;
+        if !found { i += 1usize; }
+    }
+    if !found {
+        assert!(w.n < 256usize);
+        w.x[i] = d[0];
+        w.y[i] = d[1];
+        w.z[i] = d[2];
+        w.ra[i] = ra;
+        w.dec[i] = dec;
+        w.count[i] = 0i64;
+        w.near[i] = red;
+        w.far[i] = red;
+        w.n += 1usize;
+    }
+    w.count[i] += 1i64;
+    if red < w.near[i] { w.near[i] = red; }
+    if red > w.far[i] { w.far[i] = red; }
+    return i;
+}
+
+fn point(canvas: &mut [u8; 1048576], x: i64, y: i64, colour: u8) {
+    if x >= 0i64 && x < SIDE && y >= 0i64 && y < SIDE { canvas[index(y * SIDE + x)] = colour; }
+}
+
+// How far from the middle of the picture, in thousandths of a point: the wall is at 470.
+fn out_there(now: i64, wall_now: i64) -> i64 { return now * 470i64 / (wall_now / 1000i64); }
+
+fn draw_at(canvas: &mut [u8; 1048576], ra: i64, far: i64, colour: u8, thick: bool) {
+    let mut c: [i64; 2] = [0i64; 2];
+    // The turn is measured from the top, against the clock, as the sky is seen from inside.
+    sight::circle((ra + 720000000i64) % 360000000i64 * 4294967296i64 / 360000000i64, &mut c);
+    let x: i64 = (500000i64 - far * c[1] / 1073741824i64) / 1000i64;
+    let y: i64 = (500000i64 - far * c[0] / 1073741824i64) / 1000i64;
+    point(canvas, x, y, colour);
+    if thick {
+        point(canvas, x + 1i64, y, colour);
+        point(canvas, x, y + 1i64, colour);
+        point(canvas, x + 1i64, y + 1i64, colour);
+    }
+}
+
+// Colours: 0 the night, 1 a ring, 2 ourselves, 16 to 31 galaxies from the nearest to the farthest, 32 to 95 the wall from cold to warm.
+fn colour_of(c: i64, rgb: &mut [i64; 3]) {
+    rgb[0] = 6i64;
+    rgb[1] = 8i64;
+    rgb[2] = 20i64;
+    if c == 1i64 { rgb[0] = 44i64; rgb[1] = 52i64; rgb[2] = 82i64; }
+    if c == 2i64 { rgb[0] = 255i64; rgb[1] = 255i64; rgb[2] = 255i64; }
+    if c >= 16i64 && c < 32i64 {
+        let k: i64 = c - 16i64;
+        rgb[0] = 130i64 + k * 125i64 / 15i64;
+        rgb[1] = 200i64 - k * 120i64 / 15i64;
+        rgb[2] = 255i64 - k * 215i64 / 15i64;
+    }
+    if c >= 32i64 {
+        let k: i64 = c - 64i64;
+        rgb[0] = 235i64;
+        rgb[1] = 235i64;
+        rgb[2] = 225i64;
+        if k < 0i64 { rgb[0] = 235i64 + k * 7i64; rgb[1] = 235i64 + k * 5i64; }
+        if k > 0i64 { rgb[1] = 235i64 - k * 6i64; rgb[2] = 225i64 - k * 7i64; }
+    }
+}
+
+fn low_byte(value: i64) -> u8 {
+    let mut left: i64 = value;
+    let mut out: u8 = 0u8;
+    let mut power: i64 = 128i64;
+    let mut same: u8 = 128u8;
+    while power > 0i64 {
+        if left >= power { left -= power; out = out + same; }
+        power = power / 2i64;
+        same = same / 2u8;
+    }
+    return out;
+}
+
+fn show(canvas: &[u8; 1048576]) {
+    let mut out: [u8; 262144] = [0u8; 262144];
+    let mut n: usize = 0usize;
+    while n < 16usize { out[n] = HEAD[n]; n += 1usize; }
+    out[n] = b'\n';
+    n += 1usize;
+    let mut rgb: [i64; 3] = [0i64; 3];
+    let mut i: usize = 0usize;
+    while i < 1000000usize {
+        if n + 3usize > 262144usize { write_stdout(&out, n); n = 0usize; }
+        colour_of(i64::from(canvas[i]), &mut rgb);
+        out[n] = low_byte(rgb[0]);
+        out[n + 1usize] = low_byte(rgb[1]);
+        out[n + 2usize] = low_byte(rgb[2]);
+        n += 3usize;
+        i += 1usize;
+    }
+    write_stdout(&out, n);
+}
+
+fn main() {
+    let first: u8 = argument_byte(0usize, 0usize);
+    let draws: bool = first == b'd' || first == b'p';
+    let has_wall: bool = first == b'd' || first == b'w';
+    let mut wells = Wells { n: 0usize, x: [0i64; 256], y: [0i64; 256], z: [0i64; 256], ra: [0i64; 256], dec: [0i64; 256], count: [0i64; 256], near: [0i64; 256], far: [0i64; 256] };
+    let mut depths = depth::no_depths();
+    depth::begin(&mut depths);
+    let mut o: [i64; 3] = [0i64; 3];
+    let mut edge: [i64; 3] = [0i64; 3];
+    depth::of(&depths, WALL_RED, &mut edge);
+    let mut bytes: [u8; 65536] = [0u8; 65536];
+    let mut from: [usize; 2] = [0usize; 2];
+    let mut l: [u8; 1024] = [0u8; 1024];
+    let mut canvas: [u8; 1048576] = [0u8; 1048576];
+    let mut wall: [i64; 524288] = [0i64; 524288];
+    // The galaxies wait here for the wall.
+    let mut ra: [i64; 65536] = [0i64; 65536];
+    let mut dec: [i64; 65536] = [0i64; 65536];
+    let mut red: [i64; 65536] = [0i64; 65536];
+    let mut name: [i64; 65536] = [0i64; 65536];
+    let mut n: usize = 0usize;
+    let mut open: bool = true;
+    while open {
+        open = sight::read_line(&mut bytes, &mut from, &mut l);
+        if open && sight::is_kind(&l, b"end_____") { open = false; }
+        if open && sight::is_kind(&l, b"galaxy__") {
+            assert!(n < 65536usize);
+            ra[n] = sight::value_of(&l, b"ra______");
+            dec[n] = sight::value_of(&l, b"dec_____");
+            red[n] = sight::value_of(&l, b"red_____");
+            name[n] = sight::value_of(&l, b"number__");
+            assert!(ra[n] >= 0i64 && ra[n] < 360000000i64 && dec[n] >= -90000000i64 && dec[n] <= 90000000i64);
+            n += 1usize;
+        }
+    }
+    if has_wall { read_wall(&mut bytes, &mut from, &mut wall); }
+    // Where the light has flown for 1, 2, .. 13 billion years: found by halving the redshift.
+    let mut rings: [i64; 16] = [0i64; 16];
+    let mut counts: [i64; 16] = [0i64; 16];
+    let mut k: usize = 1usize;
+    let mut want: i64 = 1000000i64;
+    while k < 14usize {
+        let mut low: i64 = 0i64;
+        let mut high: i64 = 20000000i64;
+        while high - low > 1i64 {
+            let middle: i64 = (low + high) / 2i64;
+            depth::of(&depths, middle, &mut o);
+            if o[1] < want { low = middle; } else { high = middle; }
+        }
+        rings[k] = o[0];
+        want += 1000000i64;
+        k += 1usize;
+    }
+    rings[14] = edge[0];
+    if draws {
+        k = 1usize;
+        while k < 14usize {
+            let mut turn: i64 = 0i64;
+            while turn < 360000000i64 {
+                draw_at(&mut canvas, turn, out_there(rings[k], edge[0]), 1u8, false);
+                turn += 250000i64;
+            }
+            k += 1usize;
+        }
+        let mut turn: i64 = 0i64;
+        while turn < 360000000i64 {
+            let mut shade: i64 = 64i64;
+            if has_wall { shade = 64i64 + behind(&wall, turn, 0i64) / 8000i64; }
+            if shade < 32i64 { shade = 32i64; }
+            if shade > 95i64 { shade = 95i64; }
+            let mut far: i64 = 470000i64;
+            while far < 496000i64 {
+                draw_at(&mut canvas, turn, far, low_byte(shade), false);
+                far += 700i64;
+            }
+            turn += 80000i64;
+        }
+    }
+    let mut i: usize = 0usize;
+    while i < n {
+        depth::of(&depths, red[i], &mut o);
+        let well: usize = well_of(&mut wells, ra[i], dec[i], red[i]);
+        let deep: i64 = o[1] / 1000000i64;
+        counts[index(deep)] += 1i64;
+        if draws {
+            let flat: i64 = whole_root(wells.x[well] * wells.x[well] + wells.y[well] * wells.y[well]);
+            let mut aside: i64 = ra[i] - wells.ra[well];
+            if aside > 180000000i64 { aside -= 360000000i64; }
+            if aside < -180000000i64 { aside += 360000000i64; }
+            draw_at(&mut canvas, wells.ra[well] + aside * 12i64 / 1024i64 * (flat / 1048576i64) + 360000000i64, out_there(o[0], edge[0]), low_byte(16i64 + deep), deep > 12i64);
+        } else {
+            sight::begin(&mut l, b"galaxy__");
+            sight::add(&mut l, b"number__", name[i]);
+            sight::add(&mut l, b"ra______", ra[i]);
+            sight::add(&mut l, b"dec_____", dec[i]);
+            sight::add(&mut l, b"red_____", red[i]);
+            sight::add(&mut l, b"now_____", o[0]);
+            sight::add(&mut l, b"flown___", o[1]);
+            sight::add(&mut l, b"age_____", o[2]);
+            sight::add(&mut l, b"depth___", deep);
+            sight::add(&mut l, b"well____", i64::from(system::u32_from_usize(well)));
+            if has_wall { sight::add(&mut l, b"behind__", behind(&wall, ra[i], dec[i])); }
+            sight::write_line(&l);
+        }
+        i += 1usize;
+    }
+    if draws {
+        draw_at(&mut canvas, 0i64, 0i64, 2u8, true);
+        show(&canvas);
+    } else {
+        i = 0usize;
+        while i < wells.n {
+            sight::begin(&mut l, b"well____");
+            sight::add(&mut l, b"number__", i64::from(system::u32_from_usize(i)));
+            sight::add(&mut l, b"ra______", wells.ra[i]);
+            sight::add(&mut l, b"dec_____", wells.dec[i]);
+            sight::add(&mut l, b"count___", wells.count[i]);
+            sight::add(&mut l, b"near____", wells.near[i]);
+            sight::add(&mut l, b"far_____", wells.far[i]);
+            sight::write_line(&l);
+            i += 1usize;
+        }
+        i = 0usize;
+        while i < 14usize {
+            sight::begin(&mut l, b"depth___");
+            sight::add(&mut l, b"number__", i64::from(system::u32_from_usize(i)));
+            sight::add(&mut l, b"count___", counts[i]);
+            sight::add(&mut l, b"inner___", rings[i]);
+            sight::add(&mut l, b"outer___", rings[i + 1usize]);
+            sight::write_line(&l);
+            i += 1usize;
+        }
+        sight::begin(&mut l, b"wall____");
+        sight::add(&mut l, b"red_____", WALL_RED);
+        sight::add(&mut l, b"now_____", edge[0]);
+        sight::add(&mut l, b"flown___", edge[1]);
+        sight::add(&mut l, b"age_____", edge[2]);
+        sight::write_line(&l);
+    }
+}
