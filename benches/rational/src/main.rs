@@ -352,6 +352,13 @@ fn size_definitions() -> [(&'static str, usize, usize); 3] {
     [("small", 6, 2_000), ("medium", 40, 10), ("large", 120, 1)]
 }
 
+fn comparison_iterations(iterations: usize) -> usize {
+    if iterations < 1_000usize {
+        return iterations * 10usize;
+    }
+    return iterations;
+}
+
 fn operations() -> [Operation; 4] {
     [
         Operation::Add,
@@ -362,6 +369,11 @@ fn operations() -> [Operation; 4] {
 }
 
 fn base_case(size: &'static str, digits: usize, iterations: usize, operation: Operation) -> Case {
+    let workload_iterations = if matches!(operation, Operation::LessThan) {
+        comparison_iterations(iterations)
+    } else {
+        iterations
+    };
     let left_numerator = decimal_digits(digits, 11);
     let left_denominator = decimal_digits(digits - 2, 13);
     let (left, right) = if matches!(operation, Operation::LessThan) {
@@ -386,9 +398,9 @@ fn base_case(size: &'static str, digits: usize, iterations: usize, operation: Op
             operation,
             left,
             right,
-            iterations,
+            iterations: workload_iterations,
         },
-        rational_operations: iterations,
+        rational_operations: workload_iterations,
     }
 }
 
@@ -398,6 +410,27 @@ fn cases() -> Vec<Case> {
         for operation in operations() {
             result.push(base_case(size, digits, iterations, operation));
         }
+    }
+
+    for (size, digits, iterations) in size_definitions() {
+        let iterations = comparison_iterations(iterations);
+        let (left_numerator, left_denominator) = fibonacci_pair(digits);
+        let right_numerator = (BigInt::from_str(&left_numerator).expect("valid Fibonacci number")
+            + BigInt::from_str(&left_denominator).expect("valid Fibonacci number"))
+        .to_string();
+        let right_denominator = left_numerator.clone();
+        result.push(Case {
+            id: format!("{size}-near-compare_lt"),
+            family: "compare_lt_near",
+            size: format!("{size}; adjacent Fibonacci convergents"),
+            workload: Workload::Binary {
+                operation: Operation::LessThan,
+                left: RationalLiteral::new(left_numerator, left_denominator),
+                right: RationalLiteral::new(right_numerator, right_denominator),
+                iterations,
+            },
+            rational_operations: iterations,
+        });
     }
 
     let shared_denominator = zero_padded_power10_plus(100, '1');
@@ -525,7 +558,9 @@ fn run_anu_timed(
     cwd: &Path,
     expected_signature: &str,
 ) -> Result<u128, Box<dyn Error>> {
+    let started = Instant::now();
     let output = Command::new(program).current_dir(cwd).output()?;
+    let elapsed_host = started.elapsed().as_nanos();
     if !output.status.success() {
         return Err(format!(
             "{} failed ({}): {}",
@@ -537,14 +572,14 @@ fn run_anu_timed(
     }
     let stdout = String::from_utf8(output.stdout)?;
     let mut fields = stdout.split_whitespace();
-    let elapsed = fields
+    let reported_elapsed = fields
         .next()
         .ok_or("Anu timed program omitted its clock value")?
         .parse::<i64>()?;
     let signature = fields
         .next()
         .ok_or("Anu timed program omitted its result signature")?;
-    if elapsed <= 0 || signature != expected_signature || fields.next().is_some() {
+    if reported_elapsed <= 0 || signature != expected_signature || fields.next().is_some() {
         return Err(format!(
             "invalid timed output from {}: {}",
             program.display(),
@@ -552,7 +587,7 @@ fn run_anu_timed(
         )
         .into());
     }
-    Ok(elapsed as u128)
+    Ok(elapsed_host)
 }
 
 fn median(values: &[u128]) -> u128 {

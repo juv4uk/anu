@@ -3401,6 +3401,46 @@ fn main() {
 }
 
 #[test]
+fn rational_comparison_fast_paths_preserve_exact_order() {
+    let directory = test_directory("rational-comparison-fast-paths");
+    let source = directory.join("rational.anu");
+    fs::write(
+        &source,
+        r#"fn main() {
+    let small_left = 2 / 7;
+    let small_right = 3 / 7;
+    let large_denominator = 1000000000000000000000000000001;
+    let large_left = 2 / large_denominator;
+    let large_right = 3 / large_denominator;
+    let tiny = 1 / 16777216;
+    let larger = 2 / 1;
+    let negative = -1 / 3;
+    let zero = 0 / 1;
+    if small_left < small_right && small_right > small_left
+        && large_left < large_right && large_right > large_left
+        && tiny < larger && larger > tiny && negative < zero && zero > negative {
+        println!("fraction-comparison-fast-paths-ok");
+    }
+}
+"#,
+    )
+    .expect("write rational-comparison fixture");
+    let output = anu(&["run", source.to_str().expect("UTF-8 test path")]);
+    assert!(
+        output.status.success(),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "fraction-comparison-fast-paths-ok\n"
+    );
+    assert!(output.stderr.is_empty());
+    fs::remove_dir_all(directory).expect("remove rational-comparison directory");
+}
+
+#[test]
 fn rational_division_handles_large_quotients_and_small_divisors() {
     let directory = test_directory("rational-limb-division");
     let source = directory.join("rational.anu");

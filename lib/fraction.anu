@@ -210,7 +210,57 @@ fn big_compare(a: Big, b: Big) -> i8 {
     if a.len > b.len {
         return 1i8;
     }
+    if a.pointer != 0usize && a.pointer == b.pointer {
+        return 0i8;
+    }
+    if a.pointer == 0usize && b.pointer == 0usize {
+        if a.len > 3usize {
+            if a.inline3 < b.inline3 {
+                return 0i8 - 1i8;
+            }
+            if a.inline3 > b.inline3 {
+                return 1i8;
+            }
+        }
+        if a.len > 2usize {
+            if a.inline2 < b.inline2 {
+                return 0i8 - 1i8;
+            }
+            if a.inline2 > b.inline2 {
+                return 1i8;
+            }
+        }
+        if a.len > 1usize {
+            if a.inline1 < b.inline1 {
+                return 0i8 - 1i8;
+            }
+            if a.inline1 > b.inline1 {
+                return 1i8;
+            }
+        }
+        if a.inline0 < b.inline0 {
+            return 0i8 - 1i8;
+        }
+        if a.inline0 > b.inline0 {
+            return 1i8;
+        }
+        return 0i8;
+    }
     let mut i = a.len;
+    if a.pointer != 0usize && b.pointer != 0usize {
+        while i > 0usize {
+            i -= 1usize;
+            let left = system::heap_read(a.pointer, i);
+            let right = system::heap_read(b.pointer, i);
+            if left < right {
+                return 0i8 - 1i8;
+            }
+            if left > right {
+                return 1i8;
+            }
+        }
+        return 0i8;
+    }
     while i > 0usize {
         i -= 1usize;
         if big_limb(a, i) < big_limb(b, i) {
@@ -891,6 +941,21 @@ pub fn fraction_recip(r: Fraction) -> Fraction {
 }
 
 fn fraction_compare_positive(a_num: Big, a_den: Big, b_num: Big, b_den: Big) -> i8 {
+    if big_compare(a_den, b_den) == 0i8 {
+        return big_compare(a_num, b_num);
+    }
+    if a_den.len > b_den.len && a_den.len - b_den.len > 1usize {
+        let denominator_ratio = big_division(a_den, b_den);
+        if big_is_zero(denominator_ratio.remainder) {
+            return big_compare(a_num, big_mul(b_num, denominator_ratio.quotient));
+        }
+    }
+    if b_den.len > a_den.len && b_den.len - a_den.len > 1usize {
+        let denominator_ratio = big_division(b_den, a_den);
+        if big_is_zero(denominator_ratio.remainder) {
+            return big_compare(big_mul(a_num, denominator_ratio.quotient), b_num);
+        }
+    }
     let mut left_num = a_num;
     let mut left_den = a_den;
     let mut right_num = b_num;

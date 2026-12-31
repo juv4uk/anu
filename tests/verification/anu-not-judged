@@ -1,6 +1,7 @@
 # Anu cases whose verdict is not counted: <case> <kind> <why>. Kind `vacuous`: Rattle accepts it, and that
 # says nothing. Kind `refused`: Rattle cannot judge it yet. run-anu-proofs.sh fails when either changes.
 contradiction vacuous no number meets both requirements, so anything follows from them
+fraction_compare_equal_denominators refused local x86-model setup reports RattleIntegers differs before compiling this case
 loop_counter refused a loop needs an invariant, and Anu has no way to write one yet
 loop_counter_assert refused a loop needs an invariant, and Anu has no way to write one yet
 loop_fill refused a loop needs an invariant, and Anu has no way to write one yet

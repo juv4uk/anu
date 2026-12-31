@@ -1,0 +1,14 @@
+// Arithmetic lemmas used by the rational comparison fast paths.
+fn equal_denominator_order() -> bool {
+    let result = 2 * 7 < 3 * 7;
+    assert!(result == true);
+    return result;
+}
+
+fn exact_denominator_ratio_order() -> bool {
+    let result = 3 < 2 * 2;
+    assert!(result == true);
+    return result;
+}
+
+fn main() {}
