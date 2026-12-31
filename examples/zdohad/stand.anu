@@ -1,0 +1,143 @@
+// Where the eye stands: a module, for `mod stand;` beside `mod sight;`.
+//
+// The middle of the sphere is the middle of the Earth. The eye is not there: a telescope on the ground stands up to 6400 km from it, one
+// in space where it was at that moment. So everything that has a distance is an arrow from the middle of the Earth in metres, and what
+// the eye sees is that arrow less its own. The sphere itself, with the stars on it, is SPHERE metres wide from its middle, 4.2 years of
+// light, where the nearest star after the Sun is. From there the million and a half kilometres of Webb are 0.008 of a second of arc, less
+// than sight.anu rounds a place by when it writes it, up to 0.3.
+//
+// The lines, before the first question; the later kind replaces the earlier:
+//   stand lat LAT lon LON high H         on the ground: north and east in millionths of a degree, above the ellipsoid WGS84 in metres
+//   stand day D x X y Y z Z              in space: at the time D, see sight.anu, metres from the middle of the Earth, axes of 2000.
+//                                        One line for every moment, in order; between them the way is a curve through four of them
+// A place at home is private: it belongs into a file of its owner, not into a repository.
+//
+// On the ground the Earth turns by the mean sidereal time and its axis goes round the pole of its path. Left out: the nodding of the axis, the
+// difference of the clock and the turning, and the wandering of the poles, together below a kilometre: for the Moon half a second of arc.
+//
+// A stand is held as [i64; 8200]: 0 the kind, 0 nobody said it, 1 ground, 2 space; 1 how many moments; 2 metres from the axis, 3 metres
+// north of the equator, 4 east as a part of 2^32 of a turn; from 8 on day, x, y, z of every moment.
+use crate::sight::circle;
+use crate::sight::has;
+use crate::sight::of_2000;
+use crate::sight::value_of;
+use crate::sight::value_or;
+use crate::system::times_over;
+
+pub const SPHERE: i64 = 40000000000000000i64;
+const WHOLE: i64 = 4294967296i64;
+const UNIT: i64 = 1073741824i64;
+const MOMENTS: usize = 2048usize;
+
+fn turn_of(millionths: i64) -> i64 { return (times_over(millionths, WHOLE, 360000000i64) % WHOLE + WHOLE) % WHOLE; }
+
+pub fn is_stand(l: &[u8; 1024]) -> bool {
+    return l[0] == b's' && l[1] == b't' && l[2] == b'a' && l[3] == b'n' && l[4] == b'd' && l[5] == b' ';
+}
+
+pub fn take(l: &[u8; 1024], o: &mut [i64; 8200]) {
+    if has(l, b"lat_____") {
+        let mut w: [i64; 2] = [0i64; 2];
+        circle(turn_of(value_of(l, b"lat_____")), &mut w);
+        let high: i64 = value_or(l, b"high____", 0i64);
+        // The ellipsoid WGS84: 6378137 m at the equator, the square of its flatness 0.00669437999.
+        let flat: i64 = times_over(times_over(w[1], w[1], UNIT), 669437999i64, 100000000000i64);
+        // One over the root of 1 - flat, by the series; what is left out is below a centimetre.
+        let more: i64 = UNIT + flat / 2i64 + times_over(flat, flat * 3i64, UNIT * 8i64) + times_over(times_over(flat, flat, UNIT), flat * 5i64, UNIT * 16i64);
+        let across: i64 = times_over(6378137i64, more, UNIT);
+        o[0] = 1i64;
+        o[2] = times_over(across + high, w[0], UNIT);
+        o[3] = times_over(across - times_over(across, 669437999i64, 100000000000i64) + high, w[1], UNIT);
+        o[4] = turn_of(value_of(l, b"lon_____"));
+        return;
+    }
+    if o[0] != 2i64 { o[0] = 2i64; o[1] = 0i64; }
+    let mut n: usize = 0usize;
+    let mut i: i64 = 0i64;
+    while i < o[1] { n += 1usize; i += 1i64; }
+    assert!(n < MOMENTS);
+    let at: usize = 8usize + 4usize * n;
+    o[at] = value_of(l, b"day_____");
+    o[at + 1usize] = value_of(l, b"x_______");
+    o[at + 2usize] = value_of(l, b"y_______");
+    o[at + 3usize] = value_of(l, b"z_______");
+    assert!(n == 0usize || o[at] > o[at - 4usize]);
+    o[1] = o[1] + 1i64;
+}
+
+// Where the eye is at the time of the clock, metres from the middle of the Earth, axes of 2000.
+pub fn place(o: &[i64; 8200], day: i64, out: &mut [i64; 3]) {
+    out[0] = 0i64;
+    out[1] = 0i64;
+    out[2] = 0i64;
+    if o[0] == 1i64 {
+        // Mean sidereal time: 0.7790572732640 of a turn at noon of 1.1.2000 and 1.00273790935 turns a day.
+        let since: i64 = day - 3652450000i64;
+        let turn: i64 = 3346025510i64 + times_over(since % 100000i64, WHOLE, 100000i64) + times_over(since, 1175923111766261760i64, 10000000000000000i64) + o[4];
+        let mut w: [i64; 2] = [0i64; 2];
+        circle((turn % WHOLE + WHOLE) % WHOLE, &mut w);
+        out[0] = times_over(o[2], w[0], UNIT);
+        out[1] = times_over(o[2], w[1], UNIT);
+        out[2] = o[3];
+        of_2000(out, day);
+        return;
+    }
+    if o[0] != 2i64 { return; }
+    // The four moments around it. Where the telescope was before the first line or after the last nobody told.
+    let mut n: usize = 0usize;
+    let mut i: i64 = 0i64;
+    let mut from: usize = 0usize;
+    while i < o[1] {
+        if o[8usize + 4usize * n] <= day { from = n; }
+        n += 1usize;
+        i += 1i64;
+    }
+    assert!(day >= o[8] && day <= o[4usize + 4usize * n]);
+    let mut many: usize = 4usize;
+    if n < 4usize { many = n; }
+    if from > 0usize { from -= 1usize; }
+    while from + many > n { from -= 1usize; }
+    // Lagrange: the moment's share is the product of the ways to the others.
+    let mut side: usize = 0usize;
+    while side < 3usize {
+        let mut sum: i64 = 0i64;
+        let mut j: usize = 0usize;
+        while j < many {
+            let mut part: i64 = o[9usize + 4usize * (from + j) + side];
+            let mut k: usize = 0usize;
+            while k < many {
+                if k != j { part = times_over(part, day - o[8usize + 4usize * (from + k)], o[8usize + 4usize * (from + j)] - o[8usize + 4usize * (from + k)]); }
+                k += 1usize;
+            }
+            sum += part;
+            j += 1usize;
+        }
+        out[side] = sum;
+        side += 1usize;
+    }
+}
+
+fn big(a: i64) -> i64 { if a < 0i64 { return 0i64 - a; } return a; }
+
+// Lengthens or shortens an arrow until its longest side is between 2^28 and 2^29, as sight.anu wants it.
+pub fn trim(d: &mut [i64; 3]) {
+    let mut most: i64 = big(d[0]);
+    if big(d[1]) > most { most = big(d[1]); }
+    if big(d[2]) > most { most = big(d[2]); }
+    assert!(most > 0i64);
+    let mut over: i64 = 1i64;
+    while most / over >= UNIT / 2i64 { over = over * 2i64; }
+    let mut times: i64 = 1i64;
+    while over == 1i64 && most * times < UNIT / 4i64 { times = times * 2i64; }
+    let mut i: usize = 0usize;
+    while i < 3usize { d[i] = d[i] * times / over; i += 1usize; }
+}
+
+// A star on the sphere, an arrow from the middle of the Earth in parts of 2^30, as the eye sees it.
+pub fn star(o: &[i64; 8200], day: i64, d: &mut [i64; 3]) {
+    let mut e: [i64; 3] = [0i64; 3];
+    place(o, day, &mut e);
+    let mut i: usize = 0usize;
+    // In parts of 2^38 of the sphere, so that the small way of the eye is not lost.
+    while i < 3usize { d[i] = (d[i] * 256i64 - times_over(e[i], UNIT * 256i64, SPHERE)) / 256i64; i += 1usize; }
+}

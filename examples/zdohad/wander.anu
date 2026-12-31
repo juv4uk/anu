@@ -7,6 +7,9 @@
 // The lines are those of sight.anu. Each flash without a cause gets the words "asked wander" and, when a body stands there,
 // "cause" and its name: moon, mercury, venus, mars, jupiter, saturn, uranus, neptune. Every other line is given back as it was. The
 // line "view" says how the camera looked; without one before the first flash the program stops.
+//   wander.exe places < lines    after lines "stand", see stand.anu, for every "sight time day D" says where the bodies are seen from there:
+//                                 "sight body name moon ra RA dec DEC far KILOMETRES day D", axes of 2000. A line "sight star ra RA dec DEC day D" comes back
+//                                 with the place the star has from there. The times come in order
 //   MOON, WANDERER         how near a flash must be, in points: 60 to the Moon with its glow, 4 to a planet
 //                          a flash whose word "soft" is below 30 is given to the Moon only within 8 points: it is sharp, the glow is not
 //
@@ -15,7 +18,8 @@
 // as a body flat at the poles, and the Sun bends space a little for the two. A body is seen where its light left it. Between
 // two steps it stands on the parabola through three of them. The time of a picture is that of the clock, and the bodies go by the even
 // time of the ephemerides: from 1972 on lib/time.anu knows the difference, 69 seconds today, half a minute of arc for the Moon.
-// With a view that has "focus", a camera with a lens, a flash is given to the Moon within 1.4 degrees of it.
+// With a view that has "focus", a camera with a lens, a flash is given to the Moon within 1.4 degrees of it, or within 0.6 when a line
+// "stand" says where the camera is: the Moon seen from two ends of the Earth stands almost two degrees apart.
 // Left out: the tides, and before 1972 the difference of the two times, up to 42 seconds. The axis of the Earth circles the pole
 // of its path once in 25770 years, as a top does.
 //
@@ -26,6 +30,7 @@ mod constants;
 mod gravity;
 mod si;
 mod sight;
+mod stand;
 mod time;
 use crate::gravity::Sky;
 use system::times_over;
@@ -127,9 +132,27 @@ fn even(when: i64) -> i64 {
     return when + (t.seconds - clock) * 125i64 / 108i64;
 }
 
+// The way from the eye to a body, in metres, axes of 2000. Without a stand the eye is in the middle of the Earth.
+fn way(h: &Heaven, of: usize, ground: &[i64; 8200], clock: i64, when: i64, to: &mut [i64; 3]) {
+    let mut e: [i64; 3] = [0i64; 3];
+    stand::place(ground, when, &mut e);
+    let mut i: usize = 0usize;
+    while i < 3usize {
+        // A unit is 9973.19 m.
+        to[i] = between(h, 3usize * of + i, clock) * 997319i64 / 100i64 - e[i];
+        i += 1usize;
+    }
+}
+
 // Where in the picture body `of` stands, in tenths of a point; far outside when it is under the camera.
-fn seen(h: &Heaven, of: usize, eye: &[i64; 16], picture: i64, clock: i64, hundredths: i64) -> Arrow {
+fn seen(h: &Heaven, of: usize, eye: &[i64; 16], ground: &[i64; 8200], picture: i64, clock: i64, hundredths: i64) -> Arrow {
+    let mut to: [i64; 3] = [0i64; 3];
+    way(h, of, ground, clock, hundredths, &mut to);
     let mut far = Arrow { x: between(h, 3usize * of, clock), y: between(h, 3usize * of + 1usize, clock), z: between(h, 3usize * of + 2usize, clock) };
+    if ground[0] != 0i64 || eye[0] == 2i64 {
+        stand::trim(&mut to);
+        far = Arrow { x: to[0], y: to[1], z: to[2] };
+    }
     // Made as long as the sheet can take, so that the near Moon keeps its digits too; the Earth grows with it.
     let mut by: i64 = 1i64;
     while size(far.x) < UNIT / 4i64 && size(far.y) < UNIT / 4i64 && size(far.z) < UNIT / 4i64 {
@@ -138,7 +161,6 @@ fn seen(h: &Heaven, of: usize, eye: &[i64; 16], picture: i64, clock: i64, hundre
     }
     if eye[0] == 2i64 {
         let mut at: [i64; 2] = [0i64; 2];
-        let to: [i64; 3] = [far.x, far.y, far.z];
         if sight::point_of(eye, picture, &to, &mut at) { return Arrow { x: at[0], y: at[1], z: 0i64 }; }
         return Arrow { x: -9999999i64, y: -9999999i64, z: 0i64 };
     }
@@ -158,9 +180,11 @@ fn seen(h: &Heaven, of: usize, eye: &[i64; 16], picture: i64, clock: i64, hundre
     sight::circle((eye[4] + picture * eye[5]) % 4294967296i64, &mut w);
     let south: i64 = (x * w[0] + y * w[1]) / UNIT;
     let east: i64 = (y * w[0] - x * w[1]) / UNIT;
-    // The camera stands on the ground, not in the middle of the Earth: that moves the Moon by up to a degree.
-    let ground: i64 = RADIUS * by / 100i64;
-    let up: i64 = (south * eye[2] + z * eye[1]) / UNIT - ground;
+    // The camera stands on the ground, not in the middle of the Earth: that moves the Moon by up to a degree. When nobody said where, it
+    // stands as far north as it looks.
+    let mut below: i64 = RADIUS * by / 100i64;
+    if ground[0] != 0i64 { below = 0i64; }
+    let up: i64 = (south * eye[2] + z * eye[1]) / UNIT - below;
     let north: i64 = (z * eye[2] - south * eye[1]) / UNIT;
     let mut long: i64 = constants::whole_root(up * up + north * north + east * east);
     long = long + up;
@@ -197,7 +221,7 @@ fn tell(s: &Sky, day: i64) {
 struct Limits { moon: i64, wanderer: i64 }
 
 // Adds to the line that this program was asked, and the cause when a body stands there.
-fn name(h: &Heaven, eye: &[i64; 16], near: &Limits, l: &mut [u8; 1024], when: i64) {
+fn name(h: &Heaven, eye: &[i64; 16], ground: &[i64; 8200], near: &Limits, l: &mut [u8; 1024], when: i64) {
     let picture: i64 = sight::value_of(l, b"picture_");
     let x: i64 = sight::value_of(l, b"x_______");
     let y: i64 = sight::value_of(l, b"y_______");
@@ -208,13 +232,13 @@ fn name(h: &Heaven, eye: &[i64; 16], near: &Limits, l: &mut [u8; 1024], when: i6
     let mut i: usize = 1usize;
     while i < 10usize {
         if i != 3usize && found != 4usize {
-            let at = seen(h, i, eye, picture, clock, when);
+            let at = seen(h, i, eye, ground, picture, clock, when);
             let dx: i64 = x * 10i64 + 5i64 - at.x;
             let dy: i64 = y * 10i64 + 5i64 - at.y;
             let mut far: i64 = near.wanderer * 10i64;
             if i == 4usize { far = near.moon * 10i64; }
-            // A lens shows the Moon much larger, and nobody told where on the Earth it stands: that moves the Moon by up to a degree.
-            if i == 4usize && eye[0] == 2i64 { far = eye[3] / 40i64; }
+            // A lens shows the Moon much larger. When nobody told where on the Earth it stands, that moves the Moon by up to a degree.
+            if i == 4usize && eye[0] == 2i64 { far = eye[3] / 40i64; if ground[0] != 0i64 { far = eye[3] / 100i64; } }
             // A sharp light is no glow of the Moon: only its own face may be sharp.
             if i == 4usize && soft < 30i64 && eye[0] == 1i64 { far = 80i64; }
             if dx * dx + dy * dy <= far * far { found = i; }
@@ -222,14 +246,49 @@ fn name(h: &Heaven, eye: &[i64; 16], near: &Limits, l: &mut [u8; 1024], when: i6
         i += 1usize;
     }
     sight::add_name(l, b"asked___", b"wander__");
-    if found == 1usize { sight::add_name(l, b"cause___", b"mercury_"); }
-    if found == 2usize { sight::add_name(l, b"cause___", b"venus___"); }
-    if found == 4usize { sight::add_name(l, b"cause___", b"moon____"); }
-    if found == 5usize { sight::add_name(l, b"cause___", b"mars____"); }
-    if found == 6usize { sight::add_name(l, b"cause___", b"jupiter_"); }
-    if found == 7usize { sight::add_name(l, b"cause___", b"saturn__"); }
-    if found == 8usize { sight::add_name(l, b"cause___", b"uranus__"); }
-    if found == 9usize { sight::add_name(l, b"cause___", b"neptune_"); }
+    if found > 0usize { call(l, b"cause___", found); }
+}
+
+fn call(l: &mut [u8; 1024], word: &[u8; 8], body: usize) {
+    if body == 0usize { sight::add_name(l, word, b"sun_____"); }
+    if body == 1usize { sight::add_name(l, word, b"mercury_"); }
+    if body == 2usize { sight::add_name(l, word, b"venus___"); }
+    if body == 4usize { sight::add_name(l, word, b"moon____"); }
+    if body == 5usize { sight::add_name(l, word, b"mars____"); }
+    if body == 6usize { sight::add_name(l, word, b"jupiter_"); }
+    if body == 7usize { sight::add_name(l, word, b"saturn__"); }
+    if body == 8usize { sight::add_name(l, word, b"uranus__"); }
+    if body == 9usize { sight::add_name(l, word, b"neptune_"); }
+}
+
+// Says where every body is seen from the stand.
+fn say_places(h: &Heaven, ground: &[i64; 8200], clock: i64, when: i64) {
+    let mut l: [u8; 1024] = [0u8; 1024];
+    let mut d: [i64; 3] = [0i64; 3];
+    let mut i: usize = 0usize;
+    while i < 10usize {
+        if i != 3usize {
+            way(h, i, ground, clock, when, &mut d);
+            // To the length in kilometres first: its square must fit.
+            let far: i64 = constants::whole_root(d[0] / 10000i64 * (d[0] / 10000i64) + d[1] / 10000i64 * (d[1] / 10000i64) + d[2] / 10000i64 * (d[2] / 10000i64)) * 10i64;
+            stand::trim(&mut d);
+            sight::begin(&mut l, b"body____");
+            call(&mut l, b"name____", i);
+            sight::add_direction(&mut l, &d);
+            sight::add(&mut l, b"far_____", far);
+            sight::add(&mut l, b"day_____", when);
+            sight::write_line(&l);
+        }
+        i += 1usize;
+    }
+}
+
+// Brings the bodies to the time of the clock and gives it back as the even time. The times come in order; the bodies do not go back.
+fn bring(s: &mut Sky, h: &mut Heaven, when: i64) -> i64 {
+    let clock: i64 = even(when);
+    assert!(when >= 0i64 && (h.done < h.first + 3i64 || (h.done - 2i64) * STEP <= clock));
+    go(s, h, clock);
+    return clock;
 }
 
 fn main() {
@@ -251,28 +310,45 @@ fn main() {
         }
         return;
     }
-    let near = Limits { moon: number(0usize, 60i64), wanderer: number(1usize, 4i64) };
+    let places: bool = argument_byte(0usize, 0usize) == b'p';
+    let mut near = Limits { moon: 60i64, wanderer: 4i64 };
+    if !places { near = Limits { moon: number(0usize, 60i64), wanderer: number(1usize, 4i64) }; }
+    let mut ground: [i64; 8200] = [0i64; 8200];
     let mut eye: [i64; 16] = [0i64; 16];
     let mut bytes: [u8; 65536] = [0u8; 65536];
     let mut at: [usize; 2] = [0usize; 2];
     let mut l: [u8; 1024] = [0u8; 1024];
     while sight::read_line(&mut bytes, &mut at, &mut l) {
         if sight::is_view(&l) { sight::take_view(&l, &mut eye); }
-        if sight::is_kind(&l, b"flash___") && !sight::has(&l, b"cause___") {
+        if stand::is_stand(&l) { stand::take(&l, &mut ground); }
+        let flash: bool = sight::is_kind(&l, b"flash___") && !sight::has(&l, b"cause___");
+        let time: bool = places && sight::is_kind(&l, b"time____");
+        let mut when: i64 = 0i64;
+        if flash { when = eye[6] + sight::value_of(&l, b"picture_") * eye[7]; }
+        if time { when = sight::value_of(&l, b"day_____"); }
+        if (flash || time) && h.done == 0i64 && even(when) >= LATER * STEP {
+            s = begin(true);
+            h.first = LATER;
+            h.done = LATER;
+        }
+        if flash {
             // Without a view nobody knows where the picture looked, and an answer would be invented.
             assert!(eye[0] > 0i64);
-            let when: i64 = eye[6] + sight::value_of(&l, b"picture_") * eye[7];
-            // The pictures come in order of time; the bodies do not go back.
-            let clock: i64 = even(when);
-            if h.done == 0i64 && clock >= LATER * STEP {
-                s = begin(true);
-                h.first = LATER;
-                h.done = LATER;
-            }
-            assert!(when >= 0i64 && (h.done < h.first + 3i64 || (h.done - 2i64) * STEP <= clock));
-            go(&mut s, &mut h, clock);
-            name(&h, &eye, &near, &mut l, when);
+            bring(&mut s, &mut h, when);
+            name(&h, &eye, &ground, &near, &mut l, when);
         }
-        sight::write_line(&l);
+        if time {
+            let clock: i64 = bring(&mut s, &mut h, when);
+            say_places(&h, &ground, clock, when);
+        } else { if places && sight::is_kind(&l, b"star____") {
+            let mut d: [i64; 3] = [0i64; 3];
+            when = sight::value_of(&l, b"day_____");
+            sight::arrow_to(sight::value_of(&l, b"ra______"), sight::value_of(&l, b"dec_____"), &mut d);
+            stand::star(&ground, when, &mut d);
+            sight::begin(&mut l, b"star____");
+            sight::add_direction(&mut l, &d);
+            sight::add(&mut l, b"day_____", when);
+            sight::write_line(&l);
+        } else { sight::write_line(&l); } }
     }
 }
