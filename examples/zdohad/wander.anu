@@ -10,6 +10,10 @@
 //   wander.exe places < lines    after lines "stand", see stand.anu, for every "sight time day D" says where the bodies are seen from there:
 //                                 "sight body name moon ra RA dec DEC far KILOMETRES day D", axes of 2000. A line "sight star ra RA dec DEC day D" comes back
 //                                 with the place the star has from there. The times come in order
+//                                 Before the first of them ten lines "start number N day D x .. y .. z .. vx .. vy .. vz ..", the bodies 0 to 9 in order, may put
+//                                 the beginning anywhere: D in 10^-5 of a day from 1.1.1900, below 0 before it, a place in 10^-6 of the unit below and a pace in
+//                                 the same per step. For old times, before 500 BC, the clock of the Earth is taken to be behind by F. R. Stephenson's
+//                                 parabola, 32 (centuries from 1820)^2 - 20 seconds; nobody knows it for 3000 BC better than to an hour or two
 //   MOON, WANDERER         how near a flash must be, in points: 60 to the Moon with its glow, 4 to a planet
 //                          a flash whose word "soft" is below 30 is given to the Moon only within 8 points: it is sharp, the glow is not
 //
@@ -52,7 +56,8 @@ const LATER: i64 = 584384i64;
 const UNIT: i64 = 1073741824i64;
 
 // The ways from the Earth to them at the last three steps, as light brings them.
-struct Heaven { first: i64, done: i64, ways: [i64; 90] }
+// zero is the time of the step 0.
+struct Heaven { first: i64, done: i64, zero: i64, ways: [i64; 90] }
 
 struct Arrow { x: i64, y: i64, z: i64 }
 
@@ -63,8 +68,6 @@ fn light() -> i64 {
 
 // The bodies on 1.1.1900, or on 1.1.2000 when what is asked is later: the way there is then short and the Moon truer.
 fn begin(later: bool) -> Sky {
-    let mut s = gravity::empty();
-    gravity::grain(&mut s, 256i64);
     let mut p: [i64; 30] = [0i64; 30];
     let mut v: [i64; 30] = [0i64; 30];
     let mut i: usize = 0usize;
@@ -72,7 +75,13 @@ fn begin(later: bool) -> Sky {
         if later { p[i] = PLACE_LATER[i]; v[i] = PACE_LATER[i]; } else { p[i] = PLACE[i]; v[i] = PACE[i]; }
         i += 1usize;
     }
-    i = 0usize;
+    return made(&p, &v);
+}
+
+fn made(p: &[i64; 30], v: &[i64; 30]) -> Sky {
+    let mut s = gravity::empty();
+    gravity::grain(&mut s, 256i64);
+    let mut i: usize = 0usize;
     while i < 10usize {
         let body: usize = gravity::add(&mut s, GM[i], p[3usize * i], p[3usize * i + 1usize], p[3usize * i + 2usize], v[3usize * i], v[3usize * i + 1usize], v[3usize * i + 2usize]);
         assert!(body == i);
@@ -112,7 +121,7 @@ fn go(s: &mut Sky, h: &mut Heaven, when: i64) {
 
 // One side of the way to a body: the parabola through the last three steps.
 fn between(h: &Heaven, side: usize, when: i64) -> i64 {
-    let t: i64 = when - (h.done - 2i64) * STEP;
+    let t: i64 = when - h.zero - (h.done - 2i64) * STEP;
     let a: i64 = h.ways[side];
     let b: i64 = h.ways[30usize + side];
     let c: i64 = h.ways[60usize + side];
@@ -121,6 +130,11 @@ fn between(h: &Heaven, side: usize, when: i64) -> i64 {
 
 // The clock of the picture as the even time, both in 10^-5 of a day since 1.1.1900. The bodies' first day is 25567 days before 1970.
 fn even(when: i64) -> i64 {
+    // Before 500 BC: the parabola, in 10^-5 of a day; 36.52425 days are a thousandth of a century.
+    if when < -87600000000i64 {
+        let ago: i64 = (when + 2921940000i64) / 3652425i64;
+        return when + (ago * ago * 32i64 / 1000000i64 - 20i64) * 125i64 / 108i64;
+    }
     let clock: i64 = when * 108i64 / 125i64 - 2208988800i64;
     if clock < 63072000i64 { return when; }
     // By how much the atomic clocks are ahead of it, found in two rounds.
@@ -286,14 +300,14 @@ fn say_places(h: &Heaven, ground: &[i64; 8200], clock: i64, when: i64) {
 // Brings the bodies to the time of the clock and gives it back as the even time. The times come in order; the bodies do not go back.
 fn bring(s: &mut Sky, h: &mut Heaven, when: i64) -> i64 {
     let clock: i64 = even(when);
-    assert!(when >= 0i64 && (h.done < h.first + 3i64 || (h.done - 2i64) * STEP <= clock));
-    go(s, h, clock);
+    assert!(clock >= h.zero && (h.done < h.first + 3i64 || (h.done - 2i64) * STEP <= clock - h.zero));
+    go(s, h, clock - h.zero);
     return clock;
 }
 
 fn main() {
     let mut s = begin(false);
-    let mut h = Heaven { first: 0i64, done: 0i64, ways: [0i64; 90] };
+    let mut h = Heaven { first: 0i64, done: 0i64, zero: 0i64, ways: [0i64; 90] };
     if argument_byte(0usize, 0usize) == b'c' {
         while argument_byte(1usize, 0usize) == 0u8 && h.done < LATER {
             gravity::step(&mut s);
@@ -318,7 +332,23 @@ fn main() {
     let mut bytes: [u8; 65536] = [0u8; 65536];
     let mut at: [usize; 2] = [0usize; 2];
     let mut l: [u8; 1024] = [0u8; 1024];
+    let mut p: [i64; 30] = [0i64; 30];
+    let mut v: [i64; 30] = [0i64; 30];
+    let mut told: usize = 0usize;
     while sight::read_line(&mut bytes, &mut at, &mut l) {
+        if places && sight::is_kind(&l, b"start___") {
+            assert!(told < 10usize && h.done == 0i64 && sight::value_of(&l, b"number__") == i64::from(system::u32_from_usize(told)));
+            if told == 0usize { h.zero = sight::value_of(&l, b"day_____"); }
+            assert!(h.zero == sight::value_of(&l, b"day_____"));
+            p[3usize * told] = sight::value_of(&l, b"x_______");
+            p[3usize * told + 1usize] = sight::value_of(&l, b"y_______");
+            p[3usize * told + 2usize] = sight::value_of(&l, b"z_______");
+            v[3usize * told] = sight::value_of(&l, b"vx______");
+            v[3usize * told + 1usize] = sight::value_of(&l, b"vy______");
+            v[3usize * told + 2usize] = sight::value_of(&l, b"vz______");
+            told += 1usize;
+            if told == 10usize { s = made(&p, &v); }
+        }
         if sight::is_view(&l) { sight::take_view(&l, &mut eye); }
         if stand::is_stand(&l) { stand::take(&l, &mut ground); }
         let flash: bool = sight::is_kind(&l, b"flash___") && !sight::has(&l, b"cause___");
@@ -326,7 +356,8 @@ fn main() {
         let mut when: i64 = 0i64;
         if flash { when = eye[6] + sight::value_of(&l, b"picture_") * eye[7]; }
         if time { when = sight::value_of(&l, b"day_____"); }
-        if (flash || time) && h.done == 0i64 && even(when) >= LATER * STEP {
+        assert!(!(flash || time) || told == 0usize || told == 10usize);
+        if (flash || time) && told == 0usize && h.done == 0i64 && even(when) >= LATER * STEP {
             s = begin(true);
             h.first = LATER;
             h.done = LATER;

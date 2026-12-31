@@ -1,0 +1,124 @@
+// The sky as the almanacs of India tell it: the day of the Moon, the month, the mansion of the Moon and how far along the path of the Sun every
+// body stands, counted from a zero among the stars. It takes what "wander.exe places" says without a "stand", as seen from the middle of the Earth.
+//   wander.exe places < lines | almanac.exe [ZERO [LAT LON]]
+//   ZERO       where the count begins, in thousandths of a degree along the path of the Sun of 2000 from its equinox: the ayanamsa of 1.1.2000. 23857 without it,
+//              Lahiri; 22411 is Raman, 23761 Krishnamurti, 24740 Fagan and Bradley. Tithi does not depend on it, all else does
+//   LAT LON    millionths of a degree: then "rising", the lagna, is added, the point of the path that comes up in the east
+// Output for every moment, all nine bodies told:
+//   sight almanac day D tithi T passed P month M mansion N quarter Q sun S moon S mercury S venus S mars S jupiter S saturn S uranus S neptune S north L [rising S]
+//   T    1 to 15 from the new Moon to the full, 16 to 30 back; P how much of it is over, in thousandths
+//   M    1 Chaitra .. 5 Shravana .. 12 Phalguna, from one new Moon to the next, by the sign of the Sun at the new Moon before. The moment of that new Moon is
+//        reckoned with the middle speed of the Moon, so within a degree of a border the month may be the neighbour; an added month is not told apart
+//   N Q  1 Ashvini, 2 Bharani, 3 Krittika, 4 Rohini .. 27 Revati, and its quarter
+//   L    how far north of the path of the Sun the Moon stands, thousandths of a degree: new or full within about 1500 and 1000 it can be an eclipse
+//   S    thousandths of a degree from ZERO, 30000 to a sign, 0 Mesha
+// The path of the Sun is that of 2000: over 5000 years it tilted by 0.7 of a degree, which moves a count by less than half a degree.
+mod constants;
+mod sight;
+mod stand;
+use system::argument_byte;
+
+const UNIT: i64 = 1073741824i64;
+const WHOLE: i64 = 4294967296i64;
+const ROUND: i64 = 360000i64;
+
+fn number(which: usize, otherwise: i64) -> i64 {
+    let mut i: usize = 0usize;
+    if argument_byte(which, i) == 0u8 { return otherwise; }
+    let minus: bool = argument_byte(which, i) == b'-';
+    if minus { i += 1usize; }
+    let mut value: i64 = 0i64;
+    while argument_byte(which, i) != 0u8 {
+        let c: u8 = argument_byte(which, i);
+        assert!(c >= b'0' && c <= b'9');
+        value = value * 10i64 + i64::from(c - b'0');
+        i += 1usize;
+    }
+    if minus { return 0i64 - value; }
+    return value;
+}
+
+// How far along the path of the Sun an arrow with axes of the equator of 2000 stands, in thousandths of a degree from the zero.
+fn along(d: &[i64; 3], zero: i64) -> i64 {
+    // Half as long, so that the two squares fit.
+    let y: i64 = (d[1] / 2i64 * 985138863i64 + d[2] / 2i64 * 427109969i64) / UNIT;
+    return (sight::part_of_turn(d[0] / 2i64, y) * ROUND / WHOLE - zero + 2i64 * ROUND) % ROUND;
+}
+
+// How far north of it, in thousandths of a degree.
+fn above(d: &[i64; 3]) -> i64 {
+    let y: i64 = (d[1] / 2i64 * 985138863i64 + d[2] / 2i64 * 427109969i64) / UNIT;
+    let z: i64 = (d[2] / 2i64 * 985138863i64 - d[1] / 2i64 * 427109969i64) / UNIT;
+    let flat: i64 = constants::whole_root(d[0] / 2i64 * (d[0] / 2i64) + y * y);
+    let part: i64 = sight::part_of_turn(flat, z) * ROUND / WHOLE;
+    if part > ROUND / 2i64 { return part - ROUND; }
+    return part;
+}
+
+fn add_body(l: &mut [u8; 1024], i: usize, at: i64) {
+    if i == 0usize { sight::add(l, b"sun_____", at); }
+    if i == 1usize { sight::add(l, b"mercury_", at); }
+    if i == 2usize { sight::add(l, b"venus___", at); }
+    if i == 3usize { sight::add(l, b"moon____", at); }
+    if i == 4usize { sight::add(l, b"mars____", at); }
+    if i == 5usize { sight::add(l, b"jupiter_", at); }
+    if i == 6usize { sight::add(l, b"saturn__", at); }
+    if i == 7usize { sight::add(l, b"uranus__", at); }
+    if i == 8usize { sight::add(l, b"neptune_", at); }
+}
+
+fn main() {
+    let zero: i64 = number(0usize, 23857i64);
+    let placed: bool = argument_byte(1usize, 0usize) != 0u8;
+    let mut bytes: [u8; 65536] = [0u8; 65536];
+    let mut from: [usize; 2] = [0usize; 2];
+    let mut l: [u8; 1024] = [0u8; 1024];
+    let mut ground: [i64; 8200] = [0i64; 8200];
+    if placed {
+        sight::begin(&mut l, b"stand___");
+        sight::add(&mut l, b"lat_____", number(1usize, 0i64));
+        sight::add(&mut l, b"lon_____", number(2usize, 0i64));
+        sight::add(&mut l, b"high____", 0i64);
+        let mut plain: [u8; 1024] = [0u8; 1024];
+        // Without the word "sight" in front, as stand.anu reads it.
+        let mut i: usize = 0usize;
+        while i + 6usize < 1024usize { plain[i] = l[i + 6usize]; i += 1usize; }
+        stand::take(&plain, &mut ground);
+    }
+    let mut at: [i64; 9] = [0i64; 9];
+    let mut north: i64 = 0i64;
+    let mut n: usize = 0usize;
+    let mut d: [i64; 3] = [0i64; 3];
+    while sight::read_line(&mut bytes, &mut from, &mut l) {
+        if sight::is_kind(&l, b"body____") {
+            sight::arrow_to(sight::value_of(&l, b"ra______"), sight::value_of(&l, b"dec_____"), &mut d);
+            at[n] = along(&d, zero);
+            if n == 3usize { north = above(&d); }
+            n += 1usize;
+            if n == 9usize {
+                n = 0usize;
+                assert!(sight::says(&l, b"name____", b"neptune_"));
+                let when: i64 = sight::value_of(&l, b"day_____");
+                let apart: i64 = (at[3] - at[0] + ROUND) % ROUND;
+                // Since the new Moon the Sun has gone 0.08085 of the way of the Moon from it.
+                let new: i64 = (at[0] - apart * 8085i64 / 100000i64 + ROUND) % ROUND;
+                sight::begin(&mut l, b"almanac_");
+                sight::add(&mut l, b"day_____", when);
+                sight::add(&mut l, b"tithi___", apart / 12000i64 + 1i64);
+                sight::add(&mut l, b"passed__", apart % 12000i64 / 12i64);
+                sight::add(&mut l, b"month___", (new / 30000i64 + 1i64) % 12i64 + 1i64);
+                sight::add(&mut l, b"mansion_", at[3] * 27i64 / ROUND + 1i64);
+                sight::add(&mut l, b"quarter_", at[3] * 108i64 / ROUND % 4i64 + 1i64);
+                let mut i: usize = 0usize;
+                while i < 9usize { add_body(&mut l, i, at[i]); i += 1usize; }
+                sight::add(&mut l, b"north___", north);
+                if placed {
+                    // What rises on the path of the Sun is a quarter of a turn ahead of what is overhead.
+                    stand::overhead(&ground, when, &mut d);
+                    sight::add(&mut l, b"rising__", (along(&d, zero) + ROUND / 4i64) % ROUND);
+                }
+                sight::write_line(&l);
+            }
+        }
+    }
+}
