@@ -10,9 +10,10 @@
 //   M    1 Chaitra .. 5 Shravana .. 12 Phalguna, from one new Moon to the next, by the sign of the Sun at the new Moon before. The moment of that new Moon is
 //        reckoned with the middle speed of the Moon, so within a degree of a border the month may be the neighbour; an added month is not told apart
 //   N Q  1 Ashvini, 2 Bharani, 3 Krittika, 4 Rohini .. 27 Revati, and its quarter
-//   L    how far north of the path of the Sun the Moon stands, thousandths of a degree: new or full within about 1500 and 1000 it can be an eclipse
+//   L    how far north of the path the Sun has in that age the Moon stands, thousandths of a degree: new or full within about 1500 and 1000 it can be an eclipse
 //   S    thousandths of a degree from ZERO, 30000 to a sign, 0 Mesha
-// The path of the Sun is that of 2000: over 5000 years it tilted by 0.7 of a degree, which moves a count by less than half a degree.
+// The counts go along the path of the Sun of 2000: over 5000 years it tilted by 0.7 of a degree, which moves a count by less than half a degree. An eclipse does
+// feel it, so L is counted from the path of its own day (Lieske and others 1977, https://ui.adsabs.harvard.edu/abs/1977A&A....58....1L).
 mod constants;
 mod sight;
 mod stand;
@@ -53,6 +54,18 @@ fn above(d: &[i64; 3]) -> i64 {
     let part: i64 = sight::part_of_turn(flat, z) * ROUND / WHOLE;
     if part > ROUND / 2i64 { return part - ROUND; }
     return part;
+}
+
+// How far north of the path of 2000 the path of the day `when` runs at a place, in thousandths of a degree; `at` is the place, from the equinox of 2000.
+fn tilted(when: i64, at: i64) -> i64 {
+    // Thousandths of a century since 2000.
+    let k: i64 = (when - 3652450000i64) / 3652500i64;
+    // How much it leans, in thousandths of a second of arc, and where it goes up through that of 2000.
+    let lean: i64 = 47003i64 * k / 1000i64 - 33i64 * k * k / 1000000i64 + 6i64 * k * k / 1000000i64 * k / 100000i64;
+    let node: i64 = 174876i64 - 241614i64 * k / 1000000i64 + k * k / 1000000i64 * 98i64 / 10000i64;
+    let mut w: [i64; 2] = [0i64; 2];
+    sight::circle((at - node + 4i64 * ROUND) % ROUND * WHOLE / ROUND, &mut w);
+    return lean * w[1] / UNIT / 3600i64;
 }
 
 fn add_body(l: &mut [u8; 1024], i: usize, at: i64) {
@@ -99,6 +112,7 @@ fn main() {
                 n = 0usize;
                 assert!(sight::says(&l, b"name____", b"neptune_"));
                 let when: i64 = sight::value_of(&l, b"day_____");
+                north -= tilted(when, at[3] + zero);
                 let apart: i64 = (at[3] - at[0] + ROUND) % ROUND;
                 // Since the new Moon the Sun has gone 0.08085 of the way of the Moon from it.
                 let new: i64 = (at[0] - apart * 8085i64 / 100000i64 + ROUND) % ROUND;

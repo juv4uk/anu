@@ -53,6 +53,8 @@ awk 'NR == FNR { ra[$1] = $2; dec[$1] = $3; next }
 "$2" 23857 27500000 77670000 < "$work/births" | tr -d '\r' | tee "$work/said"
 # Saptami with Krittika on the 18th, Ashtami with Rohini on the 19th, in Shravana; and Vrishabha rising.
 awk '{ got = got " " $6 "/" $12 "/" $10 } END { sub(/.* rising /, ""); if (got != " 21/2/5 22/3/5 23/4/5" || $0 < 30000 || $0 > 60000) { print "WRONG:" got " rising " $0; exit 1 } }' "$work/said"
+# On the night of the birth Horizons has the Moon 4515 south of the path of that day (quantity 31); from the path of 2000 it would be 3890.
+awk '{ for (i = 1; i < NF; i++) if ($i == "north") l = $(i + 1) } END { if (l > -4465 || l < -4565) { print "WRONG: north " l; exit 1 } }' "$work/said"
 # Another zero moves the mansions of a body at a border, never the tithi.
 for zero in 22411 23857 24740; do "$2" $zero < "$work/births" | tr -d '\r' | awk '{ print $6, $12 }' | tail -1; done | sort -u > "$work/zeros"
 [ "$(cat "$work/zeros")" = "23 4" ]
