@@ -1,0 +1,22 @@
+﻿# Puts Zdohad into Stellarium: builds the parts, lays them in one folder, gives Stellarium the keys and makes a shortcut on the desktop.
+#   install.ps1 -Anu PATH\anu.exe [-Folder C:\Users\...\Zdohad] [-Stellarium FOLDER] [-Settings FOLDER]
+# Needed: rustc, Git for Windows, Stellarium with the plugin "Remote Control" switched on. Nothing of the settings of Stellarium is changed.
+param([Parameter(Mandatory)][string]$Anu, [string]$Folder = "$HOME\Zdohad", [string]$Stellarium = 'C:\Program Files\Stellarium', [string]$Settings = "$env:APPDATA\Stellarium", [string]$Rustc = 'rustc')
+$ErrorActionPreference = 'Stop'
+$here = $PSScriptRoot; $parts = Split-Path $here
+foreach ($f in $Folder, "$Folder\sky", "$Folder\photos", "$Settings\scripts") { New-Item -ItemType Directory -Force $f | Out-Null }
+foreach ($p in 'gaze', 'expect', 'names', 'place', 'cloud', 'wander', 'say', 'shells', 'almanac', 'watch') {
+    & $Anu build "$parts\$p.anu" "$Folder\$p.exe" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "$p was not built" }
+}
+& $Rustc --edition 2021 -O "$here\bridge.rs" -o "$Folder\bridge.exe"
+if ($LASTEXITCODE -ne 0) { throw 'the bridge was not built' }
+Remove-Item "$Folder\bridge.pdb" -ErrorAction Ignore
+Copy-Item "$parts\one.sh", "$parts\clouds.sh", "$parts\say-uk.lines", "$here\photo.ps1" $Folder
+Copy-Item "$here\answers-uk.lines" "$Folder\answers.lines"
+Copy-Item "$Stellarium\stars\hip_gaia3\stars_0_0v0_*.cat", "$Stellarium\stars\hip_gaia3\stars_1_0v0_*.cat" "$Folder\sky"
+Copy-Item "$here\zdohad-*.ssc" "$Settings\scripts"
+$s = (New-Object -ComObject WScript.Shell).CreateShortcut("$([Environment]::GetFolderPath('Desktop'))\Здогад у Stellarium.lnk")
+$s.TargetPath = "$Folder\bridge.exe"; $s.Arguments = "`"$Folder`" `"$Stellarium\stellarium.exe`""; $s.WorkingDirectory = $Folder; $s.IconLocation = "$Stellarium\stellarium.exe,0"
+$s.Save()
+'ok'

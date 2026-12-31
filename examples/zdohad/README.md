@@ -27,6 +27,8 @@ With a photograph of the sky, 1152 x 768 bytes, `one.sh` goes the whole way and 
 sh examples/zdohad/one.sh photo PROGRAMS SKY PHOTOGRAPH 36345 1 2026-12-30T22:15
 ```
 
+The same answers stand on the sky itself inside of Stellarium, at a key: see [stellarium](stellarium/README.md).
+
 ## The one thing to know: a line
 
 ```

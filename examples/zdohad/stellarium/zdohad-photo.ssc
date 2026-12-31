@@ -1,0 +1,12 @@
+//
+// Name: Здогад: мій знімок
+// Author: juv4uk
+// Version: 1.0
+// Shortcut: F9
+// Description: Найновіший знімок із теки photos лягає на своє місце неба, а Здогад каже, що на ньому й чого не має бути. Потрібен місток: запускай Stellarium ярликом «Здогад у Stellarium».
+//
+
+LabelMgr.labelScreen("Здогад упізнає знімок…", Math.max(20, core.getScreenWidth() - 620), 60, true, 18, "#ffd27f", true, 4000);
+core.resetOutput();
+core.output("photo");
+core.saveOutputAs("zdohad-ask.txt");

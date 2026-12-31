@@ -1,0 +1,12 @@
+//
+// Name: Здогад: що нового на небі
+// Author: juv4uk
+// Version: 1.0
+// Shortcut: Shift+F8
+// Description: Світла, які огляд ZTF уперше побачив минулої ночі. Потрібні мережа й місток: запускай Stellarium ярликом «Здогад у Stellarium».
+//
+
+LabelMgr.labelScreen("Здогад питає обсерваторію…", Math.max(20, core.getScreenWidth() - 620), 60, true, 18, "#ffd27f", true, 4000);
+core.resetOutput();
+core.output("new");
+core.saveOutputAs("zdohad-ask.txt");
