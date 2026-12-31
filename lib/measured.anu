@@ -1,0 +1,171 @@
+// Numbers that know how far from the truth they may be, and say when that first becomes more than
+// nothing, and when it becomes serious. A number is [one, pi, e, bound]: it stands for
+// one + pi * PI + e * E and the truth is within +- bound of that. PI and E stay names as long as
+// the arithmetic allows, so they lose nothing: (pi + 1) - pi is 1 exactly. All four parts are
+// rationals, which grow as they must, so only giving up a name or a root can lose anything.
+//
+// A journal is [told the first loss, told the serious one]: give the same one to every call.
+
+use crate::__anu_default_fraction::Fraction;
+
+// The serious error: more than one part in 10^9 of the value itself.
+const PARTS: u32 = 9u32;
+
+fn size(x: Fraction) -> Fraction {
+    if x < 0 {
+        return 0 - x;
+    }
+    return x;
+}
+
+// The ratios used when a name must be given up, and how far each is from its number: the last
+// convergents of lib/constants.anu.
+fn pi_ratio() -> Fraction {
+    return 2646693125139304345/842468587426513207;
+}
+
+fn e_ratio() -> Fraction {
+    return 106246577894593683/39085931702241241;
+}
+
+fn pi_error(times: Fraction) -> Fraction {
+    return size(times) / 100000000000000000000000000000000000;
+}
+
+fn e_error(times: Fraction) -> Fraction {
+    return size(times) / 1000000000000000000000000000000000;
+}
+
+// The rational nearest to hand, and its bound: asking for them is where a name is given up.
+pub fn value(a: &[Fraction; 4]) -> Fraction {
+    return a[0] + a[1] * pi_ratio() + a[2] * e_ratio();
+}
+
+pub fn error(a: &[Fraction; 4]) -> Fraction {
+    return a[3] + pi_error(a[1]) + e_error(a[2]);
+}
+
+// The k of "the error is at most 10^-k", for an error below 1.
+pub fn places(bound: Fraction) -> u32 {
+    let mut k = 0u32;
+    let mut x = bound;
+    while x > 0 && x * 10 <= 1 {
+        x = x * 10;
+        k += 1u32;
+    }
+    return k;
+}
+
+// x * 10^12 without what is after the point, toward zero: for reading, not for computing with.
+pub fn millionths_of_millionths(x: Fraction) -> Fraction {
+    let magnitude = size(x);
+    let mut rest: Fraction = magnitude * 1000000000000;
+    let mut step: Fraction = 1;
+    while step * 10 <= rest {
+        step = step * 10;
+    }
+    let mut whole: Fraction = 0;
+    while step >= 1 {
+        while rest >= step {
+            rest = rest - step;
+            whole = whole + step;
+        }
+        step = step / 10;
+    }
+    if x < 0 {
+        return 0 - whole;
+    }
+    return whole;
+}
+
+// Every operation that can raise the error ends here.
+fn told(a: [Fraction; 4], journal: &mut [bool; 2]) -> [Fraction; 4] {
+    if a[3] > 0 {
+        if !journal[0] {
+            journal[0] = true;
+            println!("warning: the first loss of precision, the error is at most 10^-{}", places(a[3]));
+        }
+        let mut scale: Fraction = 1;
+        let mut i = 0u32;
+        while i < PARTS {
+            scale = scale * 10;
+            i += 1u32;
+        }
+        if !journal[1] && a[3] * scale > size(value(&a)) {
+            journal[1] = true;
+            println!("warning: the error is serious, more than one part in 10^{} of the value", PARTS);
+        }
+    }
+    return [a[0], a[1], a[2], a[3]];
+}
+
+pub fn exact(q: Fraction) -> [Fraction; 4] {
+    return [q, 0, 0, 0];
+}
+
+pub fn pi() -> [Fraction; 4] {
+    return [0, 1, 0, 0];
+}
+
+pub fn e() -> [Fraction; 4] {
+    return [0, 0, 1, 0];
+}
+
+// A measured rational: q, known to within +- bound.
+pub fn about(q: Fraction, bound: Fraction, journal: &mut [bool; 2]) -> [Fraction; 4] {
+    let within = size(bound);
+    let result = [q, 0, 0, within];
+    return told(result, journal);
+}
+
+pub fn add(a: &[Fraction; 4], b: &[Fraction; 4], journal: &mut [bool; 2]) -> [Fraction; 4] {
+    let result = [a[0] + b[0], a[1] + b[1], a[2] + b[2], a[3] + b[3]];
+    return told(result, journal);
+}
+
+pub fn sub(a: &[Fraction; 4], b: &[Fraction; 4], journal: &mut [bool; 2]) -> [Fraction; 4] {
+    let result = [a[0] - b[0], a[1] - b[1], a[2] - b[2], a[3] + b[3]];
+    return told(result, journal);
+}
+
+fn plain(a: &[Fraction; 4]) -> bool {
+    return a[1] == 0 && a[2] == 0 && a[3] == 0;
+}
+
+fn scaled(a: &[Fraction; 4], q: Fraction, journal: &mut [bool; 2]) -> [Fraction; 4] {
+    let times = size(q);
+    let result = [a[0] * q, a[1] * q, a[2] * q, a[3] * times];
+    return told(result, journal);
+}
+
+// Exact when either side is a plain rational; a product of two names, or of anything inexact, has no
+// place in the four parts and is computed.
+pub fn mul(a: &[Fraction; 4], b: &[Fraction; 4], journal: &mut [bool; 2]) -> [Fraction; 4] {
+    if plain(a) {
+        return scaled(b, a[0], journal);
+    }
+    if plain(b) {
+        return scaled(a, b[0], journal);
+    }
+    let x = value(a);
+    let y = value(b);
+    let dx = error(a);
+    let dy = error(b);
+    let result = [x * y, 0, 0, size(x) * dy + size(y) * dx + dx * dy];
+    return told(result, journal);
+}
+
+// Stops the program when the divisor cannot be told apart from zero.
+pub fn div(a: &[Fraction; 4], b: &[Fraction; 4], journal: &mut [bool; 2]) -> [Fraction; 4] {
+    if plain(b) {
+        return scaled(a, 1 / b[0], journal);
+    }
+    let x = value(a);
+    let y = value(b);
+    let dx = error(a);
+    let dy = error(b);
+    assert!(size(y) > dy);
+    let q = x / y;
+    let result = [q, 0, 0, (dx + size(q) * dy) / (size(y) - dy)];
+    return told(result, journal);
+}

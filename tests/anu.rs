@@ -3968,3 +3968,32 @@ fn irrational_si_constants_lie_between_their_bounds() {
         assert!(!below(which, low + 1, ten), "{which}: low + 1 is not above");
     }
 }
+
+// lib/measured.anu keeps pi as a name while it can, warns at the first loss and at the serious one,
+// and never states a bound that the truth is outside of.
+#[test]
+fn measured_numbers_warn_when_they_lose_and_their_bounds_hold() {
+    let output = Command::new(env!("CARGO_BIN_EXE_anu"))
+        .arg("run")
+        .arg(root().join("examples/losses.anu"))
+        .output()
+        .expect("run anu");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "(pi + 1) - pi = 1\n(2/3) pi * 3 = 2 pi\n\
+         warning: the first loss of precision, the error is at most 10^-34\n\
+         pi * pi = 9869604401089 e-12\n\
+         warning: the error is serious, more than one part in 10^9 of the value\n\
+         difference = 1/1000000, error at most 10^-11\n",
+        "{output:?}"
+    );
+    // pi^2 and pi * e to thirty-two places, cut: the computed value must be within its bound.
+    let source = b"mod measured;\nuse crate::measured::pi;\nuse crate::measured::e;\nuse crate::measured::mul;\nuse crate::measured::div;\nuse crate::measured::value;\nfn holds(a: &[Fraction; 4], truth: Fraction) {\n    let v = value(a);\n    let mut off = v - truth;\n    if off < 0 {\n        off = 0 - off;\n    }\n    let slack: Fraction = 1/10000000000000000000000000000000;\n    let most = a[3] + slack;\n    println!(\"{}\", off <= most);\n}\nfn main() {\n    let mut journal = [false, false];\n    let p = pi();\n    let n = e();\n    let square = mul(&p, &p, &mut journal);\n    holds(&square, 986960440108935861883449099987615/100000000000000000000000000000000);\n    let both = mul(&p, &n, &mut journal);\n    holds(&both, 853973422267356706546355086954657/100000000000000000000000000000000);\n    let ratio = div(&square, &p, &mut journal);\n    holds(&ratio, 314159265358979323846264338327950/100000000000000000000000000000000);\n}\n";
+    let output = anu_with_stdin(&["run", "-"], source);
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(
+        text.lines().filter(|l| *l == "true").count(),
+        3,
+        "{output:?}"
+    );
+}

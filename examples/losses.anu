@@ -1,0 +1,35 @@
+// What loses nothing, what first loses something, and when the loss becomes serious.
+mod measured;
+use crate::measured::exact;
+use crate::measured::pi;
+use crate::measured::add;
+use crate::measured::sub;
+use crate::measured::mul;
+use crate::measured::about;
+use crate::measured::value;
+use crate::measured::places;
+use crate::measured::millionths_of_millionths;
+
+fn main() {
+    let mut journal = [false, false];
+    let turn = pi();
+    let one = exact(1);
+    let with_one = add(&turn, &one, &mut journal);
+    let back = sub(&with_one, &turn, &mut journal);
+    println!("(pi + 1) - pi = {}", back[0]);
+    let third = exact(2/3);
+    let arc = mul(&third, &turn, &mut journal);
+    let three = exact(3);
+    let full = mul(&arc, &three, &mut journal);
+    println!("(2/3) pi * 3 = {} pi", full[1]);
+
+    let square = mul(&turn, &turn, &mut journal);
+    println!("pi * pi = {} e-12", millionths_of_millionths(value(&square)));
+
+    // Two near numbers, measured to 10^-12: their difference keeps the error but not the size.
+    let tiny: Fraction = 1/1000000000000;
+    let first = about(1000001/1000000, tiny, &mut journal);
+    let second = about(1, tiny, &mut journal);
+    let difference = sub(&first, &second, &mut journal);
+    println!("difference = {}, error at most 10^-{}", difference[0], places(difference[3]));
+}
