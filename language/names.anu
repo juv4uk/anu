@@ -84,12 +84,39 @@ pub fn find_local(c: &C, from_at: usize, length: usize) -> usize {
     return 256;
 }
 
+// Modules may name their constants alike: the one of this module (or of the path written) wins, then an
+// imported one, then an exported one.
 pub fn find_constant(c: &C, k: usize) -> usize {
+    let mut home = c.qualified[k];
+    if home == 0u8 {
+        home = c.module[k];
+    }
+    let mut own = c.constant_count;
+    let mut brought = c.constant_count;
+    let mut any = c.constant_count;
     let mut i = 0usize;
-    while i < c.constant_count && !same(c, c.constants[i], k) {
+    while i < c.constant_count {
+        if same(c, c.constants[i], k) {
+            let module = c.module[c.constants[i]];
+            if module == home && own == c.constant_count {
+                own = i;
+            }
+            if brought == c.constant_count && imported(c, k, module) {
+                brought = i;
+            }
+            if any == c.constant_count && c.exported[c.constants[i] - 1] {
+                any = i;
+            }
+        }
         i += 1;
     }
-    return i;
+    if own < c.constant_count {
+        return own;
+    }
+    if c.qualified[k] == 0u8 && brought < c.constant_count {
+        return brought;
+    }
+    return any;
 }
 
 pub fn find_struct(c: &C, k: usize) -> usize {

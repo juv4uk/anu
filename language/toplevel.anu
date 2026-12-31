@@ -144,7 +144,8 @@ pub fn constant(c: &mut C) {
     expect(c, b':');
     read_type(c);
     expect(c, b'=');
-    if find_constant(c, k) < c.constant_count {
+    let twin = find_constant(c, k);
+    if twin < c.constant_count && c.module[c.constants[twin]] == c.module[k] {
         refuse(c);
     }
     assert!(c.constant_count < 264);

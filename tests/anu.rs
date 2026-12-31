@@ -4099,3 +4099,17 @@ fn real_numbers_warn_with_the_line_and_the_way_out() {
     let output = anu_with_stdin(&["run", "-"], own);
     assert_eq!(String::from_utf8_lossy(&output.stdout), "7\n", "{output:?}");
 }
+
+#[test]
+fn modules_may_name_their_constants_alike() {
+    let source = b"mod m {\n    const MOST: u32 = 3u32;\n    pub fn top() -> u32 {\n        return MOST;\n    }\n}\nconst MOST: u32 = 5u32;\nfn main() {\n    println!(\"{} {}\", m::top(), MOST);\n}\n";
+    let output = anu_with_stdin(&["run", "-"], source);
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "3 5\n",
+        "{output:?}"
+    );
+
+    let twice = b"const A: u32 = 1u32;\nconst A: u32 = 2u32;\nfn main() {}\n";
+    assert!(!anu_with_stdin(&["run", "-"], twice).status.success());
+}
