@@ -2,13 +2,14 @@
 [CmdletBinding()]
 param (
     [string]$OutputDirectory,
-    [string]$SeedCompiler
+    [string]$SeedCompiler,
+    [switch]$RefreshRepositorySeed
 )
 
 $ErrorActionPreference = 'Stop'
 
 if ([string]::IsNullOrWhiteSpace($OutputDirectory) -or $args.Count -ne 0) {
-    throw 'Usage: bootstrap-self-hosted-windows.ps1 <new-output-directory> [seed-compiler]'
+    throw 'Usage: bootstrap-self-hosted-windows.ps1 <new-output-directory> [seed-compiler] [-RefreshRepositorySeed]'
 }
 
 if ($env:PROCESSOR_ARCHITECTURE -ne 'AMD64' -and $env:PROCESSOR_ARCHITEW6432 -ne 'AMD64') {
@@ -45,18 +46,26 @@ function Test-PeX64 {
 }
 
 $repositoryRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
-if ([string]::IsNullOrWhiteSpace($SeedCompiler)) {
+$OutputDirectory = [System.IO.Path]::GetFullPath($OutputDirectory)
+$refreshFromRustHost = $RefreshRepositorySeed -and [string]::IsNullOrWhiteSpace($SeedCompiler)
+if ($refreshFromRustHost) {
+    $SeedCompiler = Join-Path $OutputDirectory 'rust-host-stage-zero.exe'
+} elseif ([string]::IsNullOrWhiteSpace($SeedCompiler)) {
     $SeedCompiler = Join-Path $repositoryRoot 'generated\anu-seed-windows-x86_64.exe'
 } else {
     $SeedCompiler = [System.IO.Path]::GetFullPath($SeedCompiler)
 }
-$OutputDirectory = [System.IO.Path]::GetFullPath($OutputDirectory)
 
-if (-not (Test-Path -LiteralPath $SeedCompiler -PathType Leaf)) {
-    throw "Windows compiler seed is missing: $SeedCompiler"
-}
 if (Test-Path -LiteralPath $OutputDirectory) {
     throw "output directory already exists: $OutputDirectory"
+}
+if (-not $refreshFromRustHost) {
+    if (-not (Test-Path -LiteralPath $SeedCompiler -PathType Leaf)) {
+        throw "Windows compiler seed is missing: $SeedCompiler"
+    }
+    if (-not (Test-PeX64 -Path $SeedCompiler)) {
+        throw "compiler seed is not a Windows x86-64 PE executable: $SeedCompiler"
+    }
 }
 
 $requiredFiles = @(
@@ -73,10 +82,6 @@ foreach ($relativePath in $requiredFiles) {
         throw "required bootstrap input is missing: $path"
     }
 }
-if (-not (Test-PeX64 -Path $SeedCompiler)) {
-    throw "compiler seed is not a Windows x86-64 PE executable: $SeedCompiler"
-}
-
 [System.IO.Directory]::CreateDirectory($OutputDirectory) | Out-Null
 $utf8 = [System.Text.UTF8Encoding]::new($false)
 $sourceBuilder = [System.Text.StringBuilder]::new()
@@ -275,6 +280,25 @@ function Run-SmokeProgram {
     Write-Host "$($Name): output verified"
 }
 
+if ($refreshFromRustHost) {
+    $rustHostCompiler = Join-Path $repositoryRoot 'target\debug\anu.exe'
+    if (-not (Test-Path -LiteralPath $rustHostCompiler -PathType Leaf)) {
+        throw "Rust-hosted CLI is missing; build it first: $rustHostCompiler"
+    }
+    $rustHostResult = Invoke-RedirectedProcess `
+        -Executable $rustHostCompiler `
+        -Arguments @('--compile-stdin') `
+        -InputPath $compilerSourcePath `
+        -OutputPath $SeedCompiler
+    if ($rustHostResult.ExitCode -ne 0 -or -not [string]::IsNullOrEmpty($rustHostResult.StandardError)) {
+        throw "Rust-hosted stage-zero compiler failed: $($rustHostResult.StandardError)"
+    }
+    if (-not (Test-PeX64 -Path $SeedCompiler)) {
+        throw 'Rust-hosted stage-zero compiler did not produce a Windows x86-64 PE executable'
+    }
+    Write-Host 'Rust-hosted stage-zero PE candidate created.'
+}
+
 $generationOne = Join-Path $OutputDirectory 'generation-one.exe'
 Compile-Generation -Compiler $SeedCompiler -OutputPath $generationOne -Stage 'generation one'
 $generationPaths = @($generationOne)
@@ -313,6 +337,37 @@ Run-SmokeProgram -Name 'avx2-array-copy' `
     -SourcePath (Join-Path $repositoryRoot 'tests\self-hosting\avx2-array-copy.anu') `
     -ExpectedOutput "209865`n"
 
-$seedHash = (Get-FileHash -LiteralPath $SeedCompiler -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($RefreshRepositorySeed) {
+    $repositorySeedPath = Join-Path $repositoryRoot 'generated\anu-seed-windows-x86_64.exe'
+    if (-not (Test-Path -LiteralPath $repositorySeedPath -PathType Leaf)) {
+        throw "Windows compiler seed is missing: $repositorySeedPath"
+    }
+    $temporarySeedPath = "$repositorySeedPath.tmp.$PID"
+    if (Test-Path -LiteralPath $temporarySeedPath) {
+        throw "temporary Windows compiler seed already exists: $temporarySeedPath"
+    }
+    $backupSeedPath = "$repositorySeedPath.backup.$PID"
+    if (Test-Path -LiteralPath $backupSeedPath) {
+        throw "backup Windows compiler seed already exists: $backupSeedPath"
+    }
+    try {
+        [System.IO.File]::Copy($generationPaths[1], $temporarySeedPath)
+        [System.IO.File]::Replace($temporarySeedPath, $repositorySeedPath, $backupSeedPath)
+        if (-not (Test-FilesEqual -LeftPath $repositorySeedPath -RightPath $generationSeven)) {
+            throw "refreshed Windows compiler seed differs from generation seven; original seed remains at $backupSeedPath"
+        }
+        Remove-Item -LiteralPath $backupSeedPath -Force
+    } finally {
+        if (Test-Path -LiteralPath $temporarySeedPath) {
+            Remove-Item -LiteralPath $temporarySeedPath -Force
+        }
+    }
+    Write-Host 'Updated the checked-in Windows compiler seed from the verified generation two.'
+    $seedHashPath = $repositorySeedPath
+} else {
+    $seedHashPath = $SeedCompiler
+}
+
+$seedHash = (Get-FileHash -LiteralPath $seedHashPath -Algorithm SHA256).Hash.ToLowerInvariant()
 Write-Host "Verified self-hosted Windows compiler generations: $OutputDirectory"
 Write-Host "generation-seven SHA-256: $seedHash"

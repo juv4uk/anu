@@ -558,9 +558,46 @@ pub fn builtin(c: &mut C, k: usize) -> u32 {
         need(c, USIZE, size);
         put2(c, b'\x5A', b'\x5E'); // pop rdx; pop rsi
         put3(c, b'\x48', b'\x81', b'\xFA'); // cmp rdx, buffer length
-        put_number(c, 524288, 4);
+        put_number(c, 262144, 4);
         jump_if(c, b'\x87', c.bounds_stop); // ja
         write_all(c);
+    } else if name_is(c, k, b"write_stderr") {
+        buffer(c, 1);
+        expect(c, b',');
+        let size = expression(c);
+        need(c, USIZE, size);
+        put2(c, b'\x5A', b'\x5E'); // pop rdx; pop rsi
+        put3(c, b'\x48', b'\x81', b'\xFA'); // cmp rdx, buffer length
+        put_number(c, 262144, 4);
+        jump_if(c, b'\x87', c.bounds_stop); // ja
+        put3(c, b'\x48', b'\x85', b'\xD2'); // test rdx, rdx
+        put2(c, b'\x0F', b'\x84'); // jz: empty write succeeds
+        let empty = hole(c);
+        let loop_start = c.length;
+        set_eax(c, 1);
+        set_edi(c, 2);
+        syscall(c);
+        test_rax(c);
+        jump_if(c, b'\x8E', c.length); // jle: failed or made no progress
+        let failed = c.length - 4;
+        put3(c, b'\x48', b'\x01', b'\xC6'); // add rsi, rax
+        put3(c, b'\x48', b'\x29', b'\xC2'); // sub rdx, rax
+        put3(c, b'\x48', b'\x85', b'\xD2'); // test rdx, rdx
+        put2(c, b'\x0F', b'\x85'); // jnz: write the remaining bytes
+        let repeat = hole(c);
+        patch(c, repeat, loop_start);
+        let success_at = c.length;
+        patch(c, empty, success_at);
+        set_eax(c, 0);
+        put(c, b'\xE9');
+        let done = hole(c);
+        let failure_at = c.length;
+        patch(c, failed, failure_at);
+        set_eax(c, 1);
+        let done_at = c.length;
+        patch(c, done, done_at);
+        push(c);
+        result = I32;
     } else if name_is(c, k, b"write_stdout_byte") {
         let byte = expression(c);
         need(c, U8, byte);

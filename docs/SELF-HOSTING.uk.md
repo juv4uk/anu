@@ -136,9 +136,22 @@ bash scripts/bootstrap-self-hosted.sh target/anu-bootstrap
 компілятора. Він будує покоління 1–7, перевіряє формат PE32+ x86-64 і точний побайтовий збіг
 із seed, а тоді сьомим поколінням компілює й запускає контрольні програми потоку керування,
 дробів, AVX2-заповнення й AVX2-копіювання з точним stdout, нульовим кодом завершення та
-порожнім stderr. Скрипт не запускає Cargo чи `rustc`, не залежить від Rust-hosted CLI і не
-перезаписує seed у репозиторії. Походження seed і перевірка його оновлення лишаються
-окремою роботою.
+порожнім stderr. Звичайний запуск не запускає Cargo чи `rustc`, не залежить від Rust-hosted
+CLI й не перезаписує seed у репозиторії.
+
+Коли зміна компілятора робить PE seed застарілим, спершу збери Rust-hosted CLI, а потім
+онови seed лише після проходження всіх поколінь і smoke-програм:
+
+```powershell
+cargo build --locked
+.\scripts\bootstrap-self-hosted-windows.ps1 target\anu-windows-seed-refresh -RefreshRepositorySeed
+.\scripts\bootstrap-self-hosted-windows.ps1 target\anu-windows-seed-verify
+```
+
+Без переданого кандидата прапорець `-RefreshRepositorySeed` використовує
+`target\debug\anu.exe`, щоб створити PE stage-zero з розгорнутого джерела компілятора.
+Seed у репозиторії замінюється поколінням 2 лише після побайтового збігу поколінь 1–7 і
+успіху всіх smoke-програм. Останній запуск повторно перевіряє seed із репозиторію.
 
 На Windows без Linux чи WSL вручну запусти workflow `Refresh Anu Linux compiler seed`.
 Якщо старий seed не може скомпілювати поточний код, workflow тимчасово збере Rust-hosted

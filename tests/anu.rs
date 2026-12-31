@@ -4311,3 +4311,52 @@ fn system_stderr_byte_writes_raw_bytes_and_returns_success() {
     assert!(output.stdout.is_empty(), "{output:?}");
     assert_eq!(output.stderr, b"A\n", "{output:?}");
 }
+
+#[test]
+fn system_stderr_writes_raw_bytes_and_returns_success() {
+    let source = br#"fn main() {
+    let mut buf = [0u8; 262144];
+    buf[0] = b'A';
+    buf[1] = b'\x00';
+    buf[2] = b'\n';
+    assert!(system::write_stderr(&buf, 3usize) == 0i32);
+    assert!(system::write_stderr(&buf, 0usize) == 0i32);
+}
+"#;
+    let output = anu_with_stdin(&["run", "-"], source);
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+    assert_eq!(output.stderr, b"A\0\n", "{output:?}");
+}
+
+#[test]
+fn system_stderr_rejects_length_past_buffer() {
+    let source = br#"fn main() {
+    let buf = [0u8; 262144];
+    system::write_stderr(&buf, 262145usize);
+}
+"#;
+    let output = anu_with_stdin(&["run", "-"], source);
+    assert!(
+        !output.status.success(),
+        "oversized write should stop, got status {} and {} stderr bytes",
+        output.status,
+        output.stderr.len()
+    );
+}
+
+#[test]
+fn system_stdout_write_rejects_length_past_buffer() {
+    let source = br#"fn main() {
+    let buf = [0u8; 262144];
+    system::write_stdout(&buf, 262145usize);
+}
+"#;
+    let output = anu_with_stdin(&["run", "-"], source);
+    assert!(
+        !output.status.success(),
+        "oversized write should stop, got status {} and {} stdout bytes",
+        output.status,
+        output.stdout.len()
+    );
+}

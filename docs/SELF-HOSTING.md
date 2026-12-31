@@ -116,8 +116,23 @@ through native process streams so Windows PowerShell does not decode compiler ou
 builds generations one through seven, checks the PE32+ x86-64 format and exact byte identity
 against the seed, then uses generation seven to compile and run control-flow, rational,
 AVX2-fill, and AVX2-array-copy smoke programs with exact stdout, zero exit status, and empty
-stderr. It does not invoke Cargo or `rustc`, does not depend on the Rust-hosted CLI, and does
-not replace the checked-in seed. Seed provenance and refresh review remain separate work.
+stderr. The default invocation does not invoke Cargo or `rustc`, does not depend on the
+Rust-hosted CLI, and does not replace the checked-in seed.
+
+When a compiler-source change makes the checked-in PE seed stale, build a Rust-hosted CLI
+and refresh only after every PE generation and smoke program passes:
+
+```powershell
+cargo build --locked
+.\scripts\bootstrap-self-hosted-windows.ps1 target\anu-windows-seed-refresh -RefreshRepositorySeed
+.\scripts\bootstrap-self-hosted-windows.ps1 target\anu-windows-seed-verify
+```
+
+With `-RefreshRepositorySeed` and no candidate argument, the script uses the Rust-hosted CLI
+at `target\debug\anu.exe` to create a PE stage-zero candidate from the expanded compiler
+source. It replaces the checked-in seed with generation two only after the candidate matches
+generations one through seven and all smoke programs pass. The final run starts from the
+refreshed repository seed and verifies it again.
 
 On a Windows host without Linux or WSL, manually run the `Refresh Anu Linux compiler seed`
 workflow. If the checked-in seed is too old to compile the current source, the workflow

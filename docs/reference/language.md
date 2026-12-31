@@ -281,6 +281,11 @@ appears in the order of the calls.
 `system::write_stderr_byte(byte: u8) -> i32` writes one raw byte to standard error.
 It returns `0` when exactly one byte is written and `1` otherwise; it adds no newline.
 
+`system::write_stderr(buf: &[u8; 262144], n: usize) -> i32` writes the first `n`
+raw bytes to standard error without adding a newline. It returns `0` after all bytes
+are written and `1` on a write failure; `n` above the buffer length stops the program.
+An empty write returns `0`.
+
 `use system::usize_from_u32;` and `use system::u32_from_usize;` convert between
 `u32` and `usize`. The first always works; the second stops the program if the
 number does not fit. So big tables are kept in `u32` and indexed with `usize`.

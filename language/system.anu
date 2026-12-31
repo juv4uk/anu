@@ -138,6 +138,16 @@ mod system {
         output.write_all(&[byte]).expect("failed to write standard output");
     }
 
+    /// Write the first `n` bytes of `buf` as-is to standard error, returning 0 on success or 1 on failure.
+    #[allow(dead_code)]
+    pub fn write_stderr(buf: &[u8; 262144], n: usize) -> i32 {
+        let mut output = std::io::stderr();
+        match output.write_all(&buf[..n]).and_then(|_| output.flush()) {
+            Ok(()) => 0,
+            Err(_) => 1,
+        }
+    }
+
     /// Write one byte to standard error and return 0 on success or 1 on failure.
     #[allow(dead_code)]
     pub fn write_stderr_byte(byte: u8) -> i32 {
