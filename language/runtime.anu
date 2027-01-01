@@ -1,6 +1,7 @@
 // The fixed part of every program: stopping with a message, printing, reading.
 use crate::bytes::here;
 use crate::bytes::hole;
+use crate::bytes::low;
 use crate::bytes::jump_to;
 use crate::bytes::patch;
 use crate::bytes::put;
@@ -20,6 +21,8 @@ use crate::machine::set_edx;
 use crate::machine::syscall;
 use crate::machine::test_rax;
 use crate::state::C;
+use crate::literals::decoded;
+use crate::literals::width;
 use crate::system::u32_from_usize;
 use crate::system::len;
 
@@ -93,6 +96,69 @@ pub fn stop_routine(c: &mut C, from_at: usize, length: usize) -> usize {
         i += 1;
     }
     return start;
+}
+
+fn decimal_digits(value: u32) -> u32 {
+    let mut rest = value;
+    let mut digits = 1u32;
+    while rest >= 10u32 {
+        rest = rest / 10u32;
+        digits += 1u32;
+    }
+    return digits;
+}
+
+fn put_decimal(c: &mut C, value: u32) {
+    let mut divisor = 1u32;
+    while value / divisor >= 10u32 {
+        divisor = divisor * 10u32;
+    }
+    let mut rest = value;
+    while divisor > 0u32 {
+        put(c, b'0' + low(rest / divisor));
+        rest = rest % divisor;
+        divisor = divisor / 10u32;
+    }
+}
+
+pub fn assertion_stop(c: &mut C, k: usize, line: u32) {
+    let text_start = c.start[k] + 1usize;
+    let text_end = c.start[k] + c.span[k] - 1usize;
+    let mut i = text_start;
+    let mut text_length = 0u32;
+    while i < text_end {
+        text_length += 1u32;
+        i += width(c, i);
+    }
+    let mut shown_length = text_length;
+    if shown_length == 0u32 {
+        shown_length = 16u32;
+    }
+    let length = 10u32 + shown_length + 7u32 + decimal_digits(line) + 1u32;
+
+    set_eax(c, 1);
+    set_edi(c, 2);
+    put3(c, b'\x48', b'\x8D', b'\x35');
+    let message = hole(c);
+    set_edx(c, length);
+    syscall(c);
+    set_edi(c, 101);
+    set_eax(c, 60);
+    syscall(c);
+    here(c, message);
+    put_text(c, b"panicked: ");
+    if text_length == 0u32 {
+        put_text(c, b"assertion failed");
+    } else {
+        i = text_start;
+        while i < text_end {
+            put(c, low(decoded(c, i)));
+            i += width(c, i);
+        }
+    }
+    put_text(c, b", line ");
+    put_decimal(c, line);
+    put(c, b'\n');
 }
 
 // Put the words from_at .. from_at + length before the text that rsi points at.

@@ -4400,6 +4400,66 @@ fn system_stderr_writes_raw_bytes_and_returns_success() {
 }
 
 #[test]
+fn assertions_accept_optional_diagnostic_messages() {
+    let passed = anu_with_stdin(
+        &["run", "-"],
+        br#"fn main() {
+    assert!(1u32 == 1u32, "must not appear");
+}
+"#,
+    );
+    assert!(passed.status.success(), "{passed:?}");
+    assert!(passed.stdout.is_empty(), "{passed:?}");
+    assert!(passed.stderr.is_empty(), "{passed:?}");
+
+    let failed = anu_with_stdin(
+        &["run", "-"],
+        br#"fn main() {
+
+
+
+
+
+
+
+
+
+    assert!(1u32 == 2u32, "expected mismatch, line 41");
+}
+"#,
+    );
+    assert_eq!(failed.status.code(), Some(101), "{failed:?}");
+    assert!(failed.stdout.is_empty(), "{failed:?}");
+    assert_eq!(
+        failed.stderr,
+        b"panicked: expected mismatch, line 41, line 11\n"
+    );
+
+    let empty = anu_with_stdin(
+        &["run", "-"],
+        br#"fn main() {
+    assert!(1u32 == 2u32, "");
+}
+"#,
+    );
+    assert_eq!(empty.status.code(), Some(101), "{empty:?}");
+    assert_eq!(empty.stderr, b"panicked: assertion failed, line 2\n");
+
+    let legacy = anu_with_stdin(
+        &["run", "-"],
+        b"fn main() {\n    assert!(1u32 == 2u32);\n}\n",
+    );
+    assert_eq!(legacy.status.code(), Some(101), "{legacy:?}");
+    assert!(legacy.stdout.is_empty(), "{legacy:?}");
+    assert!(
+        legacy
+            .stderr
+            .starts_with(b"panicked: assertion failed, line 2\n"),
+        "{legacy:?}"
+    );
+}
+
+#[test]
 fn system_stderr_rejects_length_past_buffer() {
     let source = br#"fn main() {
     let buf = [0u8; 262144];

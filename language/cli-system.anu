@@ -774,7 +774,7 @@ pub mod cli_system {
         for line in text.split_inclusive('\n') {
             let position = line
                 .trim_end_matches('\n')
-                .split_once(", line ")
+                .rsplit_once(", line ")
                 .and_then(|(head, rest)| {
                     let (number, suffix) = rest
                         .split_once(", ")

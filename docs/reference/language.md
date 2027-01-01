@@ -194,11 +194,12 @@ rejected. There is no `as` in the core, because it silently truncates:
   (use a flag); there is no `break` or `continue`.
 - `return e;` - the only way to return a value; `return;` leaves a function
   without `->`. A function with `->` that can end without `return` does not compile.
-- `assert!(cond);` - the condition must be true here. If not, the program stops
-  ("assertion failed"). Write at the start of a function what it requires, and
-  before `return` what it promises. Rattle can prove such an assertion before the
-  program runs. `requires` and `ensures` annotations are not Anu syntax; the Rattle
-  proof files under `tests/verification/` are not Anu source fixtures.
+- `assert!(cond);` or `assert!(cond, "message");` - the condition must be true
+  here. If not, the program stops with `assertion failed` or the supplied message.
+  Write at the start of a function what it requires, and before `return` what it
+  promises. Rattle can prove such an assertion before the program runs. `requires`
+  and `ensures` annotations are not Anu syntax; the Rattle proof files under
+  `tests/verification/` are not Anu source fixtures.
 - `println!("text {x} {}", e);` - prints a line; it always ends it with a newline.
   Braces in the text are written `{{` and `}}`; values go where `{}` or `{name}`
   are. Numbers and `bool` can be printed; a byte prints as a number. Text made of

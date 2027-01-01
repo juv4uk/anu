@@ -8,6 +8,7 @@ use crate::bytes::put;
 use crate::bytes::put2;
 use crate::bytes::put3;
 use crate::bytes::put4;
+use crate::bytes::patch;
 use crate::bytes::put_number;
 use crate::bytes::zeros;
 use crate::diagnostics::refuse;
@@ -48,6 +49,7 @@ use crate::scanner::double;
 use crate::scanner::is;
 use crate::scanner::mark;
 use crate::scanner::sign;
+use crate::runtime::assertion_stop;
 use crate::state::C;
 use crate::types::ADDRESS;
 use crate::types::ANY;
@@ -758,15 +760,33 @@ pub fn statement(c: &mut C) {
     } else if is(c, b"println") {
         print_statement(c);
     } else if is(c, b"assert") {
+        let line = c.line[c.at];
         advance(c);
         expect(c, b'!');
         expect(c, b'(');
         value_of(c, BOOL);
+        let mut message = c.count;
+        if sign(c, b',') {
+            advance(c);
+            if c.at < c.count && c.kind[c.at] == STRING {
+                message = c.at;
+                advance(c);
+            } else {
+                refuse(c);
+            }
+        }
         expect(c, b')');
         expect(c, b';');
         pop(c);
         test_rax(c);
-        jump_if(c, b'\x84', c.assert_stop);
+        if message < c.count {
+            put2(c, b'\x0F', b'\x85');
+            let passed = hole(c);
+            assertion_stop(c, message, line);
+            patch(c, passed, c.length);
+        } else {
+            jump_if(c, b'\x84', c.assert_stop);
+        }
     } else if is(c, b"for") || is(c, b"break") || is(c, b"continue") {
         refuse(c);
     } else if sign(c, b'*') {
