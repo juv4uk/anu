@@ -196,6 +196,12 @@ rejected. There is no `as` in the core, because it silently truncates:
   without `->`. A function with `->` that can end without `return` does not compile.
 - `assert!(cond);` or `assert!(cond, "message");` - the condition must be true
   here. If not, the program stops with `assertion failed` or the supplied message.
+  `check` also recognizes one narrow entry contract: a first statement of the form
+  `assert!(x >= low && x <= high);` in a one-parameter function. A direct call with
+  a nonnegative integer literal outside the inclusive bounds is rejected; other
+  assertion forms and non-literal arguments are not analyzed, so the runtime
+  assertion remains in force. This is not a general interval analysis or a
+  refinement-type system.
   Write at the start of a function what it requires, and before `return` what it
   promises. Rattle can prove such an assertion before the program runs. `requires`
   and `ensures` annotations are not Anu syntax; the Rattle proof files under

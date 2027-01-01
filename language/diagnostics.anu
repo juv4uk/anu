@@ -217,6 +217,18 @@ pub fn refuse_array_length(c: &mut C, token: usize) {
     c.at = c.count;
 }
 
+pub fn refuse_asserted_range(c: &mut C, token: usize, lower: usize, upper: usize) {
+    if !c.failed {
+        c.failed = true;
+        let line = c.line[token];
+        let column = source_byte_column(c, token);
+        println!("argument outside asserted range, line {line}, byte column {column}");
+        println!("expected a literal in the inclusive range {lower}..={upper}");
+        println!("hint: dynamic arguments still use the function's runtime assert!");
+    }
+    c.at = c.count;
+}
+
 // A refusal whose line and column are not enough to guess what was meant.
 pub fn refuse_top_level(c: &mut C) {
     if refused_here(c) {

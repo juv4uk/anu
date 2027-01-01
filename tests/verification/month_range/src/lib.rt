@@ -1,0 +1,19 @@
+#[total]
+fn month(value: u32) -> u32
+    requires { 1 ≤ value }
+    requires { value ≤ 12 }
+{
+    return value;
+}
+
+#[total]
+fn witness_month() -> u32 {
+    return month(12);
+}
+
+#[total]
+fn invalid_month() -> u32 {
+    return month(13);
+}
+
+fn main() {}

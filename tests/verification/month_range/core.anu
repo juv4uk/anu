@@ -1,0 +1,14 @@
+fn month(value: u32) -> u32 {
+    assert!(value >= 1 && value <= 12);
+    return value;
+}
+
+fn witness_month() -> u32 {
+    return month(12);
+}
+
+fn invalid_month() -> u32 {
+    return month(13);
+}
+
+fn main() {}

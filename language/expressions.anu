@@ -14,6 +14,7 @@ use crate::bytes::zeros;
 use crate::cuda::CUDA_DATA_COUNT;
 use crate::cuda_host::cuda_lea_data;
 use crate::diagnostics::refuse;
+use crate::diagnostics::refuse_asserted_range;
 use crate::diagnostics::refuse_unknown_name;
 use crate::intrinsics::at_part;
 use crate::intrinsics::emit_clock;
@@ -57,6 +58,7 @@ use crate::scanner::BYTE;
 use crate::scanner::BYTES;
 use crate::scanner::NAME;
 use crate::scanner::NUMBER;
+use crate::scanner::SIGN;
 use crate::scanner::advance;
 use crate::scanner::double;
 use crate::scanner::is;
@@ -79,6 +81,7 @@ use crate::types::U8;
 use crate::types::USIZE;
 use crate::types::bytes_of;
 use crate::types::is_function_kind;
+use crate::types::is_integer;
 use crate::types::is_signed;
 use crate::types::largest;
 use crate::types::scalar_kind;
@@ -1033,10 +1036,75 @@ pub fn parallel_map(c: &mut C, gpu: bool) {
     push(c);
 }
 
+fn pair_at(c: &C, k: usize, first: u8, second: u8) -> bool {
+    return c.kind[k] == SIGN
+        && c.span[k] == 2
+        && c.t[c.start[k]] == first
+        && c.t[c.start[k] + 1] == second;
+}
+
+fn reject_outside_asserted_range(c: &mut C, f: usize, token: usize) {
+    if c.arity[f] != 1 {
+        return;
+    }
+    let parameter_index = c.first[f];
+    if c.parameter_modes[parameter_index] != 0
+        || c.parameter_lengths[parameter_index] != 0
+        || !is_integer(c.parameter_kinds[parameter_index])
+    {
+        return;
+    }
+    let name = c.functions[f];
+    if name + 2 >= c.count || !mark(c, name + 1, b'(') || c.kind[name + 2] != NAME {
+        return;
+    }
+    let parameter = name + 2;
+    let mut body = name + 1;
+    while body < c.count && !mark(c, body, b'{') {
+        body += 1;
+    }
+    if body + 12 >= c.count
+        || !name_is(c, body + 1, b"assert")
+        || !mark(c, body + 2, b'!')
+        || !mark(c, body + 3, b'(')
+        || !same_token(c, parameter, body + 4)
+        || !pair_at(c, body + 5, b'>', b'=')
+        || c.kind[body + 6] != NUMBER
+        || !pair_at(c, body + 7, b'&', b'&')
+        || !same_token(c, parameter, body + 8)
+        || !pair_at(c, body + 9, b'<', b'=')
+        || c.kind[body + 10] != NUMBER
+        || !mark(c, body + 11, b')')
+        || !mark(c, body + 12, b';')
+    {
+        return;
+    }
+
+    let saved_at = c.at;
+    let saved_negative = c.negative;
+    let saved_expected_kind = c.expected_kind;
+    c.negative = false;
+    c.expected_kind = c.parameter_kinds[parameter_index];
+    c.at = body + 6;
+    let lower = number(c);
+    c.at = body + 10;
+    let upper = number(c);
+    c.at = token;
+    let value = number(c);
+    c.at = saved_at;
+    c.negative = saved_negative;
+    c.expected_kind = saved_expected_kind;
+    if !c.failed && (value < lower || value > upper) {
+        refuse_asserted_range(c, token, lower, upper);
+    }
+}
+
 // Call a procedure; arguments remain on the stack until it returns.
 pub fn call(c: &mut C, k: usize) {
     let mut count = 0u32;
     let mut words = 0u32;
+    let mut literal_argument = 0usize;
+    let mut direct_literal = false;
     let f = find_function(c, k);
     let mut i = 0usize;
     if f < c.function_count {
@@ -1051,7 +1119,12 @@ pub fn call(c: &mut C, k: usize) {
         if f < c.function_count && count < c.arity[f] {
             c.expected_kind = c.parameter_kinds[i];
         }
+        let argument_start = c.at;
         let got = expression(c);
+        if count == 0 && c.kind[argument_start] == NUMBER && c.at == argument_start + 1 {
+            literal_argument = argument_start;
+            direct_literal = true;
+        }
         c.expected_kind = previous_expected;
         if f < c.function_count && count < c.arity[f] {
             argument(c, i, got);
@@ -1083,6 +1156,9 @@ pub fn call(c: &mut C, k: usize) {
     // With a different argument count, the procedure would read unrelated data from the caller's stack.
     if f < c.function_count && c.arity[f] != count {
         refuse(c);
+    }
+    if !c.failed && f < c.function_count && count == 1 && direct_literal {
+        reject_outside_asserted_range(c, f, literal_argument);
     }
     put(c, b'\xE8');
     assert!(c.call_count < 8192);

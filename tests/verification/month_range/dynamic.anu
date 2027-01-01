@@ -1,0 +1,10 @@
+fn month(value: u32) -> u32 {
+    assert!(value >= 1 && value <= 12);
+    return value;
+}
+
+fn from_input(value: u32) -> u32 {
+    return month(value);
+}
+
+fn main() {}
