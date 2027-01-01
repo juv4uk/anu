@@ -32,7 +32,7 @@ pub fn cli_output_is_supported(length: usize) -> bool {
 }
 
 pub fn cli_parse_positive_u64(input: &[u8]) -> u64 {
-    let length = len(input);
+    let length = system::len(input);
     let mut start = 0usize;
     if length > 0 && input[0] == b'+' {
         start = 1;
