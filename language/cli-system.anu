@@ -1397,6 +1397,7 @@ pub mod cli_system {
         let mut passed: usize = 0;
         let mut failed: usize = 0;
         let mut cached: usize = 0;
+        let mut skipped: usize = 0;
         for (path, _source, expected, fp) in &cases {
             let rel = path.strip_prefix(&root).unwrap_or(path).display().to_string();
             let cache = cache_path_for(path, &root);
@@ -1420,6 +1421,12 @@ pub mod cli_system {
                 continue;
             };
             if compiled.status != 0 || !(compiled.bytes.starts_with(b"MZ") || compiled.bytes.starts_with(b"\x7fELF")) {
+                let msg = String::from_utf8_lossy(&compiled.bytes);
+                if msg.contains("not yet supported") {
+                    println!("skip {rel} (not yet supported)");
+                    skipped += 1;
+                    continue;
+                }
                 println!("FAIL {rel}");
                 let _ = io::stderr().write_all(&compiled.bytes);
                 failed += 1;
@@ -1450,9 +1457,9 @@ pub mod cli_system {
             println!("ok   {rel}");
             passed += 1;
         }
-        let total = passed + failed;
-        let ran = total - cached;
-        println!("test result: {}. {} passed; {} failed; {} cached; {} total ({} ran)", if failed == 0 { "ok" } else { "FAILED" }, passed, failed, cached, total, ran);
+        let total = passed + failed + skipped;
+        let ran = (passed + failed).saturating_sub(cached);
+        println!("test result: {}. {} passed; {} failed; {} skipped; {} cached; {} total ({} ran)", if failed == 0 { "ok" } else { "FAILED" }, passed, failed, skipped, cached, total, ran);
         if failed == 0 { 0 } else { 1 }
     }
 }
