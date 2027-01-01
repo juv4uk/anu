@@ -273,12 +273,10 @@ pub fn borrow(c: &mut C) -> u32 {
     return ADDRESS;
 }
 
-// Input arrays use any supported length; stdout writes use 262144-byte chunks.
+// System byte buffers use their declared array length.
 pub fn buffer(c: &mut C, mode: u8) {
     borrow(c);
-    let length = c.address_length;
-    let wrong_length = mode == 1 && length != 262144;
-    if c.address_kind != U8 || wrong_length || c.address_mode < mode {
+    if c.address_kind != U8 || c.address_mode < mode {
         refuse(c);
     }
 }
@@ -554,22 +552,26 @@ pub fn builtin(c: &mut C, k: usize) -> u32 {
         result = USIZE;
     } else if name_is(c, k, b"write_stdout") {
         buffer(c, 1);
+        let capacity = c.address_length;
         expect(c, b',');
         let size = expression(c);
         need(c, USIZE, size);
         put2(c, b'\x5A', b'\x5E'); // pop rdx; pop rsi
-        put3(c, b'\x48', b'\x81', b'\xFA'); // cmp rdx, buffer length
-        put_number(c, 262144, 4);
+        put(c, b'\xB9'); // mov ecx, buffer length; zero-extend the u32 capacity
+        put_number(c, capacity, 4);
+        put3(c, b'\x48', b'\x39', b'\xCA'); // cmp rdx, rcx
         jump_if(c, b'\x87', c.bounds_stop); // ja
         write_all(c);
     } else if name_is(c, k, b"write_stderr") {
         buffer(c, 1);
+        let capacity = c.address_length;
         expect(c, b',');
         let size = expression(c);
         need(c, USIZE, size);
         put2(c, b'\x5A', b'\x5E'); // pop rdx; pop rsi
-        put3(c, b'\x48', b'\x81', b'\xFA'); // cmp rdx, buffer length
-        put_number(c, 262144, 4);
+        put(c, b'\xB9'); // mov ecx, buffer length; zero-extend the u32 capacity
+        put_number(c, capacity, 4);
+        put3(c, b'\x48', b'\x39', b'\xCA'); // cmp rdx, rcx
         jump_if(c, b'\x87', c.bounds_stop); // ja
         put3(c, b'\x48', b'\x85', b'\xD2'); // test rdx, rdx
         put2(c, b'\x0F', b'\x84'); // jz: empty write succeeds

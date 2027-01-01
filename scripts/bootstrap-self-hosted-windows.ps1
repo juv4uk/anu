@@ -247,7 +247,9 @@ function Run-SmokeProgram {
         [Parameter(Mandatory = $true)][string]$Name,
         [Parameter(Mandatory = $true)][string]$SourcePath,
         [string]$InputText,
-        [Parameter(Mandatory = $true)][string]$ExpectedOutput
+        [string]$ExpectedOutput,
+        [string]$ExpectedError,
+        [switch]$ExpectFailure
     )
 
     $executablePath = Join-Path $OutputDirectory "$Name.exe"
@@ -270,6 +272,14 @@ function Run-SmokeProgram {
         [System.IO.File]::WriteAllBytes($inputPath, $utf8.GetBytes($InputText))
     }
     $runResult = Invoke-RedirectedProcess -Executable $executablePath -InputPath $inputPath -OutputPath $outputPath
+    if ($ExpectFailure) {
+        if ($runResult.ExitCode -eq 0 -or (Get-Item -LiteralPath $outputPath).Length -ne 0 -or
+            [string]::IsNullOrEmpty($ExpectedError) -or -not $runResult.StandardError.Contains($ExpectedError)) {
+            throw "self-hosted $Name smoke program should fail without writing stdout"
+        }
+        Write-Host "$($Name): expected failure verified"
+        return
+    }
     if ($runResult.ExitCode -ne 0 -or -not [string]::IsNullOrEmpty($runResult.StandardError)) {
         throw "self-hosted $Name smoke program failed to run (exit $($runResult.ExitCode)): $($runResult.StandardError)"
     }
@@ -316,9 +326,18 @@ for ($stage = 2; $stage -le 7; $stage++) {
     $generationPaths += $generationPath
 }
 
-for ($index = 0; $index -lt $generationPaths.Count; $index++) {
-    if (-not (Test-FilesEqual -LeftPath $SeedCompiler -RightPath $generationPaths[$index])) {
-        throw "compiler seed and generation $($index + 1) differ"
+if ($RefreshRepositorySeed) {
+    $stableGeneration = $generationPaths[1]
+    for ($index = 1; $index -lt $generationPaths.Count; $index++) {
+        if (-not (Test-FilesEqual -LeftPath $stableGeneration -RightPath $generationPaths[$index])) {
+            throw "self-hosted compiler generations 2 and $($index + 1) differ"
+        }
+    }
+} else {
+    for ($index = 0; $index -lt $generationPaths.Count; $index++) {
+        if (-not (Test-FilesEqual -LeftPath $SeedCompiler -RightPath $generationPaths[$index])) {
+            throw "compiler seed and generation $($index + 1) differ"
+        }
     }
 }
 $generationSeven = $generationPaths[6]
@@ -342,6 +361,13 @@ Run-SmokeProgram -Name 'read-some-small' `
     -SourcePath (Join-Path $repositoryRoot 'tests\semantics\8-read-some.anu') `
     -InputText 'abcde' `
     -ExpectedOutput "3 97`n"
+Run-SmokeProgram -Name 'write-buffer-small' `
+    -SourcePath (Join-Path $repositoryRoot 'tests\self-hosting\write-buffer-small.anu') `
+    -ExpectedOutput "Anu`n"
+Run-SmokeProgram -Name 'write-buffer-overflow' `
+    -SourcePath (Join-Path $repositoryRoot 'tests\self-hosting\write-buffer-overflow.anu') `
+    -ExpectedError 'out of' `
+    -ExpectFailure
 Run-SmokeProgram -Name 'rational' -SourcePath $rationalSourcePath `
     -ExpectedOutput "3/10 1/2`n18446744073709551616`n"
 Run-SmokeProgram -Name 'avx2-fill' `

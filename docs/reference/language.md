@@ -281,7 +281,7 @@ fewer than `N`; process that chunk before calling again because the next call re
 the buffer. Zero means EOF. Unlike `read_stdin`, it has no total-input-size limit.
 
 `use system::write_stdout;` - `write_stdout(&buf, n)` prints the first `n` bytes
-of a `[u8; 262144]` buffer as they are, with no newline; `n` above the buffer
+of a fixed byte buffer `[u8; N]` as they are, with no newline; `n` above the buffer
 length stops the program. Print text with it: put the bytes into an array and
 pass it. A newline is the byte `b'\n'`. Output of `println!` and `write_stdout`
 appears in the order of the calls.
@@ -289,7 +289,7 @@ appears in the order of the calls.
 `system::write_stderr_byte(byte: u8) -> i32` writes one raw byte to standard error.
 It returns `0` when exactly one byte is written and `1` otherwise; it adds no newline.
 
-`system::write_stderr(buf: &[u8; 262144], n: usize) -> i32` writes the first `n`
+`system::write_stderr(buf: &[u8; N], n: usize) -> i32` writes the first `n`
 raw bytes to standard error without adding a newline. It returns `0` after all bytes
 are written and `1` on a write failure; `n` above the buffer length stops the program.
 An empty write returns `0`.

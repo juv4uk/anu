@@ -27,6 +27,11 @@ through `build.rs`, and it builds itself. Write only what both accept (no `as`, 
 `system::read_stdin` reads up to the capacity of its fixed byte buffer (1 to 1,048,576 bytes) and
 stops rather than silently truncating input that does not fit.
 
+## Standard output buffer
+
+`system::write_stdout` and `system::write_stderr` accept fixed byte buffers of any supported length;
+the compiler must check the requested write length against the actual array capacity.
+
 ## Done means
 
 1. `cargo test --locked` passes. It builds the compiler by itself for several generations and compares

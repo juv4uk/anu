@@ -1,0 +1,15 @@
+use system::write_stdout;
+use system::write_stdout_byte;
+use system::write_stderr;
+
+fn main() {
+    let mut output = [0u8; 3];
+    output[0] = b'A';
+    output[1] = b'n';
+    output[2] = b'u';
+    write_stdout(&output, 3usize);
+    write_stdout_byte(b'\n');
+
+    let error = [0u8; 2];
+    assert!(write_stderr(&error, 0usize) == 0i32);
+}

@@ -1,0 +1,13 @@
+fn write_buffer_fits(capacity: u32, length: u32) -> u32 {
+    assert!(capacity != 0);
+    assert!(length <= capacity);
+    let written = length;
+    assert!(written <= capacity);
+    return written;
+}
+
+fn witness_write_buffer_fits() -> u32 {
+    return write_buffer_fits(3, 3);
+}
+
+fn main() {}

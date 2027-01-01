@@ -1,6 +1,6 @@
 // panic: out of
 use system::write_stdout;
 fn main() {
-    let buf = [0u8; 262144];
-    write_stdout(&buf, 262145);
+    let buf = [0u8; 2];
+    write_stdout(&buf, 3);
 }

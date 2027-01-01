@@ -126,7 +126,7 @@ mod system {
     }
 
     /// Write the first `n` bytes of `buf` as-is, without a newline.
-    pub fn write_stdout(buf: &[u8; 262144], n: usize) {
+    pub fn write_stdout<const N: usize>(buf: &[u8; N], n: usize) {
         let mut output = std::io::stdout();
         output.write_all(&buf[..n]).expect("failed to write standard output");
         output.flush().expect("failed to write standard output");
@@ -140,7 +140,7 @@ mod system {
 
     /// Write the first `n` bytes of `buf` as-is to standard error, returning 0 on success or 1 on failure.
     #[allow(dead_code)]
-    pub fn write_stderr(buf: &[u8; 262144], n: usize) -> i32 {
+    pub fn write_stderr<const N: usize>(buf: &[u8; N], n: usize) -> i32 {
         let mut output = std::io::stderr();
         match output.write_all(&buf[..n]).and_then(|_| output.flush()) {
             Ok(()) => 0,

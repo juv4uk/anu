@@ -4374,7 +4374,7 @@ fn system_stderr_byte_writes_raw_bytes_and_returns_success() {
 #[test]
 fn system_stderr_writes_raw_bytes_and_returns_success() {
     let source = br#"fn main() {
-    let mut buf = [0u8; 262144];
+    let mut buf = [0u8; 3];
     buf[0] = b'A';
     buf[1] = b'\x00';
     buf[2] = b'\n';
@@ -4451,8 +4451,8 @@ fn assertions_accept_optional_diagnostic_messages() {
 #[test]
 fn system_stderr_rejects_length_past_buffer() {
     let source = br#"fn main() {
-    let buf = [0u8; 262144];
-    system::write_stderr(&buf, 262145usize);
+    let buf = [0u8; 2];
+    system::write_stderr(&buf, 3usize);
 }
 "#;
     let output = anu_with_stdin(&["run", "-"], source);
@@ -4467,8 +4467,8 @@ fn system_stderr_rejects_length_past_buffer() {
 #[test]
 fn system_stdout_write_rejects_length_past_buffer() {
     let source = br#"fn main() {
-    let buf = [0u8; 262144];
-    system::write_stdout(&buf, 262145usize);
+    let buf = [0u8; 2];
+    system::write_stdout(&buf, 3usize);
 }
 "#;
     let output = anu_with_stdin(&["run", "-"], source);

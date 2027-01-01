@@ -1,0 +1,6 @@
+use system::write_stdout;
+
+fn main() {
+    let buffer = [0u8; 2];
+    write_stdout(&buffer, 3usize);
+}

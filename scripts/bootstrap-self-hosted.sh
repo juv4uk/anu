@@ -158,12 +158,42 @@ run_smoke() {
   fi
 }
 
+run_reject() {
+  local name=$1
+  local source=$2
+  local expected_error=$3
+  local binary=$OUTPUT_DIR/$name
+  local output=$OUTPUT_DIR/$name.output
+  local error=$OUTPUT_DIR/$name.error
+
+  if ! "$OUTPUT_DIR/generation-seven" < "$source" > "$binary"; then
+    printf 'generation seven failed to compile the %s rejection program\n' "$name" >&2
+    exit 1
+  fi
+  if ! is_elf "$binary"; then
+    printf 'self-hosted %s rejection program is not a Linux ELF executable\n' "$name" >&2
+    exit 1
+  fi
+  chmod u+x "$binary"
+  if "$binary" > "$output" 2> "$error"; then
+    printf 'self-hosted %s rejection program unexpectedly succeeded\n' "$name" >&2
+    exit 1
+  fi
+  if [ -s "$output" ] || ! grep -Fq "$expected_error" "$error"; then
+    printf 'self-hosted %s rejection program returned an unexpected failure\n' "$name" >&2
+    exit 1
+  fi
+  printf '%s expected failure verified\n' "$name"
+}
+
 run_smoke signed-division "$ROOT/tests/rattle/division_remainder.anu" $'-3\n-2\n'
 run_smoke avx2-fill "$ROOT/tests/self-hosting/avx2-fill.anu" $'12345 12345 12345 12345 12345\n'
 run_smoke avx2-array-copy "$ROOT/tests/self-hosting/avx2-array-copy.anu" $'209865\n'
 run_smoke control "$ROOT/tests/core/03-control.anu" $'120 5\n'
 run_smoke read-stdin-small "$ROOT/tests/semantics/8-read-stdin.anu" $'3 97\n' 'abc'
 run_smoke read-some-small "$ROOT/tests/semantics/8-read-some.anu" $'3 97\n' 'abcde'
+run_smoke write-buffer-small "$ROOT/tests/self-hosting/write-buffer-small.anu" $'Anu\n'
+run_reject write-buffer-overflow "$ROOT/tests/self-hosting/write-buffer-overflow.anu" 'out of'
 printf 'self-hosted program output: 120 5\n'
 
 RATIONAL_SOURCE=$OUTPUT_DIR/default-rational.anu
