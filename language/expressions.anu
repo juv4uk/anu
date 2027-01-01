@@ -14,7 +14,6 @@ use crate::bytes::zeros;
 use crate::cuda::CUDA_DATA_COUNT;
 use crate::cuda_host::cuda_lea_data;
 use crate::diagnostics::refuse;
-use crate::diagnostics::refuse_asserted_range;
 use crate::diagnostics::refuse_unknown_name;
 use crate::intrinsics::at_part;
 use crate::intrinsics::emit_clock;
@@ -58,7 +57,6 @@ use crate::scanner::BYTE;
 use crate::scanner::BYTES;
 use crate::scanner::NAME;
 use crate::scanner::NUMBER;
-use crate::scanner::SIGN;
 use crate::scanner::advance;
 use crate::scanner::double;
 use crate::scanner::is;
@@ -81,7 +79,6 @@ use crate::types::U8;
 use crate::types::USIZE;
 use crate::types::bytes_of;
 use crate::types::is_function_kind;
-use crate::types::is_integer;
 use crate::types::is_signed;
 use crate::types::largest;
 use crate::types::scalar_kind;
@@ -1037,8 +1034,7 @@ pub fn parallel_map(c: &mut C, gpu: bool) {
 }
 
 fn pair_at(c: &C, k: usize, first: u8, second: u8) -> bool {
-    return c.kind[k] == SIGN
-        && c.span[k] == 2
+    return c.span[k] == 2
         && c.t[c.start[k]] == first
         && c.t[c.start[k] + 1] == second;
 }
@@ -1048,9 +1044,10 @@ fn reject_outside_asserted_range(c: &mut C, f: usize, token: usize) {
         return;
     }
     let parameter_index = c.first[f];
+    let kind = c.parameter_kinds[parameter_index];
     if c.parameter_modes[parameter_index] != 0
         || c.parameter_lengths[parameter_index] != 0
-        || !is_integer(c.parameter_kinds[parameter_index])
+        || !(is_signed(kind) || kind == U8 || kind == U16 || kind == U32 || kind == USIZE)
     {
         return;
     }
@@ -1095,7 +1092,12 @@ fn reject_outside_asserted_range(c: &mut C, f: usize, token: usize) {
     c.negative = saved_negative;
     c.expected_kind = saved_expected_kind;
     if !c.failed && (value < lower || value > upper) {
-        refuse_asserted_range(c, token, lower, upper);
+        c.failed = true;
+        let line = c.line[token];
+        println!("argument outside asserted range, line {line}");
+        println!("expected a literal in the inclusive range {lower}..={upper}");
+        println!("hint: dynamic arguments still use the function's runtime assert!");
+        c.at = c.count;
     }
 }
 
