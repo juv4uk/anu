@@ -7,7 +7,7 @@ fn main() {
     let mut buf = [0u8; 262144];
     buf[0] = b'A';
     buf[1] = b'B';
-    write_stdout(&buf, 2);
+    write_stdout(&buf, 2usize);
     println!("{}", 2);
     println!("три");
 }

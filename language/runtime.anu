@@ -332,12 +332,13 @@ pub fn bool_routine(c: &mut C) {
     put(c, b'\xC3');
 }
 
-// Read all input into [rsi], at most 524288 bytes; rax is the number of bytes read.
+// Read all input into [rsi], at most [rdx] bytes; rax is the number of bytes read.
 pub fn read_routine(c: &mut C) {
     c.read = c.length;
+    put3(c, b'\x49', b'\x89', b'\xD1'); // mov r9, rdx: preserve buffer capacity
     put3(c, b'\x45', b'\x31', b'\xC0'); // xor r8d, r8d
     let loop_start = c.length;
-    set_edx(c, 524288); // loop
+    put3(c, b'\x4C', b'\x89', b'\xCA'); // mov rdx, r9
     put3(c, b'\x4C', b'\x29', b'\xC2'); // sub rdx, r8
     put2(c, b'\x0F', b'\x84'); // jz: input buffer is full
     let full = hole(c);

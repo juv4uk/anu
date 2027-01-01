@@ -546,7 +546,9 @@ pub fn builtin(c: &mut C, k: usize) -> u32 {
         result = USIZE;
     } else if name_is(c, k, b"read_stdin") {
         buffer(c, 2);
+        let capacity = c.address_length;
         put(c, b'\x5E'); // pop rsi
+        set_edx(c, capacity);
         put(c, b'\xE8');
         jump_to(c, c.read);
         push(c);

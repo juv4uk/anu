@@ -2,15 +2,20 @@
 // output: def abc
 use system::read_stdin;
 use system::write_stdout;
+use system::write_stdout_byte;
 fn main() {
-    let mut buf = [0u8; 262144];
-    let n = read_stdin(&mut buf);
+    let mut input = [0u8; 262144];
+    let n = read_stdin(&mut input);
+    assert!(n <= 262144);
+    let mut output = [0u8; 262144];
     let mut i = 0usize;
     while i < n {
-        if buf[i] >= b'a' && buf[i] <= b'z' {
-            buf[i] = b'a' + (buf[i] - b'a' + 3) % 26;
+        output[i] = input[i];
+        if output[i] >= b'a' && output[i] <= b'z' {
+            output[i] = b'a' + (output[i] - b'a' + 3) % 26;
         }
         i += 1;
     }
-    write_stdout(&buf, n);
+    write_stdout(&output, n);
+    write_stdout_byte(b'\n');
 }

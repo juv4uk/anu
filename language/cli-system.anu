@@ -421,7 +421,11 @@ pub mod cli_system {
             Ok(expanded) => expanded,
             Err(error) => {
                 eprintln!("{error}");
-                return None;
+                return Some(CompiledOutput {
+                    bytes: format!("{error}\n").into_bytes(),
+                    status: 1,
+                    spans: Vec::new(),
+                });
             }
         };
         let source = source_with_default_fraction(&source);
@@ -1438,6 +1442,27 @@ pub mod cli_system {
         if found { Some(out.into_bytes()) } else { None }
     }
 
+    fn expected_input(source: &[u8]) -> Vec<u8> {
+        let Ok(text) = std::str::from_utf8(source) else { return Vec::new(); };
+        let mut input = Vec::new();
+        let mut found = false;
+        for line in text.lines() {
+            let value = if let Some(rest) = line.strip_prefix("// input: ") {
+                Some(rest)
+            } else if line.trim() == "// input:" {
+                Some("")
+            } else {
+                None
+            };
+            if let Some(value) = value {
+                if found { input.push(b'\n'); }
+                input.extend_from_slice(value.as_bytes());
+                found = true;
+            }
+        }
+        input
+    }
+
     fn module_deps(source: &[u8], source_dir: &Path, acc: &mut Vec<PathBuf>) {
         for decl in module_declarations(source) {
             if !decl.external { continue; }
@@ -1484,7 +1509,34 @@ pub mod cli_system {
         root.join("target").join("anu-test-cache").join(format!("{name}.ok"))
     }
 
-    fn run_captured_output(output: &[u8], spans: &[ModuleSpan]) -> (i32, Vec<u8>, Vec<u8>) {
+    fn run_child_with_input(
+        mut child: process::Child,
+        input: &[u8],
+        timeout: Option<Duration>,
+    ) -> io::Result<RuntimeChildOutcome> {
+        let input = input.to_vec();
+        let input_writer = child.stdin.take().map(|mut stdin| {
+            std::thread::spawn(move || stdin.write_all(&input))
+        });
+        let result = match timeout {
+            Some(timeout) => wait_captured_child_with_timeout(child, timeout),
+            None => child.wait_with_output().map(RuntimeChildOutcome::Exited),
+        };
+        if let Some(input_writer) = input_writer {
+            match input_writer.join() {
+                Ok(Ok(())) => {}
+                Ok(Err(error)) if error.kind() == io::ErrorKind::BrokenPipe => {}
+                Ok(Err(error)) if result.is_ok() => return Err(error),
+                Err(_) if result.is_ok() => {
+                    return Err(io::Error::other("stdin writer thread panicked"));
+                }
+                _ => {}
+            }
+        }
+        result
+    }
+
+    fn run_captured_output(output: &[u8], spans: &[ModuleSpan], input: &[u8]) -> (i32, Vec<u8>, Vec<u8>) {
         let timeout = match configured_run_timeout() { Ok(t) => t, Err(()) => return (-1, Vec::new(), b"invalid ANU_RUN_TIMEOUT_MS\n".to_vec()) };
         let memory_limit = match configured_run_memory_limit() { Ok(v) => v, Err(()) => return (-1, Vec::new(), b"invalid ANU_RUN_MEMORY_LIMIT_BYTES\n".to_vec()) };
         let stack_limit = match configured_run_stack_limit() { Ok(v) => v, Err(()) => return (-1, Vec::new(), b"invalid ANU_RUN_STACK_LIMIT_BYTES\n".to_vec()) };
@@ -1496,15 +1548,15 @@ pub mod cli_system {
                     let mut command = Command::new(&executable);
                     if let Some(limit) = memory_limit { apply_data_limit(&mut command, limit); }
                     if let Some(limit) = stack_limit { apply_stack_limit(&mut command, limit); }
-                    command.stdout(Stdio::piped()).stderr(Stdio::piped());
-                    match command.spawn() { Ok(child) => wait_captured_child_with_timeout(child, timeout), Err(e) => Err(e) }
+                    command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+                    match command.spawn() { Ok(child) => run_child_with_input(child, input, Some(timeout)), Err(e) => Err(e) }
                 }
                 None => {
                     let mut command = Command::new(&executable);
                     if let Some(limit) = memory_limit { apply_data_limit(&mut command, limit); }
                     if let Some(limit) = stack_limit { apply_stack_limit(&mut command, limit); }
-                    command.stdout(Stdio::piped()).stderr(Stdio::piped());
-                    command.spawn().and_then(|c| c.wait_with_output()).map(RuntimeChildOutcome::Exited)
+                    command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+                    command.spawn().and_then(|child| run_child_with_input(child, input, None))
                 }
             }
         } else if cfg!(target_os = "windows") {
@@ -1524,8 +1576,8 @@ pub mod cli_system {
                 c.arg("--exec").arg(wsl);
                 c
             };
-            command.stdout(Stdio::piped()).stderr(Stdio::piped());
-            command.spawn().and_then(|c| c.wait_with_output()).map(RuntimeChildOutcome::Exited)
+            command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+            command.spawn().and_then(|child| run_child_with_input(child, input, None))
         } else {
             Err(io::Error::new(io::ErrorKind::Unsupported, "unsupported host"))
         };
@@ -1633,7 +1685,7 @@ pub mod cli_system {
         let mut failed: usize = 0;
         let mut cached: usize = 0;
         let mut skipped: usize = 0;
-        for (path, _source, expected, fp) in &cases {
+        for (path, source, expected, fp) in &cases {
             let rel = path.strip_prefix(&root).unwrap_or(path).display().to_string();
             let cache = cache_path_for(path, &root);
             if let Ok(prev) = fs::read_to_string(&cache) {
@@ -1667,7 +1719,8 @@ pub mod cli_system {
                 failed += 1;
                 continue;
             }
-            let (code, stdout, stderr) = run_captured_output(&compiled.bytes, &compiled.spans);
+            let input = expected_input(source);
+            let (code, stdout, stderr) = run_captured_output(&compiled.bytes, &compiled.spans, &input);
             if code != 0 {
                 println!("FAIL {rel}");
                 let _ = io::stderr().write_all(&stderr);
@@ -1742,7 +1795,7 @@ pub mod cli_system {
                 failed += 1;
                 continue;
             }
-            let (code, stdout, stderr) = run_captured_output(&compiled.bytes, &compiled.spans);
+            let (code, stdout, stderr) = run_captured_output(&compiled.bytes, &compiled.spans, &[]);
             let mut got = stdout.clone();
             got.extend_from_slice(&stderr);
             got.retain(|b| *b != b'\r');

@@ -22,6 +22,11 @@ through `build.rs`, and it builds itself. Write only what both accept (no `as`, 
 | a diagnostic | say what was wrong and what to write instead; add the case to `skills/anu/references/errors.md` |
 | which module may use which | `architecture/module-dependencies.policy` |
 
+## Standard input buffer
+
+`system::read_stdin` accepts fixed buffers of 262144 or 524288 bytes and stops rather than silently
+truncating input that does not fit.
+
 ## Done means
 
 1. `cargo test --locked` passes. It builds the compiler by itself for several generations and compares

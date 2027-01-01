@@ -11,10 +11,10 @@ mod system {
 
     /// Read all standard input into `buf` and return the number of bytes.
     /// Stop the program when the input does not fit; do not silently truncate it.
-    pub fn read_stdin(buf: &mut [u8; 524288]) -> usize {
+    pub fn read_stdin<const N: usize>(buf: &mut [u8; N]) -> usize {
         let mut input = std::io::stdin();
         let mut n = 0;
-        while n < 524288 {
+        while n < N {
             let got = input.read(&mut buf[n..]).expect("failed to read standard input");
             if got == 0 {
                 return n;
@@ -23,7 +23,7 @@ mod system {
         }
         let mut more = [0u8; 1];
         let got = input.read(&mut more).expect("failed to read standard input");
-        assert!(got == 0, "standard input exceeds 524288 bytes");
+        assert!(got == 0, "standard input exceeds buffer capacity");
         n
     }
 
