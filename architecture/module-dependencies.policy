@@ -83,6 +83,8 @@ allow values names
 allow values scanner
 allow values state
 allow values system
+allow runtime literals
+allow statements runtime
 allow values types
 allow intrinsics bytes
 allow intrinsics diagnostics

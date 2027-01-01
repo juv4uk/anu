@@ -306,6 +306,7 @@ mod tests {
             unused_cli_callback,
             unused_cli_stderr,
             unused_cli_input,
+            unused_cli_callback,
         );
         assert_eq!(status, 1);
     }
