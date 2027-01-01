@@ -44,6 +44,10 @@ fn main() {
         }
     }
     let generated = format!("{rust}\npub mod cli {{\n{cli}\n{cli_system}\n}}\n{system_rust}");
+    println!(
+        "cargo:rustc-env=ANU_COMPILER_CACHE_ID={}",
+        compiler_cache_identity(&generated)
+    );
     fs::write(out, generated).expect("compiler.rs");
 
     println!("cargo:rerun-if-changed=tests/self-hosting");
@@ -77,20 +81,99 @@ fn main() {
     }
 
     println!("cargo:rerun-if-changed=language/compiler.anu");
+    println!("cargo:rerun-if-changed=Cargo.toml");
+    println!("cargo:rerun-if-changed=Cargo.lock");
+    println!("cargo:rerun-if-changed=rust-toolchain.toml");
     println!("cargo:rerun-if-changed=src/expand.rs");
+    println!("cargo:rerun-if-changed=src/main.rs");
     println!("cargo:rerun-if-changed=lib/fraction.anu");
+    println!("cargo:rerun-if-changed=lib/real.anu");
     println!("cargo:rerun-if-changed=language/cli.anu");
     println!("cargo:rerun-if-changed=language/cli-system.anu");
     println!("cargo:rerun-if-changed=language/system.anu");
     println!("cargo:rerun-if-changed=tests/core/03-control.anu");
     println!("cargo:rerun-if-changed=tests/self-hosting/rational.anu");
     println!("cargo:rerun-if-changed=generated/anu-seed-linux-x86_64");
+    for name in ["RUSTC", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER"] {
+        println!("cargo:rerun-if-env-changed={name}");
+    }
 }
 
 fn is_native_linux_x86_64() -> bool {
     env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux")
         && env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64")
         && env::var("HOST").ok() == env::var("TARGET").ok()
+}
+
+fn add_cache_identity_part(hash: &mut u64, bytes: &[u8]) {
+    for byte in (bytes.len() as u64)
+        .to_le_bytes()
+        .into_iter()
+        .chain(bytes.iter().copied())
+    {
+        *hash ^= byte as u64;
+        *hash = hash.wrapping_mul(0x100000001b3);
+    }
+}
+
+fn compiler_cache_identity(generated: &str) -> String {
+    let mut hash = 0xcbf29ce484222325u64;
+    add_cache_identity_part(&mut hash, generated.as_bytes());
+    for path in [
+        "build.rs",
+        "Cargo.toml",
+        "Cargo.lock",
+        "rust-toolchain.toml",
+        "src/main.rs",
+        "src/expand.rs",
+        "lib/fraction.anu",
+        "lib/real.anu",
+    ] {
+        add_cache_identity_part(
+            &mut hash,
+            &fs::read(path).unwrap_or_else(|error| panic!("{path}: {error}")),
+        );
+    }
+    for name in [
+        "TARGET",
+        "HOST",
+        "PROFILE",
+        "CARGO_PKG_VERSION",
+        "CARGO_ENCODED_RUSTFLAGS",
+        "ANU_SKIP_NATIVE_SELFHOST",
+        "RUSTC_WRAPPER",
+        "RUSTC_WORKSPACE_WRAPPER",
+    ] {
+        add_cache_identity_part(&mut hash, env::var(name).unwrap_or_default().as_bytes());
+    }
+    let mut cargo_configuration = env::vars()
+        .filter(|(name, _)| {
+            name.starts_with("CARGO_CFG_")
+                || name.starts_with("CARGO_FEATURE_")
+                || name.starts_with("CARGO_PROFILE_")
+        })
+        .collect::<Vec<_>>();
+    cargo_configuration.sort_unstable_by(|left, right| left.0.cmp(&right.0));
+    for (name, value) in cargo_configuration {
+        add_cache_identity_part(&mut hash, name.as_bytes());
+        add_cache_identity_part(&mut hash, value.as_bytes());
+    }
+    let rustc = env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
+    let rustc_output = Command::new(rustc)
+        .arg("--version")
+        .arg("--verbose")
+        .output()
+        .unwrap_or_else(|error| panic!("run rustc --version --verbose: {error}"));
+    assert!(
+        rustc_output.status.success(),
+        "rustc --version --verbose failed: {}",
+        String::from_utf8_lossy(&rustc_output.stderr)
+    );
+    add_cache_identity_part(&mut hash, &rustc_output.stdout);
+    if let Ok(seed) = fs::read("generated/anu-seed-linux-x86_64") {
+        add_cache_identity_part(&mut hash, &seed);
+    }
+    format!("{hash:016x}")
 }
 
 fn build_self_hosted_compiler(source: &str, out_dir: &Path) -> PathBuf {

@@ -1,0 +1,8 @@
+// output: compiled cache value=8
+mod cache_value;
+
+fn main() {
+    let value = cache_value::value();
+    assert!(value == 8u32);
+    println!("compiled cache value={}", value);
+}
