@@ -22,6 +22,7 @@ fn main() {
         compiler::cli::cli_system::run_output,
         compiler::cli::cli_system::write_stderr_byte,
         compiler::cli::cli_system::compile_stdin,
+        compiler::cli::cli_system::run_tests,
     );
     std::process::exit(status);
 }

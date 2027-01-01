@@ -1226,4 +1226,233 @@ pub mod cli_system {
         #[cfg(not(target_os = "windows"))]
         Ok(std::env::temp_dir().join(name))
     }
+
+    fn fnv1a64(bytes: &[u8]) -> u64 {
+        let mut hash: u64 = 0xcbf29ce484222325;
+        let mut i = 0usize;
+        while i < bytes.len() {
+            hash ^= bytes[i] as u64;
+            hash = hash.wrapping_mul(0x100000001b3);
+            i += 1;
+        }
+        hash
+    }
+
+    fn collect_anu_files(dir: &Path, out: &mut Vec<PathBuf>) {
+        let Ok(entries) = fs::read_dir(dir) else { return; };
+        let mut entries: Vec<_> = entries.filter_map(|e| e.ok()).collect();
+        entries.sort_by_key(|e| e.path());
+        for entry in entries {
+            let path = entry.path();
+            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if name == "target" || name == ".git" || name == "rattle-source" { continue; }
+            let ft = match entry.file_type() { Ok(ft) => ft, Err(_) => continue };
+            if ft.is_dir() {
+                if name == "errors" || name == "forbidden" { continue; }
+                collect_anu_files(&path, out);
+            } else if ft.is_file() && path.extension().and_then(|e| e.to_str()) == Some("anu") {
+                out.push(path);
+            }
+        }
+    }
+
+    fn expected_output(source: &[u8]) -> Option<Vec<u8>> {
+        let text = std::str::from_utf8(source).ok()?;
+        let mut out = String::new();
+        let mut found = false;
+        for line in text.lines() {
+            if let Some(rest) = line.strip_prefix("// output: ") {
+                out.push_str(rest);
+                out.push('\n');
+                found = true;
+            } else if line.trim() == "// output:" {
+                out.push('\n');
+                found = true;
+            }
+        }
+        if found { Some(out.into_bytes()) } else { None }
+    }
+
+    fn module_deps(source: &[u8], source_dir: &Path, acc: &mut Vec<PathBuf>) {
+        for decl in module_declarations(source) {
+            if !decl.external { continue; }
+            let local = source_dir.join(format!("{}.anu", decl.name));
+            let lib = Path::new(env!("CARGO_MANIFEST_DIR")).join("lib").join(format!("{}.anu", decl.name));
+            let path = if local.is_file() { local } else if lib.is_file() { lib } else { continue };
+            if acc.iter().any(|p| p == &path) { continue; }
+            if let Ok(bytes) = fs::read(&path) {
+                acc.push(path.clone());
+                let dir = path.parent().unwrap_or_else(|| Path::new("."));
+                module_deps(&bytes, dir, acc);
+            }
+        }
+    }
+
+    fn test_fingerprint(test_path: &Path, source: &[u8]) -> u64 {
+        let mut h: u64 = 0xcbf29ce484222325;
+        let mut mix = |v: u64| { h ^= v; h = h.wrapping_mul(0x100000001b3); };
+        if let Ok(exe) = std::env::current_exe() {
+            if let Ok(meta) = fs::metadata(&exe) {
+                mix(meta.len());
+                if let Ok(t) = meta.modified() {
+                    if let Ok(d) = t.duration_since(UNIX_EPOCH) { mix(d.as_nanos() as u64); }
+                }
+            }
+        }
+        mix(fnv1a64(source));
+        mix(fnv1a64(DEFAULT_FRACTION_MODULE.as_bytes()));
+        mix(fnv1a64(DEFAULT_REAL_MODULE.as_bytes()));
+        let dir = test_path.parent().unwrap_or_else(|| Path::new("."));
+        let mut deps = Vec::new();
+        module_deps(source, dir, &mut deps);
+        deps.sort();
+        for dep in deps {
+            if let Ok(bytes) = fs::read(&dep) { mix(fnv1a64(&bytes)); }
+        }
+        h
+    }
+
+    fn cache_path_for(test_path: &Path, root: &Path) -> PathBuf {
+        let rel = test_path.strip_prefix(root).unwrap_or(test_path);
+        let mut name = rel.to_string_lossy().replace(['\\', '/'], "__");
+        if name.is_empty() { name = "test".to_string(); }
+        root.join("target").join("anu-test-cache").join(format!("{name}.ok"))
+    }
+
+    fn run_captured_output(output: &[u8], spans: &[ModuleSpan]) -> (i32, Vec<u8>, Vec<u8>) {
+        let timeout = match configured_run_timeout() { Ok(t) => t, Err(()) => return (-1, Vec::new(), b"invalid ANU_RUN_TIMEOUT_MS\n".to_vec()) };
+        let memory_limit = match configured_run_memory_limit() { Ok(v) => v, Err(()) => return (-1, Vec::new(), b"invalid ANU_RUN_MEMORY_LIMIT_BYTES\n".to_vec()) };
+        let stack_limit = match configured_run_stack_limit() { Ok(v) => v, Err(()) => return (-1, Vec::new(), b"invalid ANU_RUN_STACK_LIMIT_BYTES\n".to_vec()) };
+        let executable = match temporary_executable() { Ok(p) => p, Err(e) => return (-1, Vec::new(), format!("cannot create temporary executable: {e}\n").into_bytes()) };
+        if let Err(e) = write_executable(&executable, output) { let _ = fs::remove_file(&executable); return (-1, Vec::new(), format!("cannot write temporary executable: {e}\n").into_bytes()); }
+        let result: io::Result<RuntimeChildOutcome> = if cfg!(target_os = "linux") {
+            match timeout {
+                Some(timeout) => {
+                    let mut command = Command::new(&executable);
+                    if let Some(limit) = memory_limit { apply_data_limit(&mut command, limit); }
+                    if let Some(limit) = stack_limit { apply_stack_limit(&mut command, limit); }
+                    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+                    match command.spawn() { Ok(child) => wait_captured_child_with_timeout(child, timeout), Err(e) => Err(e) }
+                }
+                None => {
+                    let mut command = Command::new(&executable);
+                    if let Some(limit) = memory_limit { apply_data_limit(&mut command, limit); }
+                    if let Some(limit) = stack_limit { apply_stack_limit(&mut command, limit); }
+                    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+                    command.spawn().and_then(|c| c.wait_with_output()).map(RuntimeChildOutcome::Exited)
+                }
+            }
+        } else if cfg!(target_os = "windows") {
+            let mut command = if output.starts_with(b"MZ") {
+                Command::new(&executable)
+            } else {
+                let mut c = Command::new("wsl.exe");
+                let path = executable.to_str().unwrap_or("");
+                let bytes = path.as_bytes();
+                let mut windows_path = [0u8; 4096];
+                if bytes.len() > windows_path.len() { let _ = fs::remove_file(&executable); return (-1, Vec::new(), b"temporary executable path is too long\n".to_vec()); }
+                windows_path[..bytes.len()].copy_from_slice(bytes);
+                let mut wsl_path = [0u8; 4104];
+                let len = super::cli_wsl_path(&windows_path, bytes.len(), &mut wsl_path);
+                if len == 0 { let _ = fs::remove_file(&executable); return (-1, Vec::new(), b"temporary executable path has no drive letter\n".to_vec()); }
+                let wsl = String::from_utf8_lossy(&wsl_path[..len]).to_string();
+                c.arg("--exec").arg(wsl);
+                c
+            };
+            command.stdout(Stdio::piped()).stderr(Stdio::piped());
+            command.spawn().and_then(|c| c.wait_with_output()).map(RuntimeChildOutcome::Exited)
+        } else {
+            Err(io::Error::new(io::ErrorKind::Unsupported, "unsupported host"))
+        };
+        let _ = fs::remove_file(&executable);
+        match result {
+            Ok(RuntimeChildOutcome::Exited(out)) => {
+                let stderr = restore_runtime_positions(&out.stderr, spans);
+                let code = out.status.code().unwrap_or(-1);
+                (code, out.stdout, stderr)
+            }
+            Ok(RuntimeChildOutcome::TimedOut(stderr)) => (124, Vec::new(), restore_runtime_positions(&stderr, spans)),
+            Err(e) => (-1, Vec::new(), format!("cannot run generated executable: {e}\n").into_bytes()),
+        }
+    }
+
+    pub fn run_tests() -> i32 {
+        let root = match std::env::current_dir() { Ok(d) => d, Err(e) => { eprintln!("cannot locate current directory: {e}"); return 1; } };
+        let tests_dir = root.join("tests");
+        let scan_dir = if tests_dir.is_dir() { tests_dir } else { root.clone() };
+        let mut files = Vec::new();
+        collect_anu_files(&scan_dir, &mut files);
+        let mut cases: Vec<(PathBuf, Vec<u8>, Vec<u8>, u64)> = Vec::new();
+        for path in files {
+            let Ok(source) = fs::read(&path) else { continue; };
+            let Some(expected) = expected_output(&source) else { continue; };
+            let fp = test_fingerprint(&path, &source);
+            cases.push((path, source, expected, fp));
+        }
+        cases.sort_by(|a, b| a.0.cmp(&b.0));
+        if cases.is_empty() {
+            eprintln!("no tests found");
+            return 1;
+        }
+        let mut passed: usize = 0;
+        let mut failed: usize = 0;
+        let mut cached: usize = 0;
+        for (path, _source, expected, fp) in &cases {
+            let rel = path.strip_prefix(&root).unwrap_or(path).display().to_string();
+            let cache = cache_path_for(path, &root);
+            if let Ok(prev) = fs::read_to_string(&cache) {
+                if prev.trim() == format!("{:016x}", fp) {
+                    println!("ok   {rel} (cached)");
+                    passed += 1;
+                    cached += 1;
+                    continue;
+                }
+            }
+            let mut path_buf = [0u8; 4096];
+            let rel_bytes = path.to_string_lossy().as_bytes().to_vec();
+            let copied = rel_bytes.len().min(path_buf.len());
+            path_buf[..copied].copy_from_slice(&rel_bytes[..copied]);
+            let compiled = compile_path(&path_buf, rel_bytes.len());
+            let Some(compiled) = compiled else {
+                println!("FAIL {rel}");
+                eprintln!("  compile error");
+                failed += 1;
+                continue;
+            };
+            if compiled.status != 0 || !(compiled.bytes.starts_with(b"MZ") || compiled.bytes.starts_with(b"\x7fELF")) {
+                println!("FAIL {rel}");
+                let _ = io::stderr().write_all(&compiled.bytes);
+                failed += 1;
+                continue;
+            }
+            let (code, stdout, stderr) = run_captured_output(&compiled.bytes, &compiled.spans);
+            if code != 0 {
+                println!("FAIL {rel}");
+                let _ = io::stderr().write_all(&stderr);
+                eprintln!("  exit status {code}");
+                failed += 1;
+                continue;
+            }
+            let mut got = stdout.clone();
+            got.retain(|b| *b != b'\r');
+            let mut want = expected.clone();
+            want.retain(|b| *b != b'\r');
+            if got != want {
+                println!("FAIL {rel}");
+                eprintln!("  expected:\n{}", String::from_utf8_lossy(&want));
+                eprintln!("  got:\n{}", String::from_utf8_lossy(&got));
+                if !stderr.is_empty() { let _ = io::stderr().write_all(&stderr); }
+                failed += 1;
+                continue;
+            }
+            if let Some(parent) = cache.parent() { let _ = fs::create_dir_all(parent); }
+            let _ = fs::write(&cache, format!("{:016x}", fp));
+            println!("ok   {rel}");
+            passed += 1;
+        }
+        let total = passed + failed;
+        let ran = total - cached;
+        println!("test result: {}. {} passed; {} failed; {} cached; {} total ({} ran)", if failed == 0 { "ok" } else { "FAILED" }, passed, failed, cached, total, ran);
+        if failed == 0 { 0 } else { 1 }
+    }
 }
