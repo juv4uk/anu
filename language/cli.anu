@@ -99,6 +99,59 @@ pub fn cli_action(name: &[u8; 16], length: usize, argument_count: usize) -> u32 
     return 5;
 }
 
+fn cli_self_test_command_name_length() -> usize {
+    return 5;
+}
+
+fn cli_self_test_command_name_byte(index: usize) -> u8 {
+    if index == 0 { return b'c'; }
+    if index == 1 { return b'h'; }
+    if index == 2 { return b'e'; }
+    if index == 3 { return b'c'; }
+    if index == 4 { return b'k'; }
+    return 0;
+}
+
+fn cli_self_test_argument_count() -> usize {
+    return 2;
+}
+
+fn cli_self_test_argument_length(_: usize) -> usize {
+    return 1;
+}
+
+fn cli_self_test_compile_source(_: usize) -> bool {
+    return true;
+}
+
+fn cli_self_test_compiled_output_status() -> i32 {
+    return 1;
+}
+
+fn cli_self_test_compiled_output_length() -> usize {
+    return 4;
+}
+
+fn cli_self_test_compiled_output_byte(index: usize) -> u8 {
+    if index == 0 { return 127; }
+    if index == 1 { return b'E'; }
+    if index == 2 { return b'L'; }
+    if index == 3 { return b'F'; }
+    return 0;
+}
+
+fn cli_self_test_zero_status() -> i32 {
+    return 0;
+}
+
+fn cli_self_test_output_supported(_: usize) -> bool {
+    return true;
+}
+
+fn cli_self_test_stderr(_: u8) -> i32 {
+    return 0;
+}
+
 pub fn cli_self_test() {
     let mut name = [0u8; 16];
     assert!(cli_action(&name, 0, 0) == 0);
@@ -249,6 +302,24 @@ pub fn cli_self_test() {
     assert!(cli_compiler_status(0) == 0);
     assert!(cli_compiler_status(1) == 1);
     assert!(cli_compiler_status(negative_status) == 1);
+
+    let status = cli_main(
+        cli_self_test_command_name_length,
+        cli_self_test_command_name_byte,
+        cli_self_test_argument_count,
+        cli_self_test_argument_length,
+        cli_self_test_compile_source,
+        cli_self_test_compiled_output_status,
+        cli_self_test_compiled_output_length,
+        cli_self_test_compiled_output_byte,
+        cli_self_test_zero_status,
+        cli_self_test_output_supported,
+        cli_self_test_zero_status,
+        cli_self_test_stderr,
+        cli_self_test_zero_status,
+        cli_self_test_zero_status,
+    );
+    assert!(status == 1);
 }
 
 fn cli_source_argument(name: &[u8; 16], length: usize, action: u32) -> usize {

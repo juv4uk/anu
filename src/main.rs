@@ -31,60 +31,6 @@ fn main() {
 mod tests {
     use super::compiler;
 
-    fn failed_compile_command_length() -> usize {
-        5
-    }
-
-    fn failed_compile_command_byte(index: usize) -> u8 {
-        b"check".get(index).copied().unwrap_or(0)
-    }
-
-    fn failed_compile_argument_count() -> usize {
-        2
-    }
-
-    fn failed_compile_argument_length(_: usize) -> usize {
-        1
-    }
-
-    fn failed_compile_source(_: usize) -> bool {
-        true
-    }
-
-    fn failed_compile_status() -> i32 {
-        1
-    }
-
-    fn valid_elf_length() -> usize {
-        4
-    }
-
-    fn valid_elf_byte(index: usize) -> u8 {
-        match index {
-            0 => 127,
-            1 => b'E',
-            2 => b'L',
-            3 => b'F',
-            _ => 0,
-        }
-    }
-
-    fn unused_cli_callback() -> i32 {
-        0
-    }
-
-    fn unused_cli_output(_: usize) -> bool {
-        true
-    }
-
-    fn unused_cli_stderr(_: u8) -> i32 {
-        0
-    }
-
-    fn unused_cli_input() -> i32 {
-        0
-    }
-
     #[test]
     fn rust_host_reads_only_one_byte_past_source_limit() {
         let mut supported = std::io::Cursor::new(vec![b'x'; 393216]);
@@ -168,26 +114,5 @@ mod tests {
         assert!(
             compiler::cli::cli_system::parse_run_stack_limit(Some("18446744073709551616")).is_err()
         );
-    }
-
-    #[test]
-    fn anu_cli_rejects_nonzero_compiler_status_even_with_valid_elf_output() {
-        let status = compiler::cli::cli_main(
-            failed_compile_command_length,
-            failed_compile_command_byte,
-            failed_compile_argument_count,
-            failed_compile_argument_length,
-            failed_compile_source,
-            failed_compile_status,
-            valid_elf_length,
-            valid_elf_byte,
-            unused_cli_callback,
-            unused_cli_output,
-            unused_cli_callback,
-            unused_cli_stderr,
-            unused_cli_input,
-            unused_cli_callback,
-        );
-        assert_eq!(status, 1);
     }
 }
