@@ -429,12 +429,14 @@ pub mod cli_system {
             eprintln!("expanded source exceeds compiler input limit of 524288 bytes");
             return None;
         }
-        if let Some(bytes) = read_compile_cache(&source) {
-            return Some(CompiledOutput {
-                bytes,
-                status: 0,
-                spans,
-            });
+        if timeout.is_none() && memory_limit.is_none() {
+            if let Some(bytes) = read_compile_cache(&source) {
+                return Some(CompiledOutput {
+                    bytes,
+                    status: 0,
+                    spans,
+                });
+            }
         }
         let executable = match std::env::current_exe() {
             Ok(executable) => executable,

@@ -2183,10 +2183,7 @@ fn many_exact_rational_additions_fit_in_256_kib() {
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
 fn compile_memory_limit_bounds_self_hosted_compiler() {
-    let directory = test_directory("compile-memory-limit");
-    let source = directory.join("program.anu");
-    fs::write(&source, "fn main() { println!(\"ok\"); }\n")
-        .expect("write compiler memory-limit program");
+    let source = root().join("tests/compiler_cache/resource_limit.anu");
 
     let allowed = Command::new(env!("CARGO_BIN_EXE_anu"))
         .arg("check")
@@ -2240,7 +2237,6 @@ fn compile_memory_limit_bounds_self_hosted_compiler() {
     );
     assert!(denied.stdout.is_empty());
     assert!(!denied.stderr.is_empty());
-    fs::remove_dir_all(directory).expect("remove compiler memory-limit directory");
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -2303,17 +2299,11 @@ fn configured_run_timeout_allows_fast_programs_and_stops_long_programs() {
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[test]
 fn configured_compile_timeout_allows_fast_programs_and_stops_slow_compilations() {
-    let directory = test_directory("compile-timeout");
-    let quick_source = directory.join("quick.anu");
-    let timed_source = directory.join("timed.anu");
-    fs::write(&quick_source, "fn main() {}\n").expect("write quick compile-timeout fixture");
-    fs::write(&timed_source, "fn main() {}\n").expect("write timed compile-timeout fixture");
+    let source = root().join("tests/compiler_cache/resource_limit.anu");
 
     let quick = Command::new(env!("CARGO_BIN_EXE_anu"))
-        .args([
-            "check",
-            quick_source.to_str().expect("UTF-8 quick source path"),
-        ])
+        .arg("check")
+        .arg(&source)
         .env("ANU_COMPILE_TIMEOUT_MS", "5000")
         .current_dir(root())
         .output()
@@ -2331,7 +2321,7 @@ fn configured_compile_timeout_allows_fast_programs_and_stops_slow_compilations()
         .args(["--preserve-status", "--signal=KILL", "5s"])
         .arg(env!("CARGO_BIN_EXE_anu"))
         .arg("check")
-        .arg(&timed_source)
+        .arg(&source)
         .env("ANU_COMPILE_TIMEOUT_MS", "1")
         .current_dir(root())
         .output()
@@ -2348,7 +2338,6 @@ fn configured_compile_timeout_allows_fast_programs_and_stops_slow_compilations()
         String::from_utf8_lossy(&timed.stderr),
         "compilation timed out after 1 ms\n"
     );
-    fs::remove_dir_all(directory).expect("remove compile-timeout directory");
 }
 
 #[test]
