@@ -100,27 +100,85 @@ pub fn cli_action(name: &[u8; 16], length: usize, argument_count: usize) -> u32 
 }
 
 pub fn cli_self_test() {
-    let empty = [0u8; 16];
-    let help = *b"help            ";
-    let long_help = *b"--help          ";
-    let compile_stdin = *b"--compile-stdin ";
-    let check = *b"check           ";
-    let build = *b"build           ";
-    let run = *b"run             ";
-    let source = *b"program.anu     ";
-    let unknown = *b"unknown         ";
+    let mut name = [0u8; 16];
+    assert!(cli_action(&name, 0, 0) == 0);
 
-    assert!(cli_action(&empty, 0, 0) == 0);
-    assert!(cli_action(&help, 4, 1) == 0);
-    assert!(cli_action(&long_help, 6, 1) == 0);
-    assert!(cli_action(&compile_stdin, 15, 1) == 6);
-    assert!(cli_action(&compile_stdin, 15, 2) == 4);
-    assert!(cli_action(&check, 5, 2) == 1);
-    assert!(cli_action(&build, 5, 3) == 2);
-    assert!(cli_action(&run, 3, 2) == 3);
-    assert!(cli_action(&source, 11, 1) == 3);
-    assert!(cli_action(&check, 5, 1) == 4);
-    assert!(cli_action(&unknown, 7, 2) == 5);
+    name[0] = b'h';
+    name[1] = b'e';
+    name[2] = b'l';
+    name[3] = b'p';
+    assert!(cli_action(&name, 4, 1) == 0);
+
+    name[0] = b'-';
+    name[1] = b'-';
+    name[2] = b'h';
+    name[3] = b'e';
+    name[4] = b'l';
+    name[5] = b'p';
+    assert!(cli_action(&name, 6, 1) == 0);
+
+    name[2] = b'c';
+    name[3] = b'o';
+    name[4] = b'm';
+    name[5] = b'p';
+    name[6] = b'i';
+    name[7] = b'l';
+    name[8] = b'e';
+    name[9] = b'-';
+    name[10] = b's';
+    name[11] = b't';
+    name[12] = b'd';
+    name[13] = b'i';
+    name[14] = b'n';
+    assert!(cli_action(&name, 15, 1) == 6);
+    assert!(cli_action(&name, 15, 2) == 4);
+
+    name[0] = b'c';
+    name[1] = b'h';
+    name[2] = b'e';
+    name[3] = b'c';
+    name[4] = b'k';
+    assert!(cli_action(&name, 5, 2) == 1);
+
+    name[0] = b'b';
+    name[1] = b'u';
+    name[2] = b'i';
+    name[3] = b'l';
+    name[4] = b'd';
+    assert!(cli_action(&name, 5, 3) == 2);
+
+    name[0] = b'r';
+    name[1] = b'u';
+    name[2] = b'n';
+    assert!(cli_action(&name, 3, 2) == 3);
+
+    name[0] = b'p';
+    name[1] = b'r';
+    name[2] = b'o';
+    name[3] = b'g';
+    name[4] = b'r';
+    name[5] = b'a';
+    name[6] = b'm';
+    name[7] = b'.';
+    name[8] = b'a';
+    name[9] = b'n';
+    name[10] = b'u';
+    assert!(cli_action(&name, 11, 1) == 3);
+
+    name[0] = b't';
+    name[1] = b'e';
+    name[2] = b's';
+    name[3] = b't';
+    assert!(cli_action(&name, 4, 1) == 7);
+
+    name[0] = b'u';
+    name[1] = b'n';
+    name[2] = b'k';
+    name[3] = b'n';
+    name[4] = b'o';
+    name[5] = b'w';
+    name[6] = b'n';
+    assert!(cli_action(&name, 7, 2) == 5);
 
     assert!(cli_path_is_supported(4096));
     assert!(!cli_path_is_supported(4097));
