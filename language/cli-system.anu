@@ -1660,6 +1660,7 @@ pub mod cli_system {
         }
     }
     pub fn run_tests() -> i32 {
+        super::cli_self_test();
         let root = match std::env::current_dir() { Ok(d) => d, Err(e) => { eprintln!("cannot locate current directory: {e}"); return 1; } };
         let tests_dir = root.join("tests");
         let scan_dir = if tests_dir.is_dir() { tests_dir } else { root.clone() };
