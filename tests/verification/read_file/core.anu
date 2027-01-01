@@ -1,7 +1,8 @@
-use system::read_file;
-
-fn main() {
+fn read_file_length() -> usize {
     let mut contents = [0u8; 8];
-    let length = read_file(&b"README.md\0", &mut contents);
+    let length = system::read_file(&b"README.md\0", &mut contents);
     assert!(length <= 8);
+    return length;
 }
+
+fn main() {}
