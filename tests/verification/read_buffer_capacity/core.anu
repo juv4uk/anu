@@ -1,0 +1,14 @@
+fn read_buffer_fits(capacity: u32, length: u32) -> u32 {
+    assert!(capacity != 0);
+    assert!(capacity <= 1048576);
+    assert!(length <= capacity);
+    let observed = length;
+    assert!(observed <= capacity);
+    return observed;
+}
+
+fn witness_read_buffer_fits() -> u32 {
+    return read_buffer_fits(3, 3);
+}
+
+fn main() {}

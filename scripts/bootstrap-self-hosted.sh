@@ -110,6 +110,7 @@ run_smoke() {
   local name=$1
   local source=$2
   local expected_output=$3
+  local input_text=${4-}
   local binary=$OUTPUT_DIR/$name
   local output=$OUTPUT_DIR/$name.output
   local expected=$OUTPUT_DIR/$name.expected
@@ -123,7 +124,12 @@ run_smoke() {
     exit 1
   fi
   chmod u+x "$binary"
-  if ! "$binary" > "$output"; then
+  if [ "$#" -ge 4 ]; then
+    if ! printf '%s' "$input_text" | "$binary" > "$output"; then
+      printf 'self-hosted %s smoke program failed to run\n' "$name" >&2
+      exit 1
+    fi
+  elif ! "$binary" > "$output"; then
     printf 'self-hosted %s smoke program failed to run\n' "$name" >&2
     exit 1
   fi
@@ -156,6 +162,8 @@ run_smoke signed-division "$ROOT/tests/rattle/division_remainder.anu" $'-3\n-2\n
 run_smoke avx2-fill "$ROOT/tests/self-hosting/avx2-fill.anu" $'12345 12345 12345 12345 12345\n'
 run_smoke avx2-array-copy "$ROOT/tests/self-hosting/avx2-array-copy.anu" $'209865\n'
 run_smoke control "$ROOT/tests/core/03-control.anu" $'120 5\n'
+run_smoke read-stdin-small "$ROOT/tests/semantics/8-read-stdin.anu" $'3 97\n' 'abc'
+run_smoke read-some-small "$ROOT/tests/semantics/8-read-some.anu" $'3 97\n' 'abcde'
 printf 'self-hosted program output: 120 5\n'
 
 RATIONAL_SOURCE=$OUTPUT_DIR/default-rational.anu

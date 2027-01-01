@@ -24,8 +24,8 @@ through `build.rs`, and it builds itself. Write only what both accept (no `as`, 
 
 ## Standard input buffer
 
-`system::read_stdin` accepts fixed buffers of 262144 or 524288 bytes and stops rather than silently
-truncating input that does not fit.
+`system::read_stdin` reads up to the capacity of its fixed byte buffer (1 to 1,048,576 bytes) and
+stops rather than silently truncating input that does not fit.
 
 ## Done means
 

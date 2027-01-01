@@ -246,6 +246,7 @@ function Run-SmokeProgram {
     param(
         [Parameter(Mandatory = $true)][string]$Name,
         [Parameter(Mandatory = $true)][string]$SourcePath,
+        [string]$InputText,
         [Parameter(Mandatory = $true)][string]$ExpectedOutput
     )
 
@@ -263,7 +264,12 @@ function Run-SmokeProgram {
     }
 
     $outputPath = Join-Path $OutputDirectory "$Name.stdout"
-    $runResult = Invoke-RedirectedProcess -Executable $executablePath -OutputPath $outputPath
+    $inputPath = $null
+    if ($PSBoundParameters.ContainsKey('InputText')) {
+        $inputPath = Join-Path $OutputDirectory "$Name.stdin"
+        [System.IO.File]::WriteAllBytes($inputPath, $utf8.GetBytes($InputText))
+    }
+    $runResult = Invoke-RedirectedProcess -Executable $executablePath -InputPath $inputPath -OutputPath $outputPath
     if ($runResult.ExitCode -ne 0 -or -not [string]::IsNullOrEmpty($runResult.StandardError)) {
         throw "self-hosted $Name smoke program failed to run (exit $($runResult.ExitCode)): $($runResult.StandardError)"
     }
@@ -328,6 +334,14 @@ $rationalSource = [System.IO.File]::ReadAllText((Join-Path $repositoryRoot 'test
 Run-SmokeProgram -Name 'control' `
     -SourcePath (Join-Path $repositoryRoot 'tests\core\03-control.anu') `
     -ExpectedOutput "120 5`n"
+Run-SmokeProgram -Name 'read-stdin-small' `
+    -SourcePath (Join-Path $repositoryRoot 'tests\semantics\8-read-stdin.anu') `
+    -InputText 'abc' `
+    -ExpectedOutput "3 97`n"
+Run-SmokeProgram -Name 'read-some-small' `
+    -SourcePath (Join-Path $repositoryRoot 'tests\semantics\8-read-some.anu') `
+    -InputText 'abcde' `
+    -ExpectedOutput "3 97`n"
 Run-SmokeProgram -Name 'rational' -SourcePath $rationalSourcePath `
     -ExpectedOutput "3/10 1/2`n18446744073709551616`n"
 Run-SmokeProgram -Name 'avx2-fill' `

@@ -4,6 +4,10 @@
 
 This directory holds Anu's language test material.
 
+After selecting a built Anu compiler, run `anu test` to execute the `.anu` fixtures with `// output:`
+expectations and optional `// input:` data without invoking Cargo. This runs the language fixtures;
+the host integration and self-hosting checks below remain separate.
+
 Windows x86-64 is the primary development and required CI platform. Run the ordinary
 test suite from PowerShell with `cargo test --locked`; this exercises native PE
 generation and execution with the Anu self-hosted compiler. The separate Linux check

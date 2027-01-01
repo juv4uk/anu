@@ -268,10 +268,10 @@ describe the intended interfaces but are not accepted by the current compiler.
 
 ## 8. Input and output
 
-`use system::read_stdin;` - `read_stdin(&mut buf)` accepts `buf: [u8; 262144]` or
-`[u8; 524288]`, reads all input up to that capacity, and returns the number of bytes
-(`usize`). Bigger input stops the program rather than being truncated. The module is
-added automatically; do not declare it. Anu has no character or string values:
+`use system::read_stdin;` - `read_stdin(&mut buf)`, where `buf: [u8; N]` and
+`1 <= N <= 1048576`, reads all input up to its capacity and returns the number of
+bytes (`usize`). Bigger input stops the program rather than being truncated. The
+module is added automatically; do not declare it. Anu has no character or string values:
 compare bytes with `b'x'` or take a byte string `b"..."` (its value is a `[u8; N]`
 behind `*`).
 

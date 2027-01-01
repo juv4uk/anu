@@ -273,12 +273,11 @@ pub fn borrow(c: &mut C) -> u32 {
     return ADDRESS;
 }
 
-// Compiler input can use 524288 bytes; stdout writes use 262144-byte chunks.
+// Input arrays use any supported length; stdout writes use 262144-byte chunks.
 pub fn buffer(c: &mut C, mode: u8) {
     borrow(c);
     let length = c.address_length;
-    let wrong_length = (mode == 1 && length != 262144)
-        || (mode == 2 && length != 262144 && length != 524288);
+    let wrong_length = mode == 1 && length != 262144;
     if c.address_kind != U8 || wrong_length || c.address_mode < mode {
         refuse(c);
     }
