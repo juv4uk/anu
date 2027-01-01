@@ -266,14 +266,10 @@ pub fn cli_self_test() {
     let empty_decimal = [0u8; 20];
     assert!(cli_parse_positive_u64(&empty_decimal, 0) == 0);
     assert!(cli_parse_positive_u64(&empty_decimal, 21) == 0);
-    let zero_decimal = *b"00000000000000000000";
-    assert!(cli_parse_positive_u64(&zero_decimal, 20) == 0);
-    let one_decimal = *b"00000000000000000001";
-    assert!(cli_parse_positive_u64(&one_decimal, 20) == 1u64);
-    let maximum_decimal = *b"18446744073709551615";
-    assert!(cli_parse_positive_u64(&maximum_decimal, 20) == 18446744073709551615u64);
-    let overflow_decimal = *b"18446744073709551616";
-    assert!(cli_parse_positive_u64(&overflow_decimal, 20) == 0);
+    assert!(cli_parse_positive_u64(b"00000000000000000000", 20) == 0);
+    assert!(cli_parse_positive_u64(b"00000000000000000001", 20) == 1u64);
+    assert!(cli_parse_positive_u64(b"18446744073709551615", 20) == 18446744073709551615u64);
+    assert!(cli_parse_positive_u64(b"18446744073709551616", 20) == 0);
     let mut invalid_decimal = [0u8; 20];
     invalid_decimal[0] = b'1';
     invalid_decimal[1] = b'.';
