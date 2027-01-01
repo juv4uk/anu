@@ -1,0 +1,33 @@
+fn buggy_page_count(rows: u32) -> u32 {
+    return rows / 25u32;
+}
+
+fn violates_capacity(rows: u32) -> bool {
+    let pages = buggy_page_count(rows);
+    return pages * 25u32 < rows;
+}
+
+fn main() {
+    let input = 535u32;
+    assert!(violates_capacity(input));
+
+    let mut counterexample = input;
+    let mut halvings = 0u32;
+    let mut searching = true;
+    while searching {
+        if counterexample > 1u32 {
+            let candidate = counterexample / 2u32;
+            if violates_capacity(candidate) {
+                counterexample = candidate;
+                halvings += 1u32;
+            } else {
+                searching = false;
+            }
+        } else {
+            searching = false;
+        }
+    }
+
+    assert!(violates_capacity(counterexample));
+    println!("input={} counterexample={} halvings={}", input, counterexample, halvings);
+}

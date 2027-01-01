@@ -4313,6 +4313,18 @@ fn seeded_property_checks_are_repeatable() {
 }
 
 #[test]
+fn counterexample_shrinking_keeps_the_failure() {
+    let output = Command::new(env!("CARGO_BIN_EXE_anu"))
+        .arg("run")
+        .arg(root().join("examples/counterexample_shrinking.anu"))
+        .output()
+        .expect("run anu");
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(output.stdout, b"input=535 counterexample=1 halvings=9\n");
+    assert!(output.stderr.is_empty(), "{output:?}");
+}
+
+#[test]
 fn reachability_guards_require_all_case_categories() {
     let output = Command::new(env!("CARGO_BIN_EXE_anu"))
         .arg("run")
@@ -4320,7 +4332,10 @@ fn reachability_guards_require_all_case_categories() {
         .output()
         .expect("run anu");
     assert!(output.status.success(), "{output:?}");
-    assert_eq!(output.stdout, b"cases=6 empty=seen exact=seen partial=seen\n");
+    assert_eq!(
+        output.stdout,
+        b"cases=6 empty=seen exact=seen partial=seen\n"
+    );
     assert!(output.stderr.is_empty(), "{output:?}");
 }
 
