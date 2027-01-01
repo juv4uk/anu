@@ -64,6 +64,33 @@ pub fn cli_parse_positive_u64(input: &[u8], length: usize) -> u64 {
     return value;
 }
 
+pub fn cli_test_output_matches(
+    actual: &[u8],
+    actual_length: usize,
+    expected: &[u8],
+    expected_length: usize,
+) -> bool {
+    let mut actual_index = 0usize;
+    let mut expected_index = 0usize;
+    while actual_index < actual_length || expected_index < expected_length {
+        while actual_index < actual_length && actual[actual_index] == b'\r' {
+            actual_index += 1;
+        }
+        while expected_index < expected_length && expected[expected_index] == b'\r' {
+            expected_index += 1;
+        }
+        if actual_index == actual_length || expected_index == expected_length {
+            return actual_index == actual_length && expected_index == expected_length;
+        }
+        if actual[actual_index] != expected[expected_index] {
+            return false;
+        }
+        actual_index += 1;
+        expected_index += 1;
+    }
+    return true;
+}
+
 fn cli_write_path_error(write_stderr_byte: fn(u8) -> i32) {
     let mut i = 0usize;
     while i < 33 {
@@ -288,6 +315,12 @@ pub fn cli_self_test() {
     assert!(cli_parse_positive_u64(b"100000000000000000000", 21) == 0);
     assert!(cli_parse_positive_u64(b"-1", 2) == 0);
     assert!(cli_parse_positive_u64(b"1.5", 3) == 0);
+
+    assert!(cli_test_output_matches(b"line\r\n", 6, b"line\n", 5));
+    assert!(cli_test_output_matches(b"line\n", 5, b"line\r\n", 6));
+    assert!(cli_test_output_matches(b"\r", 1, b"line", 0));
+    assert!(!cli_test_output_matches(b"line\n", 5, b"line\nx", 6));
+    assert!(!cli_test_output_matches(b"line\n", 5, b"Line\n", 5));
 
     assert!(cli_output_has_supported_header(4, 127, b'E', b'L', b'F'));
     assert!(cli_output_has_supported_header(2, b'M', b'Z', 0, 0));

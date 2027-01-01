@@ -1731,14 +1731,10 @@ pub mod cli_system {
                 failed += 1;
                 continue;
             }
-            let mut got = stdout.clone();
-            got.retain(|b| *b != b'\r');
-            let mut want = expected.clone();
-            want.retain(|b| *b != b'\r');
-            if got != want {
+            if !super::cli_test_output_matches(&stdout, stdout.len(), expected, expected.len()) {
                 println!("FAIL {rel}");
-                eprintln!("  expected:\n{}", String::from_utf8_lossy(&want));
-                eprintln!("  got:\n{}", String::from_utf8_lossy(&got));
+                eprintln!("  expected:\n{}", String::from_utf8_lossy(expected));
+                eprintln!("  got:\n{}", String::from_utf8_lossy(&stdout));
                 if !stderr.is_empty() { let _ = io::stderr().write_all(&stderr); }
                 failed += 1;
                 continue;
@@ -1801,13 +1797,13 @@ pub mod cli_system {
             let (code, stdout, stderr) = run_captured_output(&compiled.bytes, &compiled.spans, &[]);
             let mut got = stdout.clone();
             got.extend_from_slice(&stderr);
-            got.retain(|b| *b != b'\r');
             let mut want = expected.clone();
-            want.retain(|b| *b != b'\r');
             let ok = if *expect_err {
+                got.retain(|b| *b != b'\r');
+                want.retain(|b| *b != b'\r');
                 code != 0 && String::from_utf8_lossy(&got).contains(String::from_utf8_lossy(&want).trim())
             } else {
-                code == 0 && got == want
+                code == 0 && super::cli_test_output_matches(&got, got.len(), &want, want.len())
             };
             if !ok {
                 println!("FAIL {name}");
