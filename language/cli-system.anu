@@ -87,14 +87,33 @@ pub mod cli_system {
         Ok(source)
     }
 
+    fn parse_positive_u64(value: &str) -> Result<u64, ()> {
+        let bytes = value.as_bytes();
+        let mut start = 0usize;
+        if bytes.first() == Some(&b'+') {
+            start = 1;
+        }
+        while start < bytes.len() && bytes[start] == b'0' {
+            start += 1;
+        }
+        let length = bytes.len() - start;
+        if length > 20 {
+            return Err(());
+        }
+        let mut digits = [0u8; 20];
+        digits[..length].copy_from_slice(&bytes[start..]);
+        let parsed = super::cli_parse_positive_u64(&digits, length);
+        if parsed == 0 {
+            return Err(());
+        }
+        Ok(parsed)
+    }
+
     pub fn parse_run_timeout(value: Option<&str>) -> Result<Option<Duration>, ()> {
         let Some(value) = value else {
             return Ok(None);
         };
-        let milliseconds = value.parse::<u64>().map_err(|_| ())?;
-        if milliseconds == 0 {
-            return Err(());
-        }
+        let milliseconds = parse_positive_u64(value)?;
         Ok(Some(Duration::from_millis(milliseconds)))
     }
 
@@ -114,11 +133,7 @@ pub mod cli_system {
         let Some(value) = value else {
             return Ok(None);
         };
-        let bytes = value.parse::<u64>().map_err(|_| ())?;
-        if bytes == 0 {
-            return Err(());
-        }
-        Ok(Some(bytes))
+        Ok(Some(parse_positive_u64(value)?))
     }
 
     fn configured_memory_limit(name: &str) -> Result<Option<u64>, ()> {
