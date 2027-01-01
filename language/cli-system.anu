@@ -5,6 +5,7 @@ pub mod cli_system {
     use std::io::{self, Read, Write};
     use std::path::{Path, PathBuf};
     use std::process::{self, Command, Stdio};
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::Mutex;
     use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -77,6 +78,7 @@ pub mod cli_system {
     }
 
     static COMPILED_OUTPUT: Mutex<Option<CompiledOutput>> = Mutex::new(None);
+    static COMPILE_CACHE_TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
     pub fn read_limited_source<R: Read>(reader: R) -> io::Result<Vec<u8>> {
         let mut source = Vec::new();
@@ -427,6 +429,13 @@ pub mod cli_system {
             eprintln!("expanded source exceeds compiler input limit of 524288 bytes");
             return None;
         }
+        if let Some(bytes) = read_compile_cache(&source) {
+            return Some(CompiledOutput {
+                bytes,
+                status: 0,
+                spans,
+            });
+        }
         let executable = match std::env::current_exe() {
             Ok(executable) => executable,
             Err(error) => {
@@ -478,6 +487,9 @@ pub mod cli_system {
         } else {
             restore_positions(&result.stdout, &spans)
         };
+        if status == 0 && executable_bytes {
+            write_compile_cache(&source, &bytes);
+        }
         Some(CompiledOutput {
             bytes,
             status,
@@ -1238,6 +1250,115 @@ pub mod cli_system {
         hash
     }
 
+    const COMPILE_CACHE_MAGIC: &[u8] = b"ANUCC002";
+    const COMPILE_CACHE_LIMIT: u64 = 134217728;
+
+    fn compile_cache_path(source: &[u8]) -> PathBuf {
+        let mut key = Vec::with_capacity(
+            COMPILE_CACHE_MAGIC.len() + env!("ANU_COMPILER_CACHE_ID").len() + source.len(),
+        );
+        key.extend_from_slice(COMPILE_CACHE_MAGIC);
+        key.extend_from_slice(env!("ANU_COMPILER_CACHE_ID").as_bytes());
+        key.extend_from_slice(source);
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join("anu-compile-cache")
+            .join(format!("{:016x}.bin", fnv1a64(&key)))
+    }
+
+    fn take_cache_u64(bytes: &[u8], offset: &mut usize) -> Option<u64> {
+        let end = offset.checked_add(8)?;
+        let value = u64::from_le_bytes(bytes.get(*offset..end)?.try_into().ok()?);
+        *offset = end;
+        Some(value)
+    }
+
+    fn is_executable_image(bytes: &[u8]) -> bool {
+        bytes.starts_with(b"MZ") || bytes.starts_with(b"\x7fELF")
+    }
+
+    fn read_compile_cache(source: &[u8]) -> Option<Vec<u8>> {
+        let path = compile_cache_path(source);
+        if fs::metadata(&path).ok()?.len() > COMPILE_CACHE_LIMIT {
+            return None;
+        }
+        let entry = fs::read(path).ok()?;
+        let mut offset = 0usize;
+        if entry.get(..COMPILE_CACHE_MAGIC.len())? != COMPILE_CACHE_MAGIC {
+            return None;
+        }
+        offset += COMPILE_CACHE_MAGIC.len();
+        let identity_length = *entry.get(offset)? as usize;
+        offset += 1;
+        let identity_end = offset.checked_add(identity_length)?;
+        if entry.get(offset..identity_end)? != env!("ANU_COMPILER_CACHE_ID").as_bytes() {
+            return None;
+        }
+        offset = identity_end;
+        let source_length = usize::try_from(take_cache_u64(&entry, &mut offset)?).ok()?;
+        let source_end = offset.checked_add(source_length)?;
+        if entry.get(offset..source_end)? != source {
+            return None;
+        }
+        offset = source_end;
+        let output_length = usize::try_from(take_cache_u64(&entry, &mut offset)?).ok()?;
+        let output_checksum = take_cache_u64(&entry, &mut offset)?;
+        let output_end = offset.checked_add(output_length)?;
+        let output = entry.get(offset..output_end)?;
+        if output_end != entry.len()
+            || !is_executable_image(output)
+            || fnv1a64(output) != output_checksum
+        {
+            return None;
+        }
+        Some(output.to_vec())
+    }
+
+    fn write_compile_cache(source: &[u8], output: &[u8]) {
+        if !is_executable_image(output)
+            || source.len().saturating_add(output.len()).saturating_add(64)
+                > COMPILE_CACHE_LIMIT as usize
+        {
+            return;
+        }
+        let path = compile_cache_path(source);
+        let Some(parent) = path.parent() else {
+            return;
+        };
+        if fs::create_dir_all(parent).is_err() {
+            return;
+        }
+        let identity = env!("ANU_COMPILER_CACHE_ID").as_bytes();
+        let mut entry = Vec::with_capacity(
+            COMPILE_CACHE_MAGIC.len() + 1 + identity.len() + 24 + source.len() + output.len(),
+        );
+        entry.extend_from_slice(COMPILE_CACHE_MAGIC);
+        entry.push(identity.len() as u8);
+        entry.extend_from_slice(identity);
+        entry.extend_from_slice(&(source.len() as u64).to_le_bytes());
+        entry.extend_from_slice(source);
+        entry.extend_from_slice(&(output.len() as u64).to_le_bytes());
+        entry.extend_from_slice(&fnv1a64(output).to_le_bytes());
+        entry.extend_from_slice(output);
+
+        let sequence = COMPILE_CACHE_TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        let temporary = path.with_extension(format!("{}.{}.tmp", process::id(), sequence));
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        let Ok(mut file) = options.open(&temporary) else {
+            return;
+        };
+        if file.write_all(&entry).is_err() {
+            drop(file);
+            let _ = fs::remove_file(&temporary);
+            return;
+        }
+        drop(file);
+        if fs::rename(&temporary, &path).is_err() {
+            let _ = fs::remove_file(&temporary);
+        }
+    }
+
     fn collect_anu_files(dir: &Path, out: &mut Vec<PathBuf>) {
         let Ok(entries) = fs::read_dir(dir) else { return; };
         let mut entries: Vec<_> = entries.filter_map(|e| e.ok()).collect();
@@ -1376,6 +1497,72 @@ pub mod cli_system {
         }
     }
 
+    fn collect_md_files(dir: &Path, out: &mut Vec<PathBuf>) {
+        let Ok(entries) = fs::read_dir(dir) else { return; };
+        let mut entries: Vec<_> = entries.filter_map(|e| e.ok()).collect();
+        entries.sort_by_key(|e| e.path());
+        for entry in entries {
+            let path = entry.path();
+            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if name == "target" || name == ".git" { continue; }
+            let ft = match entry.file_type() { Ok(ft) => ft, Err(_) => continue };
+            if ft.is_dir() { collect_md_files(&path, out); }
+            else if ft.is_file() && path.extension().and_then(|e| e.to_str()) == Some("md") { out.push(path); }
+        }
+    }
+
+    fn collect_skill_cases(root: &Path, cases: &mut Vec<(String, Vec<u8>, Vec<u8>, u64, bool)>) {
+        let skills = root.join("skills");
+        if !skills.is_dir() { return; }
+        let mut mds = Vec::new();
+        collect_md_files(&skills, &mut mds);
+        for md in mds {
+            let Ok(text) = fs::read_to_string(&md) else { continue; };
+            let text = text.replace("\r", "");
+            let mut blocks: Vec<(String, String)> = Vec::new();
+            let mut it = text.lines();
+            while let Some(line) = it.next() {
+                if let Some(lang) = line.strip_prefix("```") {
+                    if lang.starts_with('`') { continue; }
+                    let mut body = String::new();
+                    for inner in it.by_ref() {
+                        if inner.starts_with("```") { break; }
+                        body.push_str(inner);
+                        body.push('\n');
+                    }
+                    blocks.push((lang.to_string(), body));
+                }
+            }
+            let rel = md.strip_prefix(root).unwrap_or(&md).display().to_string();
+            let mut n = 0usize;
+            let mut i = 0usize;
+            while i < blocks.len() {
+                if blocks[i].0 != "anu" { i += 1; continue; }
+                n += 1;
+                let program = blocks[i].1.as_bytes().to_vec();
+                if i + 1 < blocks.len() && (blocks[i + 1].0 == "prints" || blocks[i + 1].0 == "says") {
+                    let expect_err = blocks[i + 1].0 == "says";
+                    let expected = blocks[i + 1].1.as_bytes().to_vec();
+                    let mut h: u64 = 0xcbf29ce484222325;
+                    let mut mix = |v: u64| { h ^= v; h = h.wrapping_mul(0x100000001b3); };
+                    for b in rel.as_bytes() { mix(*b as u64); }
+                    mix(n as u64);
+                    mix(if expect_err { 1 } else { 0 });
+                    mix(fnv1a64(&program));
+                    mix(fnv1a64(&expected));
+                    if let Ok(exe) = std::env::current_exe() {
+                        if let Ok(meta) = fs::metadata(&exe) { mix(meta.len()); }
+                    }
+                    mix(fnv1a64(DEFAULT_FRACTION_MODULE.as_bytes()));
+                    mix(fnv1a64(DEFAULT_REAL_MODULE.as_bytes()));
+                    cases.push((format!("{rel}#{n}"), program, expected, h, expect_err));
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+            }
+        }
+    }
     pub fn run_tests() -> i32 {
         let root = match std::env::current_dir() { Ok(d) => d, Err(e) => { eprintln!("cannot locate current directory: {e}"); return 1; } };
         let tests_dir = root.join("tests");
@@ -1390,7 +1577,11 @@ pub mod cli_system {
             cases.push((path, source, expected, fp));
         }
         cases.sort_by(|a, b| a.0.cmp(&b.0));
-        if cases.is_empty() {
+
+        let mut skill_cases: Vec<(String, Vec<u8>, Vec<u8>, u64, bool)> = Vec::new();
+        collect_skill_cases(&root, &mut skill_cases);
+
+        if cases.is_empty() && skill_cases.is_empty() {
             eprintln!("no tests found");
             return 1;
         }
@@ -1457,6 +1648,80 @@ pub mod cli_system {
             println!("ok   {rel}");
             passed += 1;
         }
+        for (name, program, expected, fp, expect_err) in &skill_cases {
+            let cache = root.join("target").join("anu-test-cache").join(format!("skill-{:016x}.ok", fp));
+            if let Ok(prev) = fs::read_to_string(&cache) {
+                if prev.trim() == format!("{:016x}", fp) {
+                    println!("ok   {name} (cached)");
+                    passed += 1;
+                    cached += 1;
+                    continue;
+                }
+            }
+            let tmp = root.join("target").join("anu-test-tmp");
+            let _ = fs::create_dir_all(&tmp);
+            let tmp_src = tmp.join(format!("skill-{:016x}.anu", fp));
+            if fs::write(&tmp_src, program).is_err() {
+                println!("FAIL {name}");
+                eprintln!("  cannot write temp skill source");
+                failed += 1;
+                continue;
+            }
+            let mut path_buf = [0u8; 4096];
+            let bytes = tmp_src.to_string_lossy().as_bytes().to_vec();
+            let copied = bytes.len().min(path_buf.len());
+            path_buf[..copied].copy_from_slice(&bytes[..copied]);
+            let compiled = compile_path(&path_buf, bytes.len());
+            let _ = fs::remove_file(&tmp_src);
+            let Some(compiled) = compiled else {
+                println!("FAIL {name}");
+                eprintln!("  compile error");
+                failed += 1;
+                continue;
+            };
+            if compiled.status != 0 || !(compiled.bytes.starts_with(b"MZ") || compiled.bytes.starts_with(b"\x7fELF")) {
+                let mut got = compiled.bytes.clone();
+                got.retain(|b| *b != b'\r');
+                let mut want = expected.clone();
+                want.retain(|b| *b != b'\r');
+                let got_s = String::from_utf8_lossy(&got);
+                let want_s = String::from_utf8_lossy(&want).trim().to_string();
+                if *expect_err && got_s.contains(&want_s) {
+                    if let Some(parent) = cache.parent() { let _ = fs::create_dir_all(parent); }
+                    let _ = fs::write(&cache, format!("{:016x}", fp));
+                    println!("ok   {name}");
+                    passed += 1;
+                    continue;
+                }
+                println!("FAIL {name}");
+                let _ = io::stderr().write_all(&compiled.bytes);
+                failed += 1;
+                continue;
+            }
+            let (code, stdout, stderr) = run_captured_output(&compiled.bytes, &compiled.spans);
+            let mut got = stdout.clone();
+            got.extend_from_slice(&stderr);
+            got.retain(|b| *b != b'\r');
+            let mut want = expected.clone();
+            want.retain(|b| *b != b'\r');
+            let ok = if *expect_err {
+                code != 0 && String::from_utf8_lossy(&got).contains(String::from_utf8_lossy(&want).trim())
+            } else {
+                code == 0 && got == want
+            };
+            if !ok {
+                println!("FAIL {name}");
+                eprintln!("  expected{}:\n{}", if *expect_err { " (error contains)" } else { "" }, String::from_utf8_lossy(&want));
+                eprintln!("  got (exit {code}):\n{}", String::from_utf8_lossy(&got));
+                failed += 1;
+                continue;
+            }
+            if let Some(parent) = cache.parent() { let _ = fs::create_dir_all(parent); }
+            let _ = fs::write(&cache, format!("{:016x}", fp));
+            println!("ok   {name}");
+            passed += 1;
+        }
+
         let total = passed + failed + skipped;
         let ran = (passed + failed).saturating_sub(cached);
         println!("test result: {}. {} passed; {} failed; {} skipped; {} cached; {} total ({} ran)", if failed == 0 { "ok" } else { "FAILED" }, passed, failed, skipped, cached, total, ran);
