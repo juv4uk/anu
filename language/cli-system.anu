@@ -88,21 +88,7 @@ pub mod cli_system {
     }
 
     fn parse_positive_u64(value: &str) -> Result<u64, ()> {
-        let bytes = value.as_bytes();
-        let mut start = 0usize;
-        if bytes.first() == Some(&b'+') {
-            start = 1;
-        }
-        while start < bytes.len() && bytes[start] == b'0' {
-            start += 1;
-        }
-        let length = bytes.len() - start;
-        if length > 20 {
-            return Err(());
-        }
-        let mut digits = [0u8; 20];
-        digits[..length].copy_from_slice(&bytes[start..]);
-        let parsed = super::cli_parse_positive_u64(&digits, length);
+        let parsed = super::cli_parse_positive_u64(value.as_bytes());
         if parsed == 0 {
             return Err(());
         }
