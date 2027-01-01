@@ -88,7 +88,8 @@ pub mod cli_system {
     }
 
     fn parse_positive_u64(value: &str) -> Result<u64, ()> {
-        let parsed = super::cli_parse_positive_u64(value.as_bytes());
+        let bytes = value.as_bytes();
+        let parsed = super::cli_parse_positive_u64(bytes, bytes.len());
         if parsed == 0 {
             return Err(());
         }

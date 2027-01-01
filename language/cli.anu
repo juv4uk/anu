@@ -31,10 +31,12 @@ pub fn cli_output_is_supported(length: usize) -> bool {
     return length <= CLI_MAX_OUTPUT_BYTES;
 }
 
-pub fn cli_parse_positive_u64(input: &[u8]) -> u64 {
-    let length = system::len(input);
+pub fn cli_parse_positive_u64(input: &[u8], length: usize) -> u64 {
+    if length == 0 {
+        return 0;
+    }
     let mut start = 0usize;
-    if length > 0 && input[0] == b'+' {
+    if input[0] == b'+' {
         start = 1;
     }
     while start < length && input[start] == b'0' {
@@ -271,17 +273,21 @@ pub fn cli_self_test() {
     assert!(cli_output_is_supported(524288));
     assert!(!cli_output_is_supported(524289));
 
-    assert!(cli_parse_positive_u64(b"x") == 0);
-    assert!(cli_parse_positive_u64(b"00000000000000000000") == 0);
-    assert!(cli_parse_positive_u64(b"00000000000000000000000000000001") == 1u64);
-    assert!(cli_parse_positive_u64(b"+1") == 1u64);
-    assert!(cli_parse_positive_u64(b"+0001") == 1u64);
-    assert!(cli_parse_positive_u64(b"+") == 0);
-    assert!(cli_parse_positive_u64(b"18446744073709551615") == 18446744073709551615u64);
-    assert!(cli_parse_positive_u64(b"18446744073709551616") == 0);
-    assert!(cli_parse_positive_u64(b"100000000000000000000") == 0);
-    assert!(cli_parse_positive_u64(b"-1") == 0);
-    assert!(cli_parse_positive_u64(b"1.5") == 0);
+    let empty_decimal = [0u8; 20];
+    assert!(cli_parse_positive_u64(&empty_decimal, 0) == 0);
+    assert!(cli_parse_positive_u64(b"x", 1) == 0);
+    assert!(cli_parse_positive_u64(b"00000000000000000000", 20) == 0);
+    let mut long_decimal = [b'0'; 32];
+    long_decimal[31] = b'1';
+    assert!(cli_parse_positive_u64(&long_decimal, 32) == 1u64);
+    assert!(cli_parse_positive_u64(b"+1", 2) == 1u64);
+    assert!(cli_parse_positive_u64(b"+0001", 5) == 1u64);
+    assert!(cli_parse_positive_u64(b"+", 1) == 0);
+    assert!(cli_parse_positive_u64(b"18446744073709551615", 20) == 18446744073709551615u64);
+    assert!(cli_parse_positive_u64(b"18446744073709551616", 20) == 0);
+    assert!(cli_parse_positive_u64(b"100000000000000000000", 21) == 0);
+    assert!(cli_parse_positive_u64(b"-1", 2) == 0);
+    assert!(cli_parse_positive_u64(b"1.5", 3) == 0);
 
     assert!(cli_output_has_supported_header(4, 127, b'E', b'L', b'F'));
     assert!(cli_output_has_supported_header(2, b'M', b'Z', 0, 0));
