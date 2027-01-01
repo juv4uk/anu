@@ -1252,6 +1252,7 @@ pub mod cli_system {
 
     const COMPILE_CACHE_MAGIC: &[u8] = b"ANUCC002";
     const COMPILE_CACHE_LIMIT: u64 = 134217728;
+    const COMPILE_CACHE_TOTAL_LIMIT: u64 = 536870912;
 
     fn compile_cache_path(source: &[u8]) -> PathBuf {
         let mut key = Vec::with_capacity(
@@ -1355,7 +1356,48 @@ pub mod cli_system {
         }
         drop(file);
         if fs::rename(&temporary, &path).is_err() {
-            let _ = fs::remove_file(&temporary);
+            if !path.exists()
+                || fs::remove_file(&path).is_err()
+                || fs::rename(&temporary, &path).is_err()
+            {
+                let _ = fs::remove_file(&temporary);
+                return;
+            }
+        }
+        prune_compile_cache(parent, &path);
+    }
+
+    fn prune_compile_cache(directory: &Path, current: &Path) {
+        let Ok(entries) = fs::read_dir(directory) else {
+            return;
+        };
+        let mut total = 0u64;
+        let mut old_entries = Vec::new();
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|extension| extension.to_str()) != Some("bin") {
+                continue;
+            }
+            let Ok(metadata) = entry.metadata() else {
+                continue;
+            };
+            let size = metadata.len();
+            total = total.saturating_add(size);
+            if path != current {
+                old_entries.push((metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH), path, size));
+            }
+        }
+        if total <= COMPILE_CACHE_TOTAL_LIMIT {
+            return;
+        }
+        old_entries.sort_by(|left, right| left.0.cmp(&right.0));
+        for (_, path, size) in old_entries {
+            if total <= COMPILE_CACHE_TOTAL_LIMIT {
+                break;
+            }
+            if fs::remove_file(path).is_ok() {
+                total = total.saturating_sub(size);
+            }
         }
     }
 
