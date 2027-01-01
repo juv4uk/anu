@@ -73,6 +73,11 @@ $requiredFiles = @(
     'lib\fraction.anu',
     'tests\core\03-control.anu',
     'tests\self-hosting\rational.anu',
+    'tests\self-hosting\read-file.anu',
+    'tests\self-hosting\read-file-input',
+    'tests\self-hosting\read-file-overflow.anu',
+    'tests\self-hosting\read-file-unterm.anu',
+    'tests\self-hosting\read-file-missing.anu',
     'tests\self-hosting\avx2-fill.anu',
     'tests\self-hosting\avx2-array-copy.anu'
 )
@@ -361,13 +366,28 @@ Run-SmokeProgram -Name 'read-some-small' `
     -SourcePath (Join-Path $repositoryRoot 'tests\semantics\8-read-some.anu') `
     -InputText 'abcde' `
     -ExpectedOutput "3 97`n"
-Run-SmokeProgram -Name 'write-buffer-small' `
-    -SourcePath (Join-Path $repositoryRoot 'tests\self-hosting\write-buffer-small.anu') `
-    -ExpectedOutput "Anu`n"
+Run-SmokeProgram -Name 'read-file' `
+    -SourcePath (Join-Path $repositoryRoot 'tests\self-hosting\read-file.anu') `
+    -ExpectedOutput "file read ok`n"
 Run-SmokeProgram -Name 'write-buffer-overflow' `
     -SourcePath (Join-Path $repositoryRoot 'tests\self-hosting\write-buffer-overflow.anu') `
     -ExpectedError 'out of' `
     -ExpectFailure
+Run-SmokeProgram -Name 'read-file-unterm' `
+    -SourcePath (Join-Path $repositoryRoot 'tests\self-hosting\read-file-unterm.anu') `
+    -ExpectedError 'assertion failed' `
+    -ExpectFailure
+Run-SmokeProgram -Name 'read-file-missing' `
+    -SourcePath (Join-Path $repositoryRoot 'tests\self-hosting\read-file-missing.anu') `
+    -ExpectedError 'assertion failed' `
+    -ExpectFailure
+Run-SmokeProgram -Name 'read-file-overflow' `
+    -SourcePath (Join-Path $repositoryRoot 'tests\self-hosting\read-file-overflow.anu') `
+    -ExpectedError 'assertion failed' `
+    -ExpectFailure
+Run-SmokeProgram -Name 'write-buffer-small' `
+    -SourcePath (Join-Path $repositoryRoot 'tests\self-hosting\write-buffer-small.anu') `
+    -ExpectedOutput "Anu`n"
 Run-SmokeProgram -Name 'rational' -SourcePath $rationalSourcePath `
     -ExpectedOutput "3/10 1/2`n18446744073709551616`n"
 Run-SmokeProgram -Name 'avx2-fill' `

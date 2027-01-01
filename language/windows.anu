@@ -24,8 +24,8 @@ use crate::system::usize_from_u32;
 pub const PE_TEXT_OFFSET: usize = 512;
 pub const PE_TEXT_RVA: u32 = 4096;
 pub const PE_STACK_PROLOGUE_SIZE: u32 = 48;
-pub const PE_KERNEL_API_COUNT: usize = 24;
-pub const PE_API_COUNT: usize = 25;
+pub const PE_KERNEL_API_COUNT: usize = 26;
+pub const PE_API_COUNT: usize = 27;
 pub const API_GET_STD_HANDLE: usize = 0;
 pub const API_WRITE_FILE: usize = 1;
 pub const API_READ_FILE: usize = 2;
@@ -50,7 +50,9 @@ pub const API_WAIT_FOR_SINGLE_OBJECT: usize = 20;
 pub const API_CLOSE_HANDLE: usize = 21;
 pub const API_SET_THREAD_STACK_GUARANTEE: usize = 22;
 pub const API_GET_SYSTEM_TIME: usize = 23;
-pub const API_COMMAND_LINE_TO_ARGV_W: usize = 24;
+pub const API_CREATE_FILE_W: usize = 24;
+pub const API_MULTI_BYTE_TO_WIDE_CHAR: usize = 25;
+pub const API_COMMAND_LINE_TO_ARGV_W: usize = 26;
 
 pub fn emit_pe_stack_frame(c: &mut C, size: u32) {
     if size < PE_STACK_PAGE_SIZE {
@@ -240,6 +242,10 @@ pub fn put_api_name(c: &mut C, api: usize) {
         put_text(c, b"FreeLibrary");
     } else if api == API_SET_THREAD_STACK_GUARANTEE {
         put_text(c, b"SetThreadStackGuarantee");
+    } else if api == API_CREATE_FILE_W {
+        put_text(c, b"CreateFileW");
+    } else if api == API_MULTI_BYTE_TO_WIDE_CHAR {
+        put_text(c, b"MultiByteToWideChar");
     } else if api == API_COMMAND_LINE_TO_ARGV_W {
         put_text(c, b"CommandLineToArgvW");
     }
@@ -473,7 +479,7 @@ pub fn windows_syscall(c: &mut C) -> usize {
     put(c, b'\x50'); // save syscall number in rax
     put3(c, b'\x49', b'\x89', b'\xE4'); // r12 = saved-register frame
     put4(c, b'\x48', b'\x83', b'\xE4', b'\xF0'); // align rsp for Win64 calls
-    put4(c, b'\x48', b'\x83', b'\xEC', b'\x40'); // shadow space and locals
+    put4(c, b'\x48', b'\x83', b'\xEC', b'\x60'); // shadow space and locals
     put4(c, b'\x41', b'\x8B', b'\x04', b'\x24'); // eax = syscall number
     put3(c, b'\x83', b'\xF8', b'\x01');
     jump_if(c, b'\x84', c.length);
@@ -481,6 +487,12 @@ pub fn windows_syscall(c: &mut C) -> usize {
     put3(c, b'\x83', b'\xF8', b'\x00');
     jump_if(c, b'\x84', c.length);
     let read = c.length - 4;
+    put3(c, b'\x83', b'\xF8', b'\x02');
+    put2(c, b'\x0F', b'\x84');
+    let open_file = hole(c);
+    put3(c, b'\x83', b'\xF8', b'\x03');
+    put2(c, b'\x0F', b'\x84');
+    let close_file = hole(c);
     put3(c, b'\x83', b'\xF8', b'\x3C');
     jump_if(c, b'\x84', c.length);
     let exit = c.length - 4;
@@ -537,6 +549,10 @@ pub fn windows_syscall(c: &mut C) -> usize {
 
     let read_at = c.length;
     patch(c, read, read_at);
+    put4(c, b'\x49', b'\x83', b'\x7C', b'\x24');
+    put2(c, 88, 0); // cmp qword [r12+88], 0: stdin uses descriptor zero
+    put2(c, b'\x0F', b'\x85');
+    let read_file = hole(c);
     put(c, b'\xB9');
     put_number(c, 4294967286, 4); // STD_INPUT_HANDLE (-10)
     call_import_with_windows_stack(c, API_GET_STD_HANDLE);
@@ -583,6 +599,160 @@ pub fn windows_syscall(c: &mut C) -> usize {
     put(c, b'\xE9');
     let read_to_finish = hole(c);
 
+    let read_file_at = c.length;
+    patch(c, read_file, read_file_at);
+    put4(c, b'\x49', b'\x8B', b'\x4C', b'\x24');
+    put(c, 88); // rcx = file handle
+    put4(c, b'\x49', b'\x8B', b'\x54', b'\x24');
+    put(c, 96); // rdx = original buffer
+    put4(c, b'\x45', b'\x8B', b'\x44', b'\x24');
+    put(c, 40); // r8d = requested length
+    put4(c, b'\x4C', b'\x8D', b'\x4C', b'\x24');
+    put(c, 40); // r9 = bytes read
+    put4(c, b'\x48', b'\xC7', b'\x44', b'\x24');
+    put(c, 32);
+    zeros(c, 4); // lpOverlapped = null
+    put4(c, b'\xC7', b'\x44', b'\x24', b'\x28');
+    zeros(c, 4); // reset bytes read
+    call_import(c, API_READ_FILE);
+    test_rax(c);
+    put2(c, b'\x0F', b'\x84');
+    let file_read_failed = hole(c);
+    put4(c, b'\x8B', b'\x44', b'\x24', b'\x28'); // eax = bytes read
+    put(c, b'\xE9');
+    let file_read_succeeded = hole(c);
+    let file_read_failed_at = c.length;
+    patch(c, file_read_failed, file_read_failed_at);
+    call_import_with_windows_stack(c, API_GET_LAST_ERROR);
+    put3(c, b'\x83', b'\xF8', b'\x26'); // cmp eax, ERROR_HANDLE_EOF
+    put2(c, b'\x0F', b'\x84');
+    let file_eof = hole(c);
+    put3(c, b'\x48', b'\xC7', b'\xC0');
+    put_number(c, 4294967295, 4); // read error
+    put(c, b'\xE9');
+    let file_read_error = hole(c);
+    let file_eof_at = c.length;
+    patch(c, file_eof, file_eof_at);
+    put2(c, b'\x31', b'\xC0'); // ERROR_HANDLE_EOF means end of file
+    let file_read_result = c.length;
+    patch(c, file_read_succeeded, file_read_result);
+    patch(c, file_read_error, file_read_result);
+    put(c, b'\xE9');
+    let file_read_to_finish = hole(c);
+
+    let open_at = c.length;
+    patch(c, open_file, open_at);
+    put2(c, b'\x31', b'\xC9'); // ecx = LMEM_FIXED
+    put(c, b'\xBA');
+    put_number(c, 8192, 4); // enough UTF-16 units for a 4096-byte path
+    call_import(c, API_LOCAL_ALLOC);
+    test_rax(c);
+    put2(c, b'\x0F', b'\x84');
+    let path_alloc_failed = hole(c);
+    put4(c, b'\x48', b'\x89', b'\x44', b'\x24');
+    put(c, 64); // save UTF-16 path buffer
+    put(c, b'\xB9');
+    put_number(c, 65001, 4); // CP_UTF8
+    put(c, b'\xBA');
+    put_number(c, 8, 4); // MB_ERR_INVALID_CHARS
+    put4(c, b'\x4D', b'\x8B', b'\x84', b'\x24');
+    put_number(c, 88, 4); // r8 = NUL-terminated UTF-8 path
+    put2(c, b'\x41', b'\xB9');
+    put_number(c, 4294967295, 4); // r9d = -1, include the terminator
+    put4(c, b'\x48', b'\x8B', b'\x44', b'\x24');
+    put(c, 64);
+    put4(c, b'\x48', b'\x89', b'\x44', b'\x24');
+    put(c, 32); // argument 5 = wide path buffer
+    put4(c, b'\xC7', b'\x44', b'\x24', b'\x28');
+    put_number(c, 4096, 4); // argument 6 = UTF-16 buffer capacity
+    call_import(c, API_MULTI_BYTE_TO_WIDE_CHAR);
+    test_rax(c);
+    put2(c, b'\x0F', b'\x84');
+    let path_conversion_failed = hole(c);
+
+    put4(c, b'\x48', b'\x8B', b'\x4C', b'\x24');
+    put(c, 64); // rcx = wide path
+    put(c, b'\xBA');
+    put_number(c, 2147483648, 4); // GENERIC_READ
+    put(c, b'\x41');
+    put(c, b'\xB8');
+    put_number(c, 7, 4); // share read, write, and delete
+    put3(c, b'\x45', b'\x31', b'\xC9'); // r9 = null security attributes
+    put4(c, b'\x48', b'\xC7', b'\x44', b'\x24');
+    put(c, 32);
+    put_number(c, 3, 4); // OPEN_EXISTING
+    put4(c, b'\x48', b'\xC7', b'\x44', b'\x24');
+    put(c, 40);
+    put_number(c, 128, 4); // FILE_ATTRIBUTE_NORMAL
+    put4(c, b'\x48', b'\xC7', b'\x44', b'\x24');
+    put(c, 48);
+    zeros(c, 4); // hTemplateFile = null
+    call_import(c, API_CREATE_FILE_W);
+    put4(c, b'\x48', b'\x89', b'\x44', b'\x24');
+    put(c, 72); // keep the file handle while freeing the path buffer
+    put4(c, b'\x48', b'\x83', b'\xF8', b'\xFF');
+    put2(c, b'\x0F', b'\x84');
+    let file_open_failed = hole(c);
+    put4(c, b'\x48', b'\x8B', b'\x4C', b'\x24');
+    put(c, 64);
+    call_import_with_windows_stack(c, API_LOCAL_FREE);
+    put4(c, b'\x48', b'\x8B', b'\x44', b'\x24');
+    put(c, 72); // return file handle
+    put(c, b'\xE9');
+    let file_open_succeeded = hole(c);
+
+    let path_conversion_failed_at = c.length;
+    patch(c, path_conversion_failed, path_conversion_failed_at);
+    put4(c, b'\x48', b'\x8B', b'\x4C', b'\x24');
+    put(c, 64);
+    call_import_with_windows_stack(c, API_LOCAL_FREE);
+    put(c, b'\xE9');
+    let path_conversion_to_error = hole(c);
+
+    let file_open_failed_at = c.length;
+    patch(c, file_open_failed, file_open_failed_at);
+    put4(c, b'\x48', b'\x8B', b'\x4C', b'\x24');
+    put(c, 64);
+    call_import_with_windows_stack(c, API_LOCAL_FREE);
+    put(c, b'\xE9');
+    let file_open_to_error = hole(c);
+
+    let path_alloc_failed_at = c.length;
+    patch(c, path_alloc_failed, path_alloc_failed_at);
+    let open_error_at = c.length;
+    patch(c, path_conversion_to_error, open_error_at);
+    patch(c, file_open_to_error, open_error_at);
+    put3(c, b'\x48', b'\xC7', b'\xC0');
+    put_number(c, 4294967295, 4); // open error
+    put(c, b'\xE9');
+    let file_open_failed_result = hole(c);
+    let file_open_succeeded_at = c.length;
+    patch(c, file_open_succeeded, file_open_succeeded_at);
+    let file_open_result = c.length;
+    patch(c, file_open_failed_result, file_open_result);
+    put(c, b'\xE9');
+    let open_to_finish = hole(c);
+
+    let close_at = c.length;
+    patch(c, close_file, close_at);
+    put4(c, b'\x49', b'\x8B', b'\x4C', b'\x24');
+    put(c, 88); // rcx = file handle
+    call_import(c, API_CLOSE_HANDLE);
+    test_rax(c);
+    put2(c, b'\x0F', b'\x84');
+    let close_failed = hole(c);
+    put2(c, b'\x31', b'\xC0');
+    put(c, b'\xE9');
+    let close_succeeded = hole(c);
+    let close_failed_at = c.length;
+    patch(c, close_failed, close_failed_at);
+    put3(c, b'\x48', b'\xC7', b'\xC0');
+    put_number(c, 4294967295, 4);
+    let close_result = c.length;
+    patch(c, close_succeeded, close_result);
+    put(c, b'\xE9');
+    let close_to_finish = hole(c);
+
     let exit_at = c.length;
     patch(c, exit, exit_at);
     put4(c, b'\x41', b'\x8B', b'\x4C', b'\x24');
@@ -594,6 +764,9 @@ pub fn windows_syscall(c: &mut C) -> usize {
     patch(c, unknown_done, finish);
     patch(c, write_to_finish, finish);
     patch(c, read_to_finish, finish);
+    patch(c, file_read_to_finish, finish);
+    patch(c, open_to_finish, finish);
+    patch(c, close_to_finish, finish);
     put4(c, b'\x49', b'\x89', b'\x04', b'\x24'); // save result over saved rax
     put3(c, b'\x4C', b'\x89', b'\xE4'); // restore original rsp
     put(c, b'\x58');

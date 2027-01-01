@@ -1,0 +1,13 @@
+use system::read_file;
+
+fn main() {
+    let mut contents = [0u8; 5];
+    let length = read_file(&b"tests/self-hosting/read-file-input\0", &mut contents);
+    assert!(length == 5);
+    assert!(contents[0] == b'A');
+    assert!(contents[1] == b'n');
+    assert!(contents[2] == b'u');
+    assert!(contents[3] == b'!');
+    assert!(contents[4] == b'\n');
+    println!("file read ok");
+}

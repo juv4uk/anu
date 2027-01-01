@@ -1,0 +1,7 @@
+use system::read_file;
+
+fn main() {
+    let path = [b'x'; 2];
+    let mut buf = [0u8; 1];
+    let n = read_file(&path, &mut buf);
+}

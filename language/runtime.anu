@@ -382,6 +382,110 @@ pub fn read_some_routine(c: &mut C) {
     put(c, b'\xC3');
 }
 
+// Read a bounded, NUL-terminated path into [rsi]; return bytes read in rax.
+pub fn read_file_routine(c: &mut C) {
+    c.read_file = c.length;
+    put(c, b'\x56'); // save output buffer
+    put(c, b'\x52'); // save output capacity
+    put(c, b'\x51'); // save path capacity
+    put3(c, b'\x45', b'\x31', b'\xC0'); // xor r8d, r8d
+    let path_scan = c.length;
+    put4(c, b'\x4C', b'\x3B', b'\x04', b'\x24'); // cmp r8, [rsp]
+    put2(c, b'\x0F', b'\x83'); // jae: no terminator within the path array
+    let no_terminator = hole(c);
+    put4(c, b'\x42', b'\x80', b'\x3C', b'\x07');
+    put(c, 0); // cmp byte [rdi+r8], 0
+    put2(c, b'\x0F', b'\x84');
+    let terminated = hole(c);
+    put3(c, b'\x49', b'\xFF', b'\xC0'); // inc r8
+    put(c, b'\xE9');
+    let repeat_path_scan = hole(c);
+    let unterminated_at = c.length;
+    patch(c, no_terminator, unterminated_at);
+    put(c, b'\xE9');
+    jump_to(c, c.assert_stop);
+    let path_ready = c.length;
+    patch(c, terminated, path_ready);
+    patch(c, repeat_path_scan, path_scan);
+
+    set_eax(c, 2); // open
+    put2(c, b'\x31', b'\xF6'); // read-only flags
+    put2(c, b'\x31', b'\xD2'); // mode 0
+    syscall(c);
+    test_rax(c);
+    put2(c, b'\x0F', b'\x88'); // js: open failed
+    let open_failed = hole(c);
+    put3(c, b'\x49', b'\x89', b'\xC2'); // mov r10, rax: file descriptor
+    put3(c, b'\x45', b'\x31', b'\xC0'); // xor r8d, r8d: bytes read
+
+    let read_loop = c.length;
+    put4(c, b'\x4C', b'\x3B', b'\x44', b'\x24');
+    put(c, 8); // cmp r8, [rsp+8]: buffer full?
+    put2(c, b'\x0F', b'\x84');
+    let buffer_full = hole(c);
+    put4(c, b'\x48', b'\x8B', b'\x74', b'\x24');
+    put(c, 16); // mov rsi, [rsp+16]: output buffer
+    put3(c, b'\x4C', b'\x01', b'\xC6'); // add rsi, r8
+    put4(c, b'\x48', b'\x8B', b'\x54', b'\x24');
+    put(c, 8); // mov rdx, [rsp+8]: remaining capacity
+    put3(c, b'\x4C', b'\x29', b'\xC2'); // sub rdx, r8
+    put3(c, b'\x4C', b'\x89', b'\xD7'); // mov rdi, r10: file descriptor
+    set_eax(c, 0); // read
+    syscall(c);
+    test_rax(c);
+    put2(c, b'\x0F', b'\x88'); // js: read failed
+    let read_failed = hole(c);
+    put2(c, b'\x0F', b'\x84'); // jz: EOF
+    let eof = hole(c);
+    put3(c, b'\x49', b'\x01', b'\xC0'); // add r8, rax
+    put(c, b'\xE9');
+    let repeat_read = hole(c);
+
+    let full_at = c.length;
+    patch(c, buffer_full, full_at);
+    put4(c, b'\x48', b'\x83', b'\xEC', b'\x08'); // reserve one byte to detect overflow
+    put3(c, b'\x48', b'\x89', b'\xE6'); // mov rsi, rsp
+    set_edx(c, 1);
+    put3(c, b'\x4C', b'\x89', b'\xD7'); // mov rdi, r10
+    set_eax(c, 0);
+    syscall(c);
+    put4(c, b'\x48', b'\x83', b'\xC4', b'\x08');
+    test_rax(c);
+    put2(c, b'\x0F', b'\x88');
+    let overflow_read_failed = hole(c);
+    test_rax(c);
+    put2(c, b'\x0F', b'\x85'); // jnz: file exceeds the buffer
+    let overflow = hole(c);
+    put(c, b'\xE9');
+    let finish = hole(c);
+
+    let done_at = c.length;
+    patch(c, eof, done_at);
+    put3(c, b'\x4C', b'\x89', b'\xD7'); // close descriptor
+    set_eax(c, 3);
+    syscall(c);
+    put3(c, b'\x4C', b'\x89', b'\xC0'); // mov rax, r8
+    put4(c, b'\x48', b'\x83', b'\xC4', b'\x18'); // discard saved arguments
+    put(c, b'\xC3');
+
+    let close_and_fail = c.length;
+    patch(c, read_failed, close_and_fail);
+    patch(c, overflow_read_failed, close_and_fail);
+    patch(c, overflow, close_and_fail);
+    put3(c, b'\x4C', b'\x89', b'\xD7');
+    set_eax(c, 3);
+    syscall(c);
+    put(c, b'\xE9');
+    jump_to(c, c.assert_stop);
+
+    let open_error = c.length;
+    patch(c, open_failed, open_error);
+    put(c, b'\xE9');
+    jump_to(c, c.assert_stop);
+    patch(c, repeat_read, read_loop);
+    patch(c, finish, done_at);
+}
+
 // Set reserved r14d once before main; it remains unchanged by generated functions.
 pub fn detect_avx2(c: &mut C) {
     put3(c, b'\x45', b'\x31', b'\xF6'); // xor r14d, r14d

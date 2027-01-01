@@ -14,7 +14,7 @@ use crate::system::u32_from_usize;
 pub const LOAD: u32 = 4194304;
 pub const PE_LOAD: u32 = 4197888;
 pub const PE_STACK_PAGE_SIZE: u32 = 4096;
-pub const API_WINDOWS_SYSCALL: usize = 25;
+pub const API_WINDOWS_SYSCALL: usize = 27;
 
 // Address of the program byte at offset at.
 pub fn address(c: &C, at: usize) -> u32 {

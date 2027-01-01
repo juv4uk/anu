@@ -11,3 +11,4 @@ queue refused Rattle does not let a value with an array be dropped without sayin
 queue_as_in_maze refused Rattle does not let a value with an array be dropped without saying so
 write_stderr_byte refused Rattle has no model for the external system write
 write_stderr_buffered refused Rattle has no model for the external system write
+read_file refused Rattle has no model for external file reads

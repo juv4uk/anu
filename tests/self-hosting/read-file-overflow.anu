@@ -1,0 +1,7 @@
+use system::read_file;
+
+fn main() {
+    let mut contents = [0u8; 1];
+    let length = read_file(&b"tests/self-hosting/read-file-input\0", &mut contents);
+    println!("unexpectedly read {length} bytes");
+}

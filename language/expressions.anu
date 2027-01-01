@@ -358,6 +358,26 @@ pub fn compile_read_some(c: &mut C) {
     push(c);
 }
 
+pub fn compile_read_file(c: &mut C) {
+    buffer(c, 1);
+    let path_capacity = c.address_length;
+    expect(c, b',');
+    buffer(c, 2);
+    let capacity = c.address_length;
+    if path_capacity == 0 || path_capacity > 4096 || capacity == 0 || capacity > 1048576 {
+        refuse(c);
+        return;
+    }
+    put(c, b'\x5E'); // pop rsi: output buffer
+    put(c, b'\x5F'); // pop rdi: path buffer
+    put(c, b'\xB9'); // mov ecx, path capacity
+    put_number(c, path_capacity, 4);
+    set_edx(c, capacity);
+    put(c, b'\xE8');
+    jump_to(c, c.read_file);
+    push(c);
+}
+
 pub fn compile_heap_alloc(c: &mut C) {
     let size = expression(c);
     need(c, USIZE, size);
@@ -549,6 +569,9 @@ pub fn builtin(c: &mut C, k: usize) -> u32 {
         put(c, b'\xE8');
         jump_to(c, c.read);
         push(c);
+        result = USIZE;
+    } else if name_is(c, k, b"read_file") {
+        compile_read_file(c);
         result = USIZE;
     } else if name_is(c, k, b"write_stdout") {
         buffer(c, 1);

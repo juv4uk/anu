@@ -27,6 +27,27 @@ mod system {
         n
     }
 
+    /// Read a NUL-terminated path into `buf`; stop on invalid paths, I/O errors or overflow.
+    #[allow(dead_code)] // called by generated Linux Anu programs
+    pub fn read_file<const P: usize, const N: usize>(path: &[u8; P], buf: &mut [u8; N]) -> usize {
+        assert!(P > 0 && P <= 4096 && N > 0 && N <= 1048576);
+        let end = path.iter().position(|byte| *byte == 0).expect("path is not NUL-terminated");
+        let path = std::str::from_utf8(&path[..end]).expect("path is not UTF-8");
+        let mut input = std::fs::File::open(path).expect("failed to open file");
+        let mut n = 0;
+        while n < N {
+            let got = input.read(&mut buf[n..]).expect("failed to read file");
+            if got == 0 {
+                return n;
+            }
+            n += got;
+        }
+        let mut more = [0u8; 1];
+        let got = input.read(&mut more).expect("failed to read file");
+        assert!(got == 0, "file exceeds buffer capacity");
+        n
+    }
+
     // The Anu compiler runs this on four threads; every part is written once, so the result is the same here.
     #[allow(dead_code)] // only for Anu programs built by rustc or Rattle
     pub fn parallel_each<S, T, const N: usize>(f: fn(u32, &S, &mut T), input: &S, parts: &mut [T; N]) -> u32 {

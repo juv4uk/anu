@@ -275,6 +275,14 @@ module is added automatically; do not declare it. Anu has no character or string
 compare bytes with `b'x'` or take a byte string `b"..."` (its value is a `[u8; N]`
 behind `*`).
 
+`use system::read_file;` - `read_file(&path, &mut buf)` reads a NUL-terminated UTF-8
+path from a fixed byte array into `buf: [u8; N]`, returning the number of bytes read.
+The path array is at most 4096 bytes; `buf` is 1 to 1048576 bytes. An empty file
+returns zero. A missing terminator, invalid path, file error, or file larger than
+`buf` stops the program instead of silently truncating it. Linux x86-64 ELF and
+Windows x86-64 PE programs support this intrinsic; Windows converts the UTF-8 path
+to UTF-16 for the operating system.
+
 `use system::read_some;` - `read_some(&mut buf)`, where `buf: [u8; N]` and `N > 0`,
 reads at most one chunk and returns the number of bytes (`usize`). It may return
 fewer than `N`; process that chunk before calling again because the next call reuses

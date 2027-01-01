@@ -191,9 +191,13 @@ run_smoke avx2-fill "$ROOT/tests/self-hosting/avx2-fill.anu" $'12345 12345 12345
 run_smoke avx2-array-copy "$ROOT/tests/self-hosting/avx2-array-copy.anu" $'209865\n'
 run_smoke control "$ROOT/tests/core/03-control.anu" $'120 5\n'
 run_smoke read-stdin-small "$ROOT/tests/semantics/8-read-stdin.anu" $'3 97\n' 'abc'
+run_smoke read-file "$ROOT/tests/self-hosting/read-file.anu" $'file read ok\n'
 run_smoke read-some-small "$ROOT/tests/semantics/8-read-some.anu" $'3 97\n' 'abcde'
 run_smoke write-buffer-small "$ROOT/tests/self-hosting/write-buffer-small.anu" $'Anu\n'
 run_reject write-buffer-overflow "$ROOT/tests/self-hosting/write-buffer-overflow.anu" 'out of'
+run_reject read-file-overflow "$ROOT/tests/self-hosting/read-file-overflow.anu" 'assertion failed'
+run_reject read-file-unterm "$ROOT/tests/self-hosting/read-file-unterm.anu" 'assertion failed'
+run_reject read-file-missing "$ROOT/tests/self-hosting/read-file-missing.anu" 'assertion failed'
 printf 'self-hosted program output: 120 5\n'
 
 RATIONAL_SOURCE=$OUTPUT_DIR/default-rational.anu
