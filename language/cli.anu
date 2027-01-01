@@ -242,12 +242,13 @@ pub fn cli_self_test() {
     assert!(wsl_path[6] == b'/');
     assert!(wsl_path[4100] == b'a');
 
-    assert!(cli_run_status(-1) == 1);
+    let negative_status = 0i32 - 1i32;
+    assert!(cli_run_status(negative_status) == 1);
     assert!(cli_run_status(0) == 0);
     assert!(cli_run_status(23) == 23);
     assert!(cli_compiler_status(0) == 0);
     assert!(cli_compiler_status(1) == 1);
-    assert!(cli_compiler_status(-1) == 1);
+    assert!(cli_compiler_status(negative_status) == 1);
 }
 
 fn cli_source_argument(name: &[u8; 16], length: usize, action: u32) -> usize {
