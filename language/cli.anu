@@ -186,6 +186,68 @@ pub fn cli_self_test() {
     assert!(!cli_source_is_supported(393217));
     assert!(cli_output_is_supported(524288));
     assert!(!cli_output_is_supported(524289));
+
+    assert!(cli_output_has_supported_header(4, 127, b'E', b'L', b'F'));
+    assert!(cli_output_has_supported_header(2, b'M', b'Z', 0, 0));
+    assert!(!cli_output_has_supported_header(3, 127, b'E', b'L', b'F'));
+    assert!(!cli_output_has_supported_header(4, 0, b'E', b'L', b'F'));
+    assert!(!cli_output_has_supported_header(1, b'M', b'Z', 0, 0));
+
+    let mut windows_path = [0u8; 4096];
+    windows_path[0] = b'C';
+    windows_path[1] = b':';
+    windows_path[2] = b'\\';
+    windows_path[3] = b'\\';
+    windows_path[4] = b't';
+    windows_path[5] = b'm';
+    windows_path[6] = b'p';
+    windows_path[7] = b'\\';
+    windows_path[8] = b'a';
+    windows_path[9] = b'n';
+    windows_path[10] = b'u';
+    let mut wsl_path = [0u8; 4104];
+    let wsl_path_length = cli_wsl_path(&windows_path, 11, &mut wsl_path);
+    assert!(wsl_path_length == 14);
+    assert!(wsl_path[0] == b'/');
+    assert!(wsl_path[1] == b'm');
+    assert!(wsl_path[2] == b'n');
+    assert!(wsl_path[3] == b't');
+    assert!(wsl_path[4] == b'/');
+    assert!(wsl_path[5] == b'c');
+    assert!(wsl_path[6] == b'/');
+    assert!(wsl_path[7] == b't');
+    assert!(wsl_path[8] == b'm');
+    assert!(wsl_path[9] == b'p');
+    assert!(wsl_path[10] == b'/');
+    assert!(wsl_path[11] == b'a');
+    assert!(wsl_path[12] == b'n');
+    assert!(wsl_path[13] == b'u');
+    assert!(cli_wsl_path(&windows_path, 0, &mut wsl_path) == 0);
+    assert!(cli_wsl_path(&windows_path, 1, &mut wsl_path) == 0);
+    assert!(cli_wsl_path(&windows_path, 4097, &mut wsl_path) == 0);
+    windows_path[1] = b'x';
+    assert!(cli_wsl_path(&windows_path, 2, &mut wsl_path) == 0);
+
+    let mut full_path = [b'a'; 4096];
+    full_path[0] = b'Z';
+    full_path[1] = b':';
+    let full_wsl_path_length = cli_wsl_path(&full_path, 4096, &mut wsl_path);
+    assert!(full_wsl_path_length == 4101);
+    assert!(wsl_path[0] == b'/');
+    assert!(wsl_path[1] == b'm');
+    assert!(wsl_path[2] == b'n');
+    assert!(wsl_path[3] == b't');
+    assert!(wsl_path[4] == b'/');
+    assert!(wsl_path[5] == b'z');
+    assert!(wsl_path[6] == b'/');
+    assert!(wsl_path[4100] == b'a');
+
+    assert!(cli_run_status(-1) == 1);
+    assert!(cli_run_status(0) == 0);
+    assert!(cli_run_status(23) == 23);
+    assert!(cli_compiler_status(0) == 0);
+    assert!(cli_compiler_status(1) == 1);
+    assert!(cli_compiler_status(-1) == 1);
 }
 
 fn cli_source_argument(name: &[u8; 16], length: usize, action: u32) -> usize {
