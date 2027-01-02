@@ -323,6 +323,11 @@ pub fn cli_self_test() {
     assert!(!cli_test_output_matches(b"line\n", 5, b"line\nx", 6));
     assert!(!cli_test_output_matches(b"line\n", 5, b"Line\n", 5));
 
+    assert!(cli_test_error_contains(b"error: expected\r text\r\n", 23, b" \texpected\r text\t", 17));
+    assert!(!cli_test_error_contains(b"error: expected text\r\n", 22, b"expected texts", 14));
+    assert!(cli_test_error_contains(b"x", 1, b" \t\r\n", 4));
+    assert!(!cli_test_error_contains(b"not x", 5, b"y", 1));
+
     assert!(cli_output_has_supported_header(4, 127, b'E', b'L', b'F'));
     assert!(cli_output_has_supported_header(2, b'M', b'Z', 0, 0));
     assert!(!cli_output_has_supported_header(3, 127, b'E', b'L', b'F'));
@@ -467,6 +472,61 @@ pub fn cli_test_compile_outcome(status: i32, output: &[u8], output_length: usize
         }
     }
     return 2;
+}
+
+fn cli_test_is_ascii_whitespace(byte: u8) -> bool {
+    return byte == b' ' || byte == b'\t' || byte == b'\n' || byte == b'\x0B' || byte == b'\x0C';
+}
+
+pub fn cli_test_error_contains(
+    output: &[u8],
+    output_length: usize,
+    expected: &[u8],
+    expected_length: usize,
+) -> bool {
+    let mut expected_start = 0usize;
+    let mut expected_end = expected_length;
+    while expected_start < expected_end
+        && (expected[expected_start] == b'\r' || cli_test_is_ascii_whitespace(expected[expected_start]))
+    {
+        expected_start += 1;
+    }
+    while expected_end > expected_start
+        && (expected[expected_end - 1] == b'\r' || cli_test_is_ascii_whitespace(expected[expected_end - 1]))
+    {
+        expected_end -= 1;
+    }
+    if expected_start == expected_end {
+        return true;
+    }
+
+    let mut candidate = 0usize;
+    while candidate < output_length {
+        let mut output_index = candidate;
+        let mut expected_index = expected_start;
+        let mut matching = true;
+        while output_index < output_length && expected_index < expected_end && matching {
+            while output_index < output_length && output[output_index] == b'\r' {
+                output_index += 1;
+            }
+            while expected_index < expected_end && expected[expected_index] == b'\r' {
+                expected_index += 1;
+            }
+            if output_index < output_length && expected_index < expected_end {
+                if output[output_index] != expected[expected_index] {
+                    matching = false;
+                } else {
+                    output_index += 1;
+                    expected_index += 1;
+                }
+            }
+        }
+        if matching && expected_index == expected_end {
+            return true;
+        }
+        candidate += 1;
+    }
+    return false;
 }
 
 pub fn cli_wsl_path(windows_path: &[u8; 4096], windows_path_length: usize, wsl_path: &mut [u8; 4104]) -> usize {

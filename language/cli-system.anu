@@ -1784,13 +1784,14 @@ pub mod cli_system {
                 &compiled.bytes,
                 compiled.bytes.len(),
             ) != 0 {
-                let mut got = compiled.bytes.clone();
-                got.retain(|b| *b != b'\r');
-                let mut want = expected.clone();
-                want.retain(|b| *b != b'\r');
-                let got_s = String::from_utf8_lossy(&got);
-                let want_s = String::from_utf8_lossy(&want).trim().to_string();
-                if *expect_err && got_s.contains(&want_s) {
+                if *expect_err
+                    && super::cli_test_error_contains(
+                        &compiled.bytes,
+                        compiled.bytes.len(),
+                        expected,
+                        expected.len(),
+                    )
+                {
                     if let Some(parent) = cache.parent() { let _ = fs::create_dir_all(parent); }
                     let _ = fs::write(&cache, format!("{:016x}", fp));
                     println!("ok   {name}");
@@ -1807,13 +1808,16 @@ pub mod cli_system {
             got.extend_from_slice(&stderr);
             let mut want = expected.clone();
             let ok = if *expect_err {
-                got.retain(|b| *b != b'\r');
-                want.retain(|b| *b != b'\r');
-                code != 0 && String::from_utf8_lossy(&got).contains(String::from_utf8_lossy(&want).trim())
+                code != 0
+                    && super::cli_test_error_contains(&got, got.len(), &want, want.len())
             } else {
                 code == 0 && super::cli_test_output_matches(&got, got.len(), &want, want.len())
             };
             if !ok {
+                if *expect_err {
+                    got.retain(|b| *b != b'\r');
+                    want.retain(|b| *b != b'\r');
+                }
                 println!("FAIL {name}");
                 eprintln!("  expected{}:\n{}", if *expect_err { " (error contains)" } else { "" }, String::from_utf8_lossy(&want));
                 eprintln!("  got (exit {code}):\n{}", String::from_utf8_lossy(&got));
