@@ -4,6 +4,7 @@ const CLI_MAX_SOURCE_BYTES: usize = 393216;
 const CLI_SOURCE_SIZE_ERROR: [u8; 28] = *b"source exceeds 393216 bytes\n";
 const CLI_MAX_OUTPUT_BYTES: usize = 524288;
 const CLI_OUTPUT_SIZE_ERROR: [u8; 37] = *b"compiler output exceeds 524288 bytes\n";
+const CLI_TEST_UNSUPPORTED_MARKER: [u8; 17] = *b"not yet supported";
 
 fn cli_name_is(name: &[u8; 16], length: usize, expected: &[u8; 16], expected_length: usize) -> bool {
     if length != expected_length {
@@ -328,6 +329,16 @@ pub fn cli_self_test() {
     assert!(!cli_output_has_supported_header(4, 0, b'E', b'L', b'F'));
     assert!(!cli_output_has_supported_header(1, b'M', b'Z', 0, 0));
 
+    assert!(cli_test_compile_outcome(0, b"\x7fELF", 4) == 0);
+    assert!(cli_test_compile_outcome(0, b"MZ", 2) == 0);
+    assert!(cli_test_compile_outcome(1, b"not yet supported, line 1", 25) == 1);
+    assert!(cli_test_compile_outcome(1, b"compiler: not yet supported", 27) == 1);
+    assert!(cli_test_compile_outcome(0, b"not yet supported", 17) == 1);
+    assert!(cli_test_compile_outcome(1, b"MZ", 2) == 2);
+    assert!(cli_test_compile_outcome(0, b"not an executable", 17) == 2);
+    assert!(cli_test_compile_outcome(1, b"syntax error", 12) == 2);
+    assert!(cli_test_compile_outcome(1, b"syntax error", 13) == 2);
+
     let mut windows_path = [0u8; 4096];
     windows_path[0] = b'C';
     windows_path[1] = b':';
@@ -421,6 +432,41 @@ pub fn cli_output_has_supported_header(
     let elf = length >= 4 && first == 127 && second == b'E' && third == b'L' && fourth == b'F';
     let pe = length >= 2 && first == b'M' && second == b'Z';
     return elf || pe;
+}
+
+pub fn cli_test_compile_outcome(status: i32, output: &[u8], output_length: usize) -> u32 {
+    if status == 0 && output_length >= 2 {
+        let mut third = 0u8;
+        let mut fourth = 0u8;
+        if output_length >= 4 {
+            third = output[2];
+            fourth = output[3];
+        }
+        if cli_output_has_supported_header(
+            output_length,
+            output[0],
+            output[1],
+            third,
+            fourth,
+        ) {
+            return 0;
+        }
+    }
+
+    if output_length >= 17 {
+        let mut start = 0usize;
+        while start <= output_length - 17 {
+            let mut index = 0usize;
+            while index < 17 && output[start + index] == CLI_TEST_UNSUPPORTED_MARKER[index] {
+                index += 1;
+            }
+            if index == 17 {
+                return 1;
+            }
+            start += 1;
+        }
+    }
+    return 2;
 }
 
 pub fn cli_wsl_path(windows_path: &[u8; 4096], windows_path_length: usize, wsl_path: &mut [u8; 4104]) -> usize {

@@ -1710,9 +1710,13 @@ pub mod cli_system {
                 failed += 1;
                 continue;
             };
-            if compiled.status != 0 || !(compiled.bytes.starts_with(b"MZ") || compiled.bytes.starts_with(b"\x7fELF")) {
-                let msg = String::from_utf8_lossy(&compiled.bytes);
-                if msg.contains("not yet supported") {
+            let compile_outcome = super::cli_test_compile_outcome(
+                compiled.status,
+                &compiled.bytes,
+                compiled.bytes.len(),
+            );
+            if compile_outcome != 0 {
+                if compile_outcome == 1 {
                     println!("skip {rel} (not yet supported)");
                     skipped += 1;
                     continue;
@@ -1775,7 +1779,11 @@ pub mod cli_system {
                 failed += 1;
                 continue;
             };
-            if compiled.status != 0 || !(compiled.bytes.starts_with(b"MZ") || compiled.bytes.starts_with(b"\x7fELF")) {
+            if super::cli_test_compile_outcome(
+                compiled.status,
+                &compiled.bytes,
+                compiled.bytes.len(),
+            ) != 0 {
                 let mut got = compiled.bytes.clone();
                 got.retain(|b| *b != b'\r');
                 let mut want = expected.clone();
