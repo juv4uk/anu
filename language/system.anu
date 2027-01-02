@@ -48,6 +48,23 @@ mod system {
         n
     }
 
+    /// Create or truncate a NUL-terminated path and write the first `n` bytes of `buf`.
+    #[allow(dead_code)] // called by generated Linux Anu programs
+    pub fn write_file<const P: usize, const N: usize>(path: &[u8; P], buf: &[u8; N], n: usize) -> usize {
+        assert!(P > 0 && P <= 4096 && N > 0 && N <= 1048576);
+        assert!(n <= N, "write length exceeds buffer capacity");
+        let end = path.iter().position(|byte| *byte == 0).expect("path is not NUL-terminated");
+        let path = std::str::from_utf8(&path[..end]).expect("path is not UTF-8");
+        let mut output = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(path)
+            .expect("failed to open file for writing");
+        output.write_all(&buf[..n]).expect("failed to write file");
+        n
+    }
+
     // The Anu compiler runs this on four threads; every part is written once, so the result is the same here.
     #[allow(dead_code)] // only for Anu programs built by rustc or Rattle
     pub fn parallel_each<S, T, const N: usize>(f: fn(u32, &S, &mut T), input: &S, parts: &mut [T; N]) -> u32 {

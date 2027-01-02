@@ -73,10 +73,12 @@ Windows CI also checks a separate PE self-hosting chain from the checked-in
 `generated/anu-seed-windows-x86_64.exe` stage-0 compiler. The seed emits generations
 one through seven, and the seed and every generation must be byte-for-byte identical.
 Generation seven must compile and run control-flow, array, AVX2-fill, AVX2 array-copy,
-and exact-rational smoke programs. Rust is no longer used to compile Windows compiler
-generations in this test. The test harness still uses Cargo/Rust to expand the source,
-and the standard Windows CLI still has a Rust host; a standalone Rust-free Windows
-bootstrap command does not yet exist.
+exact-rational, file-read, and file-write smoke programs. The file-write case checks
+binary bytes, a shorter replacement, and an empty truncating write; expected failures
+cover missing or unterminated paths and buffer overflow. Rust is no longer used to compile
+Windows compiler generations in this test. The test harness still uses Cargo/Rust to expand
+the source, and the standard Windows CLI still has a Rust host; the standalone Windows
+bootstrap command itself is Rust-free.
 
 ## Rust-free seeded rebuild
 
@@ -94,8 +96,10 @@ byte-for-byte identical. `generation-seven` is the resulting standalone compiler
 generation seven to compile and run `tests/core/03-control.anu` and
 `tests/self-hosting/rational.anu` with the injected `Fraction` module, checking `0.1 + 0.2`
 as `3/10` and a value larger than `u64`. Both programs must produce their exact expected
-output. It also checks the AVX2 fill fixture natively and, when `qemu-x86_64` is installed,
-under a CPU model without AVX/AVX2 to exercise the scalar fallback. An optional second
+output. It also checks file reads and writes, including binary data, shorter replacement,
+empty-file truncation, and expected failures for missing or unterminated paths and buffer
+overflow. The AVX2 fill and array-copy fixtures run natively and, when `qemu-x86_64` is
+installed, under a CPU model without AVX/AVX2 to exercise the scalar fallback. An optional second
 argument can select a candidate seed while refreshing the checked-in seed. This path needs
 the repository files and standard Linux shell utilities, but no Rust compiler or Cargo. The
 `--refresh-repository-seed` option updates the checked-in seed from the stable generation-two
@@ -115,8 +119,9 @@ as the standard CLI, and passes source and executable bytes
 through native process streams so Windows PowerShell does not decode compiler output. It
 builds generations one through seven, checks the PE32+ x86-64 format and exact byte identity
 against the seed, then uses generation seven to compile and run control-flow, rational,
-AVX2-fill, and AVX2-array-copy smoke programs with exact stdout, zero exit status, and empty
-stderr. The default invocation does not invoke Cargo or `rustc`, does not depend on the
+AVX2-fill, AVX2-array-copy, file-read, and file-write smoke programs with exact stdout, zero
+exit status, and empty stderr on success. File I/O cases also check truncation and expected
+failure paths. The default invocation does not invoke Cargo or `rustc`, does not depend on the
 Rust-hosted CLI, and does not replace the checked-in seed.
 
 When a compiler-source change makes the checked-in PE seed stale, build a Rust-hosted CLI

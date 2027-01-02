@@ -278,10 +278,21 @@ behind `*`).
 `use system::read_file;` - `read_file(&path, &mut buf)` reads a NUL-terminated UTF-8
 path from a fixed byte array into `buf: [u8; N]`, returning the number of bytes read.
 The path array is at most 4096 bytes; `buf` is 1 to 1048576 bytes. An empty file
-returns zero. A missing terminator, invalid path, file error, or file larger than
-`buf` stops the program instead of silently truncating it. Linux x86-64 ELF and
-Windows x86-64 PE programs support this intrinsic; Windows converts the UTF-8 path
-to UTF-16 for the operating system.
+returns zero. A missing terminator, path or I/O error, or file larger than `buf`
+stops the program instead of silently truncating it. Linux x86-64 ELF and Windows
+x86-64 PE programs support this intrinsic; Windows converts the UTF-8 path to UTF-16.
+The UTF-8 requirement is a caller precondition on Linux: its backend passes path bytes
+directly without validating the encoding. Windows and the Rust host reject invalid UTF-8.
+
+`use system::write_file;` - `write_file(&path, &buf, n)` writes the first `n` bytes
+of a fixed byte array to a NUL-terminated UTF-8 path and returns `n`. The path array
+is at most 4096 bytes; the buffer is 1 to 1048576 bytes, and `n` must not exceed its
+length. The file is created or truncated before writing, including when `n` is zero.
+Partial writes are retried; a missing terminator, path or I/O error, or out-of-range
+length stops the program. If an error happens after writing starts,
+partial output may remain; the operation does not roll it back. Linux x86-64 ELF
+and Windows x86-64 PE programs support this intrinsic. Successful completion means
+the operating system accepted all bytes; it does not promise durable storage.
 
 `use system::read_some;` - `read_some(&mut buf)`, where `buf: [u8; N]` and `N > 0`,
 reads at most one chunk and returns the number of bytes (`usize`). It may return

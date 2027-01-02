@@ -1,0 +1,15 @@
+fn remaining_write_bytes(capacity: u32, length: u32, written: u32) -> u32 {
+    assert!(capacity != 0);
+    assert!(capacity <= 1048576);
+    assert!(length <= capacity);
+    assert!(written <= length);
+    let remaining = length - written;
+    assert!(remaining <= capacity);
+    return remaining;
+}
+
+fn witness_remaining_write_bytes() -> u32 {
+    return remaining_write_bytes(8, 5, 2);
+}
+
+fn main() {}

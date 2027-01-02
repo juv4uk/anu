@@ -78,6 +78,9 @@ $requiredFiles = @(
     'tests\self-hosting\read-file-overflow.anu',
     'tests\self-hosting\read-file-unterm.anu',
     'tests\self-hosting\read-file-missing.anu',
+    'tests\self-hosting\write-file.anu',
+    'tests\self-hosting\write-file-overflow.anu',
+    'tests\self-hosting\write-file-unterm.anu',
     'tests\self-hosting\avx2-fill.anu',
     'tests\self-hosting\avx2-array-copy.anu'
 )
@@ -168,6 +171,7 @@ function Invoke-RedirectedProcess {
         [Parameter(Mandatory = $true)][string]$Executable,
         [string[]]$Arguments = @(),
         [string]$InputPath,
+        [string]$WorkingDirectory,
         [Parameter(Mandatory = $true)][string]$OutputPath
     )
 
@@ -176,6 +180,9 @@ function Invoke-RedirectedProcess {
     $startInfo.Arguments = [string]::Join(' ', $Arguments)
     $startInfo.UseShellExecute = $false
     $startInfo.CreateNoWindow = $true
+    if (-not [string]::IsNullOrEmpty($WorkingDirectory)) {
+        $startInfo.WorkingDirectory = $WorkingDirectory
+    }
     $startInfo.RedirectStandardInput = $true
     $startInfo.RedirectStandardOutput = $true
     $startInfo.RedirectStandardError = $true
@@ -254,6 +261,7 @@ function Run-SmokeProgram {
         [string]$InputText,
         [string]$ExpectedOutput,
         [string]$ExpectedError,
+        [string]$WorkingDirectory,
         [switch]$ExpectFailure
     )
 
@@ -276,7 +284,8 @@ function Run-SmokeProgram {
         $inputPath = Join-Path $OutputDirectory "$Name.stdin"
         [System.IO.File]::WriteAllBytes($inputPath, $utf8.GetBytes($InputText))
     }
-    $runResult = Invoke-RedirectedProcess -Executable $executablePath -InputPath $inputPath -OutputPath $outputPath
+    $runResult = Invoke-RedirectedProcess -Executable $executablePath -InputPath $inputPath `
+        -WorkingDirectory $WorkingDirectory -OutputPath $outputPath
     if ($ExpectFailure) {
         if ($runResult.ExitCode -eq 0 -or (Get-Item -LiteralPath $outputPath).Length -ne 0 -or
             [string]::IsNullOrEmpty($ExpectedError) -or -not $runResult.StandardError.Contains($ExpectedError)) {
@@ -369,6 +378,10 @@ Run-SmokeProgram -Name 'read-some-small' `
 Run-SmokeProgram -Name 'read-file' `
     -SourcePath (Join-Path $repositoryRoot 'tests\self-hosting\read-file.anu') `
     -ExpectedOutput "file read ok`n"
+Run-SmokeProgram -Name 'write-file' `
+    -SourcePath (Join-Path $repositoryRoot 'tests\self-hosting\write-file.anu') `
+    -ExpectedOutput "file write ok`n" `
+    -WorkingDirectory $OutputDirectory
 Run-SmokeProgram -Name 'write-buffer-overflow' `
     -SourcePath (Join-Path $repositoryRoot 'tests\self-hosting\write-buffer-overflow.anu') `
     -ExpectedError 'out of' `
@@ -383,6 +396,14 @@ Run-SmokeProgram -Name 'read-file-missing' `
     -ExpectFailure
 Run-SmokeProgram -Name 'read-file-overflow' `
     -SourcePath (Join-Path $repositoryRoot 'tests\self-hosting\read-file-overflow.anu') `
+    -ExpectedError 'assertion failed' `
+    -ExpectFailure
+Run-SmokeProgram -Name 'write-file-overflow' `
+    -SourcePath (Join-Path $repositoryRoot 'tests\self-hosting\write-file-overflow.anu') `
+    -ExpectedError 'out of' `
+    -ExpectFailure
+Run-SmokeProgram -Name 'write-file-unterm' `
+    -SourcePath (Join-Path $repositoryRoot 'tests\self-hosting\write-file-unterm.anu') `
     -ExpectedError 'assertion failed' `
     -ExpectFailure
 Run-SmokeProgram -Name 'write-buffer-small' `

@@ -121,6 +121,7 @@ pub struct C {
     pub read: usize,
     pub read_some: usize,
     pub read_file: usize,
+    pub write_file: usize,
     pub add_stop: usize,
     pub sub_stop: usize,
     pub mul_stop: usize,

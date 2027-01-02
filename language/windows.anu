@@ -507,6 +507,16 @@ pub fn windows_syscall(c: &mut C) -> usize {
     put2(c, b'\x58', b'\x02'); // stderr fd?
     jump_if(c, b'\x84', c.length);
     let stderr = c.length - 4;
+    put4(c, b'\x41', b'\x83', b'\x7C', b'\x24');
+    put2(c, b'\x58', b'\x01'); // stdout fd?
+    jump_if(c, b'\x84', c.length);
+    let stdout = c.length - 4;
+    put4(c, b'\x49', b'\x8B', b'\x44', b'\x24');
+    put(c, 88); // rax = file handle
+    put(c, b'\xE9');
+    let file_handle = hole(c);
+    let stdout_at = c.length;
+    patch(c, stdout, stdout_at);
     put(c, b'\xB9');
     put_number(c, 4294967285, 4); // STD_OUTPUT_HANDLE (-11)
     put(c, b'\xE9');
@@ -518,6 +528,8 @@ pub fn windows_syscall(c: &mut C) -> usize {
     let get_handle_at = c.length;
     patch(c, get_handle, get_handle_at);
     call_import_with_windows_stack(c, API_GET_STD_HANDLE);
+    let write_handle_at = c.length;
+    patch(c, file_handle, write_handle_at);
     put4(c, b'\x48', b'\x89', b'\x44', b'\x24');
     put(c, 56); // save handle outside the API argument slots
     put4(c, b'\x48', b'\x8B', b'\x4C', b'\x24');
@@ -672,15 +684,31 @@ pub fn windows_syscall(c: &mut C) -> usize {
 
     put4(c, b'\x48', b'\x8B', b'\x4C', b'\x24');
     put(c, 64); // rcx = wide path
+    put4(c, b'\x41', b'\x81', b'\x7C', b'\x24');
+    put(c, 96);
+    put_number(c, 577, 4); // O_WRONLY | O_CREAT | O_TRUNC
+    jump_if(c, b'\x84', c.length);
+    let create_for_write = c.length - 4;
     put(c, b'\xBA');
     put_number(c, 2147483648, 4); // GENERIC_READ
+    put4(c, b'\x48', b'\xC7', b'\x44', b'\x24');
+    put(c, 32);
+    put_number(c, 3, 4); // OPEN_EXISTING
+    put(c, b'\xE9');
+    let file_access_ready = hole(c);
+    let create_for_write_at = c.length;
+    patch(c, create_for_write, create_for_write_at);
+    put(c, b'\xBA');
+    put_number(c, 1073741824, 4); // GENERIC_WRITE
+    put4(c, b'\x48', b'\xC7', b'\x44', b'\x24');
+    put(c, 32);
+    put_number(c, 2, 4); // CREATE_ALWAYS
+    let file_access_ready_at = c.length;
+    patch(c, file_access_ready, file_access_ready_at);
     put(c, b'\x41');
     put(c, b'\xB8');
     put_number(c, 7, 4); // share read, write, and delete
     put3(c, b'\x45', b'\x31', b'\xC9'); // r9 = null security attributes
-    put4(c, b'\x48', b'\xC7', b'\x44', b'\x24');
-    put(c, 32);
-    put_number(c, 3, 4); // OPEN_EXISTING
     put4(c, b'\x48', b'\xC7', b'\x44', b'\x24');
     put(c, 40);
     put_number(c, 128, 4); // FILE_ATTRIBUTE_NORMAL

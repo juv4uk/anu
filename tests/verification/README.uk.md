@@ -10,6 +10,10 @@ differential harness використовує `--unproved` і не доводи�
 Rattle доводить. Без свідка, за непідтриманого формату або коли Rattle не може
 довести виклик, статус — `not_checked`, а не `prove`.
 
+Fixture `write_file_bounds` доводить лише арифметичну межу кількості байтів, що
+залишилися після часткового запису; файлові системні виклики та їхні побічні ефекти
+вона не моделює.
+
 Для локального запуску потрібен pinned checkout `juv4uk/anu-rattle` у
 `rattle-source`. Для нового checkout клонуй `https://github.com/juv4uk/anu-rattle.git`
 у цю теку й перемкнися на `c735baaf8030a3118e87fad207e5935c9be24013`. Потім виконай

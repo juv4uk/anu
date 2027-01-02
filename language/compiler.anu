@@ -76,6 +76,7 @@ use crate::runtime::bool_routine;
 use crate::runtime::read_routine;
 use crate::runtime::read_some_routine;
 use crate::runtime::read_file_routine;
+use crate::runtime::write_file_routine;
 use crate::runtime::detect_avx2;
 use crate::statements::function;
 use crate::toplevel::skip;
@@ -166,6 +167,7 @@ fn program(c: &mut C) {
     read_routine(c);
     read_some_routine(c);
     read_file_routine(c);
+    write_file_routine(c);
     declarations(c);
     signatures(c);
     let mut main_at = 0usize;
@@ -352,6 +354,7 @@ pub fn compile_stdin() {
         read: 0,
         read_some: 0,
         read_file: 0,
+        write_file: 0,
         add_stop: 0,
         sub_stop: 0,
         mul_stop: 0,

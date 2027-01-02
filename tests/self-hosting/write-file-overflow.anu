@@ -1,0 +1,7 @@
+use system::write_file;
+
+fn main() {
+    let bytes = [b'x'; 1];
+    let length = 2usize;
+    write_file(&b"write-file-overflow-output\0", &bytes, length);
+}

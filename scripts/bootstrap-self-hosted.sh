@@ -111,6 +111,7 @@ run_smoke() {
   local source=$2
   local expected_output=$3
   local input_text=${4-}
+  local working_directory=${5-}
   local binary=$OUTPUT_DIR/$name
   local output=$OUTPUT_DIR/$name.output
   local expected=$OUTPUT_DIR/$name.expected
@@ -124,7 +125,12 @@ run_smoke() {
     exit 1
   fi
   chmod u+x "$binary"
-  if [ "$#" -ge 4 ]; then
+  if [ -n "$working_directory" ]; then
+    if ! (cd -- "$working_directory" && "$binary" > "$output"); then
+      printf 'self-hosted %s smoke program failed to run\n' "$name" >&2
+      exit 1
+    fi
+  elif [ "$#" -ge 4 ]; then
     if ! printf '%s' "$input_text" | "$binary" > "$output"; then
       printf 'self-hosted %s smoke program failed to run\n' "$name" >&2
       exit 1
@@ -192,12 +198,15 @@ run_smoke avx2-array-copy "$ROOT/tests/self-hosting/avx2-array-copy.anu" $'20986
 run_smoke control "$ROOT/tests/core/03-control.anu" $'120 5\n'
 run_smoke read-stdin-small "$ROOT/tests/semantics/8-read-stdin.anu" $'3 97\n' 'abc'
 run_smoke read-file "$ROOT/tests/self-hosting/read-file.anu" $'file read ok\n'
+run_smoke write-file "$ROOT/tests/self-hosting/write-file.anu" $'file write ok\n' '' "$OUTPUT_DIR"
 run_smoke read-some-small "$ROOT/tests/semantics/8-read-some.anu" $'3 97\n' 'abcde'
 run_smoke write-buffer-small "$ROOT/tests/self-hosting/write-buffer-small.anu" $'Anu\n'
 run_reject write-buffer-overflow "$ROOT/tests/self-hosting/write-buffer-overflow.anu" 'out of'
 run_reject read-file-overflow "$ROOT/tests/self-hosting/read-file-overflow.anu" 'assertion failed'
 run_reject read-file-unterm "$ROOT/tests/self-hosting/read-file-unterm.anu" 'assertion failed'
 run_reject read-file-missing "$ROOT/tests/self-hosting/read-file-missing.anu" 'assertion failed'
+run_reject write-file-overflow "$ROOT/tests/self-hosting/write-file-overflow.anu" 'out of'
+run_reject write-file-unterm "$ROOT/tests/self-hosting/write-file-unterm.anu" 'assertion failed'
 printf 'self-hosted program output: 120 5\n'
 
 RATIONAL_SOURCE=$OUTPUT_DIR/default-rational.anu

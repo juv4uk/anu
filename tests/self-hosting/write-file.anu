@@ -1,0 +1,30 @@
+use system::read_file;
+use system::write_file;
+
+fn main() {
+    let mut original = [0u8; 4];
+    original[0] = b'A';
+    original[1] = 0u8;
+    original[2] = b'B';
+    original[3] = b'\n';
+    assert!(write_file(&b"write-file-output\0", &original, 4) == 4);
+    let mut observed = [0u8; 8];
+    assert!(read_file(&b"write-file-output\0", &mut observed) == 4);
+    assert!(observed[0] == b'A');
+    assert!(observed[1] == 0u8);
+    assert!(observed[2] == b'B');
+    assert!(observed[3] == b'\n');
+
+    let mut shorter = [0u8; 2];
+    shorter[0] = b'o';
+    shorter[1] = b'k';
+    assert!(write_file(&b"write-file-output\0", &shorter, 2) == 2);
+    assert!(read_file(&b"write-file-output\0", &mut observed) == 2);
+    assert!(observed[0] == b'o');
+    assert!(observed[1] == b'k');
+
+    let empty = [0u8; 1];
+    assert!(write_file(&b"write-file-output\0", &empty, 0) == 0);
+    assert!(read_file(&b"write-file-output\0", &mut observed) == 0);
+    println!("file write ok");
+}

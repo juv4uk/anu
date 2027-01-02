@@ -378,6 +378,33 @@ pub fn compile_read_file(c: &mut C) {
     push(c);
 }
 
+pub fn compile_write_file(c: &mut C) {
+    buffer(c, 1);
+    let path_capacity = c.address_length;
+    expect(c, b',');
+    buffer(c, 1);
+    let capacity = c.address_length;
+    expect(c, b',');
+    let size = expression(c);
+    need(c, USIZE, size);
+    if path_capacity == 0 || path_capacity > 4096 || capacity == 0 || capacity > 1048576 {
+        refuse(c);
+        return;
+    }
+    put(c, b'\x5A'); // pop rdx: requested byte count
+    put(c, b'\x5E'); // pop rsi: input buffer
+    put(c, b'\x5F'); // pop rdi: path buffer
+    put(c, b'\xB9'); // mov ecx, buffer capacity
+    put_number(c, capacity, 4);
+    put3(c, b'\x48', b'\x39', b'\xCA'); // cmp rdx, rcx
+    jump_if(c, b'\x87', c.bounds_stop); // ja
+    put(c, b'\xB9'); // mov ecx, path capacity
+    put_number(c, path_capacity, 4);
+    put(c, b'\xE8');
+    jump_to(c, c.write_file);
+    push(c);
+}
+
 pub fn compile_heap_alloc(c: &mut C) {
     let size = expression(c);
     need(c, USIZE, size);
@@ -572,6 +599,9 @@ pub fn builtin(c: &mut C, k: usize) -> u32 {
         result = USIZE;
     } else if name_is(c, k, b"read_file") {
         compile_read_file(c);
+        result = USIZE;
+    } else if name_is(c, k, b"write_file") {
+        compile_write_file(c);
         result = USIZE;
     } else if name_is(c, k, b"write_stdout") {
         buffer(c, 1);
