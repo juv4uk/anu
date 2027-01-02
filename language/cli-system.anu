@@ -1445,23 +1445,10 @@ pub mod cli_system {
     }
 
     fn expected_input(source: &[u8]) -> Vec<u8> {
-        let Ok(text) = std::str::from_utf8(source) else { return Vec::new(); };
-        let mut input = Vec::new();
-        let mut found = false;
-        for line in text.lines() {
-            let value = if let Some(rest) = line.strip_prefix("// input: ") {
-                Some(rest)
-            } else if line.trim() == "// input:" {
-                Some("")
-            } else {
-                None
-            };
-            if let Some(value) = value {
-                if found { input.push(b'\n'); }
-                input.extend_from_slice(value.as_bytes());
-                found = true;
-            }
-        }
+        let mut input = vec![0u8; source.len()];
+        let input_capacity = input.len();
+        let input_length = super::cli_test_input(source, source.len(), &mut input, input_capacity);
+        input.truncate(input_length);
         input
     }
 

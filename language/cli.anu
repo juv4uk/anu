@@ -5,6 +5,7 @@ const CLI_SOURCE_SIZE_ERROR: [u8; 28] = *b"source exceeds 393216 bytes\n";
 const CLI_MAX_OUTPUT_BYTES: usize = 524288;
 const CLI_OUTPUT_SIZE_ERROR: [u8; 37] = *b"compiler output exceeds 524288 bytes\n";
 const CLI_TEST_UNSUPPORTED_MARKER: [u8; 17] = *b"not yet supported";
+const CLI_TEST_INPUT_MARKER: [u8; 9] = *b"// input:";
 
 fn cli_name_is(name: &[u8; 16], length: usize, expected: &[u8; 16], expected_length: usize) -> bool {
     if length != expected_length {
@@ -328,6 +329,37 @@ pub fn cli_self_test() {
     assert!(cli_test_error_contains(b"x", 1, b" \t\r\n", 4));
     assert!(!cli_test_error_contains(b"not x", 5, b"y", 1));
 
+    let mut test_input = [0u8; 32];
+    let test_input_length = cli_test_input(
+        b"// input: alpha\r\n// input: beta\n",
+        32,
+        &mut test_input,
+        32,
+    );
+    assert!(test_input_length == 10);
+    assert!(cli_test_output_matches(&test_input, test_input_length, b"alpha\nbeta", 10));
+
+    let mut empty_line_input = [0u8; 25];
+    let empty_line_input_length = cli_test_input(
+        b"// input:\n// input: tail\n",
+        25,
+        &mut empty_line_input,
+        25,
+    );
+    assert!(empty_line_input_length == 5);
+    assert!(cli_test_output_matches(&empty_line_input, empty_line_input_length, b"\ntail", 5));
+    assert!(cli_test_input(b"no input", 8, &mut empty_line_input, 25) == 0);
+
+    let mut unicode_trim_input = [0u8; 26];
+    let unicode_trim_input_length = cli_test_input(
+        b"\xC2\xA0// input:\xC2\xA0\n// input: x\n",
+        26,
+        &mut unicode_trim_input,
+        26,
+    );
+    assert!(unicode_trim_input_length == 2);
+    assert!(cli_test_output_matches(&unicode_trim_input, unicode_trim_input_length, b"\nx", 2));
+
     assert!(cli_output_has_supported_header(4, 127, b'E', b'L', b'F'));
     assert!(cli_output_has_supported_header(2, b'M', b'Z', 0, 0));
     assert!(!cli_output_has_supported_header(3, 127, b'E', b'L', b'F'));
@@ -527,6 +559,125 @@ pub fn cli_test_error_contains(
         candidate += 1;
     }
     return false;
+}
+
+fn cli_test_input_is_bare_marker(source: &[u8], start: usize, end: usize) -> bool {
+    let mut marker_start = start;
+    let mut marker_end = end;
+    let mut trimming = true;
+    while marker_start < marker_end && trimming {
+        let width = cli_test_input_whitespace_width(source, marker_start, marker_end);
+        if width == 0 {
+            trimming = false;
+        } else {
+            marker_start += width;
+        }
+    }
+    let mut scan = marker_start;
+    let mut trimmed_end = marker_start;
+    while scan < marker_end {
+        let width = cli_test_input_whitespace_width(source, scan, marker_end);
+        if width == 0 {
+            scan += 1;
+            trimmed_end = scan;
+        } else {
+            scan += width;
+        }
+    }
+    marker_end = trimmed_end;
+    if marker_end - marker_start != 9 {
+        return false;
+    }
+    let mut index = 0usize;
+    while index < 9 {
+        if source[marker_start + index] != CLI_TEST_INPUT_MARKER[index] {
+            return false;
+        }
+        index += 1;
+    }
+    return true;
+}
+
+fn cli_test_input_whitespace_width(source: &[u8], index: usize, end: usize) -> usize {
+    let first = source[index];
+    if first == b'\r' || cli_test_is_ascii_whitespace(first) {
+        return 1;
+    }
+    if end - index >= 2 && first == 194 && (source[index + 1] == 133 || source[index + 1] == 160) {
+        return 2;
+    }
+    if end - index < 3 {
+        return 0;
+    }
+    let second = source[index + 1];
+    let third = source[index + 2];
+    if (first == 225 && second == 154 && third == 128)
+        || (first == 226 && second == 128 && ((third >= 128 && third <= 138) || third == 168 || third == 169 || third == 175))
+        || (first == 226 && second == 129 && third == 159)
+        || (first == 227 && second == 128 && third == 128)
+    {
+        return 3;
+    }
+    return 0;
+}
+
+pub fn cli_test_input(
+    source: &[u8],
+    source_length: usize,
+    output: &mut [u8],
+    output_capacity: usize,
+) -> usize {
+    assert!(output_capacity >= source_length);
+    let mut input_length = 0usize;
+    let mut found = false;
+    let mut line_start = 0usize;
+    while line_start < source_length {
+        let mut line_end = line_start;
+        while line_end < source_length && source[line_end] != b'\n' {
+            line_end += 1;
+        }
+
+        let mut content_end = line_end;
+        if line_end < source_length && content_end > line_start && source[content_end - 1] == b'\r' {
+            content_end -= 1;
+        }
+
+        let mut value_start = content_end;
+        let mut matched = false;
+        if content_end - line_start >= 10 {
+            let mut index = 0usize;
+            while index < 9 && source[line_start + index] == CLI_TEST_INPUT_MARKER[index] {
+                index += 1;
+            }
+            if index == 9 && source[line_start + 9] == b' ' {
+                value_start = line_start + 10;
+                matched = true;
+            }
+        }
+        if !matched && cli_test_input_is_bare_marker(source, line_start, content_end) {
+            matched = true;
+        }
+
+        if matched {
+            if found {
+                output[input_length] = b'\n';
+                input_length += 1;
+            }
+            while value_start < content_end {
+                output[input_length] = source[value_start];
+                value_start += 1;
+                input_length += 1;
+            }
+            found = true;
+        }
+
+        if line_end < source_length {
+            line_start = line_end + 1;
+        } else {
+            line_start = source_length;
+        }
+    }
+    return input_length;
 }
 
 pub fn cli_wsl_path(windows_path: &[u8; 4096], windows_path_length: usize, wsl_path: &mut [u8; 4104]) -> usize {
